@@ -79,8 +79,7 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
         for (uint8 i = 0; i < RANDOM_POINTS_NUMBER; ++i)
             _validPointsVector[RANDOM_POINTS_NUMBER].push_back(i);
 
-        for (Movement::PointsArray& path : _preComputedPaths)
-            path.clear();
+        _preComputedPaths.clear();
 
         _currentPoint = RANDOM_POINTS_NUMBER;
     };
@@ -127,7 +126,7 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
     uint8 newPoint = *randomIter;
     uint16 pathIdx = uint16(_currentPoint * RANDOM_POINTS_NUMBER + newPoint);
 
-    if (newPoint >= RANDOM_POINTS_NUMBER || pathIdx >= _preComputedPaths.size())
+    if (newPoint >= RANDOM_POINTS_NUMBER)
     {
         _validPointsVector[_currentPoint].erase(randomIter);
         if (debugRMG)
@@ -155,7 +154,7 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
         if (!Acore::IsValidMapCoord(x, y))
         {
             _validPointsVector[_currentPoint].erase(randomIter);
-            _preComputedPaths[pathIdx].clear();
+            _preComputedPaths.erase(pathIdx);
             if (debugRMG)
                 LOG_INFO("server", "RandomMove fail: invalid map coord ({}, {}) for {}", x, y, creature->GetGUID().ToString());
             _nextMoveTime.Reset(500); // Retry later
@@ -175,7 +174,7 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
             if (!creature->CanEnterWater())
             {
                 _validPointsVector[_currentPoint].erase(randomIter);
-                _preComputedPaths[pathIdx].clear();
+                _preComputedPaths.erase(pathIdx);
                 if (debugRMG)
                     LOG_INFO("server", "RandomMove fail: underwater but cannot swim for {}", creature->GetGUID().ToString());
                 _nextMoveTime.Reset(500); // Retry later
@@ -194,7 +193,7 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
             if (levelZ <= INVALID_HEIGHT || !creature->CanWalk())
             {
                 _validPointsVector[_currentPoint].erase(randomIter);
-                _preComputedPaths[pathIdx].clear();
+                _preComputedPaths.erase(pathIdx);
                 if (debugRMG)
                     LOG_INFO("server", "RandomMove fail: ground check failed (levelZ {}, canWalk {}) for {}", levelZ, creature->CanWalk(), creature->GetGUID().ToString());
                 _nextMoveTime.Reset(500); // Retry later
@@ -210,7 +209,7 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
             if (!creature->IsWithinLOS(x, y, newZ))
             {
                 _validPointsVector[_currentPoint].erase(randomIter);
-                _preComputedPaths[pathIdx].clear();
+                _preComputedPaths.erase(pathIdx);
                 if (debugRMG)
                     LOG_INFO("server", "RandomMove fail: air path LOS blocked for {}", creature->GetGUID().ToString());
                 _nextMoveTime.Reset(500); // Retry later
@@ -268,7 +267,7 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
                 {
                     logPathFailure("path_too_long", _pathGenerator->GetPathType(), _pathGenerator->GetPath().size(), pathLen);
                     _validPointsVector[_currentPoint].erase(randomIter);
-                    _preComputedPaths[pathIdx].clear();
+                    _preComputedPaths.erase(pathIdx);
                     if (debugRMG)
                         LOG_INFO("server", "RandomMove fail: path too long for {}", creature->GetGUID().ToString());
                     _nextMoveTime.Reset(500); // Retry later
@@ -291,7 +290,7 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
                     {
                         logPathFailure("segment_too_steep", _pathGenerator->GetPathType(), finalPath.size(), pathLen);
                         _validPointsVector[_currentPoint].erase(randomIter);
-                        _preComputedPaths[pathIdx].clear();
+                        _preComputedPaths.erase(pathIdx);
                         if (debugRMG)
                             LOG_INFO("server", "RandomMove fail: segment too steep for {}", creature->GetGUID().ToString());
                         _nextMoveTime.Reset(500); // Retry later
@@ -303,7 +302,7 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
                     {
                         logPathFailure("segment_los_blocked", _pathGenerator->GetPathType(), finalPath.size(), pathLen);
                         _validPointsVector[_currentPoint].erase(randomIter);
-                        _preComputedPaths[pathIdx].clear();
+                        _preComputedPaths.erase(pathIdx);
                         if (debugRMG)
                             LOG_INFO("server", "RandomMove fail: non-swim LOS blocked for {}", creature->GetGUID().ToString());
                         _nextMoveTime.Reset(500); // Retry later
@@ -316,7 +315,7 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
                 {
                     logPathFailure("path_too_short", _pathGenerator->GetPathType(), finalPath.size(), pathLen);
                     _validPointsVector[_currentPoint].erase(randomIter);
-                    _preComputedPaths[pathIdx].clear();
+                    _preComputedPaths.erase(pathIdx);
                     if (debugRMG)
                         LOG_INFO("server", "RandomMove fail: path too short for {}", creature->GetGUID().ToString());
                     _nextMoveTime.Reset(500); // Retry later
@@ -327,7 +326,7 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
             {
                 logPathFailure(result ? "pathfind_nopath" : "calculate_path_false", _pathGenerator->GetPathType());
                 _validPointsVector[_currentPoint].erase(randomIter);
-                _preComputedPaths[pathIdx].clear();
+                _preComputedPaths.erase(pathIdx);
                 if (debugRMG)
                     LOG_INFO("server", "RandomMove fail: no path calculate {} for {}", result, creature->GetGUID().ToString());
                 _nextMoveTime.Reset(500); // Retry later
@@ -337,7 +336,8 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
     }
 
     _currentPoint = newPoint;
-    G3D::Vector3& finalPoint = finalPath[finalPath.size() - 1];
+    ASSERT(!finalPath.empty());
+    G3D::Vector3 finalPoint = finalPath.back();
     _currDestPosition.Relocate(finalPoint.x, finalPoint.y, finalPoint.z);
 
     creature->AddUnitState(UNIT_STATE_ROAMING_MOVE);
@@ -365,12 +365,14 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
         _moveCount = 0;
         _nextMoveTime.Reset(urand(4000, 8000));
     }
-    if (sWorld->getBoolConfig(CONFIG_DONT_CACHE_RANDOM_MOVEMENT_PATHS))
-        _preComputedPaths[pathIdx].clear();
+
 
     //Call for creature group update
     if (creature->GetFormation() && creature->GetFormation()->GetLeader() == creature)
         creature->GetFormation()->LeaderMoveTo(finalPoint.x, finalPoint.y, finalPoint.z, 0);
+
+    if (sWorld->getBoolConfig(CONFIG_DONT_CACHE_RANDOM_MOVEMENT_PATHS))
+        _preComputedPaths.erase(pathIdx);
 }
 
 template<>
@@ -398,8 +400,7 @@ void RandomMovementGenerator<Creature>::DoInitialize(Creature* creature)
     }
     else
     {
-        for (Movement::PointsArray& path : _preComputedPaths)
-            path.clear();
+        _preComputedPaths.clear();
     }
 
     creature->AddUnitState(UNIT_STATE_ROAMING | UNIT_STATE_ROAMING_MOVE);

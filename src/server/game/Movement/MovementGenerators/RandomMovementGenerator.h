@@ -22,7 +22,7 @@
 #include "ObjectGuid.h"
 #include "PathGenerator.h"
 #include "Timer.h"
-#include <array>
+#include <map>
 
 #define RANDOM_POINTS_NUMBER        12
 #define RANDOM_LINKS_COUNT          7
@@ -69,7 +69,7 @@ private:
     std::vector<G3D::Vector3> _destinationPoints;
     std::vector<uint8> _validPointsVector[RANDOM_POINTS_NUMBER + 1];
     uint8 _currentPoint;
-    std::array<Movement::PointsArray, RANDOM_POINTS_NUMBER * (RANDOM_POINTS_NUMBER + 1)> _preComputedPaths;
+    std::map<uint16, Movement::PointsArray> _preComputedPaths;
     Position _initialPosition, _currDestPosition;
 };
 #endif
