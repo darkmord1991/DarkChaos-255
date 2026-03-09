@@ -1929,17 +1929,18 @@ public:
     [[nodiscard]] bool IsInDisallowedMountForm() const;
 
     // Followers
-    void addFollower(FollowerReference* pRef)
+    void AddFollower(FollowerReference* pRef)
     {
         std::lock_guard<std::recursive_mutex> lock(_followerRefMgrLock);
         m_FollowingRefMgr.insertFirst(pRef);
     }
-    void removeFollower(FollowerReference* pRef)
+    void RemoveFollower(FollowerReference* pRef)
     {
         std::lock_guard<std::recursive_mutex> lock(_followerRefMgrLock);
         pRef->delink();
     }
     [[nodiscard]] virtual float GetFollowAngle() const { return static_cast<float>(M_PI / 2); }
+    void RemoveAllFollowers();
 
     // Pets, guardians, minions...
     [[nodiscard]] Guardian* GetGuardianPet() const;
