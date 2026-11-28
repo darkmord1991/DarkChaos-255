@@ -21,6 +21,7 @@
 #include "Map.h"
 #include "GameObject.h"
 #include "DBCStores.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "Log.h"
@@ -781,7 +782,7 @@ namespace DCPhasedDuels
     {
         DuelStartSnapshot snapshot;
         snapshot.eligible = eligible;
-        for (auto const& [spellId, cooldown] : player->GetSpellCooldownMap())
+        for (auto const& [spellId, cooldown] : player->GetSpellHistory()->GetSpellCooldowns())
         {
             (void)cooldown;
             snapshot.cooldownsAtStart.insert(spellId);
@@ -841,13 +842,16 @@ namespace DCPhasedDuels
         {
             // Arena rule (Player::RemoveArenaSpellCooldowns): only combat cooldowns under 10 minutes, never item
             // or tradeskill ones, or a duel + /yield repeats transmutes, cloth crafts and item cooldowns.
+            // Cooldowns on hold start when their aura or summon ends. Script cooldowns carry no DBC or item
+            // durations, so like the arena rule they are judged by the time left.
             uint32 constexpr maxResetMs = 10 * MINUTE * IN_MILLISECONDS;
-            uint32 const infTime = GameTime::GetGameTimeMS().count() + infinityCooldownDelayCheck;
+            SpellHistory::Clock::time_point const longCooldownEnd =
+                GameTime::GetSystemTime() + std::chrono::milliseconds(maxResetMs);
             std::vector<uint32> startedDuringDuel;
-            for (auto const& [spellId, cooldown] : player->GetSpellCooldownMap())
+            for (auto const& [spellId, cooldown] : player->GetSpellHistory()->GetSpellCooldowns())
             {
-                if (snapshot->cooldownsAtStart.count(spellId) || cooldown.itemid || cooldown.maxduration >= maxResetMs
-                    || cooldown.end >= infTime)
+                if (snapshot->cooldownsAtStart.count(spellId) || cooldown.ItemId || cooldown.OnHold
+                    || cooldown.CooldownEnd >= longCooldownEnd)
                     continue;
 
                 SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
@@ -859,7 +863,7 @@ namespace DCPhasedDuels
             }
 
             for (uint32 spellId : startedDuringDuel)
-                player->RemoveSpellCooldown(spellId, true);
+                player->GetSpellHistory()->ResetCooldown(spellId, true);
         }
 
         if (sConfig.restorePetHealthOnEnd)

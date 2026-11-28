@@ -12,6 +12,7 @@
 #include "Map.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "SpellHistory.h"
 #include "WorldSession.h"
 
 using namespace Acore::ChatCommands;
@@ -62,7 +63,7 @@ public:
         // arenas, dungeons or raids, where it would be a reset between pulls or rounds.
         if (handler->GetSession()->GetSecurity() >= SEC_GAMEMASTER)
         {
-            player->RemoveAllSpellCooldown();
+            player->GetSpellHistory()->ResetAllCooldowns();
             handler->SendSysMessage("|cff00ff00Gear repaired, resurrection sickness removed, and cooldowns reset.|r");
             return true;
         }

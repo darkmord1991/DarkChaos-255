@@ -46,6 +46,7 @@
 #include "ScriptMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "Timer.h"
 
@@ -682,7 +683,7 @@ namespace Talents
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         pet->_SaveAuras(trans);
         pet->_SaveSpells(trans);
-        pet->_SaveSpellCooldowns(trans);
+        pet->GetSpellHistory()->SaveToDB<Pet>(trans);
         CharacterDatabase.DirectCommitTransaction(trans);
     }
 

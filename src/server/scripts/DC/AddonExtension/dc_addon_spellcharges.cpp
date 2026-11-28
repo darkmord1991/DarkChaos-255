@@ -62,6 +62,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "WorldPacket.h"
@@ -330,21 +331,23 @@ namespace
         if (!remainingMs)
             return;
 
-        SpellCooldowns const& cooldowns = player->GetSpellCooldownMap();
+        SpellHistory* history = player->GetSpellHistory();
+        SpellHistory::CooldownStorageType const& cooldowns = history->GetSpellCooldowns();
         auto const itr = cooldowns.find(spellId);
         if (itr != cooldowns.end())
         {
-            // SpellCooldown::end is the truncated uint32 game time in ms, as Player keeps it.
-            uint32 const nowCd = static_cast<uint32>(GameTime::GetGameTimeMS().count());
-            int32 const current = static_cast<int32>(itr->second.end - nowCd);
+            // CooldownEnd is a system clock time point; an expired entry that has not been swept yet gives a
+            // negative value here, and the delta still lands the end on now + remainingMs.
+            int32 const current = static_cast<int32>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                itr->second.CooldownEnd - GameTime::GetSystemTime()).count());
             int32 const delta = static_cast<int32>(remainingMs) - current;
             if (delta)
-                player->ModifySpellCooldown(spellId, delta);
+                history->ModifyCooldown(spellId, delta);
             return;
         }
 
-        // needSendToClient: a relog sends it again in SMSG_INITIAL_SPELLS.
-        player->AddSpellCooldown(spellId, 0, remainingMs, true);
+        // SpellHistory saves it, so a relog sends it again in SMSG_INITIAL_SPELLS.
+        history->AddCooldown(spellId, 0, std::chrono::milliseconds(remainingMs));
 
         WorldPacket data;
         player->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_NONE, spellId, remainingMs);
@@ -569,7 +572,7 @@ public:
         }
 
         if (entry.charges > 0)
-            player->RemoveSpellCooldown(spellId, true); // castable again at once; the GCD stays
+            player->GetSpellHistory()->ResetCooldown(spellId, true); // castable again at once; the GCD stays
         else
             HoldCooldownUntilNextCharge(player, spellId, entry.nextChargeMs);
 

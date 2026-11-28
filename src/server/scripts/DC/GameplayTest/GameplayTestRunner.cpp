@@ -25,6 +25,7 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "QuestDef.h"
+#include "SpellHistory.h"
 #include "StringFormat.h"
 #include "Timer.h"
 #include "World.h"
@@ -816,7 +817,7 @@ namespace DC::GameplayTest
                 player->SpawnCorpseBones();
             }
             player->CombatStop(true);
-            player->RemoveAllSpellCooldown();
+            player->GetSpellHistory()->ResetAllCooldowns();
         }
 
         if (uint32 const level = actor.def.GetUInt("level"))
