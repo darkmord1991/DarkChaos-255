@@ -174,51 +174,31 @@ static bool ApplyDungeonDifficultySelection(Player* player, Difficulty selectedD
         return false;
     }
 
+    char const* refusal = "Unable to change dungeon difficulty right now.";
     Group* group = player->GetGroup();
-    auto rejectDifficultyChange = [&](char const* message) -> bool
+    if (group && !group->IsLeader(player->GetGUID()))
     {
-        if (errorMessage)
-            *errorMessage = message ? message : "Unable to change dungeon difficulty right now.";
-
-        // Keep the client UI in sync by sending the authoritative current difficulty.
-        player->SendDungeonDifficulty(group != nullptr);
-        return false;
-    };
-
-    if (group)
+        player->SendDungeonDifficulty(true);
+        refusal = "Only the group leader can change dungeon difficulty.";
+    }
+    else
     {
-        if (!group->IsLeader(player->GetGUID()))
-            return rejectDifficultyChange("Only the group leader can change dungeon difficulty.");
-
-        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        switch (player->ChangeDungeonDifficulty(selectedDifficulty))
         {
-            Player* member = itr->GetSource();
-            if (!member || !member->IsInWorld())
-                return rejectDifficultyChange("All group members must be online to change dungeon difficulty.");
-
-            bool memberInDungeon = member->GetGUID() == player->GetGUID()
-                ? member->GetMap()->IsDungeon()
-                : member->GetMap()->IsNonRaidDungeon();
-
-            if (memberInDungeon)
-                return rejectDifficultyChange("Leave the current dungeon before changing difficulty.");
+            case DungeonDifficultyChange::MemberLoading:
+                refusal = "All group members must be online to change dungeon difficulty.";
+                break;
+            case DungeonDifficultyChange::InDungeon:
+                refusal = "Leave the current dungeon before changing difficulty.";
+                break;
+            case DungeonDifficultyChange::Done:
+                return true;
         }
-
-        group->ResetInstances(INSTANCE_RESET_CHANGE_DIFFICULTY, false, player);
-        group->SetDungeonDifficulty(selectedDifficulty);
-        return true;
     }
 
-    if (Map* map = player->FindMap())
-    {
-        if (map->IsDungeon())
-            return rejectDifficultyChange("Leave the current dungeon before changing difficulty.");
-    }
-
-    Player::ResetInstances(player->GetGUID(), INSTANCE_RESET_CHANGE_DIFFICULTY, false);
-    player->SetDungeonDifficulty(selectedDifficulty);
-    player->SendDungeonDifficulty(false);
-    return true;
+    if (errorMessage)
+        *errorMessage = refusal;
+    return false;
 }
 
 static void TeleportToDungeonEntranceByDungeonMap(Player* player, uint32 dungeonMapId)

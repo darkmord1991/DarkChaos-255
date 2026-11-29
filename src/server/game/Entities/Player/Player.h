@@ -804,6 +804,14 @@ enum InstanceResetFailureReason : uint32
     INSTANCE_RESET_FAILED_ZONING  = 2, // Cannot reset %s.  There are players in your party attempting to zone into an instance.
 };
 
+// Result of Player::ChangeDungeonDifficulty
+enum class DungeonDifficultyChange : uint8
+{
+    Done,
+    MemberLoading,  // a group member is still loading into the world
+    InDungeon,      // this player is inside a dungeon, or another group member inside a 5-man
+};
+
 class InstanceSave;
 
 enum RestFlag
@@ -2124,6 +2132,11 @@ public:
 
     void SendDungeonDifficulty(bool IsInGroup);
     void SendRaidDifficulty(bool IsInGroup, int32 forcedDifficulty = -1);
+    // Sets the dungeon difficulty, the group's when grouped (the caller checks leadership), and resets the
+    // instances bound at the old one. Refused, with the current one sent back, while anyone it affects is
+    // loading or inside a dungeon. MSG_SET_DUNGEON_DIFFICULTY and DC's Mythic selectors (the addon protocol,
+    // .dc difficulty, the dungeon portals) share it: the 3.3.5 client's own call stops at heroic.
+    DungeonDifficultyChange ChangeDungeonDifficulty(Difficulty difficulty);
     static void ResetInstances(ObjectGuid guid, uint8 method, bool isRaid);
     void SendResetInstanceSuccess(uint32 MapId);
     void SendResetInstanceFailed(InstanceResetFailureReason reason, uint32 MapId);

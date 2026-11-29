@@ -1085,52 +1085,26 @@ namespace GroupFinder
                 return;
             }
 
-            if (group)
+            char const* refusal = nullptr;
+            switch (player->ChangeDungeonDifficulty(Difficulty(difficulty)))
             {
-                for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-                {
-                    Player* member = itr->GetSource();
-                    if (!member || !member->IsInWorld())
-                    {
-                        JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_ERROR)
-                            .Set("error", "All group members must be online to change difficulty")
-                            .Send(player);
-                        player->SendDungeonDifficulty(true);
-                        return;
-                    }
-
-                    if (member->GetGUID() == player->GetGUID() ? member->GetMap()->IsDungeon() : member->GetMap()->IsNonRaidDungeon())
-                    {
-                        JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_ERROR)
-                            .Set("error", "Leave the current dungeon before changing difficulty")
-                            .Send(player);
-                        player->SendDungeonDifficulty(true);
-                        return;
-                    }
-                }
-
-                group->ResetInstances(INSTANCE_RESET_CHANGE_DIFFICULTY, false, player);
-                group->SetDungeonDifficulty(Difficulty(difficulty));
-            }
-            else
-            {
-                if (Map* map = player->FindMap())
-                {
-                    if (map->IsDungeon())
-                    {
-                        JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_ERROR)
-                            .Set("error", "Leave the current dungeon before changing difficulty")
-                            .Send(player);
-                        player->SendDungeonDifficulty(false);
-                        return;
-                    }
-                }
-
-                Player::ResetInstances(player->GetGUID(), INSTANCE_RESET_CHANGE_DIFFICULTY, false);
-                player->SetDungeonDifficulty(Difficulty(difficulty));
+                case DungeonDifficultyChange::MemberLoading:
+                    refusal = "All group members must be online to change difficulty";
+                    break;
+                case DungeonDifficultyChange::InDungeon:
+                    refusal = "Leave the current dungeon before changing difficulty";
+                    break;
+                case DungeonDifficultyChange::Done:
+                    break;
             }
 
-            player->SendDungeonDifficulty(group != nullptr);
+            if (refusal)
+            {
+                JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_ERROR)
+                    .Set("error", refusal)
+                    .Send(player);
+                return;
+            }
         }
         else if (diffType == "raid")
         {

@@ -1273,63 +1273,18 @@ void WorldSession::HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetD
 
     Group* group = _player->GetGroup();
 
-    // Some custom 3.3.5a client UI implementations send the third option as "3"
-    // (1-based list index) instead of the enum value "2" for Epic/Mythic.
-    uint32 selectedMode = packet.Mode;
-    if (selectedMode == MAX_DUNGEON_DIFFICULTY)
-        selectedMode = DUNGEON_DIFFICULTY_EPIC;
-
-    if (selectedMode >= MAX_DUNGEON_DIFFICULTY)
+    // DUNGEON_DIFFICULTY_EPIC (2) is DC's 5-man Mythic.
+    if (packet.Mode >= MAX_DUNGEON_DIFFICULTY || (group && !group->IsLeader(_player->GetGUID())))
     {
         _player->SendDungeonDifficulty(group != nullptr);
         return;
     }
 
-    Difficulty selectedDifficulty = Difficulty(selectedMode);
-
-    if (selectedDifficulty == _player->GetDungeonDifficulty())
+    Difficulty difficulty = Difficulty(packet.Mode);
+    if (difficulty == _player->GetDungeonDifficulty())
         return;
 
-    if (group)
-    {
-        if (group->IsLeader(_player->GetGUID()))
-        {
-            for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-            {
-                Player* groupGuy = itr->GetSource();
-                if (!groupGuy)
-                    continue;
-
-                if (!groupGuy->IsInWorld())
-                {
-                    _player->SendDungeonDifficulty(group != nullptr);
-                    return;
-                }
-
-                if (groupGuy->GetGUID() == _player->GetGUID() ? groupGuy->GetMap()->IsDungeon() : groupGuy->GetMap()->IsNonRaidDungeon())
-                {
-                    _player->SendDungeonDifficulty(group != nullptr);
-                    return;
-                }
-            }
-
-            group->ResetInstances(INSTANCE_RESET_CHANGE_DIFFICULTY, false, _player);
-            group->SetDungeonDifficulty(selectedDifficulty);
-        }
-        else
-            _player->SendDungeonDifficulty(true);
-    }
-    else
-    {
-        if (_player->FindMap() && _player->FindMap()->IsDungeon())
-        {
-            _player->SendDungeonDifficulty(group != nullptr);
-            return;
-        }
-        Player::ResetInstances(_player->GetGUID(), INSTANCE_RESET_CHANGE_DIFFICULTY, false);
-        _player->SetDungeonDifficulty(selectedDifficulty);
-        _player->SendDungeonDifficulty(false);
-    }
+    _player->ChangeDungeonDifficulty(difficulty);
 }
 
 void WorldSession::HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaidDifficultyClient& packet)

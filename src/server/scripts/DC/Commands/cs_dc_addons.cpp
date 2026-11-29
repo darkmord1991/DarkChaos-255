@@ -546,40 +546,30 @@ public:
                 return true;
             }
 
-            // Same refusals and reset as WorldSession::HandleSetDungeonDifficultyOpcode
+            switch (player->ChangeDungeonDifficulty(newDiff))
+            {
+                case DungeonDifficultyChange::MemberLoading:
+                    handler->SendSysMessage("Cannot change difficulty while a group member is loading.");
+                    handler->SetSentErrorMessage(true);
+                    return false;
+                case DungeonDifficultyChange::InDungeon:
+                    handler->SendSysMessage(group
+                        ? "Cannot change difficulty while you or a group member is inside a dungeon."
+                        : "Cannot change difficulty while you are inside a dungeon.");
+                    handler->SetSentErrorMessage(true);
+                    return false;
+                case DungeonDifficultyChange::Done:
+                    break;
+            }
+
             if (group)
             {
-                for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-                {
-                    Player* member = itr->GetSource();
-                    if (!member)
-                        continue;
-
-                    bool const blocked = !member->IsInWorld()
-                        || (member == player ? member->GetMap()->IsDungeon() : member->GetMap()->IsNonRaidDungeon());
-                    if (blocked)
-                    {
-                        handler->PSendSysMessage("Cannot change difficulty while {} is loading or inside a dungeon.",
-                            member->GetName());
-                        handler->SetSentErrorMessage(true);
-                        return false;
-                    }
-                }
-
-                group->ResetInstances(INSTANCE_RESET_CHANGE_DIFFICULTY, false, player);
-                group->SetDungeonDifficulty(newDiff);
                 group->SendUpdate();
-                std::string msg = "|cff00ff00[Group]|r Difficulty set to " + diffName + " by " + player->GetName();
-                handler->SendSysMessage(msg.c_str());
+                handler->SendSysMessage("|cff00ff00[Group]|r Difficulty set to " + diffName + " by "
+                    + player->GetName());
             }
             else
-            {
-                Player::ResetInstances(player->GetGUID(), INSTANCE_RESET_CHANGE_DIFFICULTY, false);
-                player->SetDungeonDifficulty(newDiff);
-                player->SendDungeonDifficulty(false);
-                std::string msg = "|cff00ff00Difficulty set to " + diffName;
-                handler->SendSysMessage(msg.c_str());
-            }
+                handler->SendSysMessage("|cff00ff00Difficulty set to " + diffName);
             return true;
         }
 

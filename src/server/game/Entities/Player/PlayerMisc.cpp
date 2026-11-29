@@ -17,6 +17,7 @@
 
 #include "AccountMgr.h"
 #include "GameTime.h"
+#include "Group.h"
 #include "InstancePackets.h"
 #include "MapMgr.h"
 #include "Player.h"
@@ -174,6 +175,45 @@ void Player::SendDungeonDifficulty(bool IsInGroup)
     setDungeonDifficulty.Difficulty = GetDungeonDifficulty();
     setDungeonDifficulty.IsInGroup = IsInGroup;
     SendDirectMessage(setDungeonDifficulty.Write());
+}
+
+DungeonDifficultyChange Player::ChangeDungeonDifficulty(Difficulty difficulty)
+{
+    Group* group = GetGroup();
+    auto refuse = [this, group](DungeonDifficultyChange reason)
+    {
+        SendDungeonDifficulty(group != nullptr); // the native client already shows the one it asked for
+        return reason;
+    };
+
+    if (group)
+    {
+        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        {
+            Player* member = itr->GetSource();
+            if (!member)
+                continue;
+
+            if (!member->IsInWorld())
+                return refuse(DungeonDifficultyChange::MemberLoading);
+
+            // This player may be in no dungeon at all, the others in no 5-man.
+            if (member == this ? member->GetMap()->IsDungeon() : member->GetMap()->IsNonRaidDungeon())
+                return refuse(DungeonDifficultyChange::InDungeon);
+        }
+
+        group->ResetInstances(INSTANCE_RESET_CHANGE_DIFFICULTY, false, this);
+        group->SetDungeonDifficulty(difficulty); // sends it to every member
+        return DungeonDifficultyChange::Done;
+    }
+
+    if (FindMap() && FindMap()->IsDungeon())
+        return refuse(DungeonDifficultyChange::InDungeon);
+
+    ResetInstances(GetGUID(), INSTANCE_RESET_CHANGE_DIFFICULTY, false);
+    SetDungeonDifficulty(difficulty);
+    SendDungeonDifficulty(false);
+    return DungeonDifficultyChange::Done;
 }
 
 void Player::SendRaidDifficulty(bool IsInGroup, int32 forcedDifficulty)
