@@ -77,13 +77,12 @@ namespace Encounters
 
         DungeonEncounterList const* encounters = sObjectMgr->GetDungeonEncounterList(mapId, difficulty);
 
-        // Mythic (DUNGEON_DIFFICULTY_EPIC) 5-mans borrow the heroic list, exactly like
-        // Map::UpdateEncounterState does: instance_encounters only resolves to difficulty
-        // 0/1 DungeonEncounter.dbc rows for non-raid dungeons, so a Mythic run would
-        // otherwise get an empty list and the block would never appear at all.
-        if (!encounters && !map->IsRaid() && difficulty == DUNGEON_DIFFICULTY_EPIC)
+        // A 5-man or single-size raid without a list of its own: Mythic reads heroic's
+        // (Map::GetDataDifficulty), then normal's, and Heroic reads normal's.
+        if (!encounters && (!map->IsRaid() || map->IsSingleSizeRaid()) && difficulty != DUNGEON_DIFFICULTY_NORMAL)
         {
-            encounters = sObjectMgr->GetDungeonEncounterList(mapId, DUNGEON_DIFFICULTY_HEROIC);
+            if (map->IsMythic())
+                encounters = sObjectMgr->GetDungeonEncounterList(mapId, map->GetDataDifficulty());
             if (!encounters)
                 encounters = sObjectMgr->GetDungeonEncounterList(mapId, DUNGEON_DIFFICULTY_NORMAL);
         }

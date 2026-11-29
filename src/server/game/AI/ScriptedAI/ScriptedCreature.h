@@ -396,8 +396,8 @@ struct ScriptedAI : public CreatureAI
     // return the dungeon or raid difficulty
     Difficulty GetDifficulty() const { return _difficulty; }
 
-    // return true for 25 man or 25 man heroic mode
-    bool Is25ManRaid() const { return _difficulty & RAID_DIFFICULTY_MASK_25MAN; }
+    // return true for 25 man or 25 man heroic mode (never on a 5-man or a single-size raid, whose mode 1 is heroic)
+    bool Is25ManRaid() const { return me->GetMap()->Is25ManRaid(); }
 
     template<class T> inline
     T const& DUNGEON_MODE(T const& normal5, T const& heroic10) const

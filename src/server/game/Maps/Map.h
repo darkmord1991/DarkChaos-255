@@ -301,8 +301,31 @@ public:
     [[nodiscard]] bool IsNonRaidDungeon() const { return i_mapEntry && i_mapEntry->IsNonRaidDungeon(); }
     [[nodiscard]] bool IsRaid() const { return i_mapEntry && i_mapEntry->IsRaid(); }
     [[nodiscard]] bool IsRaidOrHeroicDungeon() const { return IsRaid() || i_spawnMode > DUNGEON_DIFFICULTY_NORMAL; }
-    [[nodiscard]] bool IsHeroic() const { return IsRaid() ? i_spawnMode >= RAID_DIFFICULTY_10MAN_HEROIC : i_spawnMode >= DUNGEON_DIFFICULTY_HEROIC; }
-    [[nodiscard]] bool Is25ManRaid() const { return IsRaid() && i_spawnMode & RAID_DIFFICULTY_MASK_25MAN; }   // since 25man difficulties are 1 and 3, we can check them like that
+    // A raid of one size whose modes 0/1/2 are Normal/Heroic/Mythic like a 5-man's (DC's 20-player Timbermaw Hold
+    // 819 and Emerald Sanctum 824), not stock WotLK's 10/25-man pairs: MapDifficulty gives mode 1 mode 0's size.
+    [[nodiscard]] bool IsSingleSizeRaid() const { return i_singleSizeRaid; }
+    [[nodiscard]] bool IsHeroic() const
+    {
+        return IsRaid() && !IsSingleSizeRaid() ? i_spawnMode >= RAID_DIFFICULTY_10MAN_HEROIC
+            : i_spawnMode >= DUNGEON_DIFFICULTY_HEROIC;
+    }
+    // DC's Mythic: spawn mode 2 (DUNGEON_DIFFICULTY_EPIC) on a 5-man or a single-size raid. No stock data targets
+    // it there, and on a 10/25-man raid mode 2 is 10-man heroic instead, so test this rather than the raw mode.
+    [[nodiscard]] bool IsMythic() const
+    {
+        return (IsNonRaidDungeon() || IsSingleSizeRaid()) && i_spawnMode == DUNGEON_DIFFICULTY_EPIC;
+    }
+    // The difficulty stock per-difficulty data is read at (SmartAI event flags, conditions, SpellDifficulty,
+    // encounter lists, ScriptedAI): Mythic borrows heroic's, every other map reads its own.
+    [[nodiscard]] Difficulty GetDataDifficulty() const
+    {
+        return IsMythic() ? DUNGEON_DIFFICULTY_HEROIC : GetDifficulty();
+    }
+    // since 25man difficulties are 1 and 3, we can check them like that
+    [[nodiscard]] bool Is25ManRaid() const
+    {
+        return IsRaid() && !IsSingleSizeRaid() && i_spawnMode & RAID_DIFFICULTY_MASK_25MAN;
+    }
     [[nodiscard]] bool IsBattleground() const { return i_mapEntry && i_mapEntry->IsBattleground(); }
     [[nodiscard]] bool IsBattleArena() const { return i_mapEntry && i_mapEntry->IsBattleArena(); }
     [[nodiscard]] bool IsBattlegroundOrArena() const { return i_mapEntry && i_mapEntry->IsBattlegroundOrArena(); }
@@ -613,6 +636,7 @@ protected:
     MapEntry const* i_mapEntry;
     MapCollisionData _mapCollisionData;
     uint8 i_spawnMode;
+    bool i_singleSizeRaid;
     uint32 i_InstanceId;
     uint32 m_unloadTimer;
     float m_VisibleDistance;

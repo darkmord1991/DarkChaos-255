@@ -33,18 +33,11 @@
 #include "SpellMgr.h"
 #include "WorldState.h"
 
-// Bitmask of the spawn modes a difficulty condition treats as current. DC runs 5-man Mythic at
-// DUNGEON_DIFFICULTY_EPIC (2), a mode stock data never targets on a 5-man, so a heroic-only
-// condition silently failed there. Accept heroic as well on those maps - the same "Mythic 5-mans
-// borrow heroic" rule SmartScript, SpellMgr and ScriptedAI follow. Additive on purpose: a condition
-// written for difficulty 2 still matches.
+// Bitmask of the spawn modes a difficulty condition treats as current: the map's own, and on a Mythic
+// 5-man heroic as well (Map::GetDataDifficulty), so a condition written for difficulty 2 still matches.
 static uint32 GetConditionSpawnModeMask(Map const* map)
 {
-    uint32 mask = 1 << map->GetSpawnMode();
-    if (map->GetSpawnMode() == DUNGEON_DIFFICULTY_EPIC && map->IsNonRaidDungeon())
-        mask |= 1 << DUNGEON_DIFFICULTY_HEROIC;
-
-    return mask;
+    return (1 << map->GetSpawnMode()) | (1 << map->GetDataDifficulty());
 }
 
 // Checks if object meets the condition

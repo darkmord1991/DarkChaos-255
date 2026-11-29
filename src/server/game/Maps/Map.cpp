@@ -68,7 +68,7 @@ Map::~Map()
 
 Map::Map(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _parent) :
     _mapGridManager(this), i_mapEntry(sMapStore.LookupEntry(id)), _mapCollisionData(*this, _parent),
-    i_spawnMode(SpawnMode), i_InstanceId(InstanceId), m_unloadTimer(0),
+    i_spawnMode(SpawnMode), i_singleSizeRaid(IsSingleSizeRaidMap(id)), i_InstanceId(InstanceId), m_unloadTimer(0),
     m_VisibleDistance(DEFAULT_VISIBILITY_DISTANCE), _instanceResetPeriod(0),
     _transportsUpdateIter(_transports.end()), i_scriptLock(false), _defaultLight(GetDefaultMapLight(id))
 {
@@ -2996,18 +2996,16 @@ void Map::UpdateEncounterState(EncounterCreditType type, uint32 creditEntry, Uni
     {
         encounters = sObjectMgr->GetDungeonEncounterList(GetId(), difficulty_fixed);
 
-        // Mythic (DUNGEON_DIFFICULTY_EPIC) 5-mans have no encounter list of their own:
-        // instance_encounters only ever resolves to DungeonEncounter.dbc rows at difficulty
-        // 0 and 1 for non-raid dungeons. Without a fallback nothing is credited on Mythic -
-        // no completedEncounters bit, no lockout progress, no LFG completion and no push to
-        // the DENC boss tracker. ScriptedAI already clamps EPIC to HEROIC for the same reason.
-        // The classic dungeons DC opens at Heroic have no difficulty-1 rows either, so Heroic
-        // borrows the normal list the same way.
-        if (!encounters && !IsRaid() && difficulty_fixed != DUNGEON_DIFFICULTY_NORMAL)
+        // instance_encounters only resolves to DungeonEncounter.dbc rows at difficulty 0 and 1 on a
+        // stock 5-man. Without a list nothing is credited - no completedEncounters bit, no lockout
+        // progress, no LFG completion, no push to the DENC boss tracker - so Mythic reads heroic's
+        // (GetDataDifficulty), and the classic dungeons DC opens at Heroic, which have no difficulty-1
+        // rows either, read normal's. Single-size raids follow the same Normal/Heroic/Mythic rule.
+        if (!encounters && (!IsRaid() || IsSingleSizeRaid()) && difficulty_fixed != DUNGEON_DIFFICULTY_NORMAL)
         {
-            if (difficulty_fixed == DUNGEON_DIFFICULTY_EPIC)
+            if (IsMythic())
             {
-                difficulty_fixed = DUNGEON_DIFFICULTY_HEROIC;
+                difficulty_fixed = GetDataDifficulty();
                 encounters = sObjectMgr->GetDungeonEncounterList(GetId(), difficulty_fixed);
             }
 

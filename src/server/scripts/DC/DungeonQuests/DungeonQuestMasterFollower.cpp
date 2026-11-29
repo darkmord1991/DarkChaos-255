@@ -126,20 +126,11 @@ namespace DungeonQuestHelpers
     }
 }
 
-// Helper: is this map at a difficulty the quest master should stay out of?
-//
-// "Mythic" is a DUNGEON concept. Map::GetDifficulty() is just the raw spawn mode
-// (Map.h:294 -- `return Difficulty(GetSpawnMode())`), and the Difficulty enum is overloaded by
-// map type (DBCEnums.h): on a RAID map, mode 2 is 10-man Heroic and mode 3 is 25-man Heroic --
-// neither is Mythic, and there is no Mythic raid difficulty at all on 3.3.5.
-//
-// So a bare `GetDifficulty() == DUNGEON_DIFFICULTY_EPIC` was wrong in BOTH directions on every
-// registered raid map: it suppressed the follower on 10-man Heroic (which is not Mythic) while
-// letting 25-man Heroic through (mode 3 never equals 2). Guarding with !IsRaid() is the core's
-// own idiom for this exact overload -- see ScriptedAI::ScriptedAI, ScriptedCreature.cpp:215.
+// Helper: is this map at a difficulty the quest master should stay out of? Mythic only: on a 10/25-man raid
+// spawn mode 2 is 10-man heroic, which Map::IsMythic tells apart.
 static bool IsQuestMasterBlockedDifficulty(Map const* map)
 {
-    return map && !map->IsRaid() && map->GetDifficulty() == DUNGEON_DIFFICULTY_EPIC;
+    return map && map->IsMythic();
 }
 
 // Helper: Spawn quest master follower for player.

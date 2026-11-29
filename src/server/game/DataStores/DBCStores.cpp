@@ -868,6 +868,17 @@ MapDifficulty const* GetDownscaledMapDifficultyData(uint32 mapId, Difficulty& di
     return mapDiff;
 }
 
+bool IsSingleSizeRaidMap(uint32 mapId)
+{
+    MapEntry const* entry = sMapStore.LookupEntry(mapId);
+    if (!entry || !entry->IsRaid())
+        return false;
+
+    MapDifficulty const* normal = GetMapDifficultyData(mapId, REGULAR_DIFFICULTY);
+    MapDifficulty const* heroic = GetMapDifficultyData(mapId, DUNGEON_DIFFICULTY_HEROIC);
+    return normal && heroic && normal->maxPlayers == heroic->maxPlayers;
+}
+
 PvPDifficultyEntry const* GetBattlegroundBracketByLevel(uint32 mapid, uint32 level)
 {
     PvPDifficultyEntry const* maxEntry = nullptr;              // used for level > max listed level case

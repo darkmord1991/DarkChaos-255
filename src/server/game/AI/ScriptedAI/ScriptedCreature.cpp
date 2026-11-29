@@ -211,9 +211,7 @@ ScriptedAI::ScriptedAI(Creature* creature) : CreatureAI(creature),
     me(creature)
 {
     _isHeroic = me->GetMap()->IsHeroic();
-    _difficulty = Difficulty(me->GetMap()->GetSpawnMode());
-    if (me->GetMap()->IsDungeon() && !me->GetMap()->IsRaid() && _difficulty == DUNGEON_DIFFICULTY_EPIC)
-        _difficulty = DUNGEON_DIFFICULTY_HEROIC;
+    _difficulty = me->GetMap()->GetDataDifficulty();
     _invincible = false;
     _canAutoAttack = true;
 }
