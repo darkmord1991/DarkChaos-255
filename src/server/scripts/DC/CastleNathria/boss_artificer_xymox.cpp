@@ -133,9 +133,9 @@ struct boss_artificer_xymox : public BossAI
         _stageThree = false;
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         Talk(SAY_AGGRO);
         events.ScheduleEvent(EVENT_HYPERLIGHT_SPARK, 4800ms);
         events.ScheduleEvent(EVENT_DIMENSIONAL_TEAR_CAST, 13s);

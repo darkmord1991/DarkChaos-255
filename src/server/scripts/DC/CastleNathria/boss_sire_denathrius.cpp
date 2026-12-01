@@ -446,9 +446,9 @@ struct boss_sire_denathrius : public BossAI
         return me->FindNearestCreature(NPC_REMORNIA, 350.0f, true);
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         Talk(SAY_AGGRO); // NOTE: no creature_text in DB yet
         events.ScheduleEvent(EVENT_GAIN_ENERGY, 1s);
         events.ScheduleEvent(EVENT_CLEANSING_PAIN, 5s);

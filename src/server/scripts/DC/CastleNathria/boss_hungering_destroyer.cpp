@@ -94,9 +94,9 @@ struct boss_hungering_destroyer : public BossAI
         me->SetReactState(REACT_AGGRESSIVE);
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         events.ScheduleEvent(EVENT_GAIN_ENERGY, 1s);
         events.ScheduleEvent(EVENT_GLUTTONOUS_MIASMA, 3s);
         events.ScheduleEvent(EVENT_OVERWHELM, 5s);

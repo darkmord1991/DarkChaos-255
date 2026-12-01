@@ -117,9 +117,9 @@ struct boss_shriekwing : public BossAI
         me->SetReactState(REACT_AGGRESSIVE);
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         _earSpitting = 0;
         events.ScheduleEvent(EVENT_GAIN_ENERGY, 1s);
         events.ScheduleEvent(EVENT_EXSANGUINATING_BITE, 5s);

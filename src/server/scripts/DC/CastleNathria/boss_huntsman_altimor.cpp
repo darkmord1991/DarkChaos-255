@@ -120,9 +120,9 @@ struct boss_huntsman_altimor : public BossAI
         me->AddAura(SPELL_HUNTSMAN_BLOOD, me);
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         Talk(SAY_AGGRO);    // NOTE: no creature_text in DB yet
         events.ScheduleEvent(EVENT_SPREADSHOT, 6s);
         // Source quirk kept: SPELL_VICIOUS_LUNGE_CIRCLE is scheduled on the boss but only

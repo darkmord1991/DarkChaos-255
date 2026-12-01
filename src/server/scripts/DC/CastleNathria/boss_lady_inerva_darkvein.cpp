@@ -116,9 +116,9 @@ struct boss_lady_inerva_darkvein : public BossAI
         // bar); no power-color override system on 3.3.5.
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         events.ScheduleEvent(EVENT_GAIN_ENERGY, 1s);
         events.ScheduleEvent(EVENT_EXPOSE_DESIRES, 5s);
         events.ScheduleEvent(EVENT_EXPOSED_COGNITION, 14s);

@@ -136,9 +136,9 @@ struct boss_sludgefist : public BossAI
             me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         Talk(SAY_AGGRO);
         events.ScheduleEvent(EVENT_ENERGY_GAIN, 1s);
         events.ScheduleEvent(EVENT_COLOSSAL_ROAR_CAST, 1s);

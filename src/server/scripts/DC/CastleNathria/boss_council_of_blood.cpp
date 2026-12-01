@@ -183,9 +183,9 @@ struct boss_council_of_blood : public BossAI
         return dead;
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
 
         // The council always fights as one - pull the other two lords.
         for (uint32 entry : CouncilEntries)

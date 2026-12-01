@@ -177,9 +177,9 @@ struct boss_stone_legion_generals : public BossAI
         return me->FindNearestCreature(otherEntry, 200.0f, alive);
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
 
         // The generals fight as one encounter - pull the sibling too.
         if (Creature* other = GetOtherGeneral(true))
