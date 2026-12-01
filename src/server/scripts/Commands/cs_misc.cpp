@@ -40,6 +40,7 @@
 #include "MiscPackets.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
+#include "PacketLog.h"
 #include "Pet.h"
 #include "Player.h"
 #include "PlayerCommand.h"
@@ -3399,6 +3400,12 @@ public:
 
     static bool HandlePacketLog(ChatHandler* handler, Optional<PlayerIdentifier> target, Optional<bool> enableArg)
     {
+        if (enableArg && *enableArg && !sPacketLog->CanLogPacket())
+        {
+            handler->SendErrorMessage(LANG_PACKETLOG_UNAVAILABLE);
+            return false;
+        }
+
         if (!target)
             target = PlayerIdentifier::FromTargetOrSelf(handler);
 
