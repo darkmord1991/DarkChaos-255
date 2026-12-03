@@ -443,30 +443,17 @@ function addon:SyncLooterPetRuntimeState(reason)
     end
     _lastLooterPetRuntimeSync = now
 
+    -- Only the player's own looter pet. The other looter keys (fallback, leash, pathfinding) are realm-wide: the
+    -- server takes them from GMs only, and only when changed in the panel (SyncSettingToServer). Sending them at
+    -- every login drew six "require GM access" errors for players and reset the realm's values to a GM's
+    -- SavedVariables at each of their logins.
     self:SendAOESetting("looterPet", self.settings.looterPet and true or false)
 
-    if self.settings.looterFallbackToPlayer ~= nil then
-        self:SendAOESetting("looterFallbackToPlayer", self.settings.looterFallbackToPlayer and true or false)
-    end
-    if self.settings.looterCompanionLeash ~= nil then
-        self:SendAOESetting("looterCompanionLeash", self.settings.looterCompanionLeash and true or false)
-    end
     if self.settings.looterCompanionLeashDistance ~= nil then
-        local distance = math.floor(Clamp(
+        self.settings.looterCompanionLeashDistance = math.floor(Clamp(
             tonumber(self.settings.looterCompanionLeashDistance) or self.defaults.looterCompanionLeashDistance,
             self.leashDistanceMin,
             self.leashDistanceMax) + 0.5)
-        self.settings.looterCompanionLeashDistance = distance
-        self:SendAOESetting("looterCompanionLeashDistance", distance)
-    end
-    if self.settings.looterPathfinding ~= nil then
-        self:SendAOESetting("looterPathfinding", self.settings.looterPathfinding and true or false)
-    end
-    if self.settings.looterPathAllowIncomplete ~= nil then
-        self:SendAOESetting("looterPathAllowIncomplete", self.settings.looterPathAllowIncomplete and true or false)
-    end
-    if self.settings.looterPathRejectShortcut ~= nil then
-        self:SendAOESetting("looterPathRejectShortcut", self.settings.looterPathRejectShortcut and true or false)
     end
 
     if self.settings.debugMessages then
