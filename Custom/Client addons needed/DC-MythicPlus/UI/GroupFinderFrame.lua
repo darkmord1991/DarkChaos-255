@@ -3425,6 +3425,9 @@ function GF:RefreshMythicPanel()
             end
         end
         panel.affixValue:SetText(table.concat(names, ", "))
+    elseif type(namespace.currentAffixes) == "table" then
+        -- The server answered this session with an empty list
+        panel.affixValue:SetText("|cff888888None this week.|r")
     else
         panel.affixValue:SetText("|cff888888No affix data yet.|r")
     end

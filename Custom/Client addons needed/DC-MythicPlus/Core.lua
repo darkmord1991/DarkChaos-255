@@ -3759,10 +3759,27 @@ if DC then
         end
     end)
     
-    -- SMSG_AFFIXES (0x11) - Current week's affixes
+    -- SMSG_AFFIXES (0x11) - Current week's affixes. Both formats end in the
+    -- same cache: the server's CMSG_GET_AFFIXES reply is the pipe format, which
+    -- used to be printed only, so the Mythic panel never had affixes.
+    local function StoreAffixes(affixesToCache, weekNum)
+        -- Persist to SavedVariables + session cache for the M+ panel. An empty
+        -- list is an answer too ("none this week"), not "no data yet".
+        namespace.currentAffixes = affixesToCache
+        namespace.currentAffixWeek = weekNum
+        if DCMythicPlusHUDDB and DCMythicPlusHUDDB.cache then
+            DCMythicPlusHUDDB.cache.affixes = affixesToCache
+            DCMythicPlusHUDDB.cache.affixesTime = time()
+            DCMythicPlusHUDDB.cache.affixesWeek = weekNum
+        end
+        if namespace.GroupFinder and type(namespace.GroupFinder.RefreshMythicPanel) == "function" then
+            namespace.GroupFinder:RefreshMythicPanel()
+        end
+    end
+
     DC:RegisterHandler("MPLUS", 0x11, function(...)
         local args = {...}
-        
+
         if type(args[1]) == "table" then
             local json = args[1]
             local weekNum = json.weekNumber or 0
@@ -3788,33 +3805,35 @@ if DC then
                     Print("  " .. table.concat(affixNames, ", "))
                 end
             end
-            
-            -- Persist to SavedVariables + session cache for the M+ panel
-            namespace.currentAffixes = affixesToCache
-            namespace.currentAffixWeek = weekNum
-            if DCMythicPlusHUDDB and DCMythicPlusHUDDB.cache then
-                DCMythicPlusHUDDB.cache.affixes = affixesToCache
-                DCMythicPlusHUDDB.cache.affixesTime = time()
-                DCMythicPlusHUDDB.cache.affixesWeek = weekNum
-            end
-            if namespace.GroupFinder and type(namespace.GroupFinder.RefreshMythicPanel) == "function" then
-                namespace.GroupFinder:RefreshMythicPanel()
-            end
+
+            StoreAffixes(affixesToCache, weekNum)
         else
-            -- Pipe-delimited format: id:name:desc;id:name:desc;...
-            local affixData = args[1]
-            if affixData then
-                local affixNames = {}
-                for entry in tostring(affixData):gmatch('[^;]+') do
-                    local name = entry:match(':([^:]+):')
-                    if name then
-                        table.insert(affixNames, name)
-                    end
+            -- Pipe-delimited format: id:name:desc;id:name:desc;... (empty: none
+            -- this week). The description may hold colons, so it takes the rest.
+            local affixesToCache = {}
+            local affixNames = {}
+            for entry in tostring(args[1] or ""):gmatch('[^;]+') do
+                local idStr, name, desc = entry:match("^%s*(%d+):([^:]*):?(.*)$")
+                local normalizedAffix
+                if idStr then
+                    normalizedAffix = NormalizeMythicPlusAffixPayload({
+                        id = tonumber(idStr),
+                        name = name ~= "" and name or nil,
+                        description = desc ~= "" and desc or nil,
+                    })
+                elseif entry:match("%S") then
+                    normalizedAffix = { name = entry }
                 end
-                if #affixNames > 0 then
-                    Print("This week's affixes: " .. table.concat(affixNames, ", "))
+                if type(normalizedAffix) == "table" and normalizedAffix.name then
+                    table.insert(affixNames, normalizedAffix.name)
+                    table.insert(affixesToCache, normalizedAffix)
                 end
             end
+            if #affixNames > 0 then
+                Print("This week's affixes: " .. table.concat(affixNames, ", "))
+            end
+
+            StoreAffixes(affixesToCache, namespace.currentAffixWeek or 0)
         end
     end)
     
