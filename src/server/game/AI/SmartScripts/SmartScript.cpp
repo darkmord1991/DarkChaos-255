@@ -81,6 +81,7 @@ SmartScript::SmartScript()
     isProcessingTimedActionList = false;
     mCurrentPriority = 0;
     mEventSortingRequired = false;
+    _allEventFlags = 0;
     _allowPhaseReset = true;
 }
 
@@ -5405,20 +5406,19 @@ void SmartScript::FillScript(SmartAIEventList e, WorldObject* obj, AreaTrigger c
 
         if ((*i).event.event_flags & SMART_EVENT_FLAG_DIFFICULTY_ALL)//if has instance flag add only if in it
         {
-            if (obj && obj->GetMap()->IsDungeon())
-            {
-                // The map's own difficulty, and on a Mythic 5-man heroic as well (Map::GetDataDifficulty):
-                // stock rows are only ever flagged 0/1, and a DC row flagged difficulty 2 still fires.
-                Map const* map = obj->GetMap();
-                uint32 modeMask = (1 << (map->GetSpawnMode() + 1)) | (1 << (map->GetDataDifficulty() + 1));
+            if (!(obj && obj->GetMap()->IsDungeon()))
+                continue;
 
-                if (modeMask & (*i).event.event_flags)
-                {
-                    mEvents.push_back((*i));
-                }
-            }
-            continue;
+            // The map's own difficulty, and on a Mythic 5-man heroic as well (Map::GetDataDifficulty):
+            // stock rows are only ever flagged 0/1, and a DC row flagged difficulty 2 still fires.
+            Map const* map = obj->GetMap();
+            uint32 modeMask = (1 << (map->GetSpawnMode() + 1)) | (1 << (map->GetDataDifficulty() + 1));
+
+            if (!(modeMask & (*i).event.event_flags))
+                continue;
         }
+
+        _allEventFlags |= (*i).event.event_flags;
         mEvents.push_back((*i));//NOTE: 'world(0)' events still get processed in ANY instance mode
     }
 }
