@@ -55,8 +55,8 @@
 #include "GridNotifiersImpl.h"
 #include "GroupMgr.h"
 #include "GuildMgr.h"
-#include "InstanceSaveMgr.h"
 #include "IPLocation.h"
+#include "InstanceSaveMgr.h"
 #include "ItemEnchantmentMgr.h"
 #include "LFGMgr.h"
 #include "Language.h"
@@ -85,8 +85,8 @@
 #include "SmartAI.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
-#include "TaskScheduler.h"
 #include "TC9Sidecar.h"
+#include "TaskScheduler.h"
 #include "TicketMgr.h"
 #include "Tokenize.h"
 #include "Transport.h"
@@ -1323,6 +1323,8 @@ void World::Update(uint32 diff)
         DarkChaos::ScopedUpdateProfiler _prof("World.MapUpdate");
         sMapMgr->Update(diff);
     }
+
+    sGroupMgr->ProcessPendingEndRolls();
 
     if (getBoolConfig(CONFIG_AUTOBROADCAST))
     {

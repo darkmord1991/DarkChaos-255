@@ -117,6 +117,7 @@ class PlayerSocial
         uint32 GetNumberOfSocialsWithFlag(SocialFlag flag) const;
         typedef std::map<ObjectGuid, FriendInfo> PlayerSocialMap;
         PlayerSocialMap const& GetSocialMap() const { return m_playerSocialMap; }
+        void SetSocialEntryForTest(ObjectGuid const& friendGuid, uint8 flags, std::string const& note);
     private:
         bool _checkContact(ObjectGuid const& guid, SocialFlag flags) const;
         PlayerSocialMap m_playerSocialMap;
