@@ -14252,6 +14252,9 @@ void Unit::StopMovingOnCurrentPos()
 
 void Unit::SendMovementFlagUpdate(bool self /* = false */)
 {
+    if (!IsInWorld())
+        return;
+
     if (IsRooted())
     {
         // each case where this occurs has to be examined and reported and dealt with.

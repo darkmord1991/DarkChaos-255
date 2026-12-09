@@ -18,9 +18,11 @@
  *
  * Opcodes:
  * - CMSG: 0x01 (SYNC_SETTINGS), 0x02 (UPDATE_SETTING), 0x03 (GET_ITEM_INFO),
- *         0x04 (GET_NPC_INFO), 0x05 (GET_SPELL_INFO), 0x06 (REQUEST_FEATURE)
+ *         0x04 (GET_NPC_INFO), 0x05 (GET_SPELL_INFO), 0x06 (REQUEST_FEATURE),
+ *         0x08 (REQUEST_SPELL_TOOLTIP_ENRICHMENT)
  * - SMSG: 0x10 (SETTINGS_SYNC), 0x11 (SETTING_UPDATED), 0x12 (ITEM_INFO),
- *         0x13 (NPC_INFO), 0x14 (SPELL_INFO), 0x15 (FEATURE_DATA), 0x16 (NOTIFICATION)
+ *         0x13 (NPC_INFO), 0x14 (SPELL_INFO), 0x15 (FEATURE_DATA), 0x16 (NOTIFICATION),
+ *         0x17 (SPELL_TOOLTIP_ENRICHMENT)
  *
  * Copyright (C) 2025 Dark Chaos Development Team
  */
@@ -39,8 +41,11 @@
 #include "SpellMgr.h"
 #include "SpellInfo.h"
 #include "ItemTemplate.h"
+#include "Group.h"
 #include <string>
 #include <sstream>
+#include <algorithm>
+#include <cctype>
 #include "Mail.h"
 
 namespace DCQoS
@@ -59,6 +64,7 @@ namespace DCQoS
         constexpr uint8 CMSG_GET_SPELL_INFO     = 0x05;  // Request custom spell info
         constexpr uint8 CMSG_REQUEST_FEATURE    = 0x06;  // Request specific feature data
         constexpr uint8 CMSG_COLLECT_ALL_MAIL   = 0x07;  // Request to collect all mail
+        constexpr uint8 CMSG_REQUEST_SPELL_TOOLTIP_ENRICHMENT = 0x08;  // Request server-enriched spell tooltip line
 
         // Server -> Client
         constexpr uint8 SMSG_SETTINGS_SYNC      = 0x10;  // Full settings sync
@@ -68,6 +74,15 @@ namespace DCQoS
         constexpr uint8 SMSG_SPELL_INFO         = 0x14;  // Custom spell information
         constexpr uint8 SMSG_FEATURE_DATA       = 0x15;  // Feature-specific data
         constexpr uint8 SMSG_NOTIFICATION       = 0x16;  // Server notification
+        constexpr uint8 SMSG_SPELL_TOOLTIP_ENRICHMENT = 0x17;  // requestId|spellId|contextHash|status|line
+    }
+
+    // Bridge reference to the custom client packet opcodes used by WotLK-Extensions.
+    // AddonProtocol transport stays MODULE+uint8 opcode based, but payload fields are aligned.
+    namespace BridgeOpcode
+    {
+        constexpr uint16 CMSG_REQUEST_SPELL_TOOLTIP_ENRICHMENT = 1313;
+        constexpr uint16 SMSG_SPELL_TOOLTIP_ENRICHMENT = 1314;
     }
 
     // Configuration keys
@@ -125,6 +140,72 @@ namespace DCQoS
     static bool IsEnabled()
     {
         return sConfigMgr->GetOption<bool>(Config::ENABLED, true);
+    }
+
+    static std::string NormalizeRelayDistribution(std::string distribution, bool isRaidGroup)
+    {
+        std::transform(distribution.begin(), distribution.end(), distribution.begin(),
+            [](unsigned char c) { return std::toupper(c); });
+
+        if (distribution == "RAID")
+            return isRaidGroup ? "RAID" : "PARTY";
+
+        if (distribution == "PARTY")
+            return "PARTY";
+
+        // AUTO / GROUP / unknown fallback follows client logic:
+        // raid if in raid, otherwise party.
+        return isRaidGroup ? "RAID" : "PARTY";
+    }
+
+    static bool CollectRelayRecipients(Player* sender,
+                                       const std::string& requestedDistribution,
+                                       std::string& resolvedDistribution,
+                                       std::vector<Player*>& recipients,
+                                       std::string& error)
+    {
+        if (!sender)
+        {
+            error = "Invalid relay sender.";
+            return false;
+        }
+
+        Group* group = sender->GetGroup();
+        if (!group)
+        {
+            error = "You are not in a party or raid.";
+            return false;
+        }
+
+        bool isRaidGroup = group->isRaidGroup();
+        resolvedDistribution = NormalizeRelayDistribution(requestedDistribution, isRaidGroup);
+        bool sameSubGroupOnly = isRaidGroup && resolvedDistribution == "PARTY";
+        uint8 senderSubGroup = group->GetMemberGroup(sender->GetGUID());
+
+        for (GroupReference* ref = group->GetFirstMember(); ref != nullptr; ref = ref->next())
+        {
+            Player* member = ref->GetSource();
+            if (!member || !member->GetSession() || !member->IsInWorld())
+                continue;
+
+            if (member->GetGUID() == sender->GetGUID())
+                continue;
+
+            if (sameSubGroupOnly && group->GetMemberGroup(member->GetGUID()) != senderSubGroup)
+                continue;
+
+            recipients.push_back(member);
+        }
+
+        if (recipients.empty())
+        {
+            error = (resolvedDistribution == "RAID")
+                ? "No other raid members available for relay."
+                : "No other party members available for relay.";
+            return false;
+        }
+
+        return true;
     }
 
     // =======================================================================
@@ -537,6 +618,54 @@ namespace DCQoS
         msg.Send(player);
     }
 
+    // AddonProtocol skeleton for the mixed tooltip architecture:
+    // request payload order: requestId, spellId, contextHash
+    // response payload order: requestId, spellId, contextHash, status, line
+    void SendSpellTooltipEnrichment(Player* player,
+                                    uint32 requestId,
+                                    uint32 spellId,
+                                    uint32 contextHash,
+                                    uint8 status,
+                                    std::string const& line,
+                                    std::string const& protocolRequestId)
+    {
+        if (!player || !player->GetSession())
+            return;
+
+        DCAddon::Message msg(MODULE, Opcode::SMSG_SPELL_TOOLTIP_ENRICHMENT);
+        if (!protocolRequestId.empty())
+            msg.SetRequestId(protocolRequestId);
+
+        msg.Add(requestId);
+        msg.Add(spellId);
+        msg.Add(contextHash);
+        msg.Add(static_cast<uint32>(status));
+        msg.Add(line);
+        msg.Send(player);
+    }
+
+    std::string BuildSpellTooltipEnrichmentLine(Player* player, uint32 spellId, uint32 contextHash, SpellInfo const* spellInfo)
+    {
+        if (!player || !spellInfo)
+            return "";
+
+        std::ostringstream line;
+        line << "server-v1";
+        line << " spell=" << spellId;
+        line << " ctx=" << contextHash;
+
+        uint32 castTime = spellInfo->CastTimeEntry ? static_cast<uint32>(std::max<int32>(0, spellInfo->CastTimeEntry->CastTime)) : 0u;
+        if (castTime > 0)
+            line << " cast=" << castTime << "ms";
+
+        if (spellInfo->RecoveryTime > 0)
+            line << " cd=" << spellInfo->RecoveryTime << "ms";
+
+        // TODO: extend with dynamic player-context values (auras/spec/rating snapshots)
+        // and custom DB overlays once server-side calculators are finalized.
+        return line.str();
+    }
+
     void SendNotification(Player* player, const std::string& type, const std::string& message)
     {
         if (!player || !player->GetSession())
@@ -688,6 +817,58 @@ namespace DCQoS
         }
     }
 
+    void HandleRequestSpellTooltipEnrichment(Player* player, const DCAddon::ParsedMessage& msg)
+    {
+        if (!player)
+            return;
+
+        uint32 requestId = 0;
+        uint32 spellId = 0;
+        uint32 contextHash = 0;
+
+        DCAddon::JsonValue json = DCAddon::GetJsonData(msg);
+        if (!json.IsNull() && json.HasKey("requestId") && json.HasKey("spellId") && json.HasKey("contextHash"))
+        {
+            requestId = static_cast<uint32>(json["requestId"].AsNumber());
+            spellId = static_cast<uint32>(json["spellId"].AsNumber());
+            contextHash = static_cast<uint32>(json["contextHash"].AsNumber());
+        }
+        else if (msg.GetDataCount() >= 3)
+        {
+            // Simple format: QOS|0x08|requestId|spellId|contextHash
+            requestId = msg.GetUInt32(0);
+            spellId = msg.GetUInt32(1);
+            contextHash = msg.GetUInt32(2);
+        }
+
+        // Status map (matches client expectations):
+        // 0 = success (line present)
+        // 1 = spell not found
+        // 2 = invalid request payload
+        // 3 = no enrichment data available
+        if (requestId == 0 || spellId == 0 || contextHash == 0)
+        {
+            SendSpellTooltipEnrichment(player, requestId, spellId, contextHash, 2, "invalid-request", msg.GetRequestId());
+            return;
+        }
+
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        if (!spellInfo)
+        {
+            SendSpellTooltipEnrichment(player, requestId, spellId, contextHash, 1, "spell-not-found", msg.GetRequestId());
+            return;
+        }
+
+        std::string line = BuildSpellTooltipEnrichmentLine(player, spellId, contextHash, spellInfo);
+        if (line.empty())
+        {
+            SendSpellTooltipEnrichment(player, requestId, spellId, contextHash, 3, "no-enrichment-data", msg.GetRequestId());
+            return;
+        }
+
+        SendSpellTooltipEnrichment(player, requestId, spellId, contextHash, 0, line, msg.GetRequestId());
+    }
+
     void HandleRequestFeature(Player* player, const DCAddon::ParsedMessage& msg)
     {
         if (!player)
@@ -698,6 +879,74 @@ namespace DCQoS
             return;
 
         std::string feature = json["feature"].AsString();
+
+        if (feature == "ping")
+        {
+            std::string action = json.HasKey("action") ? json["action"].AsString() : "";
+
+            DCAddon::JsonMessage ack(MODULE, Opcode::SMSG_FEATURE_DATA);
+            ack.Set("feature", "ping_relay_ack");
+
+            if (action != "relay")
+            {
+                ack.Set("action", "relay_ack");
+                ack.Set("ok", false);
+                ack.Set("error", "Unsupported ping feature action.");
+                ack.Send(player);
+                return;
+            }
+
+            std::string payload = json.HasKey("payload") ? json["payload"].AsString() : "";
+            if (payload.empty() && json.HasKey("syncPayload"))
+                payload = json["syncPayload"].AsString();
+
+            if (payload.empty())
+            {
+                ack.Set("action", "relay_ack");
+                ack.Set("ok", false);
+                ack.Set("error", "Missing ping relay payload.");
+                ack.Send(player);
+                return;
+            }
+
+            std::string requestedDistribution = json.HasKey("distribution") ? json["distribution"].AsString() : "AUTO";
+            std::string resolvedDistribution;
+            std::vector<Player*> recipients;
+            std::string relayError;
+
+            if (!CollectRelayRecipients(player, requestedDistribution, resolvedDistribution, recipients, relayError))
+            {
+                ack.Set("action", "relay_ack");
+                ack.Set("ok", false);
+                ack.Set("error", relayError);
+                ack.Send(player);
+                return;
+            }
+
+            DCAddon::JsonMessage relay(MODULE, Opcode::SMSG_FEATURE_DATA);
+            relay.Set("feature", "ping");
+            relay.Set("action", "relay");
+            relay.Set("distribution", resolvedDistribution);
+            relay.Set("payload", payload);
+            relay.Set("syncPayload", payload);
+            relay.Set("source", player->GetName());
+            relay.Set("sourceGuid", static_cast<uint32>(player->GetGUID().GetCounter()));
+            relay.Set("timestamp", static_cast<uint32>(time(nullptr)));
+            for (Player* recipient : recipients)
+            {
+                if (!recipient || !recipient->GetSession())
+                    continue;
+
+                relay.Send(recipient);
+            }
+
+            ack.Set("action", "relay_ack");
+            ack.Set("ok", true);
+            ack.Set("distribution", resolvedDistribution);
+            ack.Set("recipients", static_cast<uint32>(recipients.size()));
+            ack.Send(player);
+            return;
+        }
 
         // Handle specific feature requests
         DCAddon::JsonMessage response(MODULE, Opcode::SMSG_FEATURE_DATA);
@@ -838,6 +1087,7 @@ namespace DCAddon
         DCAddon::MessageRouter::Instance().RegisterHandler(MODULE, DCQoS::Opcode::CMSG_GET_SPELL_INFO, HandleGetSpellInfo);
         DCAddon::MessageRouter::Instance().RegisterHandler(MODULE, DCQoS::Opcode::CMSG_REQUEST_FEATURE, HandleRequestFeature);
         DCAddon::MessageRouter::Instance().RegisterHandler(MODULE, DCQoS::Opcode::CMSG_COLLECT_ALL_MAIL, HandleCollectAllMail);
+        DCAddon::MessageRouter::Instance().RegisterHandler(MODULE, DCQoS::Opcode::CMSG_REQUEST_SPELL_TOOLTIP_ENRICHMENT, HandleRequestSpellTooltipEnrichment);
     }
 }
 

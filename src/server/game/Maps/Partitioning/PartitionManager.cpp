@@ -509,6 +509,17 @@ void PartitionManager::RegisterPartition(std::unique_ptr<MapPartition> partition
     uint32 partId = partition->GetPartitionId();
     _partitionIndex[mapId][partId] = partition.get();
     _partitionsByMap[mapId].push_back(std::move(partition));
+
+    // Pre-populate boundary and visibility maps for this partition to ensure
+    // thread-safe shared access to the outer map structure during the update tick.
+    {
+        std::unique_lock<std::shared_mutex> bGuard(GetBoundaryLock(mapId));
+        (void)_boundarySpatialGrids[mapId][partId]; 
+    }
+    {
+        std::unique_lock<std::shared_mutex> vGuard(GetVisibilityLock(mapId));
+        (void)_visibilitySets[mapId][partId];
+    }
 }
 
 void PartitionManager::ClearPartitions(uint32 mapId)
@@ -939,10 +950,12 @@ bool PartitionManager::GetPartitionStats(uint32 mapId, uint32 partitionId, Parti
 void PartitionManager::NotifyVisibilityAttach(ObjectGuid const& guid, uint32 mapId, uint32 partitionId)
 {
     {
-        std::unique_lock<std::shared_mutex> guard(GetVisibilityLock(mapId));
-        auto& visibility = _visibilitySets[mapId][partitionId];
-        std::lock_guard<std::mutex> innerGuard(visibility.Lock);
-        visibility.Guids.insert(guid.GetCounter());
+        std::shared_lock<std::shared_mutex> guard(GetVisibilityLock(mapId));
+        PartitionVisibility* visPtr = nullptr;
+        try { visPtr = &_visibilitySets.at(mapId).at(partitionId); }
+        catch (std::out_of_range const&) { return; }
+        std::lock_guard<std::mutex> innerGuard(visPtr->Lock);
+        visPtr->Guids.insert(guid.GetCounter());
     }
     LOG_DEBUG("visibility.partition", "Attach visibility guid {} map {} partition {}", guid.GetCounter(), mapId, partitionId);
 }
@@ -1197,13 +1210,15 @@ void PartitionManager::RegisterBoundaryObjectWithPosition(uint32 mapId, uint32 p
     if (!guid)
         return;
 
-    std::unique_lock<std::shared_mutex> guard(GetBoundaryLock(mapId));
-    auto& grid = _boundarySpatialGrids[mapId][partitionId];
-    std::lock_guard<std::mutex> gridGuard(grid.Lock);
+    std::shared_lock<std::shared_mutex> guard(GetBoundaryLock(mapId));
+    SpatialHashGrid* gridPtr = nullptr;
+    try { gridPtr = &_boundarySpatialGrids.at(mapId).at(partitionId); }
+    catch (std::out_of_range const&) { return; }
+    std::lock_guard<std::mutex> gridGuard(gridPtr->Lock);
 
     if (IsRuntimeDiagnosticsEnabled())
-        CheckGridWriter(grid, mapId, partitionId, "RegisterBoundaryObjectWithPosition");
-    grid.Insert(guid, x, y);
+        CheckGridWriter(*gridPtr, mapId, partitionId, "RegisterBoundaryObjectWithPosition");
+    gridPtr->Insert(guid, x, y);
 
     LOG_DEBUG("map.partition", "Registered boundary object {} with position ({:.1f}, {:.1f}) in map {} partition {}",
         guid.ToString(), x, y, mapId, partitionId);
@@ -1214,13 +1229,15 @@ void PartitionManager::UpdateBoundaryObjectPosition(uint32 mapId, uint32 partiti
     if (!guid)
         return;
 
-    std::unique_lock<std::shared_mutex> guard(GetBoundaryLock(mapId));
-    auto& grid = _boundarySpatialGrids[mapId][partitionId];
-    std::lock_guard<std::mutex> gridGuard(grid.Lock);
+    std::shared_lock<std::shared_mutex> guard(GetBoundaryLock(mapId));
+    SpatialHashGrid* gridPtr = nullptr;
+    try { gridPtr = &_boundarySpatialGrids.at(mapId).at(partitionId); }
+    catch (std::out_of_range const&) { return; }
+    std::lock_guard<std::mutex> gridGuard(gridPtr->Lock);
 
     if (IsRuntimeDiagnosticsEnabled())
-        CheckGridWriter(grid, mapId, partitionId, "UpdateBoundaryObjectPosition");
-    grid.Update(guid, x, y);
+        CheckGridWriter(*gridPtr, mapId, partitionId, "UpdateBoundaryObjectPosition");
+    gridPtr->Update(guid, x, y);
 }
 
 void PartitionManager::UnregisterBoundaryObjectFromGrid(uint32 mapId, uint32 partitionId, ObjectGuid const& guid)
@@ -1368,21 +1385,32 @@ void PartitionManager::BatchUpdateBoundaryPositions(uint32 mapId, uint32 partiti
     if (updates.empty())
         return;
 
-    // Must use unique_lock (not shared_lock): _boundarySpatialGrids[mapId][partitionId] uses
-    // operator[], which inserts a new entry if it doesn't exist. That is a write on the outer
-    // unordered_map. Concurrent partition workers all calling this under a shared_lock would
-    // race on the map mutation, causing memory corruption and a crash in push_back / operator new.
-    std::unique_lock<std::shared_mutex> guard(GetBoundaryLock(mapId));
-    auto& grid = _boundarySpatialGrids[mapId][partitionId];
-    // grid.Lock is redundant while we hold the unique_lock on the stripe, but keep it for
-    // correctness in case reader paths lock grid.Lock without the stripe lock in the future.
-    std::lock_guard<std::mutex> gridGuard(grid.Lock);
+    // Switch to shared_lock (was unique_lock): the outer maps are pre-populated during
+    // RegisterPartition/ResizeMapPartitions, so the structure is stable.
+    // Concurrent partition workers all calling this under a shared_lock can now
+    // update their respective grids without contending for an exclusive lock on the map.
+    std::shared_lock<std::shared_mutex> guard(GetBoundaryLock(mapId));
+
+    SpatialHashGrid* gridPtr = nullptr;
+    try
+    {
+        gridPtr = &_boundarySpatialGrids.at(mapId).at(partitionId);
+    }
+    catch (std::out_of_range const&)
+    {
+        // Partition not pre-populated — skip this batch.
+        // This can happen during dynamic resizing transitions.
+        return;
+    }
+
+    // grid.Lock is required for atomicity of grid mutation (inserting into cells/objectCellMap).
+    std::lock_guard<std::mutex> gridGuard(gridPtr->Lock);
 
     if (IsRuntimeDiagnosticsEnabled())
-        CheckGridWriter(grid, mapId, partitionId, "BatchUpdateBoundaryPositions");
+        CheckGridWriter(*gridPtr, mapId, partitionId, "BatchUpdateBoundaryPositions");
     for (auto const& upd : updates)
     {
-        grid.Update(upd.guid, upd.x, upd.y);
+        gridPtr->Update(upd.guid, upd.x, upd.y);
     }
 }
 
@@ -1487,28 +1515,17 @@ void PartitionManager::PeriodicCacheSweep()
         }
     }
 
-    // 2. Sweep _visibilitySets — remove empty inner containers
+    // 2. Sweep _visibilitySets — avoid removing pre-populated inner containers to keep structure stable.
+    // Structural changes (rehashes) should only happen in Register/Resize/Clear under unique locks.
     {
         auto locks = LockAllVisibilityStripes();
-        for (auto mapIt = _visibilitySets.begin(); mapIt != _visibilitySets.end();)
+        for (auto& [mapId, partitions] : _visibilitySets)
         {
-            for (auto partIt = mapIt->second.begin(); partIt != mapIt->second.end();)
+            for (auto& [partitionId, visibility] : partitions)
             {
-                bool empty = false;
-                {
-                    std::lock_guard<std::mutex> innerGuard(partIt->second.Lock);
-                    empty = partIt->second.Guids.empty();
-                }
-
-                if (empty)
-                    partIt = mapIt->second.erase(partIt);
-                else
-                    ++partIt;
+                // We keep the containers but periodically clear if they are empty (already managed by attach/detach)
+                // Just ensuring we don't erase the map entry here.
             }
-            if (mapIt->second.empty())
-                mapIt = _visibilitySets.erase(mapIt);
-            else
-                ++mapIt;
         }
     }
 
@@ -1625,6 +1642,16 @@ void PartitionManager::ResizeMapPartitions(uint32 mapId, uint32 newCount, char c
             {
                 auto name = "Partition " + std::to_string(i);
                 it->second.push_back(std::make_unique<MapPartition>(mapId, i, name));
+
+                // Pre-populate new partitions
+                {
+                    std::unique_lock<std::shared_mutex> bGuard(GetBoundaryLock(mapId));
+                    (void)_boundarySpatialGrids[mapId][i];
+                }
+                {
+                    std::unique_lock<std::shared_mutex> vGuard(GetVisibilityLock(mapId));
+                    (void)_visibilitySets[mapId][i];
+                }
             }
         }
         else

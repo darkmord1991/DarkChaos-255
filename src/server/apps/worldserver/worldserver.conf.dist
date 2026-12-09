@@ -737,6 +737,7 @@ Logger.map.partition.slow=3,Console PartitionSlow
 Logger.map.partition.summary=4,Console PartitionSlow
 Logger.map.update.slow=3,Console SlowSystems
 Logger.system.slow=3,Console SlowSystems
+Logger.movement.path.telemetry=4,Console SlowSystems
 #Logger.achievement=4,Console Server
 #Logger.addon=4,Console Server
 #Logger.auctionHouse=4,Console Server

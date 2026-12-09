@@ -3481,7 +3481,7 @@ MapPartitions.TileBased.MinPartitions = 1
 #        Description: Maximum number of partitions per map when tile-based sizing is enabled.
 #        Default:     16
 #
-MapPartitions.TileBased.MaxPartitions = 8
+MapPartitions.TileBased.MaxPartitions = 64
 
 #
 #    MapPartitions.TileBased.TilesPerPartitionOverrides
@@ -3500,7 +3500,7 @@ MapPartitions.TileBased.TilesPerPartitionOverrides = ""
 #        Example:     "0:12,1:12,530:10,571:12"
 #        Default:     ""
 #
-MapPartitions.TileBased.PartitionOverrides = "0:6,1:6,530:6,571:8,745:2,1405:2,37:2"
+MapPartitions.TileBased.PartitionOverrides = "0:64,1:64,530:64,571:64,745:4,1405:4,37:4"
 
 #
 #    MapPartitions.BorderOverlap
@@ -3533,6 +3533,11 @@ MapPartitions.Boundary.NearbyMergeEveryNTicks = 4
 #        Default:     0 (unlimited)
 #
 MapPartitions.Boundary.NearbyMergeMaxQueries = 768
+
+#    System.DelayedVisibility.AdaptiveMaxBudgetPerTick
+#        Description: Maximum amount of objects to process delayed visibility for per tick.
+#        Default:     4096 (but for extremely slow setups we can lower it to 2048)
+System.DelayedVisibility.AdaptiveMaxBudgetPerTick = 2048
 
 #
 #    MapPartitions.ExcludeZones
@@ -3950,7 +3955,7 @@ MapPartitions.DeferredVisibility.Telemetry.LogIntervalMs = 2000
 #                     update tick.
 #                     0 = adaptive budget based on runtime load (recommended).
 #        Default:     0
-MapPartitions.DeferredAIRelocation.MaxPerTick = 0
+MapPartitions.DeferredAIRelocation.MaxPerTick = 512
 
 #    MapPartitions.DeferredAIRelocation.Telemetry.Enable
 #        Description: Enable queue pressure telemetry logs for deferred AI

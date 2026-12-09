@@ -358,6 +358,7 @@ private:
 
         void Clear()
         {
+            std::lock_guard<std::mutex> lock(Lock);
             cells.clear();
             objectCellMap.clear();
             lastWriterThreadHash.store(0, std::memory_order_relaxed);
@@ -365,6 +366,7 @@ private:
 
         size_t Size() const
         {
+            std::lock_guard<std::mutex> lock(Lock);
             size_t total = 0;
             for (auto const& [_, cell] : cells)
                 total += cell.size();

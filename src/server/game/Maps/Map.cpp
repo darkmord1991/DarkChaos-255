@@ -3126,8 +3126,10 @@ void Map::RemovePlayerFromMap(Player* player, bool remove)
         ASSERT(remove); //maybe deleted in logoutplayer when player is not in a map
 
     sScriptMgr->OnPlayerLeaveMap(this, player);
+
     if (remove)
     {
+        player->ResetMap();
         DeleteFromWorld(player);
     }
 }
