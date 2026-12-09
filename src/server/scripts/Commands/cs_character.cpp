@@ -1073,7 +1073,7 @@ public:
 
         if (uint32 accountId = AccountMgr::GetId(accountName))
         {
-            if (AccountMgr::GetCharactersCount(accountId) >= 10)
+            if (AccountMgr::GetCharactersCount(accountId) >= sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM))
             {
                 handler->SendErrorMessage(LANG_ACCOUNT_CHARACTER_LIST_FULL, accountName, accountId);
                 return true;
