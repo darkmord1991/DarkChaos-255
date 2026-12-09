@@ -1386,6 +1386,7 @@ namespace DCCollection
     void HandleSummonMount(Player* player, uint32 entryId, bool random);
     void HandleSetTitle(Player* player, uint32 entryId);
     void HandleSummonHeirloom(Player* player, uint32 entryId);
+    void HandleUseToy(Player* player, uint32 itemId);
     uint32 FindCompanionSpellIdForItem(uint32 itemId);
     uint32 ResolveCompanionSummonSpellFromSpell(uint32 spellId);
     CharTitlesEntry const* ResolveTitleEntryByAnyKey(uint32 titleKey);
@@ -4504,7 +4505,7 @@ namespace DCCollection
         return lists;
     }
 
-    // Owned count per type for the stats reply: distinct stored entries for mounts, pets and
+    // Owned count per type for the stats reply: distinct stored entries for mounts, pets, toys and
     // heirlooms, the owned title and appearance lists for the other two.
     std::map<CollectionType, uint32> BuildCollectionCounts(OwnedCollectionSnapshot const& snapshot,
         uint32 accountId)
@@ -4512,12 +4513,7 @@ namespace DCCollection
         std::map<CollectionType, uint32> counts;
 
         for (int t = 1; t <= 6; ++t)
-        {
-            if (t == static_cast<int>(CollectionType::TOY))
-                continue;
-
             counts[static_cast<CollectionType>(t)] = 0;
-        }
 
         if (!snapshot.itemsTable)
             return counts;
@@ -4526,7 +4522,8 @@ namespace DCCollection
         for (OwnedItemRow const& row : snapshot.items)
         {
             CollectionType const type = static_cast<CollectionType>(row.typeId);
-            if (type == CollectionType::MOUNT || type == CollectionType::PET || type == CollectionType::HEIRLOOM)
+            if (type == CollectionType::MOUNT || type == CollectionType::PET || type == CollectionType::TOY ||
+                type == CollectionType::HEIRLOOM)
                 distinctEntries[type].insert(row.entryId);
         }
 
@@ -5551,8 +5548,6 @@ namespace DCCollection
 
         for (int t = 1; t <= 6; ++t)
         {
-            if (t == static_cast<int>(CollectionType::TOY))
-                continue; // Toys are disabled
             CollectionType type = static_cast<CollectionType>(t);
             uint32 owned = counts[type];
             uint32 total = totals[type];
@@ -5594,9 +5589,6 @@ namespace DCCollection
 
             for (RecentAddition const& r : recentRows)
             {
-                if (r.typeId == static_cast<uint8>(CollectionType::TOY))
-                    continue; // Toys are disabled
-
                 if (r.typeId > 6)
                     continue;
 
@@ -5869,8 +5861,6 @@ namespace DCCollection
             std::unordered_set<std::string> ownedItems;
             for (int t = 1; t <= 6; ++t)
             {
-                if (t == static_cast<int>(CollectionType::TOY))
-                    continue; // Toys are disabled
                 auto owned = GetOwnedEntries(snapshot, accountId, static_cast<CollectionType>(t));
                 for (uint32 id : owned)
                 {
@@ -7229,6 +7219,7 @@ namespace DCCollection
         if (typeStr == "mount" || typeStr == "mounts") typeId = static_cast<uint8>(CollectionType::MOUNT);
         else if (typeStr == "title" || typeStr == "titles") typeId = static_cast<uint8>(CollectionType::TITLE);
         else if (typeStr == "heirloom" || typeStr == "heirlooms") typeId = static_cast<uint8>(CollectionType::HEIRLOOM);
+        else if (typeStr == "toy" || typeStr == "toys") typeId = static_cast<uint8>(CollectionType::TOY);
         else if (json.HasKey("type") && json["type"].IsNumber())
             typeId = static_cast<uint8>(json["type"].AsUInt32());
 
@@ -7257,6 +7248,9 @@ namespace DCCollection
                 break;
             case CollectionType::HEIRLOOM:
                 HandleSummonHeirloom(player, entryId);
+                break;
+            case CollectionType::TOY:
+                HandleUseToy(player, entryId);
                 break;
             default:
                 DCAddon::SendError(player, MODULE, "Unsupported collection type for use",
@@ -7676,6 +7670,182 @@ namespace DCCollection
             player->SendNewItem(item, 1, true, false);
         }
     }
+
+    // Wearable cosmetics (Ascension's wings, backpacks, quivers, ...) are toys whose spell puts a visual aura on
+    // the player. They were ported into one spell id band, so the band is what marks them: the toy, the spell
+    // it casts and any aura spell it triggers all live in it.
+    constexpr uint32 COSMETIC_SPELL_MIN = 380000;
+    constexpr uint32 COSMETIC_SPELL_MAX = 381999;
+    constexpr uint32 MAX_ACTIVE_COSMETICS = 3;
+
+    bool IsCosmeticSpell(uint32 spellId)
+    {
+        return spellId >= COSMETIC_SPELL_MIN && spellId <= COSMETIC_SPELL_MAX;
+    }
+
+    // Takes a worn cosmetic off - the spell's own aura and the aura spells it triggers. False when it was not worn.
+    bool RemoveWornCosmetic(Player* player, SpellInfo const* spellInfo)
+    {
+        bool worn = false;
+        auto takeOff = [player, &worn](uint32 spellId)
+        {
+            if (player->HasAura(spellId))
+            {
+                player->RemoveAurasDueToSpell(spellId);
+                worn = true;
+            }
+        };
+
+        takeOff(spellInfo->Id);
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            if (IsCosmeticSpell(spellInfo->Effects[i].TriggerSpell))
+                takeOff(spellInfo->Effects[i].TriggerSpell);
+
+        return worn;
+    }
+
+    uint32 CountWornCosmetics(Player* player)
+    {
+        uint32 worn = 0;
+        Unit::AuraApplicationMap const& auras = player->GetAppliedAuras();
+        for (auto itr = auras.begin(); itr != auras.end(); itr = auras.upper_bound(itr->first))
+            if (IsCosmeticSpell(itr->first))
+                ++worn;
+
+        return worn;
+    }
+
+    // The on-use spell of a toy item, nullptr when it has none
+    _Spell const* GetToyUseSpell(ItemTemplate const* proto)
+    {
+        for (_Spell const& spell : proto->Spells)
+            if (spell.SpellId > 0 && spell.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE)
+                return &spell;
+
+        return nullptr;
+    }
+
+    // A toy from the Toy Box: owned account-wide, the item itself was consumed when it was learned. Cast its
+    // on-use spell the way the item would - profession requirement and the item's own cooldown included - with
+    // no item in the bags.
+    void HandleUseToy(Player* player, uint32 itemId)
+    {
+        if (!player || !player->GetSession())
+            return;
+
+        auto refuse = [player](char const* text)
+        {
+            DCAddon::SendError(player, MODULE, text,
+                DCAddon::ErrorCode::BAD_FORMAT, DCAddon::Opcode::Collection::SMSG_ERROR);
+        };
+
+        if (!HasCollectionItem(GetAccountId(player), CollectionType::TOY, itemId))
+        {
+            refuse("Toy not in collection");
+            return;
+        }
+
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+        _Spell const* use = proto ? GetToyUseSpell(proto) : nullptr;
+        SpellInfo const* spellInfo = use ? sSpellMgr->GetSpellInfo(uint32(use->SpellId)) : nullptr;
+        if (!spellInfo)
+        {
+            refuse("This toy cannot be used");
+            return;
+        }
+
+        // The gates the item in the bags passes before its spell (WorldSession::HandleUseItemOpcode): its level, class,
+        // race, faction, skill, required spell and holiday (Player::CanUseItem), its arena restrictions, and its map or
+        // zone limit (Item::IsLimitedToAnotherMapOrZone). The spell's own cast check covers death and combat. Without
+        // them the Toy Box cast e.g. a level-gated teleporter for any character, anywhere.
+        switch (player->CanUseItem(proto))
+        {
+            case EQUIP_ERR_OK:
+                break;
+            case EQUIP_ERR_CANT_EQUIP_LEVEL_I:
+                refuse(Acore::StringFormat("You must be level {} to use this toy", proto->RequiredLevel).c_str());
+                return;
+            case EQUIP_ERR_NO_REQUIRED_PROFICIENCY:
+            case EQUIP_ERR_CANT_EQUIP_SKILL:
+                refuse("You lack the profession skill to use this toy");
+                return;
+            default:
+                refuse("You can't use this toy");
+                return;
+        }
+
+        if (player->InArena() && ((proto->Class == ITEM_CLASS_CONSUMABLE
+            && !proto->HasFlag(ITEM_FLAG_IGNORE_DEFAULT_ARENA_RESTRICTIONS)) || proto->HasFlag(ITEM_FLAG_NOT_USEABLE_IN_ARENA)))
+        {
+            refuse("This toy can't be used in an arena match");
+            return;
+        }
+
+        if ((proto->Map && proto->Map != player->GetMapId()) || (proto->Area && proto->Area != player->GetZoneId()))
+        {
+            refuse("This toy can't be used here");
+            return;
+        }
+
+        // A cosmetic toggles: a second use takes it off. At most MAX_ACTIVE_COSMETICS are worn at once.
+        if (IsCosmeticSpell(spellInfo->Id))
+        {
+            if (RemoveWornCosmetic(player, spellInfo))
+                return;
+
+            if (CountWornCosmetics(player) >= MAX_ACTIVE_COSMETICS)
+            {
+                refuse("You can wear at most 3 cosmetics; take one off first");
+                return;
+            }
+        }
+
+        if (player->HasSpellCooldown(spellInfo->Id))
+        {
+            refuse("This toy is on cooldown");
+            return;
+        }
+
+        if (player->CastSpell(player, spellInfo, TRIGGERED_NONE) != SPELL_CAST_OK)
+            return;  // the client already shows the cast error
+
+        uint32 const cooldownMs = uint32(std::max({ use->SpellCooldown, use->SpellCategoryCooldown, 0 }));
+        if (cooldownMs)
+            player->AddSpellCooldown(spellInfo->Id, itemId, cooldownMs);
+    }
+
+    // Using a toy item from the bags adds the toy to the Toy Box and consumes the item, whatever the item's source
+    // (vendor, drop, quest, mail). A toy already in the Toy Box is not used up a second time.
+    class dc_toy_item : public ItemScript
+    {
+    public:
+        dc_toy_item() : ItemScript("dc_toy_item") { }
+
+        bool OnUse(Player* player, Item* item, SpellCastTargets const& /*targets*/) override
+        {
+            if (!player || !item || !IsModuleEnabled())
+                return false;
+
+            uint32 const itemId = item->GetEntry();
+            if (HasCollectionItem(GetAccountId(player), CollectionType::TOY, itemId))
+            {
+                ChatHandler(player->GetSession()).PSendSysMessage("You already have this toy in your Toy Box.");
+                return true;
+            }
+
+            GrantOptions options;
+            options.sourceType = "TOY_ITEM";
+            options.sourceId = itemId;
+            options.sourceText = "Added to your Toy Box";
+            options.announce = true;
+            if (!OwnsAfterGrant(GrantCollectible(player, CollectionType::TOY, itemId, options)))
+                return false;
+
+            // item is gone after this call
+            player->DestroyItemCount(itemId, 1, true);
+            return true;
+        }
+    };
 
     // =======================================================================
     // Read Request Floor
@@ -9683,6 +9853,7 @@ namespace DCCollection
                 if (t == "mounts" || t == "mount") type = static_cast<uint8>(CollectionType::MOUNT);
                 else if (t == "pets" || t == "pet" || t == "companions" || t == "companion") type = static_cast<uint8>(CollectionType::PET);
                 else if (t == "heirlooms" || t == "heirloom") type = static_cast<uint8>(CollectionType::HEIRLOOM);
+                else if (t == "toys" || t == "toy") type = static_cast<uint8>(CollectionType::TOY);
                 else if (t == "titles" || t == "title") type = static_cast<uint8>(CollectionType::TITLE);
                 else if (t == "transmog" || t == "appearances" || t == "appearance") type = static_cast<uint8>(CollectionType::TRANSMOG);
                 else if (t == "itemSets" || t == "sets" || t == "itemset" || t == "set") type = static_cast<uint8>(CollectionType::ITEM_SET);
@@ -9802,22 +9973,6 @@ namespace DCCollection
             return;
         }
 
-        if (type == static_cast<uint8>(CollectionType::TOY))
-        {
-            DCAddon::JsonValue empty;
-            empty.SetObject();
-
-            DCAddon::JsonMessage msgOut(MODULE, DCAddon::Opcode::Collection::SMSG_DEFINITIONS);
-            msgOut.Set("type", "toys");
-            msgOut.Set("definitions", empty);
-            msgOut.Set("offset", offset);
-            msgOut.Set("limit", limit ? limit : 0);
-            msgOut.Set("total", 0);
-            msgOut.Set("more", false);
-            msgOut.Send(player);
-            return;
-        }
-
         if (type >= 1 && type <= 6 && AllowDefinitionsSend(player, type, offset))
             SendDefinitions(player, type, offset, limit);
     }
@@ -9837,6 +9992,7 @@ namespace DCCollection
                 if (t == "mounts" || t == "mount") type = static_cast<uint8>(CollectionType::MOUNT);
                 else if (t == "pets" || t == "pet" || t == "companions" || t == "companion") type = static_cast<uint8>(CollectionType::PET);
                 else if (t == "heirlooms" || t == "heirloom") type = static_cast<uint8>(CollectionType::HEIRLOOM);
+                else if (t == "toys" || t == "toy") type = static_cast<uint8>(CollectionType::TOY);
                 else if (t == "titles" || t == "title") type = static_cast<uint8>(CollectionType::TITLE);
                 else if (t == "transmog" || t == "appearances" || t == "appearance") type = static_cast<uint8>(CollectionType::TRANSMOG);
             }
@@ -9870,18 +10026,6 @@ namespace DCCollection
         {
             DCAddon::SendError(player, MODULE, "Unknown collection type",
                 DCAddon::ErrorCode::BAD_FORMAT, DCAddon::Opcode::Collection::SMSG_ERROR);
-            return;
-        }
-
-        if (type == static_cast<uint8>(CollectionType::TOY))
-        {
-            DCAddon::JsonValue empty;
-            empty.SetObject();
-
-            DCAddon::JsonMessage msgOut(MODULE, DCAddon::Opcode::Collection::SMSG_COLLECTION);
-            msgOut.Set("type", "toys");
-            msgOut.Set("items", empty);
-            msgOut.Send(player);
             return;
         }
 
@@ -11117,7 +11261,7 @@ void AddSC_dc_addon_collection()
     DC_REGISTER_HANDLER(MODULE, Opcode::Collection::CMSG_ADD_WISHLIST, HandleAddWishlistMessage);
     DC_REGISTER_HANDLER(MODULE, Opcode::Collection::CMSG_REMOVE_WISHLIST, HandleRemoveWishlistMessage);
 
-    // Actions: Use item (summon mount, set title, summon heirloom)
+    // Actions: Use item (summon mount, set title, summon heirloom, use toy)
     DC_REGISTER_HANDLER(MODULE, Opcode::Collection::CMSG_USE_ITEM, HandleUseItemMessage);
     DC_REGISTER_HANDLER(MODULE, Opcode::Collection::CMSG_SET_FAVORITE, HandleSetFavoriteMessage);
 
@@ -11127,6 +11271,7 @@ void AddSC_dc_addon_collection()
     new CollectionWorldScript();
     new CollectionAccountScript();
     new CollectionWave1NativeServerScript();
+    new dc_toy_item();
 
     AddSC_dc_addon_wardrobe(); // Call Wardrobe registration
 

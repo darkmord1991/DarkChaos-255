@@ -3899,6 +3899,14 @@ void Creature::ResetPlayerDamageReq()
     _highestPlayerAttackerLevel = 0;
 }
 
+void Creature::ScalePlayerDamageReq(uint32 oldMaxHealth, uint32 newMaxHealth)
+{
+    if (!_playerDamageReq || !oldMaxHealth || oldMaxHealth == newMaxHealth)
+        return;
+
+    _playerDamageReq = uint32(uint64(_playerDamageReq) * newMaxHealth / oldMaxHealth);
+}
+
 uint32 Creature::GetPlayerDamageReq() const
 {
     return _playerDamageReq;

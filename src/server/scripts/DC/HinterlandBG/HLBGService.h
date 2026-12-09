@@ -8,6 +8,7 @@
 #include <deque>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class BattlegroundHLBG;
@@ -67,11 +68,17 @@ private:
         uint8 affixCodeTertiary, uint32 weatherType, float weatherIntensity,
         uint32 durationSeconds,
         std::vector<HLBGMatchParticipant> const& participants);
+    std::vector<int32> ApplyRatingChanges(uint32 season, TeamId winnerTeamId,
+        std::vector<HLBGMatchParticipant> const& participants);
 
     mutable std::mutex _mutex;
     uint32 _season = 1u;
     bool _statsIncludeManualResets = true;
     std::deque<TeamId> _recentWinners;
+
+    // SUM(rating_change) per character for _ratingSeason, loaded on the first match of a season.
+    uint32 _ratingSeason = 0;
+    std::unordered_map<uint32, int32> _ratingDelta;
 };
 
 #endif

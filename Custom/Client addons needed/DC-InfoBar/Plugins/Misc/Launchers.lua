@@ -220,15 +220,29 @@ local function BuildLauncherList()
         })
     end
 
-    -- Path of Chaos
-    if IsAddOnLoaded and IsAddOnLoaded("DC-Path") then
+    -- Progression: the Path of Chaos, prestige talents and the progress overview. The Path
+    -- shipped on its own as DC-Path before.
+    if IsAddOnLoaded and (IsAddOnLoaded("DC-Progression") or IsAddOnLoaded("DC-Path")) then
         table.insert(launchers, {
             key = "path",
-            name = "Path of Chaos",
-            icon = "Interface\\Icons\\INV_Misc_Coin_16",
-            hint = "Open Path of Chaos",
+            name = "Progression",
+            icon = "Interface\\Icons\\Spell_Fire_FelFlameRing",
+            hint = "Open the Path of Chaos, prestige talents and your progress",
             onClick = function()
-                RunSlashCommand("/path")
+                RunSlashCommand(IsAddOnLoaded("DC-Progression") and "/progression" or "/path")
+            end,
+        })
+    end
+
+    -- Professions: ranks to 750, kit pieces, Artisan's Tokens and profession quests.
+    if IsAddOnLoaded and IsAddOnLoaded("DC-Professions") then
+        table.insert(launchers, {
+            key = "professions",
+            name = "Professions",
+            icon = "Interface\\Icons\\Trade_BlackSmithing",
+            hint = "Open your professions, kit and Artisan's Tokens",
+            onClick = function()
+                RunSlashCommand("/professions")
             end,
         })
     end

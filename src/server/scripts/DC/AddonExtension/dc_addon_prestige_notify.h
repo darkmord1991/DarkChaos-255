@@ -10,6 +10,8 @@ namespace DCPrestigeAddon
     // Pushes the prestige talent panel state (SMSG_TALENTS) to the client
     void SendTalents(Player* player);
 
-    // A mapped achievement ("challenge") added points to the account pool
-    void NotifyChallengeEarned(Player* player, uint32 achievementId, uint32 points, uint32 accountPoints);
+    // A feat ("challenge" on the wire) added points to the account pool. achievementId is 0 for
+    // a Path task feat that is not an achievement; taskId is 0 for a legacy feat.
+    void NotifyChallengeEarned(Player* player, uint32 achievementId, uint32 taskId, uint32 points,
+        uint32 accountPoints);
 }

@@ -26,6 +26,9 @@ mmapsConfig:
     # Make Blades Edge Arena Ropes wider
     - "562 31,20 (6234.474121 256.563721 11.063726) (6230.162598 251.681976 11.199670) 2.1"
     - "562 31,20 (6242.273926 266.697540 11.090456) (6246.688965 272.064819 11.235604) 2.1"
+    # Ahn'kahet: Prince Taldaram's dais is a separate navmesh island; join it to the ramp top over the sliver
+    # between them (tile file 6193133 = gx 31, gy 33; the key is "gy,gx"; the ramp end lies in gx 30)
+    - "619 33,31 (532.93 -821.58 10.6) (533.4 -817.1 10.5) 1.0"
 
   meshSettings:
     # Here we have global config for recast navigation.

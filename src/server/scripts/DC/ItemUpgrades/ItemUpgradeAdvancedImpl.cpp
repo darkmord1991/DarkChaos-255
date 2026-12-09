@@ -21,6 +21,7 @@
 #include "ItemUpgradeManager.h"
 #include "Item.h"
 #include "ObjectAccessor.h"
+#include "Timer.h"
 #include "DC/CrossSystem/SeasonResolver.h"
 #include <sstream>
 #include <iomanip>
@@ -282,12 +283,13 @@ public:
 
     uint32 GetRespecCountToday(uint32 player_guid) override
     {
-        time_t now = time(nullptr);
-        struct tm* timeinfo = localtime(&now);
-        timeinfo->tm_hour = 0;
-        timeinfo->tm_min = 0;
-        timeinfo->tm_sec = 0;
-        time_t day_start = mktime(timeinfo);
+        // A private copy (localtime_r): localtime() returns the one static buffer every thread shares, and this
+        // function used to write midnight into it while other map threads read it
+        std::tm dayStart = Acore::Time::TimeBreakdown(time(nullptr));
+        dayStart.tm_hour = 0;
+        dayStart.tm_min = 0;
+        dayStart.tm_sec = 0;
+        time_t day_start = mktime(&dayStart);
 
         QueryResult result = CharacterDatabase.Query(
             "SELECT COUNT(*) FROM dc_respec_log "

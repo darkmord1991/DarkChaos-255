@@ -1377,10 +1377,7 @@ namespace Upgrade
 
             // Apply Enchantment (checked to exist before the request was queued)
             uint32 enchantId = GetHeirloomEnchantId(itemTier, packageId, targetLevel);
-
-            player->ApplyEnchantment(item, PERM_ENCHANTMENT_SLOT, false);
-            item->SetEnchantment(PERM_ENCHANTMENT_SLOT, enchantId, 0, 0, player->GetGUID());
-            player->ApplyEnchantment(item, PERM_ENCHANTMENT_SLOT, true);
+            SetHeirloomPackageEnchant(player, item, enchantId);
 
             // Update DB (timestamps use column defaults)
             CharacterDatabase.Execute("REPLACE INTO dc_heirloom_upgrades (player_guid, item_guid, item_entry, upgrade_level, package_id, enchant_id) VALUES ({}, {}, {}, {}, {}, {})",

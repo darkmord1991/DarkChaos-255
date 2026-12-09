@@ -8,8 +8,13 @@
  * system (see Blizzard_LegacySystem in the Forever UI source):
  * - Points are earned ACCOUNT-WIDE from two sources:
  *     * every prestige level on any character (Prestige.Talents.PointsPerPrestigeLevel)
- *     * "challenges": achievements mapped to points in world.dc_prestige_talent_challenges,
- *       each counted once per account however many characters earned it
+ *     * "challenges" (feats on the client): Path of Chaos tasks that pay talent points
+ *       (world.dc_path_tasks.reward_talent_points), each counted once per account. While the
+ *       Path's book carries none (its SQL not applied yet), achievements mapped to points in the
+ *       legacy world.dc_prestige_talent_challenges take their place.
+ *   An achievement feat counts once any character of the account has the achievement, read here
+ *   at login, whether or not the Path has recorded it yet; any other feat once the Path recorded
+ *   it complete. So the total never dips while the Path loads, which would refund the allocation.
  * - Every character spends that pool independently (spending on one character does
  *   not consume points for another), capped at Prestige.Talents.MaxSpentPoints.
  * - Points beyond the cap still count toward the reward track
@@ -20,9 +25,9 @@
  * - The client stages changes and commits them with ApplyTalents; refunds only go
  *   through a full reset.
  *
- * Talent definitions live in this file (effects need code anyway); challenges and
- * rewards are data in the world DB. The client receives all of them over the PRES
- * addon module, so the UI never hard-codes them.
+ * Talent definitions live in this file (effects need code anyway); feats and rewards are
+ * data in the world DB. The client receives all of them over the PATH and PRES addon
+ * modules, so the UI never hard-codes them.
  *
  * Effects are applied from script hooks and read a per-player cache stored in
  * Player::CustomData, so hot paths (damage hooks) never touch the database.
@@ -47,6 +52,8 @@
 #include "dc_prestige_api.h"
 #include "DC/AddonExtension/dc_addon_namespace.h"
 #include "DC/AddonExtension/dc_addon_prestige_notify.h"
+#include "DC/CrossSystem/CrossSystemDbSchema.h"
+#include "DC/Progression/Path/DCPath.h"
 #include "DC/Progression/dc_xp_rate.h"
 #include <array>
 #include <memory>
@@ -103,10 +110,59 @@ namespace
     // Damage taken reduction never goes past this, whatever the definitions say.
     constexpr float MAX_DAMAGE_TAKEN_REDUCTION_PCT = 50.0f;
 
-    // Challenges and rewards come from the world DB (loaded at startup).
-    std::vector<PrestigeChallengeDef> g_challenges;
-    std::unordered_map<uint32, uint32> g_challengePoints; // achievement id -> points
+    // The legacy feats (loaded at startup, read-only afterwards): in force only while the Path's
+    // book carries no talent points. The reward track also comes from the world DB.
+    std::vector<PrestigeChallengeDef> g_legacyChallenges;
     std::vector<PrestigeRewardDef> g_rewards;
+
+    // The feats in force: the Path's tasks that pay talent points, or the legacy table while the
+    // book carries none. Built per call from the book's snapshot, so `.path reload` takes effect
+    // at once; callers are commands, logins and the panel, never a hot path.
+    std::vector<PrestigeChallengeDef> CurrentChallenges()
+    {
+        DarkChaos::Path::CatalogPtr const book = sPathMgr->GetBook();
+        if (!book || book->talentTasks.empty())
+            return g_legacyChallenges;
+
+        std::vector<PrestigeChallengeDef> list;
+        list.reserve(book->talentTasks.size());
+        for (uint32 const index : book->talentTasks)
+        {
+            DarkChaos::Path::Task const& task = book->tasks[index];
+
+            PrestigeChallengeDef def;
+            def.taskId = task.id;
+            def.achievementId = task.objective == DarkChaos::Path::ObjectiveType::Achievement ? task.filter : 0;
+            def.points = task.reward.talentPoints;
+            def.sortOrder = task.sortOrder;
+            def.category = "Path of Chaos";
+            for (DarkChaos::Path::Category const& category : book->categories)
+            {
+                if (category.id == task.categoryId)
+                {
+                    def.category = category.name;
+                    break;
+                }
+            }
+            list.push_back(std::move(def));
+        }
+        return list;
+    }
+
+    std::string BuildIdList(std::vector<PrestigeChallengeDef> const& challenges, uint32 PrestigeChallengeDef::* field)
+    {
+        std::string list;
+        for (PrestigeChallengeDef const& def : challenges)
+        {
+            uint32 const id = def.*field;
+            if (!id)
+                continue;
+            if (!list.empty())
+                list += ',';
+            list += std::to_string(id);
+        }
+        return list;
+    }
 
     // Bosses the core does not recognise. IsDungeonBoss() only covers creatures with
     // an instance_encounters kill credit (which needs a DungeonEncounter.dbc row), so
@@ -168,7 +224,8 @@ namespace
         bool loaded = false;
         bool pushWhenLoaded = false;
         uint32 accountPrestigeLevels = 0;              // SUM(prestige_level) over the account
-        std::unordered_set<uint32> completedChallenges; // account-wide, achievement ids
+        std::unordered_set<uint32> earnedAchievements;  // account-wide, feat achievement ids
+        std::unordered_set<uint32> completedPathTasks;  // account-wide, feat Path task ids
         std::unordered_set<uint32> claimedRewards;      // account-wide, thresholds
         RankVector ranks = RankVector(TALENTS.size(), 0);
         std::array<float, MAX_PRESTIGE_EFFECTS> effects{};
@@ -178,15 +235,20 @@ namespace
             return accountPrestigeLevels * g_config.pointsPerPrestigeLevel;
         }
 
+        // Either route counts, so a feat whose achievement was read here before the Path recorded
+        // the task (or the other way round) is never missed and never counted twice.
+        bool IsComplete(PrestigeChallengeDef const& def) const
+        {
+            return (def.taskId && completedPathTasks.count(def.taskId))
+                || (def.achievementId && earnedAchievements.count(def.achievementId));
+        }
+
         uint32 ChallengePoints() const
         {
             uint32 points = 0;
-            for (uint32 achievementId : completedChallenges)
-            {
-                auto it = g_challengePoints.find(achievementId);
-                if (it != g_challengePoints.end())
-                    points += it->second;
-            }
+            for (PrestigeChallengeDef const& def : CurrentChallenges())
+                if (IsComplete(def))
+                    points += def.points;
             return points;
         }
 
@@ -201,6 +263,13 @@ namespace
             if (g_config.maxSpentPoints)
                 points = std::min(points, g_config.maxSpentPoints);
             return points;
+        }
+
+        uint32 Unspent() const
+        {
+            uint32 const cap = SpendCap();
+            uint32 const spent = Spent();
+            return cap > spent ? cap - spent : 0;
         }
 
         uint32 TreeSpent(RankVector const& r, uint8 tree) const
@@ -304,15 +373,15 @@ namespace
     }
 
     // ------------------------------------------------------------------
-    // World data (challenges + reward track)
+    // World data (legacy feats + reward track)
     // ------------------------------------------------------------------
     void LoadWorldData()
     {
-        g_challenges.clear();
-        g_challengePoints.clear();
+        g_legacyChallenges.clear();
         g_rewards.clear();
 
-        // Separate queries per table: a missing table only costs its own feature.
+        // Separate queries per table: a missing table only costs its own feature. The legacy feats
+        // load even when the Path's book will win, so `.path reload` can fall back to them.
         if (QueryResult result = WorldDatabase.Query(
             "SELECT achievement_id, points, category, sort_order FROM dc_prestige_talent_challenges "
             "WHERE points > 0 ORDER BY sort_order, achievement_id"))
@@ -332,8 +401,7 @@ namespace
                     continue;
                 }
 
-                g_challengePoints[def.achievementId] = def.points;
-                g_challenges.push_back(std::move(def));
+                g_legacyChallenges.push_back(std::move(def));
             } while (result->NextRow());
         }
 
@@ -372,20 +440,44 @@ namespace
             while (result->NextRow());
         }
 
-        LOG_INFO("server.loading", ">> Loaded {} prestige talent challenges, {} reward track entries and {} extra boss entries",
-            g_challenges.size(), g_rewards.size(), g_extraBossEntries.size());
+        LOG_INFO("server.loading", ">> Loaded {} legacy prestige talent challenges (used while the Path of Chaos "
+            "book pays no talent points), {} reward track entries and {} extra boss entries",
+            g_legacyChallenges.size(), g_rewards.size(), g_extraBossEntries.size());
     }
 
-    std::string BuildChallengeIdList()
+    // A feat just completed for the account. Quiet until the login load finished: it merges into
+    // the same sets and the total is told then.
+    void AnnounceChallenge(Player* player, PrestigeTalentState const* state, PrestigeChallengeDef const& def)
     {
-        std::string list;
-        for (PrestigeChallengeDef const& def : g_challenges)
+        if (!state->loaded || !player->GetSession())
+            return;
+
+        ChatHandler(player->GetSession()).PSendSysMessage(
+            "|cFFFFD700[Prestige]|r Feat complete! Your account earned {} prestige talent point(s). "
+            "Available on this character: {}/{}.",
+            def.points, state->Unspent(), state->SpendCap());
+        DCPrestigeAddon::NotifyChallengeEarned(player, def.achievementId, def.taskId, def.points,
+            state->AccountPoints());
+    }
+
+    // The Path recorded a task complete for the account (PathMgr's listener).
+    void OnPathTaskCompleted(Player* player, DarkChaos::Path::Task const& task)
+    {
+        if (!g_config.enabled || !player || !task.reward.talentPoints)
+            return;
+
+        for (PrestigeChallengeDef const& def : CurrentChallenges())
         {
-            if (!list.empty())
-                list += ',';
-            list += std::to_string(def.achievementId);
+            if (def.taskId != task.id)
+                continue;
+
+            PrestigeTalentState* state = GetOrCreateState(player);
+            bool const wasComplete = state->IsComplete(def);
+            state->completedPathTasks.insert(task.id);
+            if (!wasComplete)
+                AnnounceChallenge(player, state, def);
+            return;
         }
-        return list;
     }
 
     // ------------------------------------------------------------------
@@ -395,7 +487,8 @@ namespace
     {
         uint32 prestigeLevels = 0;
         std::vector<std::pair<uint16, uint8>> ranks;
-        std::vector<uint32> challenges;
+        std::vector<uint32> achievements;
+        std::vector<uint32> pathTasks;
         std::vector<uint32> claims;
     };
 
@@ -403,9 +496,10 @@ namespace
     {
         PrestigeTalentState* state = GetOrCreateState(player);
         state->accountPrestigeLevels = data.prestigeLevels;
-        // Merge rather than overwrite: achievements earned while the load was in
-        // flight were already recorded by the hook.
-        state->completedChallenges.insert(data.challenges.begin(), data.challenges.end());
+        // Merge rather than overwrite: feats completed while the load was in flight were
+        // already recorded by the hooks.
+        state->earnedAchievements.insert(data.achievements.begin(), data.achievements.end());
+        state->completedPathTasks.insert(data.pathTasks.begin(), data.pathTasks.end());
         state->claimedRewards.insert(data.claims.begin(), data.claims.end());
         std::fill(state->ranks.begin(), state->ranks.end(), 0);
 
@@ -440,8 +534,8 @@ namespace
         }
     }
 
-    // Four small async reads chained on the world thread: prestige pool, this
-    // character's ranks, the account's completed challenges, the account's claims.
+    // Small async reads chained on the world thread: prestige pool, this character's
+    // ranks, the account's feat achievements, its completed Path feat tasks, its claims.
     void LoadTalentsAsync(Player* player)
     {
         ObjectGuid const playerGuid = player->GetGUID();
@@ -469,12 +563,39 @@ namespace
             }));
         };
 
-        auto loadChallenges = [accountId, data, loadClaims]()
+        // The feats the Path recorded complete. Only Path feats have a task id, so a legacy
+        // list skips this.
+        auto loadPathTasks = [accountId, data, loadClaims](std::string const& idList)
         {
-            std::string const idList = BuildChallengeIdList();
-            if (idList.empty())
+            if (idList.empty() || !DC::DbSchema::CharacterTableExists("dc_path_progress"))
             {
                 loadClaims();
+                return;
+            }
+
+            DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(Acore::StringFormat(
+                "SELECT task_id FROM dc_path_progress WHERE account_id = {} AND completed_at > 0 AND task_id IN ({})",
+                accountId, idList)) // sql-ok: numeric ids from the world DB
+                .WithCallback([data, loadClaims](QueryResult result)
+            {
+                if (result)
+                {
+                    do
+                        data->pathTasks.push_back(result->Fetch()[0].Get<uint16>());
+                    while (result->NextRow());
+                }
+                loadClaims();
+            }));
+        };
+
+        auto loadChallenges = [accountId, data, loadPathTasks]()
+        {
+            std::vector<PrestigeChallengeDef> const challenges = CurrentChallenges();
+            std::string const achievementList = BuildIdList(challenges, &PrestigeChallengeDef::achievementId);
+            std::string const taskList = BuildIdList(challenges, &PrestigeChallengeDef::taskId);
+            if (achievementList.empty())
+            {
+                loadPathTasks(taskList);
                 return;
             }
 
@@ -482,16 +603,16 @@ namespace
             DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(Acore::StringFormat(
                 "SELECT DISTINCT ca.achievement FROM character_achievement ca "
                 "INNER JOIN characters c ON c.guid = ca.guid WHERE c.account = {} AND ca.achievement IN ({})",
-                accountId, idList)) // sql-ok: numeric ids from the world DB
-                .WithCallback([data, loadClaims](QueryResult result)
+                accountId, achievementList)) // sql-ok: numeric ids from the world DB
+                .WithCallback([data, loadPathTasks, taskList](QueryResult result)
             {
                 if (result)
                 {
                     do
-                        data->challenges.push_back(result->Fetch()[0].Get<uint32>());
+                        data->achievements.push_back(result->Fetch()[0].Get<uint32>());
                     while (result->NextRow());
                 }
-                loadClaims();
+                loadPathTasks(taskList);
             }));
         };
 
@@ -610,27 +731,24 @@ public:
         LoadTalentsAsync(player);
     }
 
+    // A Path achievement feat also completes through the Path (OnPathTaskCompleted). Whichever
+    // hook runs first announces it; the other finds it complete already.
     void OnPlayerAchievementComplete(Player* player, AchievementEntry const* achievement) override
     {
         if (!g_config.enabled || !achievement)
             return;
 
-        auto it = g_challengePoints.find(achievement->ID);
-        if (it == g_challengePoints.end())
-            return;
+        for (PrestigeChallengeDef const& def : CurrentChallenges())
+        {
+            if (def.achievementId != achievement->ID)
+                continue;
 
-        PrestigeTalentState* state = GetOrCreateState(player);
-        if (!state->completedChallenges.insert(achievement->ID).second)
-            return; // another character of the account already counted it
-
-        if (!state->loaded)
-            return; // the login load merges into the same set
-
-        ChatHandler(player->GetSession()).PSendSysMessage(
-            "|cFFFFD700[Prestige]|r Challenge complete! Your account earned {} prestige talent point(s). "
-            "Available on this character: {}/{}.",
-            it->second, state->SpendCap() - state->Spent(), state->SpendCap());
-        DCPrestigeAddon::NotifyChallengeEarned(player, achievement->ID, it->second, state->AccountPoints());
+            PrestigeTalentState* state = GetOrCreateState(player);
+            bool const wasComplete = state->IsComplete(def); // another character may have counted it
+            state->earnedAchievements.insert(achievement->ID);
+            if (!wasComplete)
+                AnnounceChallenge(player, state, def);
+        }
     }
 
     void OnPlayerGiveXP(Player* player, uint32& amount, Unit* /*victim*/, uint8 xpSource) override
@@ -747,6 +865,11 @@ public:
     {
         LoadConfig();
         LoadWorldData();
+
+        sPathMgr->AddTaskCompletedListener([](Player* player, DarkChaos::Path::Task const& task)
+        {
+            OnPathTaskCompleted(player, task);
+        });
     }
 
 private:
@@ -790,9 +913,25 @@ namespace PrestigeAPI
         return TALENTS;
     }
 
-    std::vector<PrestigeChallengeDef> const& GetChallengeDefinitions()
+    std::vector<PrestigeChallengeDef> GetChallengeDefinitions()
     {
-        return g_challenges;
+        return CurrentChallenges();
+    }
+
+    std::vector<PrestigeChallengeStatus> GetChallengeStatus(Player* player)
+    {
+        PrestigeTalentState const* state = GetState(player);
+        bool const loaded = state && state->loaded;
+
+        std::vector<PrestigeChallengeStatus> list;
+        for (PrestigeChallengeDef& def : CurrentChallenges())
+        {
+            PrestigeChallengeStatus status;
+            status.completed = loaded && state->IsComplete(def);
+            status.def = std::move(def);
+            list.push_back(std::move(status));
+        }
+        return list;
     }
 
     std::vector<PrestigeRewardDef> const& GetRewardDefinitions()
@@ -833,7 +972,6 @@ namespace PrestigeAPI
         for (size_t i = 0; i < TALENTS.size(); ++i)
             if (state->ranks[i])
                 snapshot.ranks.emplace_back(TALENTS[i].id, state->ranks[i]);
-        snapshot.completedChallenges.assign(state->completedChallenges.begin(), state->completedChallenges.end());
         snapshot.claimedRewards.assign(state->claimedRewards.begin(), state->claimedRewards.end());
         return snapshot;
     }
@@ -1031,7 +1169,7 @@ namespace PrestigeAPI
             uint32 gained = (newLevel - oldLevel) * g_config.pointsPerPrestigeLevel;
             ChatHandler(player->GetSession()).PSendSysMessage(
                 "|cFFFFD700[Prestige]|r Your account earned {} prestige talent point(s). Available on this character: {}/{}.",
-                gained, state->SpendCap() - state->Spent(), state->SpendCap());
+                gained, state->Unspent(), state->SpendCap());
         }
     }
 }

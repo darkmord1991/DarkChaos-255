@@ -151,6 +151,7 @@ namespace Path
                 hash = HashNumber(hash, task.reward.itemCount);
                 hash = HashNumber(hash, task.reward.collectionType);
                 hash = HashNumber(hash, task.reward.collectionEntry);
+                hash = HashNumber(hash, task.reward.talentPoints);
             }
 
             // 0 is what a client with no cached book sends.
@@ -232,13 +233,22 @@ namespace Path
             LOG_ERROR("server.loading", ">> Path of Chaos: its tables are missing - apply the pending SQL updates. "
                 "Disabled.");
 
-        if (!configured || !hasWorldTables || !hasCharacterTables)
+        // The book loads whenever it exists, even with the Path switched off: prestige talents read
+        // the talent points its tasks pay, and those must not vanish with the Path.
+        if (!hasWorldTables)
         {
             std::lock_guard<std::mutex> lock(_lock);
             _catalog = catalog;
             _enabled = false;
             return 0;
         }
+
+        // reward_talent_points came with the prestige feats moving into the book. Until its SQL is
+        // applied the book pays none, and prestige talents keep reading their own table.
+        bool const hasTalentColumn = DC::DbSchema::WorldColumnExists("dc_path_tasks", "reward_talent_points");
+        if (!hasTalentColumn)
+            LOG_WARN("server.loading", ">> Path of Chaos: dc_path_tasks has no reward_talent_points column yet - "
+                "apply the pending SQL updates. Prestige talent feats still come from dc_prestige_talent_challenges.");
 
         if (QueryResult result = WorldDatabase.Query(
             "SELECT id, sort_order, name, description, icon FROM dc_path_categories "
@@ -264,11 +274,14 @@ namespace Path
                 [categoryId](Category const& category) { return category.id == categoryId; });
         };
 
-        if (QueryResult result = WorldDatabase.Query(
+        std::string taskQuery =
             "SELECT id, category_id, sort_order, name, description, icon, objective_type, objective_filter, "
             "objective_target, prev_task_id, reward_points, reward_item_id, reward_item_count, "
-            "reward_collection_type, reward_collection_entry "
-            "FROM dc_path_tasks WHERE enabled = 1 ORDER BY category_id, sort_order, id"))
+            "reward_collection_type, reward_collection_entry, ";
+        taskQuery += hasTalentColumn ? "reward_talent_points" : "0";
+        taskQuery += " FROM dc_path_tasks WHERE enabled = 1 ORDER BY category_id, sort_order, id";
+
+        if (QueryResult result = WorldDatabase.Query(taskQuery))
         {
             do
             {
@@ -292,6 +305,7 @@ namespace Path
                 task.reward.itemCount = fields[12].Get<uint32>();
                 task.reward.collectionType = fields[13].Get<uint8>();
                 task.reward.collectionEntry = fields[14].Get<uint32>();
+                task.reward.talentPoints = fields[15].Get<uint32>();
 
                 if (!hasCategory(task.categoryId))
                 {
@@ -334,7 +348,12 @@ namespace Path
         }
 
         for (uint32 index = 0; index < catalog->tasks.size(); ++index)
-            catalog->byObjective[static_cast<size_t>(catalog->tasks[index].objective)].push_back(index);
+        {
+            Task const& task = catalog->tasks[index];
+            catalog->byObjective[static_cast<size_t>(task.objective)].push_back(index);
+            if (task.reward.talentPoints)
+                catalog->talentTasks.push_back(index);
+        }
 
         catalog->revision = ComputeRevision(*catalog);
 
@@ -342,11 +361,17 @@ namespace Path
         {
             std::lock_guard<std::mutex> lock(_lock);
             _catalog = catalog;
-            _enabled = taskCount > 0;
+            _enabled = configured && hasCharacterTables && taskCount > 0;
         }
 
-        LOG_INFO("server.loading", ">> Path of Chaos: loaded {} tasks in {} categories in {} ms (revision {}).",
-            taskCount, catalog->categories.size(), GetMSTimeDiffToNow(startMs), catalog->revision);
+        LOG_INFO("server.loading", ">> Path of Chaos: loaded {} tasks in {} categories in {} ms (revision {}), "
+            "{} of them paying prestige talent points.", taskCount, catalog->categories.size(),
+            GetMSTimeDiffToNow(startMs), catalog->revision, catalog->talentTasks.size());
+
+        if (!configured)
+            LOG_INFO("server.loading", ">> Path of Chaos: switched off ({} = 0). Its book still feeds prestige "
+                "talent points.", CONFIG_ENABLED);
+
         return taskCount;
     }
 
@@ -365,6 +390,17 @@ namespace Path
     CatalogPtr PathMgr::GetCatalog() const
     {
         return Snapshot();
+    }
+
+    CatalogPtr PathMgr::GetBook() const
+    {
+        std::lock_guard<std::mutex> lock(_lock);
+        return _catalog;
+    }
+
+    void PathMgr::AddTaskCompletedListener(TaskCompletedListener listener)
+    {
+        _completedListeners.push_back(std::move(listener));
     }
 
     uint8 PathMgr::FlagsOf(TaskProgress const& state)
@@ -405,7 +441,13 @@ namespace Path
 
         state.progress = capped;
         if (capped >= task.target)
+        {
             state.completedAt = now;
+
+            // Nothing to hand out (a task that only pays talent points): collected as it completes.
+            if (!task.reward.HasClaimable())
+                state.claimedAt = now;
+        }
 
         return true;
     }
@@ -439,6 +481,7 @@ namespace Path
         {
             RefreshMilestones(player);
             RefreshCollection(player);
+            RefreshAccountAchievements(player);
         }
     }
 
@@ -500,6 +543,7 @@ namespace Path
 
         RefreshMilestones(player);
         RefreshCollection(player);
+        RefreshAccountAchievements(player);
     }
 
     void PathMgr::RefreshMilestones(Player* player)
@@ -521,6 +565,66 @@ namespace Path
                     Raise(player, ObjectiveType::Achievement, 1, achievementId);
             }
         }
+    }
+
+    void PathMgr::RefreshAccountAchievements(Player* player)
+    {
+        if (!player || !player->GetSession() || player->GetSession()->IsBot())
+            return;
+
+        uint32 const accountId = player->GetSession()->GetAccountId();
+
+        std::string idList;
+        {
+            std::lock_guard<std::mutex> lock(_lock);
+            if (!_enabled || !_catalog)
+                return;
+
+            auto const accountItr = _accounts.find(accountId);
+            if (accountItr == _accounts.end() || !accountItr->second.loaded)
+                return;
+
+            AccountData const& account = accountItr->second;
+            for (uint32 const index : _catalog->TasksFor(ObjectiveType::Achievement))
+            {
+                Task const& task = _catalog->tasks[index];
+                if (!task.filter)
+                    continue;
+
+                auto const state = account.tasks.find(task.id);
+                if (state != account.tasks.end() && state->second.completedAt)
+                    continue;
+
+                if (!idList.empty())
+                    idList += ',';
+                idList += std::to_string(task.filter);
+            }
+        }
+
+        if (idList.empty())
+            return;
+
+        // Deleted characters have account = 0, so their achievements stop counting.
+        DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(Acore::StringFormat(
+            "SELECT DISTINCT ca.achievement FROM character_achievement ca "
+            "INNER JOIN characters c ON c.guid = ca.guid WHERE c.account = {} AND ca.achievement IN ({})",
+            accountId, idList)) // sql-ok: numeric ids from the world DB
+            .WithCallback([accountId](QueryResult result)
+            {
+                sPathMgr->FinishAccountAchievements(accountId, result.get());
+            }));
+    }
+
+    void PathMgr::FinishAccountAchievements(uint32 accountId, ResultSet* rows)
+    {
+        WorldSession* session = sWorldSessionMgr->FindSession(accountId);
+        Player* player = session ? session->GetPlayer() : nullptr;
+        if (!player || !player->IsInWorld() || !rows)
+            return;
+
+        do
+            Raise(player, ObjectiveType::Achievement, 1, rows->Fetch()[0].Get<uint32>());
+        while (rows->NextRow());
     }
 
     void PathMgr::RefreshLocation(Player* player)
@@ -685,20 +789,41 @@ namespace Path
         uint32 const accountId = player->GetSession()->GetAccountId();
 
         // The queries may run out of order on the pool's workers, so each one can only move
-        // a row forward.
+        // a row forward. claimed_at is set here only for a task with nothing to collect.
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         uint32 const now = uint32(GameTime::GetGameTime().count());
         for (ProgressEntry const& entry : changed)
         {
             trans->Append(
-                "INSERT INTO dc_path_progress (account_id, task_id, progress, completed_at) VALUES ({}, {}, {}, {}) "
+                "INSERT INTO dc_path_progress (account_id, task_id, progress, completed_at, claimed_at) "
+                "VALUES ({}, {}, {}, {}, {}) "
                 "ON DUPLICATE KEY UPDATE progress = GREATEST(progress, VALUES(progress)), "
-                "completed_at = IF(completed_at = 0, VALUES(completed_at), completed_at)",
-                accountId, entry.taskId, entry.progress, (entry.flags & TASK_FLAG_COMPLETED) ? now : 0);
+                "completed_at = IF(completed_at = 0, VALUES(completed_at), completed_at), "
+                "claimed_at = IF(claimed_at = 0, VALUES(claimed_at), claimed_at)",
+                accountId, entry.taskId, entry.progress, (entry.flags & TASK_FLAG_COMPLETED) ? now : 0,
+                (entry.flags & TASK_FLAG_CLAIMED) ? now : 0);
         }
         CharacterDatabase.CommitTransaction(trans);
 
         SendTaskUpdates(player, changed, points);
+
+        if (_completedListeners.empty())
+            return;
+
+        CatalogPtr const catalog = GetBook();
+        if (!catalog)
+            return;
+
+        for (ProgressEntry const& entry : changed)
+        {
+            // A task only moves until it completes, so a completed one in here has just completed.
+            if (!(entry.flags & TASK_FLAG_COMPLETED))
+                continue;
+
+            if (Task const* task = catalog->Find(entry.taskId))
+                for (TaskCompletedListener const& listener : _completedListeners)
+                    listener(player, *task);
+        }
     }
 
     void PathMgr::RequestState(Player* player)
@@ -1080,6 +1205,7 @@ namespace Path
 
         SendState(player);
         RefreshMilestones(player);
+        RefreshAccountAchievements(player);
     }
 }
 }

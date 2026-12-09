@@ -38,7 +38,9 @@
 #include "Log.h"
 #include "Config.h"
 #include "DC/CrossSystem/LeaderboardUtils.h"
+#include "DC/CrossSystem/CrossSystemDbSchema.h"
 #include "DC/CrossSystem/CrossSystemSeasonHelper.h"
+#include "DC/Seasons/DCWeeklyResetHub.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>   // for snprintf
@@ -1340,6 +1342,76 @@ namespace
         return entries;
     }
 
+    // Professions: this week's crafts and gathers of the 80-160 tier and crafting orders filled, counted by
+    // Professions/dc_professions.cpp, which also pays the top places at the weekly reset. The order (count, then guid)
+    // is the one it pays by. Without the characters table (SQL not applied yet) the boards are empty.
+    char const* ProfessionBoardColumn(std::string const& subcat)
+    {
+        if (subcat == "prof_gathers")
+            return "gathers";
+        if (subcat == "prof_orders")
+            return "orders";
+        return "crafts";
+    }
+
+    std::string BuildProfessionBoardSql(std::string const& subcat)
+    {
+        if (!DC::DbSchema::CharacterTableExists("dc_character_profession_week"))
+            return std::string();
+
+        char const* column = ProfessionBoardColumn(subcat);
+        return Acore::StringFormat(
+            "SELECT c.name, c.class, w.crafts, w.gathers, w.orders, c.guid, c.account "
+            "FROM dc_character_profession_week w "
+            "JOIN characters c ON c.guid = w.guid "
+            "WHERE w.week_start = {} AND w.{} > 0 "
+            "ORDER BY w.{} DESC, c.guid "
+            "LIMIT {}",
+            DarkChaos::Seasons::GetVaultWeekStartTimestamp(), column, column, MAX_BOARD_ROWS);
+    }
+
+    std::vector<LeaderboardEntry> ParseProfessionBoard(QueryResult result, std::string const& subcat)
+    {
+        std::vector<LeaderboardEntry> entries;
+        if (!result)
+            return entries;
+
+        std::string const column = ProfessionBoardColumn(subcat);
+        do
+        {
+            Field* fields = result->Fetch();
+            LeaderboardEntry entry;
+            entry.name = fields[0].Get<std::string>();
+            entry.className = GetClassNameFromId(fields[1].Get<uint8>());
+
+            uint32 const crafts = fields[2].Get<uint32>();
+            uint32 const gathered = fields[3].Get<uint32>();
+            uint32 const orders = fields[4].Get<uint32>();
+            // A second count beside the board's own (gathers beside crafts, crafts beside the other two); the
+            // client's column header names it.
+            if (column == "gathers")
+            {
+                entry.score = gathered;
+                entry.extra = std::to_string(crafts);
+            }
+            else if (column == "orders")
+            {
+                entry.score = orders;
+                entry.extra = std::to_string(crafts);
+            }
+            else
+            {
+                entry.score = crafts;
+                entry.extra = std::to_string(gathered);
+            }
+
+            ReadRowIdentity(entry, fields, result->GetFieldCount());
+            entries.push_back(entry);
+        } while (result->NextRow());
+
+        return entries;
+    }
+
     // Extract the map id from a "mplus_dungeon_<mapId>" subcategory.
     bool TryParseDungeonMapId(std::string const& subcategory, uint16& mapId)
     {
@@ -1376,6 +1448,8 @@ namespace
             return BuildDuelBoardSql(subcategory);
         if (category == "aoe")
             return BuildAOEBoardSql(subcategory);
+        if (category == "prof")
+            return BuildProfessionBoardSql(subcategory);
 
         return std::string();
     }
@@ -1407,6 +1481,8 @@ namespace
             return ParseDuelBoard(result, subcategory);
         if (category == "aoe")
             return ParseAOEBoard(result, subcategory);
+        if (category == "prof")
+            return ParseProfessionBoard(result, subcategory);
 
         return {};
     }
@@ -1428,6 +1504,7 @@ namespace
         { "duel",     { "duel_wins", "duel_winrate", "duel_total", "duel_damage" } },
         { "aoe",      { "aoe_items", "aoe_filtered", "aoe_gold" } },
         { "achieve",  { "achieve_points", "achieve_completed" } },
+        { "prof",     { "prof_crafts", "prof_gathers", "prof_orders" } },
     };
 
     // Subcategory ids older clients still send.
@@ -1472,6 +1549,9 @@ namespace
             return seasonId;
         if (category == "hlbg" && !IsHLBGOverallSubcategory(subcategory))
             return seasonId;
+        // Weekly boards: keyed by the week, so a cached board does not outlive the reset.
+        if (category == "prof")
+            return DarkChaos::Seasons::GetVaultWeekStartTimestamp();
         return 0;
     }
 

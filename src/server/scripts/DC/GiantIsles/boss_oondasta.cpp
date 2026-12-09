@@ -22,6 +22,7 @@
 #include "Chat.h"
 #include "GameTime.h"
 #include "DC/CrossSystem/CrossSystemWorldBossMgr.h"
+#include "dc_giant_isles_boss_health.h"
 
 #include <cmath>
 
@@ -52,6 +53,7 @@ enum OondastaEvents
     EVENT_SUMMON_ADDS           = 5,
     EVENT_BERSERK               = 6,
     EVENT_HP_CHECK              = 7,
+    EVENT_HEADCOUNT             = 8,
 };
 
 enum OondastaTexts
@@ -90,7 +92,7 @@ public:
 
     struct boss_oondastaAI : public ScriptedAI
     {
-        boss_oondastaAI(Creature* creature) : ScriptedAI(creature), summons(me)
+        boss_oondastaAI(Creature* creature) : ScriptedAI(creature), summons(me), headcountHealth("Oondasta")
         {
             furyStacks = 0;
             isEnraged = false;
@@ -98,6 +100,7 @@ public:
 
         EventMap events;
         SummonList summons;
+        DCGiantIsles::HeadcountHealth headcountHealth;
         uint8 furyStacks;
         bool isEnraged;
         bool hpTriggered[3];
@@ -113,6 +116,7 @@ public:
             me->RemoveAllAuras();
             me->SetReactState(REACT_AGGRESSIVE);
             hpTriggered[0] = hpTriggered[1] = hpTriggered[2] = false;
+            headcountHealth.Restore(me);
         }
 
         void JustRespawned() override
@@ -138,6 +142,11 @@ public:
 
             // Notify addon clients via centralized WorldBossMgr
             sWorldBossMgr->OnBossEngaged(me, who);
+
+            // After the engage hook: with DC.WorldBoss.Phase.OnEngage the count must see the fight's phase.
+            headcountHealth.OnEngage(me);
+            if (headcountHealth.IsActive())
+                events.ScheduleEvent(EVENT_HEADCOUNT, headcountHealth.RecountInterval());
         }
 
         void JustReachedHome() override
@@ -293,6 +302,11 @@ public:
                         if (!me->isDead()) events.ScheduleEvent(EVENT_HP_CHECK, 5s);
                     }
                     break;
+
+                    case EVENT_HEADCOUNT:
+                        headcountHealth.OnRecount(me);
+                        events.ScheduleEvent(EVENT_HEADCOUNT, headcountHealth.RecountInterval());
+                        break;
 
                     case EVENT_BERSERK:
                         if (!isEnraged)

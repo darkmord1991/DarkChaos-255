@@ -1391,6 +1391,11 @@ SlashCmdList["DCPROGRESS"] = function(msg)
     if cmd == "refresh" then
         DCWelcome:RequestProgressData()
         Print("Refreshing progress data...")
+    elseif (cmd == "show" or cmd == "") and rawget(_G, "DCProgression") and DCProgression.Open then
+        -- The full view lives in DC-Progression's window; the tab below only sums it up. The
+        -- welcome window sits a stratum higher, so it steps aside.
+        DCWelcome:HideWelcome()
+        DCProgression:Open("overview")
     elseif cmd == "show" or cmd == "" then
         DCWelcome:ShowWelcome(true)
         C_Timer_After(0.1, function()

@@ -1463,8 +1463,16 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
     MapEntry const* mEntry = sMapStore.LookupEntry(mapid);
 
     // don't let enter battlegrounds without assigned battleground id (for example through areatrigger)...
+    // A game master may: MapInstanced puts them in a copy of the map that holds no battleground. The entry point
+    // is where they go back when that copy unloads or they log in there again.
     if (!InBattleground() && mEntry->IsBattlegroundOrArena())
-        return false;
+    {
+        if (!IsGameMaster())
+            return false;
+
+        if (FindMap() && !FindMap()->IsBattlegroundOrArena())
+            SetEntryPoint();
+    }
 
     // pussywizard: arena spectator, prevent teleporting from arena to instance/etc
     if (GetMapId() != mapid && IsSpectator() && mEntry->Instanceable())
@@ -4105,6 +4113,11 @@ void Player::BuildCreateUpdateBlockForPlayer(UpdateData* data, Player* target)
 
             m_items[i]->BuildCreateUpdateBlockForPlayer(data, target);
         }
+
+        // DarkChaos: only a client that shows the reagent bag gets it (and its contents); EnableReagentBag sends it
+        // to one that negotiates after this
+        if (m_items[REAGENT_BAG_SLOT] && CanUseReagentBag())
+            m_items[REAGENT_BAG_SLOT]->BuildCreateUpdateBlockForPlayer(data, target);
     }
 
     Unit::BuildCreateUpdateBlockForPlayer(data, target);
@@ -4138,6 +4151,9 @@ void Player::DestroyForPlayer(Player* target, bool onDeath) const
 
             m_items[i]->DestroyForPlayer(target);
         }
+
+        if (m_items[REAGENT_BAG_SLOT] && CanUseReagentBag())
+            m_items[REAGENT_BAG_SLOT]->DestroyForPlayer(target);
     }
 }
 
@@ -6274,6 +6290,57 @@ void Player::SetAllAreasExplored(bool explored)
     m_exploredZonesExtReplace = true;
 }
 
+bool Player::CanUseReagentBag() const
+{
+    return m_session && m_session->HasReagentBag();
+}
+
+void Player::SetInventorySlotField(uint8 slot, ObjectGuid guid)
+{
+    if (slot < PLAYER_FIELD_SLOT_END)
+    {
+        SetGuidValue(PLAYER_FIELD_INV_SLOT_HEAD + (slot * 2), guid);
+        return;
+    }
+
+    if (slot == REAGENT_BAG_SLOT)
+        m_reagentBagDirty = true;
+}
+
+void Player::EnableReagentBag()
+{
+    // A /reload or a relog on the same session handshakes again: the creates since the first one carried the bag
+    bool const alreadyEnabled = m_session->HasReagentBag();
+    m_session->SetReagentBag(true);
+
+    // The first login's creates left the bag out, because the handshake comes after them
+    if (Item* bag = m_items[REAGENT_BAG_SLOT]; bag && !alreadyEnabled)
+    {
+        UpdateData data;
+        bag->BuildCreateUpdateBlockForPlayer(&data, this);
+        WorldPacket packet;
+        if (data.BuildPacket(packet))
+            SendDirectMessage(&packet);
+    }
+
+    SendReagentBag();
+}
+
+void Player::SendReagentBag()
+{
+    m_reagentBagDirty = false;
+
+    if (!CanUseReagentBag())
+        return;
+
+    // The bag's guid, empty when none is equipped. Sent before the tick's object updates, so the client may see the
+    // bag here a moment before its old slot empties
+    Item const* bag = m_items[REAGENT_BAG_SLOT];
+    WorldPacket data(SMSG_DC_REAGENT_BAG, 8);
+    data << (bag ? bag->GetGUID() : ObjectGuid::Empty);
+    SendDirectMessage(&data);
+}
+
 void Player::EnableExtendedExploredZones()
 {
     GetSession()->SetExtendedExploredZones(true);
@@ -7708,7 +7775,7 @@ void Player::CastAllObtainSpells()
         if (Item* item = GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
             ApplyItemObtainSpells(item, true);
 
-    for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+    for (uint8 i : CarriedBagSlots)
     {
         Bag* bag = GetBagByPos(i);
         if (!bag)
@@ -7746,7 +7813,8 @@ void Player::UpdateItemObtainSpells(Item* item, uint8 bag, uint8 slot)
 {
     if (IsBankPos(bag, slot))
         ApplyItemObtainSpells(item, false);
-    else if (bag == INVENTORY_SLOT_BAG_0 || (bag >= INVENTORY_SLOT_BAG_START && bag < INVENTORY_SLOT_BAG_END))
+    else if (bag == INVENTORY_SLOT_BAG_0 || (bag >= INVENTORY_SLOT_BAG_START && bag < INVENTORY_SLOT_BAG_END)
+        || bag == REAGENT_BAG_SLOT)
         ApplyItemObtainSpells(item, true);
 }
 
@@ -8070,6 +8138,10 @@ void Player::CastItemCombatSpell(Unit* target, WeaponAttackType attType, uint32 
         uint32 enchant_id = item->GetEnchantmentId(EnchantmentSlot(e_slot));
         SpellItemEnchantmentEntry const* pEnchant = sSpellItemEnchantmentStore.LookupEntry(enchant_id);
         if (!pEnchant)
+            continue;
+
+        // an enchant below its required level does nothing (same rule as Player::ApplyEnchantment)
+        if (pEnchant->requiredLevel > GetLevel())
             continue;
 
         for (uint8 s = 0; s < MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS; ++s)
@@ -12119,6 +12191,11 @@ void Player::SendInitialPacketsAfterAddToMap()
 {
     UpdateVisibilityForPlayer(true);
 
+    // DarkChaos: after a far teleport the client rebuilt its objects; it keeps the reagent bag's guid, but it is
+    // sent again anyway
+    if (CanUseReagentBag())
+        SendReagentBag();
+
     GetSession()->ResetTimeSync();
     GetSession()->SendTimeSync();
 
@@ -14559,7 +14636,9 @@ void Player::_LoadSkills(PreparedQueryResult result)
             {
                 for (uint32 i = 0; i < MAX_SKILL_STEP; ++i)
                 {
-                    if (skillTier->Value[skillStep] == max)
+                    // DarkChaos: was Value[skillStep], which only ever read Value[0], so every profession loaded
+                    // with step 0 whatever rank it had. Steps above 6 (ranks 7-10) need the right index.
+                    if (skillTier->Value[i] == max)
                     {
                         skillStep = i + 1;
                         break;

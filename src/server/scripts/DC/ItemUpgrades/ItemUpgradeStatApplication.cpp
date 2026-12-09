@@ -11,6 +11,7 @@
 #include "Player.h"
 #include "Item.h"
 #include "ItemUpgradeManager.h"
+#include "ItemUpgradeUIHelpers.h"
 #include "DataMap.h"
 
 #include <algorithm>
@@ -212,9 +213,12 @@ namespace DarkChaos
             // Stats rolled INTO the item (RandomEnchants / random properties) scale with
             // it; what the player adds afterwards -- the permanent enchant, gems, temporary
             // enchants -- does not. Same line retail draws for its item-level upgrades.
-            bool IsRandomEnchantSlot(EnchantmentSlot slot)
+            // The heirloom stat package shares the property slots
+            // (UI::HEIRLOOM_PACKAGE_SLOT) but is never multiplied.
+            bool IsRandomEnchantSlot(Item const* item, EnchantmentSlot slot)
             {
-                return slot >= PROP_ENCHANTMENT_SLOT_0 && slot <= PROP_ENCHANTMENT_SLOT_4;
+                return slot >= PROP_ENCHANTMENT_SLOT_0 && slot <= PROP_ENCHANTMENT_SLOT_4
+                    && !UI::IsHeirloomPackageEnchant(item->GetEnchantmentId(slot));
             }
 
             float ResolveEnchantMultiplier(Player* player, Item* item,
@@ -360,7 +364,7 @@ namespace DarkChaos
                 EnchantmentSlot slot, bool apply, uint32 /*enchant_spell_id*/,
                 uint32& enchant_amount) override
             {
-                if (!player || !item || !IsRandomEnchantSlot(slot))
+                if (!player || !item || !IsRandomEnchantSlot(item, slot))
                     return;
 
                 enchant_amount = ScaleUnsignedStatValue(enchant_amount,

@@ -78,6 +78,14 @@ void AddSC_boss_atramedes();                    // BlackwingDescent/boss_atramed
 void AddSC_boss_chimaeron();                    // BlackwingDescent/boss_chimaeron.cpp
 void AddSC_boss_nefarians_end();                // BlackwingDescent/boss_nefarians_end.cpp
 
+// --- The Stonecore dungeon (map 725) ---
+void AddSC_instance_stonecore();                // Stonecore/instance_stonecore.cpp
+void AddSC_stonecore();                         // Stonecore/stonecore.cpp (Millhouse event, trash spells, intro ATs)
+void AddSC_boss_corborus();                     // Stonecore/boss_corborus.cpp
+void AddSC_boss_slabhide();                     // Stonecore/boss_slabhide.cpp
+void AddSC_boss_ozruk();                        // Stonecore/boss_ozruk.cpp
+void AddSC_boss_high_priestess_azil();          // Stonecore/boss_high_priestess_azil.cpp
+
 // --- Castle Nathria raid (map 2296) ---
 void AddSC_instance_castle_nathria();           // CastleNathria/instance_castle_nathria.cpp
 void AddSC_zone_castle_nathria();               // CastleNathria/zone_castle_nathria.cpp
@@ -174,6 +182,7 @@ void AddSC_dc_lab_probe();                    // LabTools/dc_lab_probe.cpp
 void AddSC_dc_bug_report();                   // LabTools/dc_bug_report.cpp
 void AddSC_dc_accountwide_taxi();             // Progression/Accountwide/dc_accountwide_taxi.cpp
 void AddSC_dc_third_profession();             // Progression/dc_third_profession.cpp
+void AddSC_dc_professions();                  // Professions/dc_professions.cpp
 void AddSC_dc_xp_rate();                      // Progression/dc_xp_rate.cpp
 void AddSC_dc_well_rested();                  // Progression/dc_well_rested.cpp
 void AddSC_dc_flight_license();               // Progression/dc_flight_license.cpp
@@ -405,6 +414,14 @@ void AddDCScripts()
     DC_LOAD(AddSC_boss_chimaeron);
     DC_LOAD(AddSC_boss_nefarians_end);
 
+    LogSection("The Stonecore Dungeon (map 725)");
+    DC_LOAD(AddSC_instance_stonecore);
+    DC_LOAD(AddSC_stonecore);
+    DC_LOAD(AddSC_boss_corborus);
+    DC_LOAD(AddSC_boss_slabhide);
+    DC_LOAD(AddSC_boss_ozruk);
+    DC_LOAD(AddSC_boss_high_priestess_azil);
+
     LogSection("Castle Nathria Raid (map 2296)");
     DC_LOAD(AddSC_instance_castle_nathria);
     DC_LOAD(AddSC_zone_castle_nathria);
@@ -624,6 +641,9 @@ void AddDCScripts()
     DC_LOAD(AddSC_dc_accountwide_taxi);
     DC_LOAD(AddSC_dc_third_profession);
     DC_LOAD(AddSC_dc_xp_rate);
+
+    // Professions above Grand Master (ranks 7-10, skill 750 at level 160): rank rewards, fishing skill-ups.
+    DC_LOAD(AddSC_dc_professions);
 
     // Well Rested (spell 800030): 10 minutes in an inn gives +10% kill and quest XP for 2 hours of play time.
     DC_LOAD(AddSC_dc_well_rested);

@@ -121,9 +121,10 @@ static ChatSubCommandMap COMMAND_MAP;
                 // DarkChaos: a row may raise a command registered with a SEC_* level, never lower it.
                 // Several scripts can share one command root, so a row written for one script's
                 // player hub (`dc` = 0) once made another script's GM handler player-usable.
-                // RBAC-registered core commands (>= RBAC_PERM_COMMAND_RBAC) keep the old behaviour:
-                // their row is the only SEC level they have.
-                if (cmd->_permission.RequiredLevel < rbac::RBAC_PERM_COMMAND_RBAC
+                // RBAC-registered core commands keep the old behaviour: their row is the only SEC level they
+                // have. That includes the low permission ids (.whispers is RBAC_PERM_CAN_FILTER_WHISPERS = 36),
+                // so only a value up to SEC_CONSOLE counts as a SEC level here.
+                if (cmd->_permission.RequiredLevel <= SEC_CONSOLE
                     && secLevel < cmd->_permission.RequiredLevel)
                 {
                     LOG_ERROR("sql.sql", "Table `command` has permission {} for '{}', lower than the core ({}). "

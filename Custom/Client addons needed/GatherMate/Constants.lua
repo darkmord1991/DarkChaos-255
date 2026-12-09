@@ -212,7 +212,33 @@ local zone_data = { -- {width, height, zoneID}
 	AmaniCatacombs1_ = { 300, 200, 194},
 	TidesHollow2_ = { 375, 250, 195},
 	StillpineHold3_ = { 474.9902344000002, 316.6601562599999, 196},
-
+	-- DarkChaos custom maps 750 (The Sundered Wilds), 751 (The Fallen Kingdom) and 861 (The Molten Front):
+	-- WorldMapArea LocLeft - LocRight and LocTop - LocBottom. Keys are the texture folders GetMapInfo() returns.
+	["Mount Hyjal"] = { 4245.8333, 2831.25, 197},
+	WinterspringCata = { 6150, 4100, 198},
+	FelwoodCata = { 6062.5, 4041.7, 199},
+	MoongladeCata = { 2308.333, 1539.583, 200},
+	DarkshoreCata = { 6464.584, 4310.416, 201},
+	AszharaCata = { 5514.583, 3677.083, 202},
+	AshenvaleCata = { 5766.667, 3843.75, 203},
+	MoltenFront = { 1189, 794, 204},
+	EasternPlaguelandsCata = { 4031.25, 2687.5, 205},
+	WesternPlaguelandsCata = { 4300, 2866.667, 206},
+	TirisfalCata = { 4518.75, 3012.5, 207},
+	SilverpineCata = { 4200, 2800, 208},
+	HillsbradFoothills = { 4862.5, 3241.667, 209},
+	HinterlandsCata = { 3850, 2566.667, 210},
+	ArathiCata = { 3477.084, 2318.75, 211},
+	RuinsofGilneas = { 3145.8333, 2097.9167, 212},
+	DurotarCata = { 5287.5, 3525, 213},
+	OrgrimmarCata = { 1739.375, 1159.584, 214},
+	BarrensCata = { 5745.833, 3831.25, 215},
+	StonetalonMountainsCata = { 5900, 3933.334, 216},
+	WetlandsCata = { 4135.417, 2756.25, 217},
+	TwilightHighlandsCata = { 5270.833, 3514.583, 218},
+	-- Deepholm (map 646, 120-130 band; WorldMapArea 1215) and its Twilight Depths floor (WorldMapArea 1047)
+	Deepholm = { 5100, 3400, 219},
+	TwilightDepths1047_ = { 780, 520, 220},
 }
 -- meta table to return 0 for all unknown zones, instances, and what not
 local emptyZoneTbl = {0,0,0}
@@ -337,6 +363,20 @@ local node_ids = {
 		[NL["Titanium Vein"]]					= 230,
 		[NL["Saronite Deposit"]]				= 231,
 		[NL["Rich Saronite Deposit"]]			= 232,
+		-- DarkChaos professions 80-160 (Cataclysm tier on maps 750 and 861)
+		[NL["Obsidium Deposit"]]				= 233,
+		[NL["Rich Obsidium Deposit"]]			= 234,
+		[NL["Elementium Vein"]]					= 235,
+		[NL["Rich Elementium Vein"]]			= 236,
+		[NL["Pyrite Deposit"]]					= 237,
+		[NL["Rich Pyrite Deposit"]]				= 238,
+		-- DarkChaos professions 130-160 (Pandaria tier on map 751)
+		[NL["Ghost Iron Deposit"]]					= 239,
+		[NL["Rich Ghost Iron Deposit"]]				= 240,
+		[NL["Kyparite Deposit"]]					= 241,
+		[NL["Rich Kyparite Deposit"]]				= 242,
+		[NL["Trillium Vein"]]						= 243,
+		[NL["Rich Trillium Vein"]]					= 244,
 	},
 	["Extract Gas"] = {
 		[NL["Windy Cloud"]] 					= 301,
@@ -401,6 +441,20 @@ local node_ids = {
 		[NL["Firethorn"]]						= 451,
 		[NL["Frozen Herb"]]						= 452,
 		[NL["Frost Lotus"]]						= 453, -- found in lake wintergrasp only
+		-- DarkChaos professions 80-160 (Cataclysm tier on maps 750 and 861)
+		[NL["Cinderbloom"]]						= 454,
+		[NL["Stormvine"]]						= 455,
+		[NL["Azshara's Veil"]]					= 456,
+		[NL["Heartblossom"]]					= 457,
+		[NL["Whiptail"]]						= 458,
+		[NL["Twilight Jasmine"]]				= 459,
+		-- DarkChaos professions 130-160 (Pandaria tier on map 751)
+		[NL["Green Tea Leaf"]]						= 460,
+		[NL["Rain Poppy"]]							= 461,
+		[NL["Silkweed"]]							= 462,
+		[NL["Snow Lily"]]							= 463,
+		[NL["Fool's Cap"]]							= 464,
+		[NL["Golden Lotus"]]						= 465,
 	},
 	["Treasure"] = {
 		[NL["Giant Clam"]] 						= 501,
@@ -596,6 +650,20 @@ local node_textures = {
 		[230] = icon_path.."Mine\\titanium.tga",
 		[231] = icon_path.."Mine\\saronite.tga",
 		[232] = icon_path.."Mine\\saronite.tga",
+		-- DarkChaos: Cataclysm item icons, built by tools/professions/gen_gathermate_icons.py
+		[233] = icon_path.."Mine\\obsidium.tga",
+		[234] = icon_path.."Mine\\rich_obsidium.tga",
+		[235] = icon_path.."Mine\\elementium.tga",
+		[236] = icon_path.."Mine\\rich_elementium.tga",
+		[237] = icon_path.."Mine\\pyrite.tga",
+		[238] = icon_path.."Mine\\rich_pyrite.tga",
+		-- DarkChaos: Pandaria item icons, built by tools/professions/gen_gathermate_icons.py
+		[239] = icon_path.."Mine\\ghostiron.tga",
+		[240] = icon_path.."Mine\\rich_ghostiron.tga",
+		[241] = icon_path.."Mine\\kyparite.tga",
+		[242] = icon_path.."Mine\\rich_kyparite.tga",
+		[243] = icon_path.."Mine\\trillium.tga",
+		[244] = icon_path.."Mine\\rich_trillium.tga",
 	},
 	["Extract Gas"] = {
 		[301] = icon_path.."Gas\\windy_cloud.tga",
@@ -661,6 +729,20 @@ local node_textures = {
 		[451] = icon_path.."Herb\\briarthorn.tga",
 		[452] = icon_path.."Herb\\misc_flower.tga",
 		[453] = icon_path.."Herb\\frostlotus.tga",
+		-- DarkChaos: Cataclysm item icons, built by tools/professions/gen_gathermate_icons.py
+		[454] = icon_path.."Herb\\cinderbloom.tga",
+		[455] = icon_path.."Herb\\stormvine.tga",
+		[456] = icon_path.."Herb\\azsharas_veil.tga",
+		[457] = icon_path.."Herb\\heartblossom.tga",
+		[458] = icon_path.."Herb\\whiptail.tga",
+		[459] = icon_path.."Herb\\twilight_jasmine.tga",
+		-- DarkChaos: Pandaria item icons, built by tools/professions/gen_gathermate_icons.py
+		[460] = icon_path.."Herb\\green_tea_leaf.tga",
+		[461] = icon_path.."Herb\\rain_poppy.tga",
+		[462] = icon_path.."Herb\\silkweed.tga",
+		[463] = icon_path.."Herb\\snow_lily.tga",
+		[464] = icon_path.."Herb\\fools_cap.tga",
+		[465] = icon_path.."Herb\\golden_lotus.tga",
 	},
 	["Treasure"] = {
 		[501] = icon_path.."Treasure\\clam.tga",
@@ -669,7 +751,7 @@ local node_textures = {
 		[504] = icon_path.."Treasure\\chest.tga",
 		[505] = icon_path.."Treasure\\chest.tga",
 		[506] = icon_path.."Treasure\\chest.tga",
-		[507] = icon_path.."Treasure\\hest.tga",
+		[507] = icon_path.."Treasure\\chest.tga",
 		[508] = icon_path.."Treasure\\chest.tga",
 		[509] = icon_path.."Treasure\\chest.tga",
 		[510] = icon_path.."Treasure\\chest.tga",
@@ -690,7 +772,7 @@ local node_textures = {
 		[525] = icon_path.."Treasure\\mushroom.tga",
 		[526] = icon_path.."Treasure\\treasure.tga",
 		[527] = icon_path.."Treasure\\treasure.tga",
-		[528] = icon_path.."Treasure\\tresure.tga",
+		[528] = icon_path.."Treasure\\treasure.tga",
 		[529] = icon_path.."Treasure\\treasure.tga",
 		[530] = icon_path.."Treasure\\treasure.tga",
 		[531] = icon_path.."Treasure\\egg.tga",	
@@ -738,6 +820,20 @@ local node_minharvest = {
 		[230] = 450,
 		[231] = 400,
 		[232] = 425,
+		-- DarkChaos: the skill of the node's lock (Lock.dbc 2100-2104)
+		[233] = 425,
+		[234] = 450,
+		[235] = 450,
+		[236] = 475,
+		[237] = 500,
+		[238] = 525,
+		-- DarkChaos: the skill of the node's lock (Lock.dbc 2109-2113)
+		[239] = 575,
+		[240] = 600,
+		[241] = 625,
+		[242] = 650,
+		[243] = 650,
+		[244] = 675,
 	},
 	["Extract Gas"] = {
 		[301] = 305,
@@ -802,6 +898,20 @@ local node_minharvest = {
 		[451] = 360,
 		[452] = 415,
 		[452] = 425,
+		-- DarkChaos: the skill of the node's lock (Lock.dbc 2105-2108)
+		[454] = 425,
+		[455] = 425,
+		[456] = 425,
+		[457] = 450,
+		[458] = 475,
+		[459] = 500,
+		-- DarkChaos: the skill of the node's lock (Lock.dbc 2114-2117)
+		[460] = 575,
+		[461] = 575,
+		[462] = 600,
+		[463] = 625,
+		[464] = 650,
+		[465] = 650,
 	},
 	["Treasure"] = {
 	},

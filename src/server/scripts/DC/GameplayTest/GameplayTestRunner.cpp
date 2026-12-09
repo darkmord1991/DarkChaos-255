@@ -8,14 +8,17 @@
  */
 
 #include "GameplayTestRunner.h"
+#include "GameplayTestSession.h"
 #include "AccountMgr.h"
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Config.h"
 #include "Creature.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "GameObject.h"
 #include "GitRevision.h"
+#include "Item.h"
 #include "Log.h"
 #include "Map.h"
 #include "MapMgr.h"
@@ -31,6 +34,8 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "DC/CollectionSystem/CollectionGrant.h"
+#include "DC/Professions/dc_professions.h"
 #include "DC/Progression/FirstStart/dc_firststart_learnspells.h"
 #include "DC/Progression/Prestige/dc_prestige_api.h"
 #include <algorithm>
@@ -412,6 +417,7 @@ namespace DC::GameplayTest
             run->cleanup.restoreLevel = cleanup->GetBool("restore_level", false);
             run->cleanup.restoreMoney = cleanup->GetBool("restore_money", true);
             run->cleanup.restorePrestige = cleanup->GetBool("restore_prestige", true);
+            run->cleanup.restoreEquipment = cleanup->GetBool("restore_equipment", true);
             run->cleanup.restorePosition = cleanup->GetBool("restore_position", true);
         }
 
@@ -802,11 +808,24 @@ namespace DC::GameplayTest
             actor.captured = true;
             actor.originalLevel = player->GetLevel();
             actor.originalMoney = player->GetMoney();
+            actor.originalXp = player->GetUInt32Value(PLAYER_XP);
+            actor.originalRestBonus = player->GetRestBonus();
+            actor.originalNoXpGain = player->HasPlayerFlag(PLAYER_FLAGS_NO_XP_GAIN);
             actor.originalLocation = { player->GetMapId(), player->GetPositionX(), player->GetPositionY(),
                 player->GetPositionZ(), player->GetOrientation() };
+
+            actor.originalTitles.clear();
+            for (uint16 word = 0; word < KNOWN_TITLES_SIZE * 2; ++word)
+                actor.originalTitles.push_back(player->GetUInt32Value(PLAYER__FIELD_KNOWN_TITLES + word));
+            actor.originalMails = MailIds(player);
+            DCProfessionsTest::Reset(player);
         }
 
         player->SetPhaseLayer(PHASE_LAYER_GAMEPLAY_TEST, run.config.phaseMask, true);
+
+        // A real client is a player already; a headless login counts as a bot unless marked.
+        if (actor.headless)
+            MarkGameplayTestActor(player);
 
         bool const reset = actor.def.GetBool("reset", true);
         if (reset)
@@ -1140,12 +1159,20 @@ namespace DC::GameplayTest
                     player->removeSpell(spell, SPEC_MASK_ALL, false);
                 for (uint32 spell : actor.unlearnedSpells)
                     player->learnSpell(spell);
+
+                // After the spells, whose removal leaves a skill at the previous rank with value 1.
+                for (auto const& [skill, original] : actor.originalSkills)
+                    player->SetSkill(skill, original.step, original.value, original.max);
             }
 
             if (run.cleanup.removeItems)
                 for (auto const& [entry, count] : actor.addedItems)
                     if (count)
                         player->DestroyItemCount(entry, count, true, false);
+
+            if (run.cleanup.restoreEquipment)
+                for (auto const& [slot, itemGuid] : actor.displacedItems)
+                    RestoreDisplacedItem(run, actor, player, slot, itemGuid);
 
             if (run.cleanup.restoreMoney && actor.captured)
                 player->SetMoney(actor.originalMoney);
@@ -1159,6 +1186,57 @@ namespace DC::GameplayTest
                 // A prestige fresh start unlearns class spells; levelling back up does not teach them again.
                 if (actor.prestigeTouched)
                     DCFirstStart::LearnSpells::CatchUpClassSpells(player, false);
+            }
+
+            // XP the run's kills gave goes with the level.
+            if (run.cleanup.restoreLevel && actor.captured && player->GetLevel() == actor.originalLevel)
+                player->SetUInt32Value(PLAYER_XP, actor.originalXp);
+
+            if (actor.restBonusTouched)
+                player->SetRestBonus(actor.originalRestBonus);
+
+            // Orders first: a discarded order mails nothing. Then the letters the run's steps brought.
+            if (actor.ordersTouched)
+            {
+                uint32 const discarded = DCProfessionOrdersTest::DiscardOrders(player->GetGUID().GetCounter());
+                CleanupNote(run, "orders of " + actor.id, true, Acore::StringFormat("{} discarded", discarded));
+            }
+
+            if (actor.mailTouched)
+            {
+                uint32 const deleted = DeleteMail(player, actor.originalMails);
+                CleanupNote(run, "mail of " + actor.id, true, Acore::StringFormat("{} letters deleted", deleted));
+            }
+
+            // Masterwork count, forced roll and weekly counts start from nothing in every run.
+            DCProfessionsTest::Reset(player);
+
+            // Titles the run granted (a profession title at 750, a prestige title) go again, from the account's
+            // collection as well, or its login sync would hand them back to every lab character.
+            for (uint32 id = 0; id < sCharTitlesStore.GetNumRows() && !actor.originalTitles.empty(); ++id)
+            {
+                CharTitlesEntry const* title = sCharTitlesStore.LookupEntry(id);
+                if (!title || !player->HasTitle(title))
+                    continue;
+
+                uint32 const word = title->bit_index / 32;
+                if (word < actor.originalTitles.size() && (actor.originalTitles[word] & (1u << (title->bit_index % 32))))
+                    continue;
+
+                DCCollection::RevokeCollectible(run.accountId, DCCollection::CollectionType::TITLE, title->ID, true);
+                if (player->HasTitle(title))
+                    player->SetTitle(title, true);
+                CleanupNote(run, Acore::StringFormat("title {} of {}", title->ID, actor.id), true, "taken back");
+            }
+
+            // The core sets NO_XP_GAIN when a level step reaches the max level and never clears it on the way
+            // down; set_xp_gain changes it on purpose. Either way the character gets back what it had.
+            if (actor.captured && player->HasPlayerFlag(PLAYER_FLAGS_NO_XP_GAIN) != actor.originalNoXpGain)
+            {
+                if (actor.originalNoXpGain)
+                    player->SetPlayerFlag(PLAYER_FLAGS_NO_XP_GAIN);
+                else
+                    player->RemovePlayerFlag(PLAYER_FLAGS_NO_XP_GAIN);
             }
 
             if (!actor.headless)
@@ -1182,6 +1260,37 @@ namespace DC::GameplayTest
 
             CleanupNote(run, "restore " + actor.id, true);
         }
+    }
+
+    // Puts a piece the run took off back into its slot, if the slot is free and the piece still in the bags.
+    void Runner::RestoreDisplacedItem(Run& run, ActorState const& actor, Player* player, uint8 slot,
+        ObjectGuid itemGuid)
+    {
+        std::string const what = Acore::StringFormat("re-equip {} slot {}", actor.id, slot);
+        Item* item = player->GetItemByGuid(itemGuid);
+        if (!item || item->IsEquipped())
+        {
+            CleanupNote(run, what, true, item ? "already worn" : "no longer held (added by the run)");
+            return;
+        }
+
+        if (player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+        {
+            CleanupNote(run, what, false, "the slot is taken");
+            return;
+        }
+
+        uint16 destination = 0;
+        InventoryResult const result = player->CanEquipItem(slot, destination, item, false);
+        if (result != EQUIP_ERR_OK)
+        {
+            CleanupNote(run, what, false, Acore::StringFormat("inventory result {}", uint32(result)));
+            return;
+        }
+
+        player->RemoveItem(item->GetBagSlot(), item->GetSlot(), true);
+        player->EquipItem(destination, item, true);
+        CleanupNote(run, what, true);
     }
 
     void Runner::LogoutActors(Run& run)

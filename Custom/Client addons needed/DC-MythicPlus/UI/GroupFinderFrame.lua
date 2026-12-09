@@ -114,6 +114,13 @@ local LFG_ICON_BY_MAP = {
     [631] = "icecrowncitadel",  [649] = "argentraid",       [724] = "chamberofaspects",
     -- Cataclysm raids
     [669] = "blackwingdescentraid",
+    -- DarkChaos instances. Their names ("Stratholme (DarkChaos)", "Blackfathom Deeps (Ashenvale)") do not
+    -- derive to an existing key, so each is mapped: copies of a stock instance take its stock icon;
+    -- crescentgrove (retail lfgicon-everbloom) and emeraldsanctum (retail lfgicon-emeralddream) ship in
+    -- patch-5, timbermawhold (retail lfgicon-darkheartthicket) since 2026-11-17.
+    [819] = "timbermawhold",    [820] = "blackfathomdeeps", [821] = "stratholme",
+    [822] = "scholomance",      [823] = "crescentgrove",    [824] = "emeraldsanctum",
+    [825] = "shadowfangkeep",   [2875] = "karazhan",
 }
 
 -- Derive a best-effort icon key from a display name for instances not in the

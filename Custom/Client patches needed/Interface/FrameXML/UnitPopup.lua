@@ -58,11 +58,20 @@ UnitPopupButtons["DUNGEON_DIFFICULTY1"] = { text = DUNGEON_DIFFICULTY1, dist = 0
 UnitPopupButtons["DUNGEON_DIFFICULTY2"] = { text = DUNGEON_DIFFICULTY2, dist = 0 };
 UnitPopupButtons["DUNGEON_DIFFICULTY3"] = { text = DUNGEON_DIFFICULTY3, dist = 0 };
 
+-- DarkChaos: the 20-player raids (Timbermaw Hold, Emerald Sanctum) come in one size with Normal, Heroic and Mythic,
+-- and the server maps this setting onto them: 10 Player is Normal, 25 Player Heroic, 10 Player (Heroic) Mythic,
+-- and 25 Player (Heroic), which they lack, Heroic. Each entry names both, the 20-player one in grey.
+local function UnitPopup_RaidDifficultyText(label, singleSize)
+	return label .. " |cff9d9d9d/ " .. singleSize .. "|r";
+end
+local RAID_20 = RAID_DIFFICULTY_20PLAYER or "20 Player";
+local RAID_20_HEROIC = RAID_DIFFICULTY_20PLAYER_HEROIC or "20 Player (Heroic)";
+local RAID_20_MYTHIC = RAID_DIFFICULTY_20PLAYER_MYTHIC or "20 Player (Mythic)";
 UnitPopupButtons["RAID_DIFFICULTY"] = { text = RAID_DIFFICULTY, dist = 0,  nested = 1};
-UnitPopupButtons["RAID_DIFFICULTY1"] = { text = RAID_DIFFICULTY1, dist = 0 };
-UnitPopupButtons["RAID_DIFFICULTY2"] = { text = RAID_DIFFICULTY2, dist = 0 };
-UnitPopupButtons["RAID_DIFFICULTY3"] = { text = RAID_DIFFICULTY3, dist = 0 };
-UnitPopupButtons["RAID_DIFFICULTY4"] = { text = RAID_DIFFICULTY4, dist = 0 };
+UnitPopupButtons["RAID_DIFFICULTY1"] = { text = UnitPopup_RaidDifficultyText(RAID_DIFFICULTY1, RAID_20), dist = 0 };
+UnitPopupButtons["RAID_DIFFICULTY2"] = { text = UnitPopup_RaidDifficultyText(RAID_DIFFICULTY2, RAID_20_HEROIC), dist = 0 };
+UnitPopupButtons["RAID_DIFFICULTY3"] = { text = UnitPopup_RaidDifficultyText(RAID_DIFFICULTY3, RAID_20_MYTHIC), dist = 0 };
+UnitPopupButtons["RAID_DIFFICULTY4"] = { text = UnitPopup_RaidDifficultyText(RAID_DIFFICULTY4, RAID_20_HEROIC), dist = 0 };
 
 UnitPopupButtons["PVP_FLAG"] = { text = PVP_FLAG, dist = 0, nested = 1};
 UnitPopupButtons["PVP_ENABLE"] = { text = ENABLE, dist = 0, checkable = 1 };

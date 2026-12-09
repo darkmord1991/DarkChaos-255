@@ -14,6 +14,8 @@
 #include "Chat.h"
 #include "HeirloomItemLevel.h"
 #include "ItemUpgradeManager.h"
+#include "ItemUpgradeUIHelpers.h"
+#include "Log.h"
 
 #include <vector>
 
@@ -265,6 +267,37 @@ namespace {
 
         return scalingBoost;
     }
+
+    // Heirlooms upgraded before the stat package moved out of the permanent-enchant
+    // slot (UI::HEIRLOOM_PACKAGE_SLOT) carry it there until they pass here: at login for
+    // everything the character holds, and on arrival for items from mail, trade or the
+    // guild bank.
+    uint32 MoveHeirloomPackages(Player* player)
+    {
+        uint32 moved = 0;
+        auto const visit = [&](Item* item)
+        {
+            if (DarkChaos::ItemUpgrade::UI::MoveHeirloomPackage(player, item))
+                ++moved;
+        };
+        auto const visitBag = [&](uint8 bagSlot)
+        {
+            if (Bag* bag = player->GetBagByPos(bagSlot))
+                for (uint32 i = 0; i < bag->GetBagSize(); ++i)
+                    visit(bag->GetItemByPos(uint8(i)));
+        };
+
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+            visit(player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+        for (uint8 slot = BANK_SLOT_ITEM_START; slot < BANK_SLOT_ITEM_END; ++slot)
+            visit(player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+        for (uint8 slot = INVENTORY_SLOT_BAG_START; slot < INVENTORY_SLOT_BAG_END; ++slot)
+            visitBag(slot);
+        for (uint8 slot = BANK_SLOT_BAG_START; slot < BANK_SLOT_BAG_END; ++slot)
+            visitBag(slot);
+
+        return moved;
+    }
 }
 
 class heirloom_scaling_255 : public PlayerScript
@@ -273,7 +306,8 @@ public:
     heirloom_scaling_255() : PlayerScript("heirloom_scaling_255",
     {
         PLAYERHOOK_CAN_USE_ITEM, PLAYERHOOK_ON_APPLY_WEAPON_DAMAGE, PLAYERHOOK_ON_CUSTOM_SCALING_STAT_VALUE,
-        PLAYERHOOK_ON_LEVEL_CHANGED, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_QUEST_REWARD_ITEM
+        PLAYERHOOK_ON_LEVEL_CHANGED, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_QUEST_REWARD_ITEM,
+        PLAYERHOOK_ON_AFTER_MOVE_ITEM_TO_INVENTORY
     }) { }
 
     // Hook during stat calculation to extend heirloom scaling past the last
@@ -366,6 +400,17 @@ public:
         for (uint8 slot = INVENTORY_SLOT_BAG_START; slot < INVENTORY_SLOT_BAG_END; ++slot)
             if (Bag* bag = player->GetBagByPos(slot))
                 UpgradeHeirloomBagIfNeeded(player, bag);
+
+        if (uint32 const moved = MoveHeirloomPackages(player))
+            LOG_INFO("scripts.dc", "Heirlooms: moved {} stat package(s) of {} out of the permanent-enchant slot",
+                moved, player->GetGUID().ToString());
+    }
+
+    // Mail, trade and the guild bank all store through Player::MoveItemToInventory.
+    void OnPlayerAfterMoveItemToInventory(Player* player, Item* item, bool /*update*/) override
+    {
+        if (player && item)
+            DarkChaos::ItemUpgrade::UI::MoveHeirloomPackage(player, item);
     }
 
     // Auto-equip the Heirloom Adventurer's Shirt into the (empty) shirt slot when a

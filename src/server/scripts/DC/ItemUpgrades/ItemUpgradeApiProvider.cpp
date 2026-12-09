@@ -394,9 +394,7 @@ namespace DarkChaos
                         if (essenceNeeded > 0)
                             owner->DestroyItemCount(essenceId, essenceNeeded, true);
 
-                        owner->ApplyEnchantment(heirloom, PERM_ENCHANTMENT_SLOT, false);
-                        heirloom->SetEnchantment(PERM_ENCHANTMENT_SLOT, enchantId, 0, 0, owner->GetGUID());
-                        owner->ApplyEnchantment(heirloom, PERM_ENCHANTMENT_SLOT, true);
+                        UI::SetHeirloomPackageEnchant(owner, heirloom, enchantId);
 
                         CharacterDatabase.Execute(
                             "REPLACE INTO dc_heirloom_upgrades (player_guid, item_guid, item_entry, upgrade_level, "

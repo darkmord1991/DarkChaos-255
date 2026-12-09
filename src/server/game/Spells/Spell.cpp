@@ -6626,7 +6626,8 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
 
                     int32 skillValue = unitCaster->ToPlayer()->GetSkillValue(skill);
                     int32 TargetLevel = m_targets.GetUnitTarget()->GetLevel();
-                    int32 ReqValue = (skillValue < 100 ? (TargetLevel - 10) * 10 : TargetLevel * 5);
+                    int32 ReqValue = (skillValue < 100 ? (TargetLevel - 10) * 10
+                        : CreatureTemplate::GetLootSkillForLevel(TargetLevel));
                     if (ReqValue > skillValue)
                         return SPELL_FAILED_LOW_CASTLEVEL;
 

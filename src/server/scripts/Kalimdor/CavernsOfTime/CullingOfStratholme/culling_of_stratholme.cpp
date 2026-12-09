@@ -1718,7 +1718,12 @@ public:
         {
             ScriptedAI::UpdateAI(diff);
 
-            if (isStephanieCrowd && stephanieDialogueTimer)
+            // DarkChaos: the crowds chat only until they are infected, and their chat no longer ends the update: it
+            // returned before changeTimer below, so the Stephanie and Brandon crowds never turned, and the Patricia
+            // crowd went on chatting as Risen Zombies, which have no texts.
+            bool const chatting = !changeTimer && me->GetEntry() != NPC_RISEN_ZOMBIE;
+
+            if (chatting && isStephanieCrowd && stephanieDialogueTimer)
             {
                 if (stephanieDialogueTimer <= diff)
                 {
@@ -1756,11 +1761,9 @@ public:
                 }
                 else
                     stephanieDialogueTimer -= diff;
-
-                return;
             }
 
-            if (isBrandonCrowd && ambientTalkTimer)
+            if (chatting && isBrandonCrowd && ambientTalkTimer)
             {
                 if (ambientTalkTimer <= diff)
                 {
@@ -1769,12 +1772,10 @@ public:
                 }
                 else
                     ambientTalkTimer -= diff;
-
-                return;
             }
 
             // Agitated crowd near Patricia - active as soon as instance is loaded
-            if (isPatriciaCrowd)
+            if (chatting && isPatriciaCrowd)
             {
                 if (talkTimer <= diff)
                 {

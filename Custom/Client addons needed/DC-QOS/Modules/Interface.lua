@@ -1858,416 +1858,349 @@ local function SetupAutoQuestWatch()
 end
 
 -- ============================================================
--- Quest Level Text
+-- Quest Level Text + Objectives tracker (WoW Forever rules)
 -- ============================================================
+-- The stock 3.3.5 WatchFrame keeps doing the layout; this pass runs after each
+-- WatchFrame_Update and changes what Forever's Blizzard_QuestObjectiveTracker
+-- does differently.
+--
+-- How stock lays quests out: each watched quest is a run of loose
+-- WatchFrameLine frames chained under WatchFrameLines - the title, one line per
+-- UNFINISHED objective, then a money line; or the title and one completion line
+-- once the quest is complete. There is no per-quest frame. The only per-quest
+-- record is the link button over the title: .type "QUEST", .index = watch index,
+-- .startLine/.lastLine = the quest's range in WATCHFRAME_QUESTLINES.
+-- WatchFrameItem<N> are the quest ITEM buttons, and N counts only the quests
+-- that have an item, so they are never quest rows.
+--
+-- Differences from Forever this pass removes:
+--  * Finished objectives stay listed, grey with a check, in objective order
+--    (Forever's "Complete" lines). Stock drops them, so an incomplete quest
+--    whose listed objectives are all done - the last requirement is one the
+--    client cannot list, such as a scripted event - showed only its title.
+--  * A complete quest whose completion text and objectives text are both
+--    empty (the client falls back from one to the other) says "Ready for
+--    turn-in" instead of showing an empty line. A failed quest says "Failed".
+--  * The header shows only while a quest block is drawn. Stock shows
+--    "Objectives (N)" whenever a quest is WATCHED, even when every one was
+--    filtered out or did not fit, and collapses the empty frame under it.
+--  * Titles read "[level] Title", with "+" for elite quests, like Forever's
+--    quest title prefix.
+-- Added lines are kept only while the tracker still fits above WatchFrame's
+-- bottom edge, the same rule stock uses to stop adding quests.
 local function SetupQuestLevelText()
     if questLevelHookRegistered then return end
     questLevelHookRegistered = true
-
-    local ResolveQuestIdForQuestLogIndex
-
-    local function BuildQuestTrackerLookup()
-        local questLookupByIndex = {}
-        if type(GetNumQuestLogEntries) ~= "function" or type(GetQuestLogTitle) ~= "function" then
-            return questLookupByIndex
-        end
-
-        local currentArea
-        local areaOrder = 0
-        local areaQuestOrder = 0
-        local numEntries = GetNumQuestLogEntries() or 0
-        for questIndex = 1, numEntries do
-            local title, level, _, _, isHeader, _, isComplete = GetQuestLogTitle(questIndex)
-            if title then
-                if isHeader then
-                    currentArea = title
-                    areaOrder = areaOrder + 1
-                    areaQuestOrder = 0
-                else
-                    areaQuestOrder = areaQuestOrder + 1
-                    local info = {
-                        title = title,
-                        level = (type(level) == "number" and level > 0) and level or nil,
-                        areaName = currentArea,
-                        areaOrder = areaOrder > 0 and areaOrder or questIndex,
-                        areaQuestOrder = areaQuestOrder,
-                        questLogIndex = questIndex,
-                        questId = ResolveQuestIdForQuestLogIndex(questIndex),
-                        isComplete = isComplete,
-                    }
-                    questLookupByIndex[questIndex] = info
-                end
-            end
-        end
-
-        return questLookupByIndex
-    end
 
     local function StripQuestLevelPrefix(text)
         if type(text) ~= "string" then
             return text
         end
-        return (text:gsub("^%[%d+%]%s*", ""))
+        return (text:gsub("^%[%d+%+?%]%s*", ""))
     end
 
-    ResolveQuestIdForQuestLogIndex = questTrackingUtils and questTrackingUtils.GetQuestIdFromLogIndex or function()
-        return nil
-    end
-    local GetSuperTrackedQuestId = questTrackingUtils and questTrackingUtils.GetSuperTrackedQuestId or function()
-        return nil
+    -- Everything for the tracker hangs off one table: Lua 5.1 allows 200
+    -- locals per function.
+    local T = {
+        extraLines = {},
+        usedExtra = 0,
+        READY_TEXT = QUEST_WATCH_QUEST_READY or "Ready for turn-in",
+        FAILED_TEXT = FAILED or "Failed",
+        -- Forever's OBJECTIVE_TRACKER_COLOR "Complete" and "Failed"
+        -- (DIM_RED_FONT_COLOR). "Normal" is the stock line default.
+        COLOR_COMPLETE = { 0.6, 0.6, 0.6 },
+        COLOR_FAILED = { 0.8, 0.1, 0.1 },
+        CHECK_DASH = "|TInterface\\Buttons\\UI-CheckBox-Check:12:12:0:0|t",
+    }
+
+    function T.LineHeight()
+        return WATCHFRAME_LINEHEIGHT or 16
     end
 
-    local function TrimTrackerText(text)
-        if type(text) ~= "string" then
-            return nil
+    function T.AcquireLine()
+        T.usedExtra = T.usedExtra + 1
+        local line = T.extraLines[T.usedExtra]
+        if not line then
+            -- WatchFrameLineTemplate finds its dash and text through $parent,
+            -- so the line needs a global name.
+            line = CreateFrame("Frame", "DCQOSWatchFrameExtraLine" .. T.usedExtra, WatchFrameLines,
+                "WatchFrameLineTemplate")
+            T.extraLines[T.usedExtra] = line
         end
+        line:Reset()
+        return line
+    end
 
-        text = text:gsub("|c%x%x%x%x%x%x%x%x", "")
-        text = text:gsub("|r", "")
-        text = text:gsub("^%s+", "")
-        text = text:gsub("%s+$", "")
+    function T.ReleaseLines()
+        for i = 1, #T.extraLines do
+            T.extraLines[i]:Hide()
+        end
+        T.usedExtra = 0
+    end
+
+    function T.ReverseObjective(text)
+        if type(WatchFrame_ReverseQuestObjective) == "function" then
+            return WatchFrame_ReverseQuestObjective(text)
+        end
         return text
     end
 
-    local function GetTrackerRouteText(info, isTracked, mapId)
-        if not isTracked or not info or not info.questId then
-            return nil
+    function T.FillLine(line, text, color, dash, narrowForItem)
+        line.dash:SetText(dash)
+        line.text:SetText(text)
+        line.text:SetTextColor(color[1], color[2], color[3])
+        local usedWidth = line.dash:GetStringWidth() or 0
+        if narrowForItem then
+            usedWidth = usedWidth + (WATCHFRAME_ITEM_WIDTH or 33)
         end
-
-        if not questTrackingUtils or type(questTrackingUtils.GetNextWaypointForMap) ~= "function" then
-            return nil
+        line.text:SetWidth((WATCHFRAME_MAXLINEWIDTH or 192) - usedWidth)
+        local textHeight = line.text:GetHeight() or 0
+        if textHeight > T.LineHeight() then
+            line:SetHeight(textHeight + 4)
         end
-
-        mapId = tonumber(mapId) or (questTrackingUtils.GetCurrentMapId and questTrackingUtils.GetCurrentMapId()) or nil
-        if not mapId or mapId <= 0 then
-            return nil
-        end
-
-        local _, _, waypointText = questTrackingUtils.GetNextWaypointForMap(mapId)
-
-        waypointText = TrimTrackerText(waypointText)
-        if not waypointText or waypointText == "" or waypointText == info.title then
-            return nil
-        end
-
-        if string.len(waypointText) > 72 then
-            waypointText = string.sub(waypointText, 1, 69) .. "..."
-        end
-
-        return waypointText
+        line:Show()
     end
 
-    local function CollectVisibleWatchFontStrings(frame, depth, output)
-        if not frame or depth > 3 then
+    function T.Chain(frame, previous, offset)
+        frame:SetPoint("TOPRIGHT", previous, "BOTTOMRIGHT", 0, offset)
+        frame:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, offset)
+    end
+
+    function T.ApplyTitlePrefix(titleLine, title, level, questTag)
+        level = tonumber(level)
+        local text = titleLine and titleLine.text
+        if not text or not level or level <= 0 then
             return
         end
 
-        if type(frame.GetRegions) == "function" then
-            local regions = { frame:GetRegions() }
-            for i = 1, #regions do
-                local region = regions[i]
-                if region
-                    and type(region.GetObjectType) == "function"
-                    and region:GetObjectType() == "FontString"
-                    and type(region.GetText) == "function" then
-                    table.insert(output, region)
+        local width = text:GetWidth() or 0
+        if width <= 0 then
+            return
+        end
+
+        local elite = (ELITE and questTag == ELITE) and "+" or ""
+        local plainWidth = text:GetStringWidth() or 0
+        text:SetText(string.format("[%d%s] %s", level, elite, StripQuestLevelPrefix(title)))
+        local prefixedWidth = text:GetStringWidth() or 0
+
+        -- Stock sized the line for the plain title (one line, or two at
+        -- WATCHFRAME_MULTIPLE_LINEHEIGHT). Keep the prefix only while it needs
+        -- no more lines than that; otherwise it would draw over the next line.
+        local fits = prefixedWidth <= width or (plainWidth > width and prefixedWidth <= width * 2 - 20)
+        if not fits then
+            text:SetText(title)
+        end
+    end
+
+    -- Display order of a quest's objectives with the finished ones put back:
+    -- { stockIndex = n } keeps the n-th stock line, { text = ... } is a
+    -- finished objective. nil = leave the block exactly as stock drew it.
+    function T.ObjectiveEntries(questIndex, stockLineCount)
+        local entries = {}
+        local unfinished = 0
+        local anyFinished = false
+        local numObjectives = GetNumQuestLeaderBoards(questIndex) or 0
+        for j = 1, numObjectives do
+            local text, _, finished = GetQuestLogLeaderBoard(j, questIndex)
+            if finished then
+                if type(text) == "string" and text ~= "" then
+                    table.insert(entries, { text = T.ReverseObjective(text) })
+                    anyFinished = true
                 end
+            else
+                unfinished = unfinished + 1
+                table.insert(entries, { stockIndex = unfinished })
             end
         end
 
-        if type(frame.GetChildren) == "function" then
-            local children = { frame:GetChildren() }
-            for i = 1, #children do
-                CollectVisibleWatchFontStrings(children[i], depth + 1, output)
+        local requiredMoney = GetQuestLogRequiredMoney(questIndex) or 0
+        local hasMoneyLine = requiredMoney > (GetMoney() or 0)
+        if hasMoneyLine then
+            table.insert(entries, { stockIndex = unfinished + 1 })
+        end
+
+        -- Stock draws one line per unfinished objective plus the money line.
+        -- Anything else (stock forced the quest "complete" because the client
+        -- lists no objective for it, or the data changed) is left alone.
+        if not anyFinished or unfinished + (hasMoneyLine and 1 or 0) ~= stockLineCount then
+            return nil
+        end
+        return entries
+    end
+
+    -- Put the block's lines back into the plain stock chain.
+    function T.RestoreBlock(block)
+        local previous = block.titleLine
+        for i = 1, #block.stockLines do
+            local line = block.stockLines[i]
+            if block.hidStock then
+                line:Show()
+            end
+            T.Chain(line, previous, WATCHFRAMELINES_FONTSPACING or 0)
+            previous = line
+        end
+        for i = 1, #block.extras do
+            block.extras[i]:Hide()
+        end
+        block.chainEnd = previous
+        if block.nextTitle then
+            T.Chain(block.nextTitle, previous, -(WATCHFRAME_QUEST_OFFSET or 10))
+        end
+        block.decorated = false
+    end
+
+    function T.DecorateBlock(block, settings)
+        local questIndex = GetQuestIndexForWatch(block.button.index)
+        if not questIndex then
+            return
+        end
+
+        local title, level, questTag, _, isHeader, _, isComplete = GetQuestLogTitle(questIndex)
+        if not title or isHeader then
+            return
+        end
+
+        if settings.questLevelText then
+            T.ApplyTitlePrefix(block.titleLine, title, level, questTag)
+        end
+
+        if isComplete == 1 then
+            local line = block.stockLines[1]
+            local text = line and line.text:GetText()
+            if #block.stockLines == 1 and (text == nil or text == "") then
+                line.text:SetText(T.READY_TEXT)
+                line.text:SetTextColor(T.COLOR_COMPLETE[1], T.COLOR_COMPLETE[2], T.COLOR_COMPLETE[3])
+                line.dash:Hide()
+            end
+            return
+        end
+
+        local entries
+        if isComplete == -1 then
+            entries = { { text = T.FAILED_TEXT, color = T.COLOR_FAILED, dash = "" } }
+            block.hidStock = true
+        elseif settings.trackerFinishedObjectives ~= false then
+            entries = T.ObjectiveEntries(questIndex, #block.stockLines)
+        end
+        if not entries then
+            return
+        end
+
+        if block.hidStock then
+            for i = 1, #block.stockLines do
+                block.stockLines[i]:Hide()
             end
         end
-    end
 
-    local function GetWatchRootStructureSignature(root)
-        if not root then
-            return 0, 0
+        -- Stock narrows the first two visual lines for the quest item button.
+        local _, item = GetQuestLogSpecialItemInfo(questIndex)
+        local visualLines = block.titleLine:GetHeight() > T.LineHeight() and 2 or 1
+        local previous = block.titleLine
+        for _, entry in ipairs(entries) do
+            local frame
+            if entry.stockIndex then
+                frame = block.stockLines[entry.stockIndex]
+            else
+                frame = T.AcquireLine()
+                T.FillLine(frame, entry.text, entry.color or T.COLOR_COMPLETE, entry.dash or T.CHECK_DASH,
+                    item ~= nil and visualLines < 2)
+                table.insert(block.extras, frame)
+            end
+            T.Chain(frame, previous, WATCHFRAMELINES_FONTSPACING or 0)
+            visualLines = visualLines + (frame:GetHeight() > T.LineHeight() and 2 or 1)
+            previous = frame
         end
 
-        local regionCount = type(root.GetRegions) == "function" and select("#", root:GetRegions()) or 0
-        local childCount = type(root.GetChildren) == "function" and select("#", root:GetChildren()) or 0
-        return regionCount, childCount
+        block.chainEnd = previous
+        if block.nextTitle then
+            T.Chain(block.nextTitle, previous, -(WATCHFRAME_QUEST_OFFSET or 10))
+        end
+        block.decorated = true
     end
 
-    local function BuildWatchFontStringCache(root)
-        local fonts = {}
-        CollectVisibleWatchFontStrings(root, 0, fonts)
-
-        local regionCount, childCount = GetWatchRootStructureSignature(root)
-        root.__dcqosWatchFontStringCache = fonts
-        root.__dcqosWatchFontRegionCount = regionCount
-        root.__dcqosWatchFontChildCount = childCount
-        return fonts
-    end
-
-    local function GetCachedWatchFontStrings(root)
-        if not root then
-            return {}
+    function T.CollectBlocks()
+        local blocks = {}
+        local questLines = WATCHFRAME_QUESTLINES
+        if type(WATCHFRAME_LINKBUTTONS) ~= "table" or type(questLines) ~= "table" then
+            return blocks
         end
 
-        local regionCount, childCount = GetWatchRootStructureSignature(root)
-        if type(root.__dcqosWatchFontStringCache) ~= "table"
-            or root.__dcqosWatchFontRegionCount ~= regionCount
-            or root.__dcqosWatchFontChildCount ~= childCount then
-            return BuildWatchFontStringCache(root)
-        end
-
-        return root.__dcqosWatchFontStringCache
-    end
-
-    local function ResolveWatchLineFonts(root, info)
-        local fonts = GetCachedWatchFontStrings(root)
-        local objectiveFonts = {}
-        local titleFont = nil
-
-        for i = 1, #fonts do
-            local fontString = fonts[i]
-            if fontString ~= root.__dcqosAreaHeader
-                and not fontString.__dcqosTrackerMeta
-                and (fontString.IsShown == nil or fontString:IsShown()) then
-                local text = TrimTrackerText(fontString:GetText())
-                if text and text ~= "" then
-                    local baseText = StripQuestLevelPrefix(text)
-                    if not titleFont and info and info.title and baseText == info.title then
-                        titleFont = fontString
-                    else
-                        table.insert(objectiveFonts, fontString)
+        for _, button in ipairs(WATCHFRAME_LINKBUTTONS) do
+            local startLine = tonumber(button.startLine)
+            local lastLine = tonumber(button.lastLine)
+            if button.type == "QUEST" and tonumber(button.index) and startLine and lastLine
+                and questLines[startLine] then
+                local block = {
+                    button = button,
+                    titleLine = questLines[startLine],
+                    stockLines = {},
+                    extras = {},
+                    nextTitle = questLines[lastLine + 1],
+                }
+                for i = startLine + 1, lastLine do
+                    if questLines[i] then
+                        table.insert(block.stockLines, questLines[i])
                     end
                 end
+                block.chainEnd = block.stockLines[#block.stockLines] or block.titleLine
+                block.startLine = startLine
+                table.insert(blocks, block)
             end
         end
 
-        if not titleFont and #objectiveFonts > 0 then
-            titleFont = table.remove(objectiveFonts, 1)
-        end
-
-        table.sort(objectiveFonts, function(a, b)
-            local aTop = (type(a.GetTop) == "function" and a:GetTop()) or 0
-            local bTop = (type(b.GetTop) == "function" and b:GetTop()) or 0
-            if aTop ~= bTop then
-                return aTop > bTop
-            end
-
-            return tostring(a) < tostring(b)
+        table.sort(blocks, function(a, b)
+            return a.startLine < b.startLine
         end)
-
-        return titleFont, objectiveFonts
+        return blocks
     end
 
-    local function ApplyQuestTrackerStyling(root, info, superTrackedQuestId, mapId, showQuestLevels)
-        root.__dcqosWatchQuestExtraSpacing = 4
+    function T.Overflows(blocks)
+        local last = blocks[#blocks]
+        local bottom = last and last.chainEnd and last.chainEnd:GetBottom()
+        local frameBottom = WatchFrame:GetBottom()
+        return bottom and frameBottom and bottom < frameBottom
+    end
 
-        local markers = addon and addon.QuestTrackerMarkers
-        if type(markers) ~= "table" or type(markers.UpdateWatchFrameQuestChrome) ~= "function" then
+    function T.SyncHeader()
+        if not (WatchFrameHeader and WatchFrameHeader:IsShown()) then
             return
         end
-
-        local titleFont, objectiveFonts = ResolveWatchLineFonts(root, info)
-        local questId = info and info.questId or nil
-        local isTracked = questId and superTrackedQuestId and questId == superTrackedQuestId or false
-        local isAutoTracked = isTracked
-            and questTrackingUtils
-            and type(questTrackingUtils.IsIdleAutoFollowedQuest) == "function"
-            and questTrackingUtils.IsIdleAutoFollowedQuest(questId) == true
-            or false
-        local isComplete = info and (info.isComplete == true or info.isComplete == 1) or false
-
-        if titleFont and info and type(info.title) == "string"
-            and type(titleFont.GetText) == "function"
-            and type(titleFont.SetText) == "function" then
-            local titleText = info.title
-            if showQuestLevels and info.level then
-                titleText = string.format("[%d] %s", info.level, info.title)
-            end
-
-            if titleFont:GetText() ~= titleText then
-                titleFont:SetText(titleText)
+        -- nextOffset is where the next handler would start; still at the
+        -- initial offset means no handler drew a line.
+        if (WatchFrame.nextOffset or 0) >= (WATCHFRAME_INITIAL_OFFSET or 0) then
+            WatchFrameHeader:Hide()
+            if WatchFrameCollapseExpandButton then
+                WatchFrameCollapseExpandButton:Hide()
             end
         end
-
-        markers.UpdateWatchFrameQuestChrome(root, {
-            titleFont = titleFont,
-            objectiveFonts = objectiveFonts,
-            questId = questId,
-            isTracked = isTracked,
-            isAutoTracked = isAutoTracked,
-            isWatched = true,
-            isComplete = isComplete,
-            isHover = type(root.IsMouseOver) == "function" and root:IsMouseOver() or false,
-            routeText = GetTrackerRouteText(info, isTracked, mapId),
-        })
     end
 
-    local ApplyQuestLevelsToWatchFrame
-    local watchFrameStyleRefreshScheduled = false
-
-    local function RequestWatchFrameStyleRefresh()
-        if watchFrameStyleRefreshScheduled then
+    function T.Pass()
+        if not WatchFrame or WatchFrame.updating then
             return
         end
 
-        if not addon or type(addon.DelayedCall) ~= "function" then
-            ApplyQuestLevelsToWatchFrame()
-            return
-        end
-
-        watchFrameStyleRefreshScheduled = true
-        addon:DelayedCall(0, function()
-            watchFrameStyleRefreshScheduled = false
-            ApplyQuestLevelsToWatchFrame()
-        end)
-    end
-
-    ApplyQuestLevelsToWatchFrame = function()
+        T.ReleaseLines()
         local settings = addon.settings and addon.settings.interface
         if not settings or not settings.enabled then
             return
         end
-        if not WatchFrame then
-            return
+
+        local blocks = T.CollectBlocks()
+        for i = 1, #blocks do
+            T.DecorateBlock(blocks[i], settings)
         end
 
-        local questLookupByIndex = BuildQuestTrackerLookup()
-        if not next(questLookupByIndex) then
-            return
+        -- Undo the latest decorated blocks until the tracker fits again.
+        local index = #blocks
+        while index > 0 and T.Overflows(blocks) do
+            if blocks[index].decorated then
+                T.RestoreBlock(blocks[index])
+            end
+            index = index - 1
         end
 
-        local function EnsureWatchAreaHeader(frame)
-            if not frame then
-                return nil
-            end
-
-            if frame.__dcqosAreaHeader then
-                return frame.__dcqosAreaHeader
-            end
-
-            local header = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            header:SetJustifyH("LEFT")
-            header:SetWidth(220)
-            header:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 18, 3)
-            if header.SetTextColor then
-                header:SetTextColor(0.92, 0.78, 0.30)
-            end
-            if header.SetShadowOffset then
-                header:SetShadowOffset(1, -1)
-            end
-            if header.SetShadowColor then
-                header:SetShadowColor(0, 0, 0, 0.8)
-            end
-            frame.__dcqosAreaHeader = header
-            return header
-        end
-
-        local function ResolveWatchQuestInfo(frame)
-            local frameName = frame and frame.GetName and frame:GetName() or nil
-            local watchIndex = frameName and tonumber(frameName:match("WatchFrameItem(%d+)")) or nil
-            if watchIndex and watchIndex > 0 and type(GetQuestIndexForWatch) == "function" then
-                local questLogIndex = tonumber(GetQuestIndexForWatch(watchIndex))
-                if questLogIndex and questLogIndex > 0 then
-                    return questLookupByIndex[questLogIndex]
-                end
-            end
-
-            return nil
-        end
-
-        local function ApplyWatchFrameGrouping()
-            if type(GetNumQuestWatches) ~= "function" or type(GetQuestIndexForWatch) ~= "function" then
-                return
-            end
-
-            local numWatches = GetNumQuestWatches() or 0
-            if numWatches <= 0 then
-                return
-            end
-
-            local entries = {}
-            local anchorPoint
-            for watchIndex = 1, numWatches do
-                local watchRoot = _G["WatchFrameItem" .. watchIndex]
-                if watchRoot and watchRoot.IsShown and watchRoot:IsShown() then
-                    if not anchorPoint then
-                        anchorPoint = CapturePoint(watchRoot)
-                    end
-
-                    local questLogIndex = tonumber(GetQuestIndexForWatch(watchIndex))
-                    local info = questLogIndex and questLookupByIndex[questLogIndex] or nil
-                    table.insert(entries, {
-                        root = watchRoot,
-                        questLogIndex = questLogIndex,
-                        info = info,
-                    })
-                end
-            end
-
-            if #entries == 0 or not anchorPoint then
-                return
-            end
-
-            local superTrackedQuestId = tonumber(GetSuperTrackedQuestId()) or nil
-            local mapId = questTrackingUtils and questTrackingUtils.GetCurrentMapId and questTrackingUtils.GetCurrentMapId() or nil
-
-            table.sort(entries, function(a, b)
-                local aAreaOrder = (a.info and a.info.areaOrder) or math.huge
-                local bAreaOrder = (b.info and b.info.areaOrder) or math.huge
-                if aAreaOrder ~= bAreaOrder then
-                    return aAreaOrder < bAreaOrder
-                end
-
-                local aQuestOrder = (a.info and a.info.areaQuestOrder) or (a.questLogIndex or math.huge)
-                local bQuestOrder = (b.info and b.info.areaQuestOrder) or (b.questLogIndex or math.huge)
-                if aQuestOrder ~= bQuestOrder then
-                    return aQuestOrder < bQuestOrder
-                end
-
-                return (a.questLogIndex or math.huge) < (b.questLogIndex or math.huge)
-            end)
-
-            local previousRoot
-            local previousAreaName
-            for index = 1, #entries do
-                local entry = entries[index]
-                local root = entry.root
-                local info = entry.info
-                local showHeader = info and info.areaName and info.areaName ~= "" and info.areaName ~= previousAreaName
-                local header = EnsureWatchAreaHeader(root)
-
-                if header then
-                    if showHeader then
-                        header:SetText(info.areaName)
-                        header:Show()
-                    else
-                        header:Hide()
-                    end
-                end
-
-                root:ClearAllPoints()
-                if previousRoot then
-                    local extraSpacing = tonumber(previousRoot.__dcqosWatchQuestExtraSpacing) or 0
-                    local yOffset = (showHeader and -16 or -4) - extraSpacing
-                    root:SetPoint("TOPLEFT", previousRoot, "BOTTOMLEFT", 0, yOffset)
-                else
-                    local firstYOffset = showHeader and -12 or 0
-                    root:SetPoint(
-                        anchorPoint.point,
-                        anchorPoint.relativeTo,
-                        anchorPoint.relativePoint,
-                        anchorPoint.x or 0,
-                        (anchorPoint.y or 0) + firstYOffset
-                    )
-                end
-
-                ApplyQuestTrackerStyling(root, info, superTrackedQuestId, mapId, settings.questLevelText)
-
-                previousRoot = root
-                previousAreaName = info and info.areaName or previousAreaName
-            end
-        end
-        ApplyWatchFrameGrouping()
+        T.SyncHeader()
     end
 
     -- Hook the quest log title button update
@@ -2302,10 +2235,11 @@ local function SetupQuestLevelText()
     end)
 
     if type(WatchFrame_Update) == "function" then
-        hooksecurefunc("WatchFrame_Update", RequestWatchFrameStyleRefresh)
-    end
-    if type(QuestWatch_Update) == "function" then
-        hooksecurefunc("QuestWatch_Update", RequestWatchFrameStyleRefresh)
+        -- Runs right after every stock layout, so the pass always starts from
+        -- the plain stock chain. Never call T.Pass on its own: it relies on
+        -- stock having re-anchored its lines first.
+        hooksecurefunc("WatchFrame_Update", T.Pass)
+        pcall(WatchFrame_Update)
     end
 end
 
@@ -3629,6 +3563,19 @@ function Interface.CreateSettings(parent)
     end)
     yOffset = yOffset - 25
 
+    -- Finished objectives (WoW Forever tracker rule)
+    local finishedObjectivesCb = addon:CreateCheckbox(parent)
+    finishedObjectivesCb:SetPoint("TOPLEFT", 16, yOffset)
+    finishedObjectivesCb.Text:SetText("Keep finished objectives in the quest tracker")
+    finishedObjectivesCb:SetChecked(settings.trackerFinishedObjectives ~= false)
+    finishedObjectivesCb:SetScript("OnClick", function(self)
+        addon:SetSetting("interface.trackerFinishedObjectives", self:GetChecked() and true or false)
+        if type(WatchFrame_Update) == "function" then
+            pcall(WatchFrame_Update)
+        end
+    end)
+    yOffset = yOffset - 25
+
     -- ============================================================
     -- Camera Section
     -- ============================================================
@@ -3718,7 +3665,7 @@ function Interface.CreateSettings(parent)
     -- Quest Level Text
     local questLevelCb = addon:CreateCheckbox(parent)
     questLevelCb:SetPoint("TOPLEFT", 16, yOffset)
-    questLevelCb.Text:SetText("Show Quest Levels in Quest Log")
+    questLevelCb.Text:SetText("Show Quest Levels in Quest Log and Tracker")
     questLevelCb:SetChecked(settings.questLevelText)
     questLevelCb:SetScript("OnClick", function(self)
         addon:SetSetting("interface.questLevelText", self:GetChecked())

@@ -824,7 +824,7 @@ function T.SkinWatchFrame()
     if T.watchSkinned then
         return
     end
-    if not (WatchFrame and WatchFrameTitle and WatchFrameCollapseExpandButton) then
+    if not (WatchFrame and WatchFrameHeader and WatchFrameTitle and WatchFrameCollapseExpandButton) then
         return
     end
     if DCBossTrackerDB and DCBossTrackerDB.skinWatchFrame == false then
@@ -836,6 +836,22 @@ function T.SkinWatchFrame()
     bar:SetPoint("TOPLEFT", WatchFrame, "TOPLEFT", -20, 2)
     bar:SetPoint("TOPRIGHT", WatchFrame, "TOPRIGHT", 20, 2)
     T.watchBar = bar
+
+    -- The bar lives on WatchFrame, which never hides, so it must follow the
+    -- stock header instead: WatchFrame_Update hides WatchFrameHeader (and the
+    -- title inside it) when nothing is tracked. Without this the empty gold bar
+    -- stayed on screen with no quests at all. Retail/WoW Forever likewise draw
+    -- no module header for a module without blocks.
+    local function SyncBarToHeader()
+        if WatchFrameHeader:IsShown() then
+            bar:Show()
+        else
+            bar:Hide()
+        end
+    end
+    WatchFrameHeader:HookScript("OnShow", SyncBarToHeader)
+    WatchFrameHeader:HookScript("OnHide", SyncBarToHeader)
+    SyncBarToHeader()
 
     WatchFrameTitle:SetFont("Fonts\\FRIZQT__.TTF", 15)
     WatchFrameTitle:SetShadowOffset(1, -1)
@@ -877,7 +893,14 @@ function T.DifficultyLabel()
         local cap = tonumber(T.state.maxPlayers) or 0
         if cap > 0 then
             local label = string.format("%d Player", cap)
-            if d == 2 or d == 3 then
+            if T.state.singleSize then
+                -- One size, Normal/Heroic/Mythic at 0/1/2 like a 5-man (server flag "s").
+                if d == 1 then
+                    label = label .. " (Heroic)"
+                elseif d == 2 then
+                    label = label .. " (Mythic)"
+                end
+            elseif d == 2 or d == 3 then
                 label = label .. " (Heroic)"
             end
             return label
@@ -1106,6 +1129,7 @@ function T.Clear()
     state.difficulty = nil
     state.isRaid = false
     state.maxPlayers = 0
+    state.singleSize = false
     state.name = nil
     state.bosses = {}
     state.byId = {}
@@ -1129,6 +1153,7 @@ function T.OnList(data)
     state.difficulty = tonumber(data.d)
     state.isRaid     = (data.r == true or data.r == 1)
     state.maxPlayers = tonumber(data.p) or 0
+    state.singleSize = (data.s == true or data.s == 1)
     state.name       = tostring(data.n or "")
     state.bosses     = {}
     state.byId       = {}

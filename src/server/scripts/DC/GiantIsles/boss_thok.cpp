@@ -23,6 +23,7 @@
 #include "Chat.h"
 #include "GameTime.h"
 #include "DC/CrossSystem/CrossSystemWorldBossMgr.h"
+#include "dc_giant_isles_boss_health.h"
 
 #include <cmath>
 
@@ -56,6 +57,7 @@ enum ThokEvents
     EVENT_SUMMON_PACK           = 7,
     EVENT_BERSERK               = 8,
     EVENT_HP_CHECK              = 9,
+    EVENT_HEADCOUNT             = 10,
 };
 
 enum ThokTexts
@@ -101,7 +103,7 @@ public:
 
     struct boss_thokAI : public ScriptedAI
     {
-        boss_thokAI(Creature* creature) : ScriptedAI(creature), summons(me)
+        boss_thokAI(Creature* creature) : ScriptedAI(creature), summons(me), headcountHealth("Thok")
         {
             phase = PHASE_NORMAL;
             accelerationStacks = 0;
@@ -112,6 +114,7 @@ public:
 
         EventMap events;
         SummonList summons;
+        DCGiantIsles::HeadcountHealth headcountHealth;
         uint8 phase;
         uint8 accelerationStacks;
         bool inFrenzy;
@@ -132,6 +135,7 @@ public:
             me->SetReactState(REACT_AGGRESSIVE);
             me->SetSpeedRate(MOVE_RUN, 1.0f);
             hpTriggered[0] = hpTriggered[1] = hpTriggered[2] = false;
+            headcountHealth.Restore(me);
         }
 
         void JustRespawned() override
@@ -159,6 +163,11 @@ public:
 
             // Notify addon clients via centralized WorldBossMgr
             sWorldBossMgr->OnBossEngaged(me, who);
+
+            // After the engage hook: with DC.WorldBoss.Phase.OnEngage the count must see the fight's phase.
+            headcountHealth.OnEngage(me);
+            if (headcountHealth.IsActive())
+                events.ScheduleEvent(EVENT_HEADCOUNT, headcountHealth.RecountInterval());
         }
 
         void JustReachedHome() override
@@ -362,6 +371,10 @@ public:
                     case EVENT_BERSERK:
                         Talk(SAY_BERSERK);
                         DoCastSelf(SPELL_BERSERK);
+                        break;
+                    case EVENT_HEADCOUNT:
+                        headcountHealth.OnRecount(me);
+                        events.ScheduleEvent(EVENT_HEADCOUNT, headcountHealth.RecountInterval());
                         break;
                     case EVENT_HP_CHECK:
                     {

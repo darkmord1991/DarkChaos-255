@@ -16,6 +16,7 @@
  */
 
 #include "WorldConfig.h"
+#include "MMapMgr.h"
 #include "Player.h"
 #include <cmath>
 
@@ -644,6 +645,10 @@ void WorldConfig::BuildConfigCache()
     SetConfigValue<bool>(CONFIG_PDUMP_NO_PATHS, "PlayerDump.DisallowPaths", true);
     SetConfigValue<bool>(CONFIG_PDUMP_NO_OVERWRITE, "PlayerDump.DisallowOverwrite", true);
     SetConfigValue<bool>(CONFIG_ENABLE_MMAPS, "MoveMaps.Enable", true);
+    SetConfigValue<uint32>(CONFIG_MMAP_QUERY_NODE_POOL, "MoveMaps.QueryNodePool", MMAP::MMAP_QUERY_NODE_POOL_DEFAULT,
+        ConfigValueCache::Reloadable::Yes,
+        [](uint32 const& value) { return value >= MMAP::MMAP_QUERY_NODE_POOL_MIN && value <= MMAP::MMAP_QUERY_NODE_POOL_MAX; },
+        ">= 1024 and <= 65535");
 
     // Wintergrasp
     SetConfigValue<uint32>(CONFIG_WINTERGRASP_ENABLE, "Wintergrasp.Enable", 1);

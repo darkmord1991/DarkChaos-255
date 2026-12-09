@@ -468,7 +468,8 @@ function DC:CreateShopUI()
     frame.refreshBtn = refreshBtn
 
     -- Shop Points balance. The header row has no room for a third currency; this side of
-    -- the pager does. The button is the way to earn more, so it only shows with DC-Path.
+    -- the pager does. The button is the way to earn more, so it only shows while the Path of
+    -- Chaos is loaded (DC-Progression, before that DC-Path), which owns /path.
     local pathBtn = CreateFrame("Button", nil, navFrame, "UIPanelButtonTemplate")
     pathBtn:SetSize(64, 22)
     pathBtn:SetPoint("RIGHT", navFrame, "RIGHT", 0, 0)

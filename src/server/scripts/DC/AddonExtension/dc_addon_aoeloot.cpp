@@ -296,33 +296,34 @@ namespace AOELoot
             snapshot.smartLoot ? "1" : "0"
         };
 
+        // new.col = the incoming row (alias below); VALUES(col) is deprecated and warns once per column
         std::vector<std::string> updates =
         {
-            "aoe_enabled = VALUES(aoe_enabled)",
-            "min_quality = VALUES(min_quality)",
-            "auto_skin = VALUES(auto_skin)",
-            "smart_loot = VALUES(smart_loot)"
+            "aoe_enabled = new.aoe_enabled",
+            "min_quality = new.min_quality",
+            "auto_skin = new.auto_skin",
+            "smart_loot = new.smart_loot"
         };
 
         if (schema.hasShowMessages)
         {
             columns.push_back("show_messages");
             values.push_back(snapshot.showMessages ? "1" : "0");
-            updates.push_back("show_messages = VALUES(show_messages)");
+            updates.push_back("show_messages = new.show_messages");
         }
 
         if (schema.hasAutoVendorPoor)
         {
             columns.push_back("auto_vendor_poor");
             values.push_back(snapshot.autoVendorPoor ? "1" : "0");
-            updates.push_back("auto_vendor_poor = VALUES(auto_vendor_poor)");
+            updates.push_back("auto_vendor_poor = new.auto_vendor_poor");
         }
 
         if (schema.hasGoldOnly)
         {
             columns.push_back("gold_only");
             values.push_back(snapshot.goldOnly ? "1" : "0");
-            updates.push_back("gold_only = VALUES(gold_only)");
+            updates.push_back("gold_only = new.gold_only");
         }
 
         if (schema.hasLootRange)
@@ -337,11 +338,11 @@ namespace AOELoot
 
             columns.push_back("loot_range");
             values.push_back(Acore::StringFormat("{}", persistedRange));
-            updates.push_back("loot_range = VALUES(loot_range)");
+            updates.push_back("loot_range = new.loot_range");
         }
 
         CharacterDatabase.Execute(Acore::StringFormat(
-            "INSERT INTO dc_aoeloot_preferences ({}) VALUES ({}) ON DUPLICATE KEY UPDATE {}",
+            "INSERT INTO dc_aoeloot_preferences ({}) VALUES ({}) AS new ON DUPLICATE KEY UPDATE {}",
             DCUtils::JoinStringList(columns), DCUtils::JoinStringList(values), DCUtils::JoinStringList(updates)));
     }
 

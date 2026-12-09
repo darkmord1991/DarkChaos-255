@@ -110,7 +110,7 @@ namespace
         return DCAccountWide::BatchUpsert(
             TABLE_NAME,
             "`account_id`, `faction_id`, `team`, `standing`, `base_standing`",
-            "`standing` = VALUES(`standing`), `base_standing` = VALUES(`base_standing`), "
+            "`standing` = new.`standing`, `base_standing` = new.`base_standing`, "
             "`updated_at` = NOW()");
     }
 

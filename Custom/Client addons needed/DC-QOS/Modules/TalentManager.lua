@@ -3585,15 +3585,19 @@ function TalentManager:UpdateGlyphDisplay()
     glyphFrame.availText:SetText(#lines > 0 and table.concat(lines, "\n") or "|cFF666666None|r")
 end
 
--- Prestige talents live in DC-Welcome (PrestigeTalents.lua); resolved at
--- click time so addon load order does not matter.
+-- Prestige talents live in DC-Progression's window (DC-Welcome owned them before and
+-- still points DCWelcome.PrestigeTalents at it); resolved at click time so addon load
+-- order does not matter.
 function TalentManager:OpenPrestigeTalents()
+    local progression = rawget(_G, "DCProgression")
     local welcome = rawget(_G, "DCWelcome")
     local prestige = welcome and welcome.PrestigeTalents
-    if prestige and prestige.Open then
+    if progression and progression.Open then
+        progression:Open("talents")
+    elseif prestige and prestige.Open then
         prestige:Open(3)
     else
-        DEFAULT_CHAT_FRAME:AddMessage("|cffffd200[DC-QoS]|r Prestige Talents need the DC-Welcome addon.")
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffd200[DC-QoS]|r Prestige Talents need the DC-Progression addon.")
     end
 end
 

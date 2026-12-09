@@ -22,6 +22,7 @@
 #include "Config.h"
 #include "Chat.h"
 #include "ObjectMgr.h"
+#include "PoolMgr.h"
 #include "DatabaseEnv.h"
 #include "World.h"
 #include "Log.h"
@@ -39,6 +40,16 @@
 using namespace DungeonQuest;
 using namespace DungeonQuestHelpers;
 using namespace Acore::ChatCommands;
+
+// A quest in a quest pool (pool_quest) is only offered while its pool has it active today: PoolMgr moves its
+// creature_queststarter rows in and out at the daily reset, and the accept handler refuses a quest the NPC does
+// not currently start. This NPC builds its own lists, so it applies the same rule; otherwise it shows "Accept"
+// for an inactive quest and the native window closes without a word. Used by the crater dungeon contracts
+// (301000-301049, pools 301190-301198).
+static bool IsQuestOfferedToday(uint32 questId)
+{
+    return !sPoolMgr->IsPartOfAPool<Quest>(questId) || sPoolMgr->IsSpawnedObject<Quest>(questId);
+}
 
 // =====================================================================
 // THREAD-SAFE CACHE SYSTEM FOR QUEST-DUNGEON MAPPINGS
@@ -398,7 +409,7 @@ public:
                 continue;
 
             QuestStatus status = player->GetQuestStatus(questId);
-            if (status == QUEST_STATUS_NONE && player->CanTakeQuest(quest, false))
+            if (status == QUEST_STATUS_NONE && IsQuestOfferedToday(questId) && player->CanTakeQuest(quest, false))
                 ++dungeonQuestCount;
             else if (status == QUEST_STATUS_COMPLETE)
                 ++completableCount;
@@ -640,7 +651,8 @@ private:
         {
              Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
              if (!quest) continue;
-             if (player->GetQuestStatus(questId) == QUEST_STATUS_NONE && player->CanTakeQuest(quest, false))
+             if (player->GetQuestStatus(questId) == QUEST_STATUS_NONE && IsQuestOfferedToday(questId)
+                 && player->CanTakeQuest(quest, false))
              {
                  availableQuests.push_back(questId);
              }

@@ -341,14 +341,18 @@ namespace DCPrestigeAddon
     }
 
     /**
-     * Challenges: achievements that add points to the account pool.
+     * Challenges (feats on the client): achievements that add points to the account pool.
      * { "loaded", "prestigePoints", "challengePoints", "accountPoints",
      *   "challenges": [ { "id", "points", "category", "completed" } ] }
+     *
+     * "id" is the achievement: clients from before feats moved into the Path of Chaos draw each
+     * one from it. Current clients show feats as Path tasks and do not ask. A Path feat that is
+     * not an achievement has nothing to draw here and is left out; its points still count.
      */
     static void SendChallenges(Player* player)
     {
         PrestigeAPI::PrestigeTalentSnapshot snapshot = PrestigeAPI::GetTalentSnapshot(player);
-        std::unordered_set<uint32> const completed(snapshot.completedChallenges.begin(), snapshot.completedChallenges.end());
+        std::vector<PrestigeAPI::PrestigeChallengeStatus> const status = PrestigeAPI::GetChallengeStatus(player);
 
         DCAddon::JsonMessage msg(MODULE, Opcode::SMSG_CHALLENGES);
         msg.Set("loaded", snapshot.loaded);
@@ -356,17 +360,20 @@ namespace DCPrestigeAddon
         msg.Set("challengePoints", snapshot.challengePoints);
         msg.Set("accountPoints", snapshot.accountPoints);
 
-        auto const& definitions = PrestigeAPI::GetChallengeDefinitions();
         DCAddon::JsonValue challenges;
-        challenges.SetArray(definitions.size());
-        for (PrestigeAPI::PrestigeChallengeDef const& def : definitions)
+        challenges.SetArray(status.size());
+        for (PrestigeAPI::PrestigeChallengeStatus const& entryStatus : status)
         {
+            PrestigeAPI::PrestigeChallengeDef const& def = entryStatus.def;
+            if (!def.achievementId)
+                continue;
+
             DCAddon::JsonValue entry;
             entry.SetObject();
             entry.Set("id", DCAddon::JsonValue(def.achievementId));
             entry.Set("points", DCAddon::JsonValue(def.points));
             entry.Set("category", DCAddon::JsonValue(def.category));
-            entry.Set("completed", DCAddon::JsonValue(completed.count(def.achievementId) > 0));
+            entry.Set("completed", DCAddon::JsonValue(entryStatus.completed));
             challenges.Push(std::move(entry));
         }
         msg.Set("challenges", std::move(challenges));
@@ -411,13 +418,17 @@ namespace DCPrestigeAddon
         SendPrestigeMessage(player, msg);
     }
 
-    void NotifyChallengeEarned(Player* player, uint32 achievementId, uint32 points, uint32 accountPoints)
+    // "id" stays the achievement, as clients from before feats moved into the Path read it;
+    // "task" is the Path task, which current clients toast through the Path instead.
+    void NotifyChallengeEarned(Player* player, uint32 achievementId, uint32 taskId, uint32 points,
+        uint32 accountPoints)
     {
         if (!player || !player->GetSession())
             return;
 
         DCAddon::JsonMessage msg(MODULE, Opcode::SMSG_CHALLENGE_EARNED);
         msg.Set("id", achievementId);
+        msg.Set("task", taskId);
         msg.Set("points", points);
         msg.Set("accountPoints", accountPoints);
         SendPrestigeMessage(player, msg);

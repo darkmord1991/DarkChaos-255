@@ -35,6 +35,9 @@
  *    the Mythic+ difficulty profile (Timbermaw Hold and Emerald Sanctum
  *    Heroic/Mythic scale health there at spawn). Health auras still apply on
  *    top, so everything composes multiplicatively. Health percent is kept.
+ *  - The player damage requirement for loot, XP and reputation (half the
+ *    health at spawn) is scaled with max health on every write: scale,
+ *    re-engage and restore. Damage dealt before the engage still counts.
  *  - Once per pull. A player or bot who zones in mid-fight does not change
  *    the boss, and leaving the instance cannot shrink it. A mid-fight
  *    re-engage (a script that drops combat for an intermission) re-reads the
@@ -94,6 +97,7 @@
 namespace
 {
     constexpr char const* FLEX_STATE_KEY = "dc.raidflex";
+    constexpr char const* FLEX_PULL_KEY = "dc.raidflex.pull";
 
     // The DC custom raids and their difficulties (Map.dbc InstanceType 2, MapDifficulty.dbc sizes):
     //   2296 Castle Nathria     0/1/2/3 = 10/25/10/25
@@ -169,6 +173,13 @@ namespace
         float appliedBase = 0.0f;         // BASE_VALUE this script wrote
         uint32 headcount = 0;             // clamped headcount of the pull
         bool scaled = false;
+    };
+
+    // Per instance map: the clamped headcount of its latest flex-boss pull. Set and read on the map's own thread
+    // (the engage and the loot fill), so it needs no lock.
+    struct FlexPullState : public DataMap::Base
+    {
+        uint32 headcount = 0;
     };
 
     struct ResolvedRule
@@ -374,15 +385,21 @@ namespace
         creature->SetHealth(std::clamp<uint32>(health, 1, maxHealth));
     }
 
+    // Every scale, rescale and restore goes through here, so the player damage requirement follows max health on
+    // all of them. It was sized from the unscaled health when the boss spawned (half of it): left as it was, a boss
+    // scaled to 0.4 or below could never be damaged enough by players, and Unit::Kill then withheld loot, XP and
+    // reputation. Scaling keeps damage dealt before the engage and the highest attacker level; a reset would not.
     void WriteHealthBase(Creature* creature, float base, uint32 createHealth)
     {
-        float const pct = creature->GetMaxHealth() ? creature->GetHealthPct() : 100.0f;
+        uint32 const oldMax = creature->GetMaxHealth();
+        float const pct = oldMax ? creature->GetHealthPct() : 100.0f;
 
         creature->SetCreateHealth(createHealth);
         creature->SetStatFlatModifier(UNIT_MOD_HEALTH, BASE_VALUE, base);
         creature->UpdateMaxHealth();
 
         SetHealthKeepingPct(creature, pct);
+        creature->ScalePlayerDamageReq(oldMax, creature->GetMaxHealth());
     }
 
     void ApplyFlexHealth(RaidFlexConfig const& config, Creature* creature)
@@ -430,6 +447,7 @@ namespace
 
         uint32 const clamped = std::clamp(players, rule.minPlayers, rule.maxPlayers);
         state->headcount = clamped;
+        map->CustomData.GetDefault<FlexPullState>(FLEX_PULL_KEY)->headcount = clamped;
 
         if (state->originalBase < 1.0f)
             return;
@@ -666,6 +684,14 @@ namespace
                     return;
 
                 sourceEntry = chest->GetEntry();
+
+                // A chest fills when it is opened, after its encounter: the live count then also held alts and bots
+                // brought in after the kill, which raised the BonusLoot tier. The pull's count caps it, and a raid
+                // that has shrunk since still gets the smaller count.
+                headcount = ClampedHeadcount(map, rule);
+                if (FlexPullState const* pull = map->CustomData.Get<FlexPullState>(FLEX_PULL_KEY))
+                    if (pull->headcount)
+                        headcount = std::min(headcount, pull->headcount);
             }
 
             if (!headcount)

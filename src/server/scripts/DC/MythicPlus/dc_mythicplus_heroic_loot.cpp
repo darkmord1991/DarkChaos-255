@@ -26,8 +26,10 @@
  *
  * WHAT IT DOES
  * ---------------------------------------------------------------------
- *   - drops the stock item list entirely (quest items survive: Loot keeps
- *     them in a separate vector, so dungeon quests still work)
+ *   - drops the stock item list (QuestRequired items survive: Loot keeps
+ *     them in a separate vector, so dungeon quests still work), except the
+ *     drops listed at MustSurviveReplacement: quest and key class items,
+ *     quest starters, items a present player's quest needs, mounts and pets
  *   - pays essence on trash and essence + upgrade tokens on bosses
  *   - rolls gear on bosses from dc_heroic_loot_pool at the dungeon's own
  *     dc_dungeon_mythic_profile.loot_ilvl
@@ -172,6 +174,58 @@ std::vector<Player*> CollectEligiblePlayers(Map* map)
 
     return players;
 }
+
+// Drops the replacement must not take away. Loot already keeps QuestRequired
+// rows in quest_items, which are never touched here, but many items the
+// content depends on are plain QuestRequired = 0 rows in the items vector:
+// Omokk's Head (summons Urok Doomhowl in LBRS), Key to the City (Stratholme),
+// the Unadorned Seal of Ascension (UBRS key chain), the Dire Maul keys, the
+// Workshop Key in Gnomeregan. The heroic pool has nothing that replaces them.
+//   - quest (12) and key (13) class items
+//   - items that start a quest
+//   - items an incomplete quest of someone present needs (RequiredItemId or a
+//     quest's source item), e.g. a dungeon set piece for its upgrade quest
+//   - mounts and companion pets: collectibles with no item level and no pool
+//     equivalent. Swift White Hawkstrider drops only from Heroic Kael'thas in
+//     Magisters' Terrace, so replacing it made it unobtainable.
+bool MustSurviveReplacement(LootItem const& item, std::vector<Player*> const& players)
+{
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item.itemid);
+    if (!proto)
+        return false;
+
+    if (proto->Class == ITEM_CLASS_QUEST || proto->Class == ITEM_CLASS_KEY || proto->StartQuest)
+        return true;
+
+    if (proto->Class == ITEM_CLASS_MISC
+        && (proto->SubClass == ITEM_SUBCLASS_JUNK_PET || proto->SubClass == ITEM_SUBCLASS_JUNK_MOUNT))
+        return true;
+
+    return std::any_of(players.begin(), players.end(),
+        [&item](Player const* player) { return player->HasQuestForItem(item.itemid); });
+}
+
+// Puts the kept drops back through Loot::AddItem, so the loot window's
+// unlootedCount, visibility and conditions follow the stock rules rather than
+// a copy of them. One kept LootItem is one stack, so it comes back as one;
+// its rolled random property is carried over instead of rolled again.
+void ReAddKeptItems(Loot* loot, std::vector<LootItem> const& kept)
+{
+    for (LootItem const& item : kept)
+    {
+        uint8 const count = static_cast<uint8>(std::min<uint32>(item.count, 255));
+        LootStoreItem storeItem(item.itemid, 0, 100.0f, false, LOOT_MODE_DEFAULT, item.groupid, count, count);
+        storeItem.conditions = item.conditions;
+
+        size_t const before = loot->items.size();
+        loot->AddItem(storeItem);
+        if (loot->items.size() == before)
+            continue;
+
+        loot->items.back().randomPropertyId = item.randomPropertyId;
+        loot->items.back().randomSuffix = item.randomSuffix;
+    }
+}
 }
 
 class MythicPlusHeroicLootScript : public MiscScript
@@ -228,15 +282,22 @@ public:
 
         bool isBoss = sMythicScaling->IsBossEntry(creature->GetEntry());
 
+        std::vector<Player*> players = CollectEligiblePlayers(map);
+
+        std::vector<LootItem> kept;
+        for (LootItem const& item : loot->items)
+            if (MustSurviveReplacement(item, players))
+                kept.push_back(item);
+
         // Replace, do not append. unlootedCount is rebuilt from zero
         // because at this point in FillLoot every contribution to it came
         // from the items vector we are dropping: quest items never
         // increment it, and free-for-all and conditional items are
-        // counted later in FillNotNormalLootFor.
+        // counted later in FillNotNormalLootFor. The kept drops are added
+        // back first and count themselves.
         loot->items.clear();
         loot->unlootedCount = 0;
-
-        std::vector<Player*> players = CollectEligiblePlayers(map);
+        ReAddKeptItems(loot, kept);
 
         if (isBoss)
             AwardBossLoot(loot, map, creature, profile, difficulty, players);

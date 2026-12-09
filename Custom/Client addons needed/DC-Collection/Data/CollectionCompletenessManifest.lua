@@ -59,8 +59,8 @@ DC.COLLECTION_STATIC_MANIFEST = {
             collectionType = 6,
             serverType = "transmog",
             serverSource = "item_template",
-            definitionCount = 59973,
-            expectedCount = 59973,
+            definitionCount = 84100,
+            expectedCount = 84100,
             indexAvailable = false,
             authoritative = true,
             requestSkip = true,
@@ -94,7 +94,7 @@ DC.COLLECTION_STATIC_MANIFEST = {
         collectionCategories = 1684590543,
         collectionSources = 856971968,
         collectionShop = 2009008687,
-        collectionSets = 786799120,
+        collectionSets = 1509982882,
     },
 }
 DC.COLLECTION_STATIC_MANIFEST_VERSION = 1

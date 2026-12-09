@@ -269,7 +269,7 @@ function DC:RefreshWishlistUI()
     local itemHeight = 50
 
     local grouped = {}
-    local typeOrder = { "transmog", "pets", "mounts", "heirlooms", "titles" }
+    local typeOrder = { "transmog", "pets", "mounts", "toys", "heirlooms", "titles" }
     local typeSeen = {}
 
     for _, wish in ipairs(wishlist) do

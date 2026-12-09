@@ -214,6 +214,17 @@ DC.Bench.Meter.Bots = 1
 DC.Bench.Meter.Players = 1
 
 #
+#    DC.Bench.Meter.RetentionDays
+#        Description: Rows of dc_bench_fight and dc_bench_spell older than this
+#                     many days are deleted, in batches every 5 minutes, also
+#                     while the meter is off. Deleted rows free disk space only
+#                     after OPTIMIZE TABLE rebuilds the table.
+#        Default:     14
+#                     0 - (Keep every row)
+#
+DC.Bench.Meter.RetentionDays = 14
+
+#
 #    DC.Balance.CreatureSpellScale
 #        Description: Limit on creature spells that scale with creature level,
 #                     for creatures above level 80. Those spells are scaled by
@@ -556,6 +567,21 @@ DC.AddonProtocol.Logging.Enable = 1
 #                     0 - keep forever
 #
 DC.AddonProtocol.Logging.RetentionDays = 7
+
+#
+#    DC.AddonProtocol.Stats.RetentionDays
+#        Description: Prune dc_addon_protocol_stats rows (request totals per
+#                     character, module and transport) that nobody touched for
+#                     this many days. The table is written whether logging is
+#                     on or not, and it never lost a row before: deleted
+#                     characters and the bots from before their traffic was
+#                     gated out (2026-10) stayed forever. A character that
+#                     comes back starts that row again from zero. Runs in
+#                     5000-row batches alongside the 30s stats flush.
+#        Default:     30
+#                     0 - keep forever
+#
+DC.AddonProtocol.Stats.RetentionDays = 30
 
 #
 #    DC.AddonProtocol.Graveyard.Enable
@@ -5540,6 +5566,79 @@ DC.WorldBoss.Phase.OnEngage = 0
 #
 DC.WorldBoss.Phase.Mask = 1073741824
 
+#
+#    DC.WorldBoss.HeadcountHealth.Enable
+#        Description: Giant Isles world bosses (Oondasta, Thok, Nalak) get their
+#                     max health from the number of players around them:
+#                     per-player health x clamp(players within Radius,
+#                     MinPlayers, MaxPlayers). Counted at engage, then again
+#                     every RecountSeconds in combat, where the count only goes
+#                     up (players who join raise the health; deaths and leavers
+#                     never lower it). Health percent is kept, so the 75/50/25
+#                     announcements and Thok's 30% frenzy are unchanged. Counted
+#                     players are alive, in the boss's phase, not GMs; bots
+#                     count. The boss's own health returns on evade/reset.
+#                     Config is read at engage: a reload applies from the next
+#                     pull.
+#        Default:     1 (Enabled)
+#
+DC.WorldBoss.HeadcountHealth.Enable = 1
+
+#
+#    DC.WorldBoss.HeadcountHealth.PerPlayer
+#    DC.WorldBoss.HeadcountHealth.PerPlayer.Oondasta
+#    DC.WorldBoss.HeadcountHealth.PerPlayer.Thok
+#    DC.WorldBoss.HeadcountHealth.PerPlayer.Nalak
+#        Description: Health per counted player. A boss's own key wins over the
+#                     shared PerPlayer key; 0 falls through to the next one. With
+#                     all of them 0 the per-player health is the boss's own max
+#                     health divided by ReferencePlayers, which follows any
+#                     template change.
+#                     Example at the shipped template health and ReferencePlayers
+#                     10: Oondasta 2696200, Thok 2426580, Nalak 2156960 a player.
+#        Default:     0 (derive from the boss's own health)
+#
+DC.WorldBoss.HeadcountHealth.PerPlayer = 0
+DC.WorldBoss.HeadcountHealth.PerPlayer.Oondasta = 0
+DC.WorldBoss.HeadcountHealth.PerPlayer.Thok = 0
+DC.WorldBoss.HeadcountHealth.PerPlayer.Nalak = 0
+
+#
+#    DC.WorldBoss.HeadcountHealth.ReferencePlayers
+#        Description: The head count at which a boss has exactly its own health,
+#                     when its per-player health is derived (PerPlayer keys 0).
+#                     10 = a ten-player raid fights today's health; five players
+#                     fight half of it, forty players four times it.
+#        Default:     10
+#
+DC.WorldBoss.HeadcountHealth.ReferencePlayers = 10
+
+#
+#    DC.WorldBoss.HeadcountHealth.MinPlayers
+#    DC.WorldBoss.HeadcountHealth.MaxPlayers
+#        Description: Clamp for the head count. MinPlayers is the floor a solo
+#                     player or a small party fights; MaxPlayers caps a zerg.
+#        Default:     5, 40
+#
+DC.WorldBoss.HeadcountHealth.MinPlayers = 5
+DC.WorldBoss.HeadcountHealth.MaxPlayers = 40
+
+#
+#    DC.WorldBoss.HeadcountHealth.Radius
+#        Description: Yards around the boss in which players are counted.
+#                     Clamped to 10-250.
+#        Default:     100
+#
+DC.WorldBoss.HeadcountHealth.Radius = 100
+
+#
+#    DC.WorldBoss.HeadcountHealth.RecountSeconds
+#        Description: How often the head count is redone in combat. 0 counts at
+#                     engage only.
+#        Default:     10
+#
+DC.WorldBoss.HeadcountHealth.RecountSeconds = 10
+
 
 ###############################################################################
 ###############################################################################
@@ -5684,7 +5783,8 @@ DC.UpdateProfiler.ThresholdMs = 25
 
 
 ###############################################################################
-# DUNGEON QOL: BATTLE RESURRECTION CHARGES, CHECKPOINT RELEASE, FINAL BOSS REVIVE
+# DUNGEON QOL: BATTLE RESURRECTION CHARGES, CHECKPOINT RELEASE, FINAL BOSS REVIVE,
+# COMBAT END AFTER A CLEARED DUNGEON, LAST PLAYER KEEPS THE INSTANCE
 #
 #  src/server/scripts/DC/DungeonQoL. Ported in idea from Ascension CoA.
 #
@@ -5768,6 +5868,40 @@ DC.FinalBossRevive.RestorePct = 100
 #
 
 DC.FinalBossRevive.ExtraBosses = "821:5500038,821:10813,822:5700000,825:5046964"
+
+#
+#    DC.CompletedDungeonCombat.Enable
+#        Description: Once a 5-player dungeon's final boss is dead (the same final boss as
+#                     DC.FinalBossRevive, ExtraBosses included; each wing's end boss counts), every player
+#                     still in combat in that instance leaves it as soon as nobody there has dealt or taken
+#                     damage for DC.CompletedDungeonCombat.QuietMs. Pets and guardians count as their
+#                     player. Never while a boss encounter is in progress. Works whatever
+#                     DC.FinalBossRevive.Enable says. Not kept across a server restart.
+#        Default:     1 (Enabled)
+#
+
+DC.CompletedDungeonCombat.Enable = 1
+
+#
+#    DC.CompletedDungeonCombat.QuietMs
+#        Description: How long the whole instance must be free of damage before combat ends, in
+#                     milliseconds (1000-60000). Checked every 500 ms.
+#        Default:     3000
+#
+
+DC.CompletedDungeonCombat.QuietMs = 3000
+
+#
+#    DC.LastPlayerKeepsInstance.Enable
+#        Description: A player whose group disbanded while they were in a 5-player dungeon, and who is
+#                     then the only player there (GMs aside), keeps the instance instead of the stock
+#                     "not in this instance's group" boot to the graveyard after 60 seconds. Only when
+#                     their own bind is to that instance. A player who left or was kicked from a group
+#                     that goes on, bots, and raids keep the stock boot.
+#        Default:     1 (Enabled)
+#
+
+DC.LastPlayerKeepsInstance.Enable = 1
 
 ###############################################################################
 # RAID FLEX: BOSS HEALTH AND BONUS LOOT BY HEADCOUNT
@@ -5878,8 +6012,28 @@ DC.BossKit.Enable = 1
 DC.BossKit.TrashSpellCap.Threshold = 0
 
 #
+#    DC.BossKit.TrashSpellCap.Heroic
+#    DC.BossKit.TrashSpellCap.Mythic
+#        Description: The same cap outside Mythic+, one value per difficulty: in a Heroic or a Mythic Classic
+#                     5-player dungeon, the part of a non-boss creature's direct spell hit above this value deals
+#                     only 1/ExcessDivisor of itself. Compared with the raw spell amount, before armor, resists,
+#                     absorbs and the Heroic/Mythic damage multipliers. Bosses, creatures with dc_boss_kit rows and
+#                     whatever a boss summons are never capped; Normal, raids and the open world are untouched.
+#                     While a Mythic+ run is running, Threshold above applies instead of Mythic (a Mythic instance
+#                     before the key is started, or after the run ended, uses Mythic). 0 disables. The defaults
+#                     are Ascension CoA's values for its level 1-60 dungeons, so only Classic maps (Map.dbc
+#                     expansion 0) are capped: TBC and WotLK dungeons cast stock heroic spell variants worth
+#                     thousands (Utgarde Keep, Dragonflayer Heartsplitter's Throw 59603: 5655-6346) and stay as
+#                     they are.
+#        Default:     460 (Heroic), 600 (Mythic)
+#
+
+DC.BossKit.TrashSpellCap.Heroic = 460
+DC.BossKit.TrashSpellCap.Mythic = 600
+
+#
 #    DC.BossKit.TrashSpellCap.ExcessDivisor
-#        Description: Divisor applied to the damage above the threshold (minimum 1).
+#        Description: Divisor applied to the damage above the threshold (minimum 1). Shared by all three caps.
 #        Default:     20
 #
 
@@ -5917,6 +6071,180 @@ DC.AccountWide.TaxiNodes = 1
 DC.ThirdProfession.Enable = 1
 DC.ThirdProfession.UnlockLevel = 80
 DC.ThirdProfession.UnlockPrestige = 0
+
+#
+#    DC.Professions.Enable
+#        Description: Profession ranks above Grand Master (skill 525 / 600 / 675 / 750 at levels
+#                     100 / 120 / 140 / 160): abilities a profession grants at 525, 600, 675 and 750 are
+#                     learnt when the skill gets there, and fishing skill-ups above 450 follow
+#                     DC.Professions.Fishing.CatchesPerPoint. The ranks themselves are world data
+#                     (Custom feature SQLs/worlddb/Professions).
+#        Default:     1 (Enabled)
+#
+#    DC.Professions.Fishing.CatchesPerPoint
+#        Description: Average catches per fishing skill point above 450. Below 450 the stock table
+#                     applies. 0 keeps the core behaviour, a point on every catch above 450.
+#        Default:     8 (about 2,400 catches from 450 to 750)
+#
+#    DC.Professions.Kit.Enable
+#        Description: Profession kit pieces (world table dc_profession_kit) work while they are in the
+#                     bags. Only the best tier of each piece counts. The tables are read at startup.
+#                     Mining, Herbalism, Skinning: the tool gives a chance to double the ore, herb or
+#                     leather stack, the first accessory a chance for its bonus item, the second
+#                     accessory a chance for the zone's signature material (dc_profession_zone_material).
+#                     Alchemy, Enchanting, Jewelcrafting, Inscription, on recipes of the 80-160 tier
+#                     only: the tool gives a chance for one more of a stackable product (an enchant keeps
+#                     a reagent instead), the first accessory a chance to keep one reagent (rare quality
+#                     or lower), the second a chance for one more skill point while the recipe is not grey.
+#        Default:     1 (Enabled)
+#
+#    DC.Professions.GatheringXP.Enable
+#    DC.Professions.GatheringXP.Factor
+#    DC.Professions.GatheringXP.MinLevel
+#    DC.Professions.GatheringXP.Bots
+#        Description: A node, herb or skinned corpse that is not grey for the gatherer gives Factor times
+#                     the XP of a same-level kill (Rate.XP.Kill applies; personal rate, prestige and Well
+#                     Rested apply as for exploration). Once per node and player per respawn. Not below
+#                     MinLevel and not at max level. Playerbots get it only with Bots = 1.
+#        Default:     1, 0.4 (about 430 XP at level 100 before rates), 81, 0
+#
+#    DC.Professions.FirstCraftXP.Enable
+#    DC.Professions.FirstCraftXP.Factor
+#    DC.Professions.FirstCraftXP.MinLevel
+#    DC.Professions.FirstCraftXP.Bots
+#        Description: The first craft of each recipe of the 80-160 tier gives Factor times the XP of a
+#                     same-level kill (Rate.XP.Kill applies; personal rate, prestige and Well Rested apply
+#                     as for exploration), once per character. Not below MinLevel and not at max level; a
+#                     craft that paid nothing is not recorded, so it pays later. Needs the characters
+#                     table dc_character_first_craft (Custom feature SQLs/chardb/Professions255); without
+#                     it the worldserver logs one error at startup and gives none. Playerbots get it
+#                     only with Bots = 1.
+#        Default:     1, 2.5 (about 2,700 XP at level 100 before rates), 81, 0
+#
+#    DC.Professions.Masterwork.Enable
+#    DC.Professions.Masterwork.BaseChance
+#    DC.Professions.Masterwork.ChancePerPoint
+#    DC.Professions.Masterwork.MaxPoints
+#    DC.Professions.Masterwork.KitFactor
+#        Description: Gear (a weapon or armor piece that can be worn, uncommon or better) made by a recipe of
+#                     the 80-160 tier can come out as a Masterwork. Chance in percent: BaseChance, plus
+#                     ChancePerPoint for each skill point above the recipe's yellow level (at most MaxPoints
+#                     points), plus KitFactor times the chance of the profession's kit tool in the bags. A
+#                     Masterwork gets one free item upgrade level (not in the heirloom tiers) or one more
+#                     random-enchant line, whichever fits; when both fit, either at random. The crafter gets a
+#                     chat line. The free level cost nothing, so a respec takes it back and refunds nothing.
+#                     Playerbots follow the same rules.
+#        Default:     1, 2.0, 0.1, 100, 0.5 (2% on a recipe just turned yellow, 12% 100 points above it;
+#                     a rare kit tool adds 5)
+#
+
+DC.Professions.Enable = 1
+DC.Professions.Fishing.CatchesPerPoint = 8
+DC.Professions.Kit.Enable = 1
+DC.Professions.GatheringXP.Enable = 1
+DC.Professions.GatheringXP.Factor = 0.4
+DC.Professions.GatheringXP.MinLevel = 81
+DC.Professions.GatheringXP.Bots = 0
+DC.Professions.FirstCraftXP.Enable = 1
+DC.Professions.FirstCraftXP.Factor = 2.5
+DC.Professions.FirstCraftXP.MinLevel = 81
+DC.Professions.FirstCraftXP.Bots = 0
+DC.Professions.Masterwork.Enable = 1
+DC.Professions.Masterwork.BaseChance = 2.0
+DC.Professions.Masterwork.ChancePerPoint = 0.1
+DC.Professions.Masterwork.MaxPoints = 100
+DC.Professions.Masterwork.KitFactor = 0.5
+
+#
+#    DC.Professions.Titles.Enable
+#        Description: Reaching 750 in a profession grants its title ("Chaos Alchemist %s" and so on,
+#                     CharTitles 241-254) through the collection system, so every character of the account may
+#                     wear it. A character already at 750 gets it at login. Playerbots get none.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+DC.Professions.Titles.Enable = 1
+
+#
+#    DC.Professions.Weekly.Enable
+#    DC.Professions.Weekly.GatherMinSkill
+#    DC.Professions.Weekly.Bots
+#        Description: Weekly profession boards (leaderboard category Professions). Crafts of the 80-160 tier,
+#                     gathers (node, herb, skinned corpse) that are not grey and need at least
+#                     GatherMinSkill, and crafting orders filled are counted per character and week (characters
+#                     table dc_character_profession_week). Playerbots are counted only with Bots = 1, and then
+#                     compete for the prizes too; gameplay-test actors are never counted.
+#        Default:     1 - (Enable)
+#                     425 - (GatherMinSkill, the first Cata nodes)
+#                     0 - (Bots)
+
+DC.Professions.Weekly.Enable = 1
+DC.Professions.Weekly.GatherMinSkill = 425
+DC.Professions.Weekly.Bots = 0
+
+#
+#    DC.Professions.Weekly.Prize
+#    DC.Professions.Weekly.PayoutDelay
+#    DC.Professions.Weekly.RetentionWeeks
+#        Description: After each weekly reset (SeasonalRewards.WeeklyResetDay/Hour) and PayoutDelay seconds,
+#                     the top places of each board of the week that ended get Artisan's Tokens by mail from the
+#                     Artisan Quartermaster. Prize lists the tokens per place, first place first, separated by
+#                     spaces (at most 10 places; "" pays nothing). Weeks older than RetentionWeeks are deleted
+#                     at the payout (0 keeps them all).
+#        Default:     "5 3 2" - (Prize)
+#                     300 - (PayoutDelay, seconds)
+#                     8 - (RetentionWeeks)
+
+DC.Professions.Weekly.Prize = "5 3 2"
+DC.Professions.Weekly.PayoutDelay = 300
+DC.Professions.Weekly.RetentionWeeks = 8
+
+#
+#    DC.Professions.Orders.Enable
+#    DC.Professions.Orders.Duration
+#    DC.Professions.Orders.MaxOpen
+#    DC.Professions.Orders.PostingFee
+#    DC.Professions.Orders.MaxTip
+#    DC.Professions.Orders.BoardRange
+#        Description: The crafting orders board (clerk 360014 in the Jade Forest hub, the Orders page of the
+#                     Professions window; characters tables dc_profession_order and
+#                     dc_profession_order_reagent). A player posts an order for a recipe of the 80-160 tier
+#                     with all its reagents and a tip; a player who knows the recipe fills it, and the product
+#                     comes to the requester by mail, the tip to the crafter. Posting and filling happen within
+#                     BoardRange yards of the clerk; cancelling works anywhere. An order nobody fills within
+#                     Duration hours (1-720) comes back by mail with its reagents and tip; so does a cancelled
+#                     one. The PostingFee (copper, at most 10000 gold) is not given back. MaxOpen limits the
+#                     open orders per character, MaxTip (gold, at most 100000) the tip. With Enable = 0 nothing
+#                     can be posted or filled; open orders may still be cancelled, and they still expire.
+#        Default:     1 - (Enable)
+#                     48 - (Duration, hours)
+#                     10 - (MaxOpen)
+#                     10000 - (PostingFee, copper: 1 gold)
+#                     10000 - (MaxTip, gold)
+#                     15 - (BoardRange, yards, 5-100)
+
+DC.Professions.Orders.Enable = 1
+DC.Professions.Orders.Duration = 48
+DC.Professions.Orders.MaxOpen = 10
+DC.Professions.Orders.PostingFee = 10000
+DC.Professions.Orders.MaxTip = 10000
+DC.Professions.Orders.BoardRange = 15
+
+#
+#    DC.Professions.Orders.BotFill.Enable
+#    DC.Professions.Orders.BotFill.Delay
+#        Description: Playerbots fill the orders players leave. An order still open Delay minutes after it was
+#                     posted goes to an online bot that knows the recipe, picked at random (checked every five
+#                     minutes, the ten oldest orders per check). The bot needs neither the board nor the tools;
+#                     the product is its craft (it can come out as a Masterwork) and comes by mail as usual. The
+#                     bot takes no tip: the tip comes back to the requester with the product. An order that no
+#                     online bot can make stays on the board. A Delay at or above Duration means bots never
+#                     fill.
+#        Default:     1 - (Enable)
+#                     60 - (Delay, minutes, at most 43200)
+
+DC.Professions.Orders.BotFill.Enable = 1
+DC.Professions.Orders.BotFill.Delay = 60
 
 #
 #    DC.XPRate.Enable
@@ -6212,6 +6540,26 @@ DC.GameplayTest.AllowDestructive = 0
 #
 
 DC.SpellCharges.Enable = 1
+
+###############################################################################
+# REAGENT BAG
+#
+#  The native client's fifth bag slot (Player.h REAGENT_BAG_SLOT, capability
+#  REAGENT_BAG_NATIVE; src/server/scripts/DC/AddonExtension/dc_addon_protocol.cpp).
+#  The old client never sees the slot, and nothing is ever put in it for one.
+#
+###############################################################################
+
+#
+#    DC.ReagentBag.StarterItem
+#        Description: The reagent bag every character gets once, equipped in the empty slot, the
+#                     first time it logs in with the native client (characters with a bag there
+#                     already are only marked). Remembered in character_settings, so it needs
+#                     EnablePlayerSettings = 1: without it nothing is given. 0 = no starter bag.
+#        Default:     900307 (Apprentice's Reagent Pouch, 10 slots)
+#
+
+DC.ReagentBag.StarterItem = 900307
 
 ###############################################################################
 # END OF CONFIGURATION FILE

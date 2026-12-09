@@ -97,7 +97,7 @@ public:
         }
 
         // in inventory bags
-        for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; i++)
+        for (uint8 i : CarriedBagSlots)
         {
             if (Bag* bag = player->GetBagByPos(i))
             {

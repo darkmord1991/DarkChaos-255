@@ -653,8 +653,10 @@ enum PlayerSlots
     // first slot for item stored (in any way in player m_items data)
     PLAYER_SLOT_START           = 0,
     // last+1 slot for item stored (in any way in player m_items data)
-    PLAYER_SLOT_END             = 150,
-    PLAYER_SLOTS_COUNT          = (PLAYER_SLOT_END - PLAYER_SLOT_START)
+    PLAYER_SLOT_END             = 151,
+    PLAYER_SLOTS_COUNT          = (PLAYER_SLOT_END - PLAYER_SLOT_START),
+    // DarkChaos: last+1 slot with a PLAYER_FIELD_INV_SLOT_HEAD word; the slots past it reach the client another way
+    PLAYER_FIELD_SLOT_END       = 150
 };
 
 #define INVENTORY_SLOT_BAG_0    255
@@ -725,6 +727,24 @@ enum CurrencyTokenSlots                                     // 32 slots
 {
     CURRENCYTOKEN_SLOT_START    = 118,
     CURRENCYTOKEN_SLOT_END      = 150
+};
+
+// DarkChaos: the reagent bag, a fifth equipped bag that takes only reagents (ItemTemplate::CanGoIntoReagentBag), or a
+// profession bag, which holds its own profession's goods there as anywhere (ItemTemplate::IsProfessionBag). The
+// update fields stop at slot 149 and cannot grow while the old client shares the server, so this slot has no
+// PLAYER_FIELD_INV_SLOT_HEAD word: a client that advertised REAGENT_BAG_NATIVE (the native one) learns the bag from
+// SMSG_DC_REAGENT_BAG and shows it as container 12. Other clients never see it, and the server never equips or fills
+// one for them (Player::CanUseReagentBag); a bag equipped from the native client stays counted for them all the same.
+enum ReagentBagSlots                                        // 1 slot
+{
+    REAGENT_BAG_SLOT            = 150
+};
+
+// The equipped bags whose contents the player carries: the four bag slots, then the reagent bag
+inline constexpr uint8 CarriedBagSlots[] =
+{
+    INVENTORY_SLOT_BAG_START, INVENTORY_SLOT_BAG_START + 1, INVENTORY_SLOT_BAG_START + 2, INVENTORY_SLOT_BAG_START + 3,
+    REAGENT_BAG_SLOT
 };
 
 enum EquipmentSetUpdateState
@@ -1320,6 +1340,13 @@ public:
     [[nodiscard]] Item* GetItemByPos(uint16 pos) const;
     [[nodiscard]] Item* GetItemByPos(uint8 bag, uint8 slot) const;
     [[nodiscard]] Bag*  GetBagByPos(uint8 slot) const;
+    // DarkChaos: the bag in REAGENT_BAG_SLOT, if any
+    [[nodiscard]] Bag* GetReagentBag() const { return GetBagByPos(REAGENT_BAG_SLOT); }
+    // The session's client shows the reagent bag (it advertised REAGENT_BAG_NATIVE). Only then can one be equipped,
+    // and only then do new reagents go into it first
+    [[nodiscard]] bool CanUseReagentBag() const;
+    // PLAYER_FIELD_INV_SLOT_HEAD for a slot of m_items; a slot past the update fields marks its own message instead
+    void SetInventorySlotField(uint8 slot, ObjectGuid guid);
     [[nodiscard]] uint32 GetFreeInventorySpace() const;
     [[nodiscard]] inline Item* GetUseableItemByPos(uint8 bag, uint8 slot) const //Does additional check for disarmed weapons
     {
@@ -1643,6 +1670,10 @@ public:
     // advertises): it gets them all at each handshake, then each one that changes
     void EnableExtendedExploredZones();
     void SendExtendedExploredZones();
+    // The client shows the reagent bag (REAGENT_BAG_NATIVE), negotiated at each handshake (a /reload's too): it gets
+    // the bag and its contents, then SMSG_DC_REAGENT_BAG, and from then on that message each time the slot changes
+    void EnableReagentBag();
+    void SendReagentBag();
     // characters.exploredZonesExt: the words up to the last nonzero one, space separated; missing words are zero
     [[nodiscard]] std::string GetExtendedExploredZonesData() const;
     void LoadExtendedExploredZones(std::string_view data);
@@ -3004,6 +3035,8 @@ protected:
     bool m_exploredZonesExtReplace = false;
     // A slot below CLIENT_QUEST_LOG_SIZE was emptied: Player::Update refills it (FillClientQuestSlots)
     bool m_clientQuestSlotFreed = false;
+    // REAGENT_BAG_SLOT changed: Player::Update sends SMSG_DC_REAGENT_BAG to a client that shows the bag
+    bool m_reagentBagDirty = false;
 
     RewardedQuestSet m_RewardedQuests;
     QuestStatusSaveMap m_RewardedQuestsSave;

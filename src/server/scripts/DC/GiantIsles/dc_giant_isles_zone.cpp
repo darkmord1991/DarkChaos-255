@@ -17,6 +17,7 @@
 #include "ScriptedGossip.h"
 #include "DatabaseEnv.h"
 #include "GameTime.h"
+#include "Timer.h"
 #include "World.h"
 #include "Chat.h"
 #include "Log.h"
@@ -396,9 +397,9 @@ static void SendBossStatusList(Player* player)
 // Get current day of week (0 = Sunday, 6 = Saturday)
 uint8 GetCurrentDayOfWeek()
 {
-    time_t rawtime = GameTime::GetGameTime().count();
-    struct tm* timeinfo = localtime(&rawtime);
-    return timeinfo->tm_wday;
+    // TimeBreakdown (localtime_r), not localtime(): zone scripts run on map threads, and localtime() hands every
+    // thread the same static buffer
+    return static_cast<uint8>(Acore::Time::TimeBreakdown(GameTime::GetGameTime().count()).tm_wday);
 }
 
 // Get which boss should be active today based on rotation

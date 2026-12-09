@@ -105,6 +105,7 @@ namespace DCAddon
         constexpr char const* ENCOUNTERS    = "DENC";   // Dungeon/raid boss tracker (DungeonEncounter.dbc driven)
         constexpr char const* TALENTS       = "TLNT";   // Talent builds (DC-Talents: free retail-style apply/respec)
         constexpr char const* PATH          = "PATH";   // Path of Chaos (account task book paying Shop Points)
+        constexpr char const* PROFESSIONS   = "PROF";   // Professions 80-160 (recipe counter, weekly boards, titles)
     }
 
     // ========================================================================
@@ -628,6 +629,37 @@ namespace DCAddon
             constexpr uint8 SMSG_CLAIM_RESULT    = 0x14; // {ok, msg, points, ids:[id], paid}
         }
 
+        // Professions opcodes (see Professions/dc_professions.cpp; the crafting orders board is
+        // Professions/dc_professions_orders.cpp).
+        namespace Professions
+        {
+            constexpr uint8 CMSG_GET_STATUS     = 0x01; // {} this character's recipe counts, titles and week
+            constexpr uint8 CMSG_ORDER_RECIPES  = 0x02; // {skill, rev} what may be ordered of a profession
+            constexpr uint8 CMSG_ORDER_LIST     = 0x03; // {f, skill, page} f: 0 all, 1 I can fill, 2 mine
+            constexpr uint8 CMSG_ORDER_POST     = 0x04; // {req, spell, tip} tip in copper
+            constexpr uint8 CMSG_ORDER_FILL     = 0x05; // {req, id}
+            constexpr uint8 CMSG_ORDER_CANCEL   = 0x06; // {req, id}
+
+            // {v, enabled, p:[[skill, known, total]], t:[[skill, bit, owned]],
+            //  w:{c, g, o, cr, gr, or, ends, prize:[tokens by place]}} - w only with the weekly boards on,
+            //  cr/gr/or 0 while the character has no count on that board.
+            constexpr uint8 SMSG_STATUS         = 0x10;
+            // {skill, rev, current} when the client holds rev, else one page of
+            // {skill, rev, page, pages, r:[[spell, item, min, max, [reagent, count, ...]]],
+            //  n:[[item, name, quality]]} - n names the products and reagents of the page.
+            constexpr uint8 SMSG_ORDER_RECIPES  = 0x11;
+            // {enabled, f, skill, page, pages, total, board, now, mine, max, fee, maxTip, skills:[skill],
+            //  o:[[id, spell, skill, item, tip, expires, flags, requester]]} flags: 1 mine, 2 can fill
+            constexpr uint8 SMSG_ORDER_LIST     = 0x12;
+            // {req, op, ok, code, msg, id} op: post, fill, cancel
+            constexpr uint8 SMSG_ORDER_RESULT   = 0x13;
+            // {id, what, item, by} pushed to the requester: what = filled or expired
+            constexpr uint8 SMSG_ORDER_NOTICE   = 0x14;
+            // {board} the board's clerk opens the orders page (never sent without a payload: the native
+            // bridge drops an empty body)
+            constexpr uint8 SMSG_ORDERS_OPEN    = 0x15;
+        }
+
         // Beastmaster opcodes (hunter pet catalog: browse, preview, adopt)
         namespace Beastmaster
         {
@@ -803,7 +835,11 @@ namespace DCAddon
             constexpr uint32 NONE           = 0x00000000;
             constexpr uint32 JSON_MESSAGES  = 0x00000001;  // JSON payload support
             constexpr uint32 BATCH_MESSAGES = 0x00000002;  // Batch message support
-            constexpr uint32 COMPRESSION    = 0x00000004;  // zlib compression
+            // The native x64 client shows the reagent bag (Player.h REAGENT_BAG_SLOT)
+            // as container 12 from SMSG_DC_REAGENT_BAG. Advertised by the DLL
+            // through GetDCClientCapabilities; it was the never-used COMPRESSION
+            // placeholder. Player::EnableReagentBag.
+            constexpr uint32 REAGENT_BAG_NATIVE = 0x00000004;
             constexpr uint32 BINARY_PROTO   = 0x00000008;  // Binary protocol option
             constexpr uint32 ASYNC_QUERIES  = 0x00000010;  // Async DB query responses
             constexpr uint32 DELTA_SYNC     = 0x00000020;  // Delta sync for collections
@@ -881,7 +917,8 @@ namespace DCAddon
                 NATIVE_PUSH_EVENTS |
                 ITEM_PREFETCH |
                 EXTENDED_QUEST_LOG |
-                SPELL_CHARGES_NATIVE;
+                SPELL_CHARGES_NATIVE |
+                REAGENT_BAG_NATIVE;
         }
 
         // Version info structure for handshake

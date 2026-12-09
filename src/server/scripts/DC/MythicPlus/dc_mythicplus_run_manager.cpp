@@ -45,6 +45,7 @@
 #include "DC/DungeonQoL/dc_dungeon_qol.h"
 #include "DC/GreatVault/GreatVault.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <sstream>
 
@@ -208,6 +209,135 @@ void MythicPlusRunManager::Reset()
     LOG_INFO("mythic.run", "Mythic+ Run Manager reset complete");
 }
 
+namespace
+{
+    // The Violet Hold draws two of its six prisoners at random, but instance_encounters credits "First Prisoner" to
+    // Erekem and "Second Prisoner" to Moragg: a keystone only completed when exactly those two came out
+    // (MAP_VIOLET_HOLD is the stock 608 from AreaDefines.h).
+    constexpr std::array<uint32, 2> VIOLET_HOLD_PRISONER_SLOTS = { 29315, 29316 }; // Erekem, Moragg
+    constexpr std::array<uint32, 6> VIOLET_HOLD_PRISONERS =
+        { 29266, 29312, 29313, 29314, 29315, 29316 }; // Xevozz, Lavanthor, Ichoron, Zuramat, Erekem, Moragg
+
+    bool IsVioletHoldPrisoner(uint32 entry)
+    {
+        return std::find(VIOLET_HOLD_PRISONERS.begin(), VIOLET_HOLD_PRISONERS.end(), entry) !=
+            VIOLET_HOLD_PRISONERS.end();
+    }
+
+    // A faction-dependent boss whose encounter credits only one side's version: instance_encounters 519 "Frozen
+    // Commander" names Commander Stoutbeard, so a group that meets Commander Kolurg never earned it.
+    struct BossStandIn
+    {
+        uint32 mapId;
+        uint32 entry;
+        uint32 creditEntry;
+    };
+
+    constexpr std::array<BossStandIn, 1> BOSS_STAND_INS = { {
+        { MAP_THE_NEXUS, 26798, 26796 }, // Commander Kolurg -> Commander Stoutbeard
+    } };
+
+    uint32 GetStandInCredit(uint32 mapId, uint32 entry)
+    {
+        for (BossStandIn const& standIn : BOSS_STAND_INS)
+            if (standIn.mapId == mapId && standIn.entry == entry)
+                return standIn.creditEntry;
+
+        return 0;
+    }
+
+    // Trial of the Champion (trial_of_the_champion.h): DATA_INSTANCE_PROGRESS and INSTANCE_PROGRESS_CHAMPIONS_UNMOUNTED.
+    constexpr uint32 TOC_DATA_INSTANCE_PROGRESS = 4;
+    constexpr uint32 TOC_PROGRESS_CHAMPIONS_UNMOUNTED = 5;
+
+    // The Grand Champions fight mounted first, then on foot.
+    constexpr std::array<uint32, 10> TOC_GRAND_CHAMPIONS = {
+        34705, 34702, 34701, 34657, 34703, // Jacob, Ambrose, Colosos, Jaelyne, Lana
+        35572, 35569, 35571, 35570, 35617  // Mokra, Eressea, Runok, Zul'tore, Visceri
+    };
+
+    // Their mounted minions exist only in the joust.
+    constexpr std::array<uint32, 10> TOC_JOUST_MINIONS = {
+        35329, 35328, 35331, 35330, 35332, // Ironforge, Stormwind, Gnomeregan, Exodar, Darnassus
+        35314, 35326, 35325, 35323, 35327  // Orgrimmar, Silvermoon, Thunder Bluff, Sen'jin, Undercity
+    };
+
+    bool IsTocGrandChampion(uint32 entry)
+    {
+        return std::find(TOC_GRAND_CHAMPIONS.begin(), TOC_GRAND_CHAMPIONS.end(), entry) != TOC_GRAND_CHAMPIONS.end();
+    }
+
+    bool IsTocJoustMinion(uint32 entry)
+    {
+        return std::find(TOC_JOUST_MINIONS.begin(), TOC_JOUST_MINIONS.end(), entry) != TOC_JOUST_MINIONS.end();
+    }
+
+    struct TocGrandChampionCollector
+    {
+        std::vector<ObjectGuid> champions;
+
+        void Visit(std::unordered_map<ObjectGuid, Creature*>& creatures)
+        {
+            for (auto const& [guid, creature] : creatures)
+                if (creature && creature->IsAlive() && IsTocGrandChampion(creature->GetEntry()))
+                    champions.push_back(guid);
+        }
+
+        template<class T>
+        void Visit(std::unordered_map<ObjectGuid, T*>&) { }
+    };
+}
+
+bool MythicPlusRunManager::IsKeystoneExemptJouster(Creature const* creature) const
+{
+    if (!creature || creature->GetMapId() != MAP_TRIAL_OF_THE_CHAMPION)
+        return false;
+
+    uint32 const entry = creature->GetEntry();
+    if (IsTocJoustMinion(entry))
+        return true;
+
+    if (!IsTocGrandChampion(entry))
+        return false;
+
+    InstanceScript const* instance = creature->GetInstanceScript();
+    return instance && instance->GetData(TOC_DATA_INSTANCE_PROGRESS) < TOC_PROGRESS_CHAMPIONS_UNMOUNTED;
+}
+
+void MythicPlusRunManager::ApplyDeferredJoustScaling(InstanceState* state, Map* map)
+{
+    if (!state || !map || state->joustScaled || state->mapId != MAP_TRIAL_OF_THE_CHAMPION)
+        return;
+
+    InstanceMap* instanceMap = map->ToInstanceMap();
+    InstanceScript* instance = instanceMap ? instanceMap->GetInstanceScript() : nullptr;
+    if (!instance || instance->GetData(TOC_DATA_INSTANCE_PROGRESS) < TOC_PROGRESS_CHAMPIONS_UNMOUNTED)
+        return;
+
+    state->joustScaled = true;
+
+    TocGrandChampionCollector collector;
+    TypeContainerVisitor<TocGrandChampionCollector, MapStoredObjectTypesContainer> visitor(collector);
+    visitor.Visit(map->GetObjectsStore());
+
+    // SelectLevel refills health, so each champion keeps the share it had: this sweep can land after the attack.
+    uint32 scaled = 0;
+    for (ObjectGuid const& guid : collector.champions)
+    {
+        Creature* champion = map->GetCreature(guid);
+        if (!champion || !champion->IsAlive())
+            continue;
+
+        float const healthPct = champion->GetHealthPct();
+        champion->SelectLevel();
+        champion->SetHealth(std::max<uint32>(1, uint32(champion->GetMaxHealth() * healthPct / 100.0f)));
+        ++scaled;
+    }
+
+    LOG_INFO("mythic.run", "Trial of the Champion instance {}: the joust is over, {} Grand Champion(s) now carry the +{} "
+             "keystone scaling", map->GetInstanceId(), scaled, uint32(state->keystoneLevel));
+}
+
 void MythicPlusRunManager::CacheBossMetadata()
 {
     _mapBossEntries.clear();
@@ -266,6 +396,21 @@ void MythicPlusRunManager::CacheBossMetadata()
     {
         LOG_WARN("mythic.run", "Boss metadata loaded from instance_encounters but no usable entries were cached; defaulting to creature flags only");
         return;
+    }
+
+    // Every Violet Hold prisoner is a boss, not only the two the encounters name (MarkBossKilled fills their slots).
+    if (auto itr = _mapBossEntries.find(MAP_VIOLET_HOLD); itr != _mapBossEntries.end())
+        for (uint32 entry : VIOLET_HOLD_PRISONERS)
+            if (itr->second.insert(entry).second)
+                ++bossEntries;
+
+    // A stand-in is a boss wherever the boss it stands in for is one (MarkBossKilled stamps that boss's credit).
+    for (BossStandIn const& standIn : BOSS_STAND_INS)
+    {
+        auto itr = _mapBossEntries.find(standIn.mapId);
+        if (itr != _mapBossEntries.end() && itr->second.count(standIn.creditEntry) &&
+            itr->second.insert(standIn.entry).second)
+            ++bossEntries;
     }
 
     LOG_INFO("mythic.run", "Cached {} boss entries ({} marked final) across {} maps for Mythic+ detection", bossEntries, finalEntries, _mapBossEntries.size());
@@ -463,6 +608,7 @@ bool MythicPlusRunManager::TryActivateKeystone(Player* player,
     state->recentBossEvades.clear();
     state->bossDeathTimes.clear();
     state->bossKillStamps.clear();
+    state->joustScaled = false;
     state->bossOrder.clear();
     state->bossNames.clear();
     state->bossIndexLookup.clear();
@@ -955,6 +1101,53 @@ void MythicPlusRunManager::HandleBossDeath(Creature* creature, Unit* /*killer*/)
     }
 
     CompleteRun(state, map, creature);
+}
+
+void MythicPlusRunManager::HandleEncounterCredit(Map* map, DungeonEncounterList const* encounters)
+{
+    if (!map || !encounters || !map->IsDungeon())
+        return;
+
+    InstanceMap* instanceMap = map->ToInstanceMap();
+    InstanceScript* instance = instanceMap ? instanceMap->GetInstanceScript() : nullptr;
+    if (!instance)
+        return;
+
+    std::lock_guard<std::recursive_mutex> guard(_stateMutex);
+
+    InstanceState* state = GetState(map);
+    if (!state || !state->countsEncounterCredits || state->completed || state->failed)
+        return;
+
+    uint32 const completedMask = instance->GetCompletedEncounterMask();
+    uint32 credited = 0;
+    for (DungeonEncounter const* encounter : *encounters)
+        if (encounter && encounter->dbcEntry && (completedMask & (1u << encounter->dbcEntry->encounterIndex)))
+            ++credited;
+
+    if (credited <= state->encountersCredited)
+        return;
+
+    state->encountersCredited = credited;
+    state->bossesKilled = std::max(state->bossesKilled, credited);
+    SetHudWorldState(state, map, MythicPlusConstants::Hud::BOSSES_KILLED, state->bossesKilled);
+    UpdateHud(state, map, true, "boss_kill");
+
+    LOG_INFO("mythic.run", "Encounter credited for instance {} (map {}): {}/{} encounters",
+        map->GetInstanceId(), state->mapId, credited, state->totalBosses);
+
+    if (!AreBossObjectivesMet(state))
+        return;
+
+    if (!AreEnemyForcesMet(state))
+    {
+        AnnounceMissingEnemyForces(state, map);
+        return;
+    }
+
+    // The last boss to die, if it is still on the map; the run then pays from bossKillStamps as on a trash finish.
+    Creature* lastBoss = state->lastBossGuid ? map->GetCreature(state->lastBossGuid) : nullptr;
+    CompleteRun(state, map, lastBoss);
 }
 
 void MythicPlusRunManager::CompleteRun(InstanceState* state, Map* map, Creature* lastBoss)
@@ -1465,6 +1658,7 @@ void MythicPlusRunManager::ResetDungeonForRunStart(Map* map) const
         creatureSnapshot.push_back(pair.second);
 
     uint32 creaturesReset = 0;
+    uint32 creaturesEvaded = 0;
     for (Creature* creature : creatureSnapshot)
     {
         if (!creature || creature->GetMap() != map)
@@ -1476,12 +1670,28 @@ void MythicPlusRunManager::ResetDungeonForRunStart(Map* map) const
         if (creature->IsControlledByPlayer())
             continue;
 
+        // Only the dead are brought back. Outside Respawn.ForceCompatibilityMode, Respawn(true) on a living
+        // creature is no reset: it destroys the object and the map re-creates it under a NEW guid, and instance
+        // scripts that latch a creature's guid once never see the new one. instance_pit_of_saron stores its
+        // gauntlet orchestrator `if (!_tyrannusEventGUID)`, so every Pit of Saron key lost the orchestrator here
+        // and the gauntlet could never open. A living creature is in its run-start state already; one still
+        // fighting from a pull before the key is sent home instead.
+        if (creature->IsAlive())
+        {
+            if (creature->IsInCombat() && creature->IsAIEnabled)
+            {
+                creature->AI()->EnterEvadeMode();
+                ++creaturesEvaded;
+            }
+            continue;
+        }
+
         creature->Respawn(true);
         ++creaturesReset;
     }
 
-    LOG_INFO("mythic.run", "Reset dungeon state for instance {} (map {}): {} encounters, {} creatures",
-             map->GetInstanceId(), map->GetId(), encountersReset, creaturesReset);
+    LOG_INFO("mythic.run", "Reset dungeon state for instance {} (map {}): {} encounters, {} creatures respawned, "
+             "{} evaded", map->GetInstanceId(), map->GetId(), encountersReset, creaturesReset, creaturesEvaded);
 }
 
 void MythicPlusRunManager::SpawnCountdownBarrier(InstanceState* state, Map* map, Player* activator) const
@@ -1676,7 +1886,6 @@ void MythicPlusRunManager::RecordRunResult(InstanceState const* state, bool succ
         return;
 
     uint32 seasonId = state->seasonId ? state->seasonId : GetCurrentSeasonId();
-    (void)seasonId; // Reserved for future use
     uint32 duration = 0;
     uint64 now = GameTime::GetGameTime().count();
     if (state->startedAt && now >= state->startedAt)
@@ -1716,9 +1925,19 @@ void MythicPlusRunManager::RecordRunResult(InstanceState const* state, bool succ
         CharacterDatabase.Execute(
             "INSERT INTO dc_mplus_runs (character_guid, season_id, map_id, keystone_level, score, deaths, wipes, completion_time, success, group_members, is_bot, completed_at) "
             "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, '{}', {}, FROM_UNIXTIME({}))",
-            guidLow, state->seasonId, state->mapId, state->keystoneLevel,
+            guidLow, seasonId, state->mapId, state->keystoneLevel,
             unsignedScore, state->deaths, state->wipes, duration, success ? 1 : 0, groupBlob,
             state->bots.count(guidLow) ? 1 : 0, now);
+
+        // dc_mplus_scores feeds every ranked Mythic+ board. Every run counts toward total_runs; only a
+        // completed one can raise the best level.
+        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_MPLUS_SCORE);
+        stmt->SetData(0, guidLow);
+        stmt->SetData(1, seasonId);
+        stmt->SetData(2, state->mapId);
+        stmt->SetData(3, success ? state->keystoneLevel : uint8(0));
+        stmt->SetData(4, unsignedScore);
+        CharacterDatabase.Execute(stmt);
     }
 
     // Track Dungeon Statistics. The run is counted once for the group, not once
@@ -3636,6 +3855,30 @@ void MythicPlusRunManager::BuildBossTracking(InstanceState* state)
     state->totalBosses = !state->bossOrder.empty()
         ? static_cast<uint32>(state->bossOrder.size())
         : GetTotalBossesForDungeon(state->mapId);
+
+    state->countsEncounterCredits = false;
+    state->encountersCredited = 0;
+    if (!state->bossOrder.empty())
+        return;
+
+    for (Difficulty difficulty : { preferredDifficulty, DUNGEON_DIFFICULTY_HEROIC, DUNGEON_DIFFICULTY_NORMAL })
+    {
+        DungeonEncounterList const* encounters = sObjectMgr->GetDungeonEncounterList(state->mapId, difficulty);
+        if (!encounters || encounters->empty())
+            continue;
+
+        bool const allSpellCredits = std::all_of(encounters->begin(), encounters->end(),
+            [](DungeonEncounter const* encounter)
+            {
+                return encounter && encounter->creditType == ENCOUNTER_CREDIT_CAST_SPELL;
+            });
+        if (allSpellCredits)
+        {
+            state->countsEncounterCredits = true;
+            state->totalBosses = static_cast<uint32>(encounters->size());
+        }
+        break;
+    }
 }
 
 void MythicPlusRunManager::InitializeHud(InstanceState* state, Map* map)
@@ -3738,6 +3981,7 @@ void MythicPlusRunManager::ProcessHudUpdates()
         // Par timer. Compared against the clock here every sweep, and right
         // after a death penalty pulls the end time in (ApplyDeathTimePenalty).
         CheckParTimerExpired(&state, map, now);
+        ApplyDeferredJoustScaling(&state, map);
 
         if (!hudEnabled && !aioEnabled)
             continue;
@@ -3877,6 +4121,37 @@ void MythicPlusRunManager::MarkBossKilled(InstanceState* state, Map* map, uint32
         return;
 
     uint64 now = GameTime::GetGameTime().count();
+
+    // A Violet Hold prisoner takes the next open prisoner slot, whichever two of the six the instance drew.
+    if (state->mapId == MAP_VIOLET_HOLD && IsVioletHoldPrisoner(bossEntry))
+    {
+        bool tracked = false;
+        uint32 openSlot = 0;
+        for (uint32 slot : VIOLET_HOLD_PRISONER_SLOTS)
+        {
+            if (GetBossIndex(state, slot) < 0)
+                continue;
+
+            tracked = true;
+            if (!openSlot && state->bossKillStamps.find(slot) == state->bossKillStamps.end())
+                openSlot = slot;
+        }
+
+        if (tracked)
+        {
+            // Both prisoner slots are filled: a further prisoner kill must not take Cyanigosa's slot.
+            if (!openSlot)
+                return;
+
+            bossEntry = openSlot;
+        }
+    }
+
+    // Before the fallback below, which would hand the kill to whichever tracked boss is still open.
+    uint32 const creditEntry = GetStandInCredit(state->mapId, bossEntry);
+    if (creditEntry && GetBossIndex(state, creditEntry) >= 0)
+        bossEntry = creditEntry;
+
     int32 idx = GetBossIndex(state, bossEntry);
     uint32 stampedEntry = bossEntry;
 
@@ -4386,6 +4661,9 @@ bool MythicPlusRunManager::AreBossObjectivesMet(InstanceState const* state) cons
 {
     if (!state)
         return false;
+
+    if (state->countsEncounterCredits)
+        return state->encountersCredited >= state->totalBosses;
 
     if (!state->bossOrder.empty())
     {

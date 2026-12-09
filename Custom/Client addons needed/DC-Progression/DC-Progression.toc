@@ -1,0 +1,20 @@
+## Interface: 30300
+## Title: |cffFFCC00DC|r Progression
+## Notes: One window for the long road through Dark Chaos: the Path of Chaos, prestige talents with their reward track and feats, and an overview of your progress.
+## Author: DarkChaos-255
+## Version: 1.0.0
+## Dependencies: DC-AddonProtocol
+## OptionalDeps: DC-Path, DC-Welcome, DC-Collection
+## SavedVariables: DCProgressionDB
+
+Core.lua
+Widgets.lua
+Window.lua
+Toast.lua
+Path\Data.lua
+Path\Page.lua
+Prestige\Data.lua
+Prestige\Talents.lua
+Prestige\Rewards.lua
+Prestige\Feats.lua
+Overview.lua

@@ -5187,7 +5187,8 @@ void Spell::EffectSkinning(SpellEffIndex /*effIndex*/)
     creature->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
     unitCaster->ToPlayer()->SendLoot(creature->GetGUID(), LOOT_SKINNING);
 
-    int32 reqValue = targetLevel < 10 ? 0 : targetLevel < 20 ? (targetLevel - 10) * 10 : targetLevel * 5;
+    int32 reqValue = targetLevel < 10 ? 0 : targetLevel < 20 ? (targetLevel - 10) * 10
+        : CreatureTemplate::GetLootSkillForLevel(targetLevel);
 
     int32 skillValue = unitCaster->ToPlayer()->GetPureSkillValue(skill);
 

@@ -6,8 +6,9 @@
  * percent and pull events, target modes, difficulty and keystone gates), read once at startup and on
  * `.dca bosskit reload`. An entry without rows behaves exactly as before.
  *
- * The same file holds the Mythic+ trash spell-damage cap: in a running Mythic+ run, the part of a non-boss
- * creature's spell hit above DC.BossKit.TrashSpellCap.Threshold deals only 1/ExcessDivisor of itself.
+ * The same file holds the trash spell-damage cap: the part of a non-boss creature's spell hit above a threshold deals
+ * only 1/ExcessDivisor of itself. The threshold is DC.BossKit.TrashSpellCap.Threshold in a running Mythic+ run, and
+ * DC.BossKit.TrashSpellCap.Heroic / .Mythic in a plain Heroic or Mythic 5-player dungeon. Normal is never capped.
  *
  * Threading: OnAllCreatureUpdate and the damage hook run on map threads. The kit store is written only on the
  * world thread while no map updates (OnBeforeWorldInitialized, and the reload command, which World::Update runs
@@ -36,6 +37,7 @@
 #include "Timer.h"
 #include "UnitScript.h"
 #include "WorldScript.h"
+#include "DC/MythicPlus/dc_mythicplus_difficulty_scaling.h"
 #include "DC/MythicPlus/dc_mythicplus_run_manager.h"
 #include <algorithm>
 #include <atomic>
@@ -83,6 +85,9 @@ namespace
     constexpr uint32 HealthPctMax = 100;
     constexpr uint8 AllDifficultiesMask = (1 << MAX_DIFFICULTY) - 1;
     constexpr uint32 DefaultExcessDivisor = 20;
+    // Ascension CoA's trash spell caps for its Heroic and Mythic dungeons.
+    constexpr uint32 DefaultHeroicTrashCap = 460;
+    constexpr uint32 DefaultMythicTrashCap = 600;
     constexpr uint32 Int32Max = uint32(std::numeric_limits<int32>::max());
 
     struct KitRow
@@ -120,7 +125,9 @@ namespace
     KitStore sStore;
 
     std::atomic<bool> sKitEnabled{ true };
-    std::atomic<int32> sTrashCapThreshold{ 0 };
+    std::atomic<int32> sTrashCapThreshold{ 0 };  // running Mythic+ run
+    std::atomic<int32> sTrashCapHeroic{ int32(DefaultHeroicTrashCap) };
+    std::atomic<int32> sTrashCapMythic{ int32(DefaultMythicTrashCap) };
     std::atomic<int32> sTrashCapDivisor{ int32(DefaultExcessDivisor) };
 
     std::string const KitStateKey = "dc_boss_kit";
@@ -431,6 +438,33 @@ namespace
 
         return false;
     }
+
+    // Threshold of a plain Heroic (spawn mode 1) or Mythic (spawn mode 2) Classic 5-player dungeon, 0 elsewhere:
+    // Normal, raids (the single-size ones included) and the open world are never capped by it. Classic maps only:
+    // the values are Ascension CoA's for its level 1-60 dungeons, while TBC and WotLK dungeons cast stock heroic
+    // spell variants worth thousands (Utgarde Keep's Dragonflayer Heartsplitter Throw 59603: 5655-6346), which a
+    // flat cap before DC's multipliers would gut; 1-80 content stays WotLK.
+    int32 PlainDifficultyTrashCap(Map const* map)
+    {
+        if (!map->IsNonRaidDungeon() || !map->GetEntry() || map->GetEntry()->Expansion() != EXPANSION_CLASSIC)
+            return 0;
+
+        switch (map->GetSpawnMode())
+        {
+            case DUNGEON_DIFFICULTY_HEROIC:
+                return sTrashCapHeroic.load(std::memory_order_relaxed);
+            case DUNGEON_DIFFICULTY_EPIC:
+                return sTrashCapMythic.load(std::memory_order_relaxed);
+            default:
+                return 0;
+        }
+    }
+
+    // The threshold leaves this hit alone: it is off (0) or the hit does not exceed it.
+    bool BelowCap(int32 damage, int32 threshold)
+    {
+        return threshold <= 0 || damage <= threshold;
+    }
 }
 
 class dc_boss_kit_world : public WorldScript
@@ -445,6 +479,12 @@ public:
 
         uint32 const threshold = sConfigMgr->GetOption<uint32>("DC.BossKit.TrashSpellCap.Threshold", 0);
         sTrashCapThreshold.store(int32(std::min(threshold, Int32Max)), std::memory_order_relaxed);
+
+        uint32 const heroic = sConfigMgr->GetOption<uint32>("DC.BossKit.TrashSpellCap.Heroic", DefaultHeroicTrashCap);
+        sTrashCapHeroic.store(int32(std::min(heroic, Int32Max)), std::memory_order_relaxed);
+
+        uint32 const mythic = sConfigMgr->GetOption<uint32>("DC.BossKit.TrashSpellCap.Mythic", DefaultMythicTrashCap);
+        sTrashCapMythic.store(int32(std::min(mythic, Int32Max)), std::memory_order_relaxed);
 
         uint32 const divisor = sConfigMgr->GetOption<uint32>("DC.BossKit.TrashSpellCap.ExcessDivisor",
             DefaultExcessDivisor);
@@ -489,12 +529,11 @@ public:
         { UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN }) { }
 
     // Called from Unit::CalculateSpellDamageTaken for direct spell damage, before armor, resistances and absorbs,
-    // and before the Mythic+ keystone multiplier (applied later in DealDamage), so the threshold is compared with
-    // the creature's own spell amount.
+    // and before the Heroic, Mythic and keystone multipliers (applied later in DealDamage), so the threshold is
+    // compared with the creature's own spell amount.
     void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* /*spellInfo*/) override
     {
-        int32 const threshold = sTrashCapThreshold.load(std::memory_order_relaxed);
-        if (threshold <= 0 || damage <= threshold || !attacker || !target)
+        if (damage <= 0 || !attacker || !target)
             return;
 
         Creature* creature = attacker->ToCreature();
@@ -506,11 +545,22 @@ public:
             return;
 
         Map* map = creature->GetMap();
-        if (!map || !map->IsDungeon() || IsBossOrBossSummon(creature))
+        if (!map || !map->IsDungeon())
             return;
 
-        // Last, because it takes the Mythic+ manager's lock.
-        if (!sMythicRuns->IsMythicPlusActive(map))
+        int32 const mythicPlusThreshold = sTrashCapThreshold.load(std::memory_order_relaxed);
+        int32 const plainThreshold = PlainDifficultyTrashCap(map);
+        if ((BelowCap(damage, mythicPlusThreshold) && BelowCap(damage, plainThreshold)) || IsBossOrBossSummon(creature))
+            return;
+
+        // A running Mythic+ run keeps its own threshold (0 = no cap) in place of the Mythic one. Keystones need a
+        // Mythic instance (CanActivateKeystone), so only there is the manager asked: last, because it takes its lock.
+        int32 threshold = plainThreshold;
+        if (sMythicScaling->ResolveDungeonDifficulty(map) == DUNGEON_DIFFICULTY_EPIC
+            && sMythicRuns->IsMythicPlusActive(map))
+            threshold = mythicPlusThreshold;
+
+        if (BelowCap(damage, threshold))
             return;
 
         int32 const divisor = sTrashCapDivisor.load(std::memory_order_relaxed);

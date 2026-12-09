@@ -16,6 +16,8 @@
 #include "Common.h"
 #include "DBCStores.h"
 #include "DC/ItemUpgrades/ItemUpgradeManager.h"
+#include "Item.h"
+#include "Player.h"
 #include <sstream>
 #include <iomanip>
 #include <string>
@@ -416,6 +418,74 @@ namespace DarkChaos
             {
                 uint32 const base = (tier == 10) ? FRONTIER_HEIRLOOM_ENCHANT_BASE_ID : HEIRLOOM_ENCHANT_BASE_ID;
                 return base + packageId * 100 + level;
+            }
+
+            // The heirloom stat package lives in this slot, so the permanent-enchant slot
+            // stays free for profession enchants. Heirlooms never roll random properties
+            // or DC random enchants (those stop at Legendary and use slots 0-2), so it is
+            // free on them. Items upgraded before the move carry the package in
+            // PERM_ENCHANTMENT_SLOT until MoveHeirloomPackage runs for them at login.
+            constexpr EnchantmentSlot HEIRLOOM_PACKAGE_SLOT = PROP_ENCHANTMENT_SLOT_4;
+
+            // Whether enchantId is a heirloom stat package (either range).
+            inline bool IsHeirloomPackageEnchant(uint32 enchantId)
+            {
+                for (uint32 base : { HEIRLOOM_ENCHANT_BASE_ID, FRONTIER_HEIRLOOM_ENCHANT_BASE_ID })
+                {
+                    if (enchantId <= base || enchantId >= base + (HEIRLOOM_MAX_PACKAGE_ID + 1) * 100)
+                        continue;
+
+                    uint32 const packageId = (enchantId - base) / 100;
+                    uint32 const level = (enchantId - base) % 100;
+                    return packageId >= 1 && level >= 1 && level <= HEIRLOOM_MAX_LEVEL;
+                }
+                return false;
+            }
+
+            // The item's heirloom stat package, from its slot or from the old one.
+            inline uint32 GetHeirloomPackageEnchant(Item const* item)
+            {
+                if (!item)
+                    return 0;
+
+                for (EnchantmentSlot slot : { HEIRLOOM_PACKAGE_SLOT, PERM_ENCHANTMENT_SLOT })
+                {
+                    uint32 const enchantId = item->GetEnchantmentId(slot);
+                    if (IsHeirloomPackageEnchant(enchantId))
+                        return enchantId;
+                }
+                return 0;
+            }
+
+            // Puts enchantId into HEIRLOOM_PACKAGE_SLOT, and takes a package out of the old
+            // slot. ApplyEnchantment does nothing for an item that is not equipped.
+            inline void SetHeirloomPackageEnchant(Player* owner, Item* item, uint32 enchantId)
+            {
+                if (IsHeirloomPackageEnchant(item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT)))
+                {
+                    owner->ApplyEnchantment(item, PERM_ENCHANTMENT_SLOT, false);
+                    item->ClearEnchantment(PERM_ENCHANTMENT_SLOT);
+                }
+
+                owner->ApplyEnchantment(item, HEIRLOOM_PACKAGE_SLOT, false);
+                item->SetEnchantment(HEIRLOOM_PACKAGE_SLOT, enchantId, 0, 0, owner->GetGUID());
+                owner->ApplyEnchantment(item, HEIRLOOM_PACKAGE_SLOT, true);
+            }
+
+            // Moves a package still in the permanent-enchant slot to HEIRLOOM_PACKAGE_SLOT.
+            // False when there is nothing to move, or the new slot holds something else.
+            inline bool MoveHeirloomPackage(Player* owner, Item* item)
+            {
+                uint32 const enchantId = item ? item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT) : 0;
+                if (!IsHeirloomPackageEnchant(enchantId))
+                    return false;
+
+                uint32 const occupant = item->GetEnchantmentId(HEIRLOOM_PACKAGE_SLOT);
+                if (occupant && !IsHeirloomPackageEnchant(occupant))
+                    return false;
+
+                SetHeirloomPackageEnchant(owner, item, enchantId);
+                return true;
             }
 
             // Highest level L (up to upTo) such that every level 1..L has a stat

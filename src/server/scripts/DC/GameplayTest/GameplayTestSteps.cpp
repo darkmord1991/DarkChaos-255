@@ -20,6 +20,8 @@
 #include "Item.h"
 #include "ItemPackets.h"
 #include "Log.h"
+#include "Mail.h"
+#include "MailMgr.h"
 #include "Map.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -35,8 +37,10 @@
 #include "WorldSession.h"
 #include "DC/DungeonQoL/dc_dungeon_qol.h"
 #include "DC/MythicPlus/dc_mythicplus_run_manager.h"
+#include "DC/Professions/dc_professions.h"
 #include "DC/Progression/Prestige/dc_prestige_api.h"
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <set>
@@ -65,11 +69,15 @@ namespace DC::GameplayTest
             {
                 { "teleport",          { {} } },
                 { "set_level",         { { "level" } } },
+                { "set_skill",         { { "skill", "value" } } },
                 { "learn",             { { "spell" } } },
                 { "unlearn",           { { "spell" } } },
                 { "add_item",          { { "item" } } },
                 { "remove_item",       { { "item" } } },
                 { "equip",             { { "item" } } },
+                { "unequip",           { { "slot" } } },
+                { "set_rest_bonus",    { { "value" } } },
+                { "set_xp_gain",       { { "enabled" } } },
                 { "cast",              { { "spell" } } },
                 { "add_aura",          { { "spell", "target" } } },
                 { "remove_aura",       { { "spell", "target" } } },
@@ -87,6 +95,14 @@ namespace DC::GameplayTest
                 { "quest_remove",      { { "quest" } } },
                 { "item_upgrade",      { { "slot" } } },
                 { "prestige",          { {} } },
+                { "skill_up",          { { "skill" } } },
+                { "order_post",        { { "spell" } } },
+                { "order_fill",        { { "order" } } },
+                { "order_cancel",      { { "order" } } },
+                { "order_bot_fill",    { { "order" } } },
+                { "order_expire",      { { "order" } } },
+                { "force_masterwork",  { { "enabled" } } },
+                { "clear_mail",        { {} } },
                 { "wait",              { {} } },
                 { "assert",            { { "metric" } } },
                 { "snapshot",          { { "metric", "save_as" } } },
@@ -114,8 +130,83 @@ namespace DC::GameplayTest
                 { "battle_res_charges", "" },
                 { "prestige_level", "" }, { "prestige_refusal", "" }, { "prestige_restart_level", "" },
                 { "item_upgrade_level", "slot" }, { "upgrade_currency", "currency" },
+                { "rating", "rating" }, { "rating_pct", "rating" }, { "crit_pct", "attack" },
+                { "attack_power", "" }, { "spell_power", "" }, { "armor", "" }, { "speed_rate", "move" },
+                { "xp", "" }, { "rest_bonus", "" }, { "skill", "skill" }, { "skill_max", "skill" },
+                { "has_title", "title" }, { "mail_count", "" }, { "mail_items", "item" }, { "mail_money", "" },
+                { "orders_open", "" }, { "order_open", "order" }, { "masterworks", "" }, { "prof_week", "board" },
             };
             return metrics;
+        }
+
+        bool RatingIndex(std::string const& name, CombatRating& out)
+        {
+            static std::unordered_map<std::string, CombatRating> const ratings =
+            {
+                { "defense", CR_DEFENSE_SKILL }, { "dodge", CR_DODGE }, { "parry", CR_PARRY }, { "block", CR_BLOCK },
+                { "hit_melee", CR_HIT_MELEE }, { "hit_ranged", CR_HIT_RANGED }, { "hit_spell", CR_HIT_SPELL },
+                { "crit_melee", CR_CRIT_MELEE }, { "crit_ranged", CR_CRIT_RANGED }, { "crit_spell", CR_CRIT_SPELL },
+                { "resilience", CR_CRIT_TAKEN_MELEE }, { "haste_melee", CR_HASTE_MELEE },
+                { "haste_ranged", CR_HASTE_RANGED }, { "haste_spell", CR_HASTE_SPELL }, { "expertise", CR_EXPERTISE },
+                { "armor_penetration", CR_ARMOR_PENETRATION },
+            };
+            auto it = ratings.find(name);
+            if (it == ratings.end())
+                return false;
+            out = it->second;
+            return true;
+        }
+
+        // "melee", "ranged" or "spell"; attack_power takes the first two only.
+        bool AttackIndex(std::string const& name, bool allowSpell, uint8& out)
+        {
+            if (name == "melee")
+                out = 0;
+            else if (name == "ranged")
+                out = 1;
+            else if (name == "spell" && allowSpell)
+                out = 2;
+            else
+                return false;
+            return true;
+        }
+
+        // Only the first change per skill: what the actor had before the run touched it.
+        void RememberSkill(ActorState& actor, Player const* player, uint16 skill)
+        {
+            if (actor.originalSkills.count(skill))
+                return;
+
+            SkillSnapshot& original = actor.originalSkills[skill];
+            if (!player->HasSkill(skill))
+                return;
+
+            original.step = player->GetSkillStep(skill);
+            original.value = player->GetPureSkillValue(skill);
+            original.max = player->GetPureMaxSkillValue(skill);
+        }
+
+        // Only the first piece per slot: what the actor wore before the run touched it.
+        void RememberDisplaced(ActorState& actor, uint8 slot, ObjectGuid item)
+        {
+            for (auto const& [knownSlot, knownItem] : actor.displacedItems)
+                if (knownSlot == slot)
+                    return;
+            actor.displacedItems.emplace_back(slot, item);
+        }
+
+        bool MoveIndex(std::string const& name, UnitMoveType& out)
+        {
+            static std::unordered_map<std::string, UnitMoveType> const moves =
+            {
+                { "walk", MOVE_WALK }, { "run", MOVE_RUN }, { "run_back", MOVE_RUN_BACK }, { "swim", MOVE_SWIM },
+                { "swim_back", MOVE_SWIM_BACK }, { "flight", MOVE_FLIGHT }, { "flight_back", MOVE_FLIGHT_BACK },
+            };
+            auto it = moves.find(name);
+            if (it == moves.end())
+                return false;
+            out = it->second;
+            return true;
         }
 
         bool IsIdentifier(std::string const& id)
@@ -390,6 +481,15 @@ namespace DC::GameplayTest
                 }
             }
 
+            if (JsonValue const* skill = step.Find("skill"))
+            {
+                if (!skill->IsNumber() || !sSkillLineStore.LookupEntry(uint32(skill->AsNumber())))
+                {
+                    error = "unknown skill " + skill->Dump(false);
+                    return false;
+                }
+            }
+
             if (JsonValue const* slot = step.Find("slot"))
             {
                 double const last = double(uint32(EQUIPMENT_SLOT_END));
@@ -439,15 +539,71 @@ namespace DC::GameplayTest
                 }
             }
 
+            if (metric == "rating" || metric == "rating_pct")
+            {
+                CombatRating rating = CR_WEAPON_SKILL;
+                if (!RatingIndex(spec.GetString("rating"), rating))
+                {
+                    error = "\"rating\" must be defense, dodge, parry, block, hit_melee, hit_ranged, hit_spell, "
+                        "crit_melee, crit_ranged, crit_spell, resilience, haste_melee, haste_ranged, haste_spell, "
+                        "expertise or armor_penetration";
+                    return false;
+                }
+            }
+
+            if (metric == "crit_pct" || (metric == "attack_power" && spec.Has("attack")))
+            {
+                uint8 attack = 0;
+                if (!AttackIndex(spec.GetString("attack"), metric == "crit_pct", attack))
+                {
+                    error = metric == "crit_pct" ? "\"attack\" must be melee, ranged or spell" :
+                        "\"attack\" must be melee or ranged";
+                    return false;
+                }
+            }
+
+            if (metric == "speed_rate")
+            {
+                UnitMoveType move = MOVE_RUN;
+                if (!MoveIndex(spec.GetString("move"), move))
+                {
+                    error = "\"move\" must be walk, run, run_back, swim, swim_back, flight or flight_back";
+                    return false;
+                }
+            }
+
+            if (metric == "prof_week")
+            {
+                std::string const board = spec.GetString("board");
+                if (board != "crafts" && board != "gathers" && board != "orders")
+                {
+                    error = "\"board\" must be crafts, gathers or orders";
+                    return false;
+                }
+            }
+
+            if (metric == "order_open" && !ctx.vars.count(spec.GetString("order")))
+            {
+                error = "\"order\" must name an order saved by an earlier order_post";
+                return false;
+            }
+
+            if (metric == "has_title" && !sCharTitlesStore.LookupEntry(spec.GetUInt("title")))
+            {
+                error = "unknown title " + std::to_string(spec.GetUInt("title"));
+                return false;
+            }
+
             if (!CheckUnitRef(ctx, spec, "unit", false, error) || !CheckUnitRef(ctx, spec, "target", false, error) ||
                 !CheckUnitRef(ctx, spec, "caster", false, error) || !CheckGameData(spec, error))
                 return false;
 
-            if (JsonValue const* relative = spec.Find("relative_to"))
+            for (char const* key : { "relative_to", "ratio_to" })
             {
-                if (!relative->IsString() || !ctx.vars.count(relative->AsString()))
+                JsonValue const* saved = spec.Find(key);
+                if (saved && (!saved->IsString() || !ctx.vars.count(saved->AsString())))
                 {
-                    error = "\"relative_to\" must name a value saved by an earlier snapshot";
+                    error = Acore::StringFormat("\"{}\" must name a value saved by an earlier snapshot", key);
                     return false;
                 }
             }
@@ -593,12 +749,28 @@ namespace DC::GameplayTest
                     return false;
                 }
             }
+            else if (action == "set_skill")
+            {
+                uint32 const value = step.GetUInt("value");
+                uint32 const max = step.GetUInt("max", value);
+                if (!value || max < value || max > 0xFFFF)
+                {
+                    error = "set_skill needs 1 <= value <= max <= 65535";
+                    return false;
+                }
+            }
             else if (action == "spawn" || action == "spawn_object")
             {
                 std::string const id = step.GetString("id");
                 if (!IsIdentifier(id) || ctx.actors.count(id) || ctx.spawns.count(id))
                 {
                     error = "\"id\" must be a new lower-case identifier, not used by an actor or another spawn";
+                    return false;
+                }
+
+                if (step.GetBool("scale_stats", false) && (action != "spawn" || !step.GetUInt("level")))
+                {
+                    error = "\"scale_stats\" needs a creature spawn with \"level\"";
                     return false;
                 }
 
@@ -649,6 +821,41 @@ namespace DC::GameplayTest
                 if (!step.Has("pct") && !step.Has("value"))
                 {
                     error = "set_health needs \"pct\" or \"value\"";
+                    return false;
+                }
+            }
+            else if (action == "skill_up")
+            {
+                uint32 const points = step.GetUInt("points", 1);
+                if (!points || points > 100)
+                {
+                    error = "\"points\" must be 1-100";
+                    return false;
+                }
+            }
+            else if (action.rfind("order_", 0) == 0)
+            {
+                if (JsonValue const* expect = step.Find("expect"); expect && !expect->IsString())
+                {
+                    error = "\"expect\" must be a result code (\"ok\", \"reagents\", \"board\", ...)";
+                    return false;
+                }
+
+                if (action == "order_post")
+                {
+                    if (JsonValue const* name = step.Find("save_as"))
+                    {
+                        if (!name->IsString() || !IsIdentifier(name->AsString()))
+                        {
+                            error = "\"save_as\" must be a lower-case identifier";
+                            return false;
+                        }
+                        ctx.vars.insert(name->AsString());
+                    }
+                }
+                else if (!ctx.vars.count(step.GetString("order")))
+                {
+                    error = "\"order\" must name an order saved by an earlier order_post";
                     return false;
                 }
             }
@@ -772,6 +979,27 @@ namespace DC::GameplayTest
         return true;
     }
 
+    namespace
+    {
+        // One override at a time: set and cleared around UpdateEntry within one world-thread call.
+        std::atomic<Creature const*> sLevelOverrideCreature{nullptr};
+        std::atomic<uint8> sLevelOverride{0};
+    }
+
+    void SetSpawnLevelOverride(Creature const* creature, uint8 level)
+    {
+        sLevelOverride = level;
+        sLevelOverrideCreature = creature;
+    }
+
+    bool FindSpawnLevelOverride(Creature const* creature, uint8& level)
+    {
+        if (!creature || sLevelOverrideCreature.load() != creature)
+            return false;
+        level = sLevelOverride;
+        return true;
+    }
+
     // ------------------------------------------------------------------
     // Metrics
     // ------------------------------------------------------------------
@@ -864,6 +1092,22 @@ namespace DC::GameplayTest
                 return MetricError("unknown stat");
             return MetricOk(unit->GetStat(stat));
         }
+        if (metric == "attack_power")
+        {
+            uint8 attack = 0;
+            if (spec.Has("attack") && !AttackIndex(spec.GetString("attack"), false, attack))
+                return MetricError("\"attack\" must be melee or ranged");
+            return MetricOk(unit->GetTotalAttackPowerValue(attack ? RANGED_ATTACK : BASE_ATTACK));
+        }
+        if (metric == "armor")
+            return MetricOk(unit->GetArmor());
+        if (metric == "speed_rate")
+        {
+            UnitMoveType move = MOVE_RUN;
+            if (!MoveIndex(spec.GetString("move"), move))
+                return MetricError("unknown move type");
+            return MetricOk(unit->GetSpeedRate(move));
+        }
         if (metric.rfind("aura", 0) == 0)
         {
             ObjectGuid casterGuid;
@@ -891,6 +1135,10 @@ namespace DC::GameplayTest
 
         if (metric == "knows_spell")
             return MetricOk(player->HasSpell(spec.GetUInt("spell")) ? 1.0 : 0.0);
+        if (metric == "skill")
+            return MetricOk(player->GetPureSkillValue(spec.GetUInt("skill")));
+        if (metric == "skill_max")
+            return MetricOk(player->GetPureMaxSkillValue(spec.GetUInt("skill")));
         if (metric == "item_count")
             return MetricOk(player->GetItemCount(spec.GetUInt("item"), spec.GetBool("bank", false)));
         if (metric == "equipped_item")
@@ -904,8 +1152,109 @@ namespace DC::GameplayTest
             return MetricOk(player->GetQuestRewardStatus(spec.GetUInt("quest")) ? 1.0 : 0.0);
         if (metric == "money")
             return MetricOk(player->GetMoney());
+        if (metric == "xp")
+            return MetricOk(player->GetUInt32Value(PLAYER_XP));
+        if (metric == "rest_bonus")
+            return MetricOk(player->GetRestBonus());
         if (metric == "resurrect_requested")
             return MetricOk(player->isResurrectRequested() ? 1.0 : 0.0);
+
+        if (metric == "has_title")
+        {
+            CharTitlesEntry const* title = sCharTitlesStore.LookupEntry(spec.GetUInt("title"));
+            return MetricOk(title && player->HasTitle(title) ? 1.0 : 0.0);
+        }
+
+        // The letters in the mailbox now (a letter to an online player is there at once): how many, and the items
+        // (stack counts) and money they carry.
+        if (metric == "mail_count" || metric == "mail_items" || metric == "mail_money")
+        {
+            uint32 const wanted = spec.GetUInt("item", 0);
+            uint64 total = 0;
+            for (Mail const* mail : player->GetMails())
+            {
+                if (mail->state == MAIL_STATE_DELETED)
+                    continue;
+
+                if (metric == "mail_count")
+                    ++total;
+                else if (metric == "mail_money")
+                    total += mail->money;
+                else
+                {
+                    for (MailItemInfo const& info : mail->items)
+                    {
+                        if (info.item_template != wanted)
+                            continue;
+
+                        Item const* item = player->GetMItem(info.item_guid);
+                        total += item ? item->GetCount() : 1;
+                    }
+                }
+            }
+            return MetricOk(double(total));
+        }
+
+        if (metric == "orders_open")
+            return MetricOk(DCProfessionOrdersTest::OpenOrders(player->GetGUID().GetCounter()));
+        if (metric == "order_open")
+        {
+            auto const saved = run.vars.find(spec.GetString("order"));
+            if (saved == run.vars.end())
+                return MetricError("no order saved as '" + spec.GetString("order") + "'");
+            return MetricOk(DCProfessionOrdersTest::IsOrderOpen(uint32(saved->second.number)) ? 1.0 : 0.0);
+        }
+        if (metric == "masterworks")
+            return MetricOk(DCProfessionsTest::MasterworkCount(player));
+        if (metric == "prof_week")
+        {
+            DCProfessionsTest::WeekCounts const counts = DCProfessionsTest::WeeklyCounts(player);
+            std::string const board = spec.GetString("board");
+            return MetricOk(board == "crafts" ? counts.crafts : board == "gathers" ? counts.gathers : counts.orders);
+        }
+
+        // What the character sheet shows: rating points, their percent at the player's level
+        // (gtCombatRatings x gtOCTClassCombatRatingScalar), total crit chance, spell power.
+        if (metric == "rating" || metric == "rating_pct")
+        {
+            CombatRating rating = CR_WEAPON_SKILL;
+            if (!RatingIndex(spec.GetString("rating"), rating))
+                return MetricError("unknown rating");
+            if (metric == "rating_pct")
+                return MetricOk(player->GetRatingBonusValue(rating));
+            return MetricOk(player->GetUInt32Value(static_cast<uint16>(PLAYER_FIELD_COMBAT_RATING_1) + rating));
+        }
+        if (metric == "crit_pct")
+        {
+            uint8 attack = 0;
+            if (!AttackIndex(spec.GetString("attack"), true, attack))
+                return MetricError("\"attack\" must be melee, ranged or spell");
+            if (attack == 0)
+                return MetricOk(player->GetFloatValue(PLAYER_CRIT_PERCENTAGE));
+            if (attack == 1)
+                return MetricOk(player->GetFloatValue(PLAYER_RANGED_CRIT_PERCENTAGE));
+
+            // Schools holy to arcane, the lowest one, as the character sheet does.
+            float lowest = 0.0f;
+            for (uint8 school = SPELL_SCHOOL_HOLY; school < MAX_SPELL_SCHOOL; ++school)
+            {
+                float const crit = player->GetFloatValue(static_cast<uint16>(PLAYER_SPELL_CRIT_PERCENTAGE1) + school);
+                lowest = school == SPELL_SCHOOL_HOLY ? crit : std::min(lowest, crit);
+            }
+            return MetricOk(lowest);
+        }
+        if (metric == "spell_power")
+        {
+            int32 lowest = 0;
+            for (uint8 school = SPELL_SCHOOL_HOLY; school < MAX_SPELL_SCHOOL; ++school)
+            {
+                int32 const power =
+                    int32(player->GetUInt32Value(static_cast<uint16>(PLAYER_FIELD_MOD_DAMAGE_DONE_POS) + school)) -
+                    int32(player->GetUInt32Value(static_cast<uint16>(PLAYER_FIELD_MOD_DAMAGE_DONE_NEG) + school));
+                lowest = school == SPELL_SCHOOL_HOLY ? power : std::min(lowest, power);
+            }
+            return MetricOk(lowest);
+        }
 
         if (metric == "mplus_can_activate" || metric == "mplus_activation_error")
         {
@@ -984,18 +1333,9 @@ namespace DC::GameplayTest
         if (!result.detail.empty())
             record.values.Set("detail", result.detail);
 
-        if (JsonValue const* relative = spec.Find("relative_to"))
-        {
-            auto it = run.vars.find(relative->AsString());
-            if (it == run.vars.end())
-                return StepError(record, "snapshot '" + relative->AsString() + "' was never saved");
-            if (it->second.kind != Value::Kind::Number || value.kind != Value::Kind::Number)
-                return StepError(record, "relative_to only works with numeric metrics");
-
-            record.values.Set("baseline", it->second.number);
-            record.values.Set("absolute", value.number);
-            value.number -= it->second.number;
-        }
+        std::string baselineError;
+        if (!ApplyBaselines(run, spec, value, record, baselineError))
+            return StepError(record, baselineError);
 
         record.values.Set("value", value.ToJson());
 
@@ -1053,6 +1393,8 @@ namespace DC::GameplayTest
             return StepTeleport(run, step, record);
         if (action == "set_level")
             return StepSetLevel(run, step, record);
+        if (action == "set_skill")
+            return StepSetSkill(run, step, record);
         if (action == "learn" || action == "unlearn")
             return StepLearn(run, step, record, action == "learn");
         if (action == "add_item")
@@ -1061,6 +1403,12 @@ namespace DC::GameplayTest
             return StepRemoveItem(run, step, record);
         if (action == "equip")
             return StepEquip(run, step, record);
+        if (action == "unequip")
+            return StepUnequip(run, step, record);
+        if (action == "set_rest_bonus")
+            return StepSetRestBonus(run, step, record);
+        if (action == "set_xp_gain")
+            return StepSetXpGain(run, step, record);
         if (action == "cast")
             return StepCast(run, step, record);
         if (action == "add_aura")
@@ -1089,6 +1437,14 @@ namespace DC::GameplayTest
             return StepItemUpgrade(run, step, record);
         if (action == "prestige")
             return StepPrestige(run, step, record);
+        if (action == "skill_up")
+            return StepSkillUp(run, step, record);
+        if (action.rfind("order_", 0) == 0)
+            return StepOrder(run, step, record, action);
+        if (action == "force_masterwork")
+            return StepForceMasterwork(run, step, record);
+        if (action == "clear_mail")
+            return StepClearMail(run, step, record);
 
         return StepError(record, "unknown action '" + action + "'");
     }
@@ -1106,10 +1462,88 @@ namespace DC::GameplayTest
         if (result.status == Eval::Pending)
             return Outcome::Running;
 
-        run.vars[step.GetString("save_as")] = result.value;
-        record.values.Set("value", result.value.ToJson());
+        // relative_to / ratio_to save the difference or quotient, e.g. the XP one kill gave.
+        Value value = result.value;
+        std::string baselineError;
+        if (!ApplyBaselines(run, step, value, record, baselineError))
+            return StepError(record, baselineError);
+
+        run.vars[step.GetString("save_as")] = value;
+        record.values.Set("value", value.ToJson());
         if (!result.detail.empty())
             record.values.Set("detail", result.detail);
+        return Outcome::Pass;
+    }
+
+    // relative_to subtracts a saved value, then ratio_to divides by one: (value - a) / b when both are given.
+    bool Runner::ApplyBaselines(Run& run, JsonValue const& spec, Value& value, StepRecord& record, std::string& error)
+    {
+        double const absolute = value.number;
+        bool changed = false;
+        for (char const* key : { "relative_to", "ratio_to" })
+        {
+            JsonValue const* name = spec.Find(key);
+            if (!name)
+                continue;
+
+            auto it = run.vars.find(name->AsString());
+            if (it == run.vars.end())
+            {
+                error = "snapshot '" + name->AsString() + "' was never saved";
+                return false;
+            }
+            if (it->second.kind != Value::Kind::Number || value.kind != Value::Kind::Number)
+            {
+                error = std::string(key) + " only works with numeric metrics";
+                return false;
+            }
+
+            bool const ratio = std::string_view(key) == "ratio_to";
+            if (ratio && it->second.number == 0.0)
+            {
+                error = "snapshot '" + name->AsString() + "' is 0, no ratio to it";
+                return false;
+            }
+
+            record.values.Set(ratio ? "ratio_baseline" : "baseline", it->second.number);
+            value.number = ratio ? value.number / it->second.number : value.number - it->second.number;
+            changed = true;
+        }
+
+        if (changed)
+            record.values.Set("absolute", absolute);
+        return true;
+    }
+
+    // PLAYER_FLAGS_NO_XP_GAIN off (enabled) or on, as the Experience Eliminator does. Cleanup puts it back.
+    Outcome Runner::StepSetXpGain(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        Player* player = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
+        if (!player)
+            return StepError(record, "actor is not in the world");
+
+        record.values.Set("no_xp_gain_before", player->HasPlayerFlag(PLAYER_FLAGS_NO_XP_GAIN));
+        if (step.GetBool("enabled", true))
+            player->RemovePlayerFlag(PLAYER_FLAGS_NO_XP_GAIN);
+        else
+            player->SetPlayerFlag(PLAYER_FLAGS_NO_XP_GAIN);
+        record.values.Set("no_xp_gain_after", player->HasPlayerFlag(PLAYER_FLAGS_NO_XP_GAIN));
+        return Outcome::Pass;
+    }
+
+    // The rested XP pool (Player::_restBonus): 0 makes kill XP plain. Cleanup puts the old pool back.
+    Outcome Runner::StepSetRestBonus(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        Player* player = ResolvePlayer(run, actorId);
+        ActorState* actor = FindActor(run, actorId);
+        if (!player || !actor)
+            return StepError(record, "actor is not in the world");
+
+        record.values.Set("before", player->GetRestBonus());
+        player->SetRestBonus(float(std::max(0.0, step.GetNumber("value"))));
+        actor->restBonusTouched = true;
+        record.values.Set("after", player->GetRestBonus());
         return Outcome::Pass;
     }
 
@@ -1193,6 +1627,32 @@ namespace DC::GameplayTest
             StepFail(record, "the level did not change");
     }
 
+    // Value, maximum and optionally the rank step of a skill, as .setskill does; cleanup puts back what the actor had.
+    Outcome Runner::StepSetSkill(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        Player* player = ResolvePlayer(run, actorId);
+        ActorState* actor = FindActor(run, actorId);
+        if (!player || !actor)
+            return StepError(record, "actor is not in the world");
+
+        uint16 const skill = uint16(step.GetUInt("skill"));
+        uint16 const value = uint16(step.GetUInt("value"));
+        uint16 const max = uint16(step.GetUInt("max", value));
+        uint16 const currentStep = player->HasSkill(skill) ? player->GetSkillStep(skill) : 0;
+        uint16 const rankStep = uint16(step.GetUInt("step", currentStep));
+
+        RememberSkill(*actor, player, skill);
+        record.values.Set("value_before", player->GetPureSkillValue(skill));
+        player->SetSkill(skill, rankStep, value, max);
+        record.values.Set("value_after", player->GetPureSkillValue(skill));
+        record.values.Set("max_after", player->GetPureMaxSkillValue(skill));
+
+        if (player->GetPureSkillValue(skill) != value || player->GetPureMaxSkillValue(skill) != max)
+            return StepFail(record, "the skill did not take the value (race or class cannot have it?)");
+        return Outcome::Pass;
+    }
+
     Outcome Runner::StepLearn(Run& run, JsonValue const& step, StepRecord& record, bool learn)
     {
         std::string const actorId = step.GetString("actor", DefaultActorId(run));
@@ -1204,6 +1664,11 @@ namespace DC::GameplayTest
         uint32 const spell = step.GetUInt("spell");
         bool const knew = player->HasSpell(spell);
         record.values.Set("known_before", knew);
+
+        // A profession or rank spell sets its skill, and unlearning a rank drops the skill value to 1.
+        if (learn != knew)
+            if (SpellLearnSkillNode const* skillNode = sSpellMgr->GetSpellLearnSkill(spell))
+                RememberSkill(*actor, player, skillNode->skill);
 
         if (learn && !knew)
         {
@@ -1251,11 +1716,14 @@ namespace DC::GameplayTest
             return StepError(record, "actor is not in the world");
 
         uint32 const entry = step.GetUInt("item");
-        uint32 const count = step.GetUInt("count", 1);
-        if (player->GetItemCount(entry, false) < count)
+        // "all": whatever the actor holds, e.g. a craft's product, whose count can be random.
+        bool const all = step.GetBool("all", false);
+        uint32 const count = all ? player->GetItemCount(entry, false) : step.GetUInt("count", 1);
+        if (!all && player->GetItemCount(entry, false) < count)
             return StepFail(record, Acore::StringFormat("the actor holds fewer than {}", count));
 
-        player->DestroyItemCount(entry, count, true, false);
+        if (count)
+            player->DestroyItemCount(entry, count, true, false);
         uint32& added = actor->addedItems[entry];
         added = added > count ? added - count : 0;
         record.values.Set("count_after", player->GetItemCount(entry, false));
@@ -1289,6 +1757,12 @@ namespace DC::GameplayTest
             return StepFail(record, Acore::StringFormat("the item cannot be equipped (inventory result {})",
                 uint32(result)));
 
+        // Whatever the slot holds goes to the bags; cleanup puts the actor's own piece back.
+        uint8 const slot = uint8(destination & 0xFF);
+        if (Item* previous = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            if (previous != item)
+                RememberDisplaced(*actor, slot, previous->GetGUID());
+
         // The client's own request, so swapping out whatever is worn follows the core's rules.
         WorldPacket packet(CMSG_AUTOEQUIP_ITEM, 2);
         packet << uint8(item->GetBagSlot());
@@ -1297,12 +1771,51 @@ namespace DC::GameplayTest
         request.Read();
         player->GetSession()->HandleAutoEquipItemOpcode(request);
 
-        uint8 const slot = uint8(destination & 0xFF);
         Item* worn = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
         record.values.Set("slot", slot);
         if (!worn || worn->GetEntry() != entry)
             return StepFail(record, Acore::StringFormat("slot {} does not hold the item after equipping", slot));
         return Outcome::Pass;
+    }
+
+    // Takes the worn item off into the bags (what CMSG_AUTOSTORE_BAG_ITEM does); an empty slot passes.
+    Outcome Runner::StepUnequip(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        Player* player = ResolvePlayer(run, actorId);
+        ActorState* actor = FindActor(run, actorId);
+        if (!player || !actor)
+            return StepError(record, "actor is not in the world");
+
+        uint8 const slot = uint8(step.GetUInt("slot"));
+        Item* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        record.values.Set("slot", slot);
+        if (!item)
+        {
+            record.values.Set("entry", 0);
+            return Outcome::Pass;
+        }
+
+        record.values.Set("entry", item->GetEntry());
+        InventoryResult result = player->CanUnequipItem(item->GetPos(), false);
+        if (result == EQUIP_ERR_OK)
+        {
+            ItemPosCountVec destination;
+            result = player->CanStoreItem(NULL_BAG, NULL_SLOT, destination, item, false);
+            if (result == EQUIP_ERR_OK)
+            {
+                RememberDisplaced(*actor, slot, item->GetGUID());
+                player->RemoveItem(INVENTORY_SLOT_BAG_0, slot, true);
+                player->StoreItem(destination, item, true);
+            }
+        }
+
+        record.values.Set("result", uint32(result));
+        if (result != EQUIP_ERR_OK)
+            return StepFail(record, Acore::StringFormat("the item cannot be taken off (inventory result {})",
+                uint32(result)));
+        return player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot) ? StepFail(record, "the slot is still occupied") :
+            Outcome::Pass;
     }
 
     Outcome Runner::StepCast(Run& run, JsonValue const& step, StepRecord& record)
@@ -1441,7 +1954,21 @@ namespace DC::GameplayTest
 
             summon->SetPhaseMask(run.config.phaseMask, true);
             if (uint32 const level = step.GetUInt("level"))
-                summon->SetLevel(uint8(std::min<uint32>(level, 255)));
+            {
+                uint8 const wanted = uint8(std::min<uint32>(level, 255));
+                if (step.GetBool("scale_stats", false))
+                {
+                    // The core's own stats for that level: UpdateEntry -> SelectLevel, with the level handed
+                    // over through OnBeforeCreatureSelectLevel (dc_gameplay_test.cpp), then armor and the rest.
+                    SetSpawnLevelOverride(summon, wanted);
+                    summon->UpdateEntry(entry, nullptr, true);
+                    SetSpawnLevelOverride(nullptr, 0);
+                    summon->SetPhaseMask(run.config.phaseMask, true);
+                }
+                else
+                    summon->SetLevel(wanted);
+                record.values.Set("level", summon->GetLevel());
+            }
             if (uint32 const faction = step.GetUInt("faction"))
                 summon->SetFaction(faction);
             if (uint32 const health = step.GetUInt("health"))
@@ -1494,7 +2021,13 @@ namespace DC::GameplayTest
 
         Unit* killer = step.Has("actor") ? ResolveUnit(run, step.GetString("actor")) : nullptr;
         if (Creature* creature = victim->ToCreature())
+        {
             creature->LowerPlayerDamageReq(creature->GetMaxHealth());
+            // The killer tags the creature as its first hit would; without a loot recipient Player::GiveXP
+            // gives nothing, so the kill rewards XP, quest credit and loot like a real killing blow.
+            if (killer)
+                creature->SetLootRecipient(killer);
+        }
 
         Unit::Kill(killer, victim, false);
         return victim->IsAlive() ? StepFail(record, "the target survived") : Outcome::Pass;
@@ -1704,5 +2237,137 @@ namespace DC::GameplayTest
         record.values.Set("level_after", player->GetLevel());
         record.values.Set("prestige_after", PrestigeAPI::GetPrestigeLevel(player));
         return Outcome::Pass;
+    }
+
+    // Points as a craft or a gather gives them: Player::UpdateSkillPro at 100%, which runs OnPlayerUpdateSkill
+    // (profession titles, rank rewards) and stops at the skill's maximum. set_skill does not run that hook.
+    Outcome Runner::StepSkillUp(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        Player* player = ResolvePlayer(run, actorId);
+        ActorState* actor = FindActor(run, actorId);
+        if (!player || !actor)
+            return StepError(record, "actor is not in the world");
+
+        uint16 const skill = uint16(step.GetUInt("skill"));
+        if (!player->HasSkill(skill))
+            return StepFail(record, "the actor does not have the skill");
+
+        RememberSkill(*actor, player, skill);
+        record.values.Set("value_before", player->GetPureSkillValue(skill));
+        player->UpdateSkillPro(skill, 1000, step.GetUInt("points", 1));
+        record.values.Set("value_after", player->GetPureSkillValue(skill));
+        return Outcome::Pass;
+    }
+
+    // The crafting orders board's steps (dc_professions_orders.cpp) as the Orders page runs them. "expect" is the
+    // result code the step must get: "ok" (the default) or a refusal ("reagents", "board", "own", "known", ...).
+    Outcome Runner::StepOrder(Run& run, JsonValue const& step, StepRecord& record, std::string const& action)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        Player* player = ResolvePlayer(run, actorId);
+        if (!player)
+            return StepError(record, "actor is not in the world");
+
+        // Orders mail products, tips and refunds to both sides (a fill reaches the requester, a bot fill any actor
+        // that posted): cleanup discards every actor's open orders and deletes the letters the run brought.
+        for (ActorState& actor : run.actors)
+        {
+            actor.ordersTouched = true;
+            actor.mailTouched = true;
+        }
+
+        DCProfessionOrdersTest::Result result;
+        if (action == "order_post")
+            result = DCProfessionOrdersTest::PostOrder(player, step.GetUInt("spell"), step.GetUInt("tip", 0));
+        else
+        {
+            auto const saved = run.vars.find(step.GetString("order"));
+            if (saved == run.vars.end())
+                return StepError(record, "no order saved as '" + step.GetString("order") + "'");
+
+            uint32 const id = uint32(saved->second.number);
+            record.values.Set("order", id);
+            if (action == "order_fill")
+                result = DCProfessionOrdersTest::FillOrder(player, id);
+            else if (action == "order_cancel")
+                result = DCProfessionOrdersTest::CancelOrder(player, id);
+            else if (action == "order_bot_fill")
+                result = DCProfessionOrdersTest::BotFillOrder(id);
+            else if (action == "order_expire")
+                result = DCProfessionOrdersTest::ExpireOrder(id);
+            else
+                return StepError(record, "unknown action '" + action + "'");
+        }
+
+        record.values.Set("code", result.code);
+        record.values.Set("answer", result.message);
+        if (result.ok && action == "order_post")
+        {
+            record.values.Set("order", result.id);
+            if (step.Has("save_as"))
+                run.vars[step.GetString("save_as")] = Value::Number(result.id);
+        }
+
+        std::string const expect = step.GetString("expect", "ok");
+        if (result.code == expect)
+            return Outcome::Pass;
+
+        return StepFail(record, Acore::StringFormat("expected '{}', the board answered '{}': {}", expect, result.code,
+            result.message));
+    }
+
+    Outcome Runner::StepForceMasterwork(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        Player* player = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
+        if (!player)
+            return StepError(record, "actor is not in the world");
+
+        if (!DCProfessionsTest::ForceMasterwork(player, step.GetBool("enabled", true)))
+            return StepFail(record, "only a headless gameplay-test actor can have its Masterwork rolls forced");
+
+        return Outcome::Pass;
+    }
+
+    Outcome Runner::StepClearMail(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        Player* player = ResolvePlayer(run, actorId);
+        ActorState* actor = FindActor(run, actorId);
+        if (!player || !actor)
+            return StepError(record, "actor is not in the world");
+
+        actor->mailTouched = true;
+        record.values.Set("deleted", DeleteMail(player, {}));
+        return Outcome::Pass;
+    }
+
+    uint32 DeleteMail(Player* player, std::set<uint32> const& keep)
+    {
+        uint32 deleted = 0;
+        for (Mail* mail : player->GetMails())
+        {
+            if (mail->state == MAIL_STATE_DELETED || keep.count(mail->messageID))
+                continue;
+
+            mail->state = MAIL_STATE_DELETED;
+            sMailMgr->OnMailDeleted(player->GetGUID().GetCounter());
+            ++deleted;
+        }
+
+        if (deleted)
+            player->m_mailsUpdated = true;
+
+        return deleted;
+    }
+
+    std::set<uint32> MailIds(Player const* player)
+    {
+        std::set<uint32> ids;
+        for (Mail const* mail : player->GetMails())
+            if (mail->state != MAIL_STATE_DELETED)
+                ids.insert(mail->messageID);
+
+        return ids;
     }
 }

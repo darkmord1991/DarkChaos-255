@@ -134,8 +134,9 @@ namespace
 
         bool const isDeathKnight = player->getClass() == CLASS_DEATH_KNIGHT;
 
+        // No-op on a known node: node_id is part of the key, so the incoming value equals the stored one
         DCAccountWide::BatchUpsert upsert(TABLE_NAME, "`account_id`, `team`, `node_id`",
-            "`node_id` = `node_id`");
+            "`node_id` = new.`node_id`");
 
         uint32 seeded = 0;
         uint32 granted = 0;

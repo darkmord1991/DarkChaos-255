@@ -332,3 +332,31 @@ NL["Wild Steelbloom"] = true
 NL["Windy Cloud"] = true
 NL["Wintersbite"] = true
 
+-- DarkChaos professions 80-160 (Cataclysm tier on maps 750 and 861)
+NL["Obsidium Deposit"] = true
+NL["Rich Obsidium Deposit"] = true
+NL["Elementium Vein"] = true
+NL["Rich Elementium Vein"] = true
+NL["Pyrite Deposit"] = true
+NL["Rich Pyrite Deposit"] = true
+NL["Cinderbloom"] = true
+NL["Stormvine"] = true
+NL["Azshara's Veil"] = true
+NL["Heartblossom"] = true
+NL["Whiptail"] = true
+NL["Twilight Jasmine"] = true
+
+-- DarkChaos professions 130-160 (Pandaria tier on map 751)
+NL["Ghost Iron Deposit"] = true
+NL["Rich Ghost Iron Deposit"] = true
+NL["Kyparite Deposit"] = true
+NL["Rich Kyparite Deposit"] = true
+NL["Trillium Vein"] = true
+NL["Rich Trillium Vein"] = true
+NL["Green Tea Leaf"] = true
+NL["Rain Poppy"] = true
+NL["Silkweed"] = true
+NL["Snow Lily"] = true
+NL["Fool's Cap"] = true
+NL["Golden Lotus"] = true
+

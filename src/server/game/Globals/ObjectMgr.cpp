@@ -7943,6 +7943,10 @@ void ObjectMgr::LoadGameObjectTemplate()
         if (!got.AIName.empty() && !sGameObjectAIRegistry->HasItem(got.AIName))
         {
             LOG_ERROR("sql.sql", "GameObject (Entry: {}) has non-registered `AIName` '{}' set, removing", got.entry, got.AIName);
+            // DC: actually remove it, as the creature check does. FactorySelector::SelectGameObjectAI looks the name
+            // up in the GameObjectAI registry and calls Create() on the result unchecked, so an unknown name (e.g.
+            // the creature-only 'SmartAI') crashed the server whenever a grid with such a gameobject loaded.
+            got.AIName.clear();
         }
 
         switch (got.type)

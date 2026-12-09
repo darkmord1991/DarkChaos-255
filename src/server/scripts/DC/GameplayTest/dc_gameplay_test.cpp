@@ -18,6 +18,7 @@
  */
 
 #include "AccountMgr.h"
+#include "AllCreatureScript.h"
 #include "Chat.h"
 #include "CommandScript.h"
 #include "GameplayTestRunner.h"
@@ -213,9 +214,25 @@ public:
     }
 };
 
+// Spawn "scale_stats": hands the requested level to the core's own SelectLevel, so the creature gets the
+// health, mana, damage and armor the core computes for that level. Touches no other creature.
+class dc_gameplay_test_creature_level : public AllCreatureScript
+{
+public:
+    dc_gameplay_test_creature_level() : AllCreatureScript("dc_gameplay_test_creature_level") { }
+
+    void OnBeforeCreatureSelectLevel(CreatureTemplate const* /*cinfo*/, Creature* creature, uint8& level) override
+    {
+        uint8 wanted = 0;
+        if (DC::GameplayTest::FindSpawnLevelOverride(creature, wanted))
+            level = wanted;
+    }
+};
+
 void AddSC_dc_gameplay_test()
 {
     new dc_gameplay_test_commandscript();
     new dc_gameplay_test_worldscript();
     new dc_gameplay_test_serverscript();
+    new dc_gameplay_test_creature_level();
 }

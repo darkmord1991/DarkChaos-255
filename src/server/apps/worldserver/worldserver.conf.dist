@@ -1454,6 +1454,19 @@ MapUpdate.Threads = 1
 MoveMaps.Enable = 1
 
 #
+#    MoveMaps.QueryNodePool
+#        Description: A* node pool of each map's navmesh query. A search that runs out of nodes
+#                     returns a partial path (PATHFIND_INCOMPLETE), so long routes through dense
+#                     meshes (cities, bot travel) stop short of a reachable target. Each map
+#                     instance holds one query: about 40 KB at 1024, 315 KB at 8192. Searches for
+#                     unreachable targets expand up to this many nodes before giving up.
+#                     A reload applies to maps whose query is created afterwards.
+#        Range:       1024 - 65535
+#        Default:     8192 (Stock AzerothCore used 1024)
+
+MoveMaps.QueryNodePool = 8192
+
+#
 #    vmap.enableLOS
 #    vmap.enableHeight
 #        Description: VMmap support for line of sight and height calculation.

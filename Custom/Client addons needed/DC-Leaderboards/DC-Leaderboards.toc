@@ -2,7 +2,7 @@
 ## Title: |cffFFCC00DC|r Leaderboards
 ## Notes: Unified full-screen leaderboard system (account-wide achievements, bot filter, your rank on every board)
 ## Author: DarkChaos Development Team
-## Version: 1.5.0
+## Version: 1.5.2
 ## SavedVariables: DCLeaderboardsDB
 ## Dependencies: DC-AddonProtocol
 ## OptionalDeps: Ace3

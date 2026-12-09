@@ -6,6 +6,7 @@
 #include "ScriptMgr.h"
 #include "AllMapScript.h"
 #include "AllSpellScript.h"
+#include "GlobalScript.h"
 #include "Spell.h"
 #include "dc_mythicplus_difficulty_scaling.h"
 #include "dc_mythicplus_run_manager.h"
@@ -23,6 +24,8 @@
 #include "StringFormat.h"
 #include "DatabaseEnv.h"
 #include "Config.h"
+#include "ObjectAccessor.h"
+#include "TemporarySummon.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -59,6 +62,35 @@ void ForgetSelectLevelProcessed(ObjectGuid guid)
 {
     std::lock_guard<std::mutex> guard(g_processedCreaturesMutex);
     g_processedCreatures.erase(guid);
+}
+
+bool IsPlayerSide(Unit const* unit)
+{
+    return unit->IsControlledByPlayer() || unit->IsCharmedOwnedByPlayerOrPlayer() || unit->GetCreatorGUID().IsPlayer();
+}
+
+// A creature a player brought: pet, guardian, totem, minipet, vehicle, or anything a player, or a unit a player
+// controls, summoned, owns or created. These keep the stats their owner gives them, never the dungeon's.
+//
+// Creature::SelectLevel runs inside Create, where only the summoner GUID is known (Map::SummonCreature passes it to
+// the TempSummon constructor); owner, creator and player control are set later, in InitStats and SetMinion, so a
+// later SelectLevel (respawn, UpdateEntry, the AddToWorld fallback below) sees those instead.
+bool IsPlayerSummoned(Creature const* creature)
+{
+    if (IsPlayerSide(creature))
+        return true;
+
+    TempSummon const* summon = creature->ToTempSummon();
+    ObjectGuid const summonerGuid = summon ? summon->GetSummonerGUID() : ObjectGuid::Empty;
+    if (!summonerGuid.IsUnit()) // none, or a gameobject
+        return false;
+
+    if (summonerGuid.IsPlayer())
+        return true;
+
+    // One step further: a summon of a player's unit (Fire Elemental Totem's elemental, a guardian's own add).
+    Unit const* summoner = ObjectAccessor::GetUnit(*creature, summonerGuid);
+    return summoner && IsPlayerSide(summoner);
 }
 
 bool IsCountdownBlockedSpell(SpellInfo const* spellInfo)
@@ -177,7 +209,7 @@ public:
 
         // Get dungeon profile
         DungeonProfile* profile = sMythicScaling->GetDungeonProfile(map->GetId());
-        if (!profile)
+        if (!profile || IsPlayerSummoned(creature))
             return;
 
         Difficulty difficulty = sMythicScaling->ResolveDungeonDifficulty(map);
@@ -243,9 +275,9 @@ public:
         if (!map || !map->IsDungeon())
             return;
 
-        // Get dungeon profile
+        // Get dungeon profile. Pets, guardians, totems and the like keep the stats their owner gives them.
         DungeonProfile* profile = sMythicScaling->GetDungeonProfile(map->GetId());
-        if (!profile)
+        if (!profile || IsPlayerSummoned(creature))
             return;
 
         Difficulty difficulty = sMythicScaling->ResolveDungeonDifficulty(map);
@@ -286,7 +318,7 @@ public:
 
                 // Check for Mythic+ keystone
                 keystoneLevel = sMythicScaling->GetKeystoneLevel(map);
-                if (keystoneLevel > 0)
+                if (keystoneLevel > 0 && !sMythicRuns->IsKeystoneExemptJouster(creature))
                 {
                     float mplusHpMult = 1.0f;
                     float mplusDamageMult = 1.0f;
@@ -475,7 +507,8 @@ public:
         }
 
         // Apply affix-specific scaling (e.g., Tyrannical, Fortified)
-        sAffixMgr->OnCreatureSelectLevel(creature);
+        if (!sMythicRuns->IsKeystoneExemptJouster(creature))
+            sAffixMgr->OnCreatureSelectLevel(creature);
     }
 
     void OnCreatureAddWorld(Creature* creature) override
@@ -521,10 +554,10 @@ public:
         if (!creature->IsSummon() || creature->IsTrigger())
             return;
 
-        if (TempSummon* summon = creature->ToTempSummon())
-            if (Unit* summoner = summon->GetSummonerUnit())
-                if (summoner->IsPlayer())
-                    return;
+        // The hooks above skip player summons, so they are never marked: re-running SelectLevel here would reset
+        // the level and stats their owner gave them to the template's.
+        if (IsPlayerSummoned(creature))
+            return;
 
         DungeonProfile* profile = sMythicScaling->GetDungeonProfile(map->GetId());
         if (!profile)
@@ -642,7 +675,17 @@ public:
         std::string instanceTypeLabel;
         std::string scaling;
 
-        if (map->IsRaid())
+        if (map->IsSingleSizeRaid())
+        {
+            // One size, Normal/Heroic/Mythic like a 5-man (Timbermaw Hold, Emerald Sanctum).
+            MapDifficulty const* mapDiff = map->GetMapDifficulty();
+            instanceTypeLabel = Acore::StringFormat("{} Player", mapDiff ? mapDiff->maxPlayers : 0u);
+            if (map->IsMythic())
+                instanceTypeLabel += " (Mythic)";
+            else if (map->IsHeroic())
+                instanceTypeLabel += " (Heroic)";
+        }
+        else if (map->IsRaid())
         {
             switch (map->GetDifficulty())
             {
@@ -832,14 +875,28 @@ public:
     }
 };
 
+// Spell-credited encounters (Trial of the Champion) complete without a boss death.
+class MythicPlusEncounterCreditScript : public GlobalScript
+{
+public:
+    MythicPlusEncounterCreditScript()
+        : GlobalScript("MythicPlusEncounterCreditScript", { GLOBALHOOK_ON_AFTER_UPDATE_ENCOUNTER_STATE }) { }
+
+    void OnAfterUpdateEncounterState(Map* map, EncounterCreditType /*type*/, uint32 /*creditEntry*/, Unit* /*source*/,
+        Difficulty /*difficulty*/, DungeonEncounterList const* encounters, uint32 /*dungeonCompleted*/,
+        bool updated) override
+    {
+        if (updated)
+            sMythicRuns->HandleEncounterCredit(map, encounters);
+    }
+};
+
 class MythicPlusUnitScript : public UnitScript
 {
 public:
-    // NOTE: DealDamage is dispatched over every UnitScript unconditionally
-    // rather than through the hook registry, so it stays active regardless of
-    // this list; the list still narrows the three hooks that are gated.
     MythicPlusUnitScript() : UnitScript("MythicPlusUnitScript", true,
         {
+            UNITHOOK_DEAL_DAMAGE,
             UNITHOOK_ON_UNIT_DEATH,
             UNITHOOK_ON_UNIT_ENTER_EVADE_MODE,
             UNITHOOK_ON_DAMAGE
@@ -992,6 +1049,9 @@ public:
         // Dispatch to affix handlers
         if (Creature* attackerCreature = attacker->ToCreature())
         {
+            if (sMythicRuns->IsKeystoneExemptJouster(attackerCreature))
+                return;
+
             if (Player* victimPlayer = victim->ToPlayer())
                 sAffixMgr->OnPlayerDamageTaken(victimPlayer, attackerCreature, damage);
             else if (Creature* victimCreature = victim->ToCreature())
@@ -1009,5 +1069,6 @@ void AddSC_mythic_plus_core_scripts()
     new MythicPlusCreatureScript();
     new MythicPlusPlayerScript();
     new MythicPlusAllMapScript();
+    new MythicPlusEncounterCreditScript();
     new MythicPlusUnitScript();
 }

@@ -16,6 +16,8 @@
 #include "Player.h"
 #include "dc_addon_groupfinder_mgr.h"
 #include "Group.h"
+#include "InstancePackets.h"
+#include "WorldSession.h"
 #include "DatabaseEnv.h"
 #include "Config.h"
 #include "Log.h"
@@ -81,7 +83,7 @@ namespace GroupFinder
 
     static std::string CategoryFromListingType(uint8 listingType);
     static std::string DifficultyNameFromListing(uint8 listingType,
-        uint8 difficulty);
+        uint8 difficulty, uint32 mapId);
 
     namespace
     {
@@ -270,7 +272,7 @@ namespace GroupFinder
                 group.Set("raid", JsonValue(listing.dungeonName));
                 group.Set("difficulty", JsonValue(static_cast<int32>(listing.difficulty)));
                 group.Set("difficultyName", JsonValue(DifficultyNameFromListing(
-                    listing.listingType, listing.difficulty)));
+                    listing.listingType, listing.difficulty, listing.dungeonId)));
                 group.Set("level", JsonValue(static_cast<int32>(listing.keystoneLevel)));
                 group.Set("keystoneLevel", JsonValue(static_cast<int32>(listing.keystoneLevel)));
                 group.Set("minIlvl", JsonValue(static_cast<int32>(listing.minIlvl)));
@@ -523,10 +525,26 @@ namespace GroupFinder
     }
 
     static std::string DifficultyNameFromListing(uint8 listingType,
-        uint8 difficulty)
+        uint8 difficulty, uint32 mapId)
     {
         if (listingType == LISTING_RAID)
         {
+            // A single-size raid (Map::IsSingleSizeRaid) has Normal/Heroic/Mythic at modes 0/1/2, not 10/25.
+            if (IsSingleSizeRaidMap(mapId))
+            {
+                MapDifficulty const* mapDiff = GetMapDifficultyData(mapId, Difficulty(difficulty));
+                std::string const size = mapDiff ? std::to_string(mapDiff->maxPlayers) + " " : "";
+                switch (difficulty)
+                {
+                    case DUNGEON_DIFFICULTY_HEROIC:
+                        return size + "Heroic";
+                    case DUNGEON_DIFFICULTY_EPIC:
+                        return size + "Mythic";
+                    default:
+                        return size + "Normal";
+                }
+            }
+
             switch (difficulty)
             {
                 case RAID_DIFFICULTY_10MAN_NORMAL:
@@ -846,7 +864,7 @@ namespace GroupFinder
                 appObj.Set("keystoneLevel", JsonValue(static_cast<int32>(listingOpt->keystoneLevel)));
                 appObj.Set("difficulty", JsonValue(static_cast<int32>(listingOpt->difficulty)));
                 appObj.Set("difficultyName", JsonValue(DifficultyNameFromListing(
-                    listingOpt->listingType, listingOpt->difficulty)));
+                    listingOpt->listingType, listingOpt->difficulty, listingOpt->dungeonId)));
                 appObj.Set("listingType", JsonValue(static_cast<int32>(listingOpt->listingType)));
                 appObj.Set("category", JsonValue(CategoryFromListingType(
                     listingOpt->listingType)));
@@ -1137,10 +1155,24 @@ namespace GroupFinder
                 return;
             }
 
-            if (group)
-                group->SetRaidDifficulty(Difficulty(difficulty));
-            else
-                player->SetRaidDifficulty(Difficulty(difficulty));
+            // Through the stock MSG_SET_RAID_DIFFICULTY handler. It refuses inside a raid, during an encounter, while a
+            // member is loading, dead or in combat, and for a while after a boss kill or the last change; it resets the
+            // instances the old difficulty bound, and moves the group out and back for ICC/RS's shared difficulty.
+            // Setting the difficulty here directly skipped all of that, from inside an active raid too.
+            WorldPacket data(MSG_SET_RAID_DIFFICULTY, 4);
+            data << uint32(difficulty);
+            WorldPackets::Instance::SetRaidDifficultyClient request(std::move(data));
+            request.Read();
+            player->GetSession()->HandleSetRaidDifficultyOpcode(request);
+
+            if (player->GetRaidDifficulty() != Difficulty(difficulty))
+            {
+                JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_ERROR)
+                    .Set("error", "Raid difficulty can't change now: leave the raid, end combat, or wait after a boss kill")
+                    .Send(player);
+                player->SendRaidDifficulty(group != nullptr);
+                return;
+            }
 
             player->SendRaidDifficulty(group != nullptr);
         }
@@ -1896,6 +1928,10 @@ namespace GroupFinder
             raidArray << "\"bosses\":0,";
             raidArray << "\"minDiff\":" << static_cast<uint32>(minD) << ",";
             raidArray << "\"maxDiff\":" << static_cast<uint32>(maxD);
+            // Single-size raid: modes 0/1/2 are Normal/Heroic/Mythic at this size (RaidTab labels them so).
+            if (IsSingleSizeRaidMap(r.mapId))
+                if (MapDifficulty const* mapDiff = GetMapDifficultyData(r.mapId, REGULAR_DIFFICULTY))
+                    raidArray << ",\"tierSize\":" << mapDiff->maxPlayers;
             raidArray << "}";
         }
 

@@ -2864,6 +2864,17 @@ local function StyleWorldMapQuestRows()
         questId = tonumber(questId)
         if questId and questId > 0 then
             local questLogIndex, info = FindQuestLogIndexByQuestId(questId)
+            if not questLogIndex then
+                -- The log scan only covers rows GetNumQuestLogEntries() reports, so it can
+                -- miss a quest the stock map did place (e.g. under a collapsed header). The
+                -- stock row already carries a valid index, and WorldMapQuestPOI_OnEnter reads
+                -- it for the tooltip: keep it rather than overwrite it with nil below.
+                local stockIndex = tonumber(child.questLogIndex)
+                if stockIndex and stockIndex > 0 then
+                    questLogIndex = stockIndex
+                    info = GetQuestLogInfo(stockIndex)
+                end
+            end
             table.insert(entries, {
                 button = child,
                 questId = questId,

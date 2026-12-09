@@ -784,15 +784,33 @@ local function EnsureQuestTrackerSuppressionHooks()
     HookFrameOnShow(ObjectiveTrackerFrame, "ObjectiveTrackerFrame")
 end
 
+-- Whether a tracker frame is shown when suppression starts: true or false, nil
+-- when the frame does not exist in this client.
+local function SuppressedFrameState(frameRef)
+    if frameRef then
+        return frameRef:IsShown() and true or false
+    end
+end
+
+local function RestoreSuppressedFrame(frameRef, wasShown)
+    if frameRef and wasShown then
+        frameRef:Show()
+    end
+end
+
 local function UpdateQuestTrackerSuppression()
     EnsureQuestTrackerSuppressionHooks()
 
     if ShouldHideQuestObjectivesForMythicPlus() then
         if not questTrackerSuppression.active then
-            questTrackerSuppression.watchFrameShown = WatchFrame and WatchFrame:IsShown() or nil
-            questTrackerSuppression.watchShowObjectives = WatchFrame and (WatchFrame.showObjectives ~= false) or nil
-            questTrackerSuppression.questWatchFrameShown = (QuestWatchFrame and QuestWatchFrame ~= WatchFrame and QuestWatchFrame:IsShown()) or nil
-            questTrackerSuppression.objectiveTrackerShown = ObjectiveTrackerFrame and ObjectiveTrackerFrame:IsShown() or nil
+            questTrackerSuppression.watchFrameShown = SuppressedFrameState(WatchFrame)
+            if WatchFrame then
+                questTrackerSuppression.watchShowObjectives = WatchFrame.showObjectives ~= false
+            end
+            if QuestWatchFrame ~= WatchFrame then
+                questTrackerSuppression.questWatchFrameShown = SuppressedFrameState(QuestWatchFrame)
+            end
+            questTrackerSuppression.objectiveTrackerShown = SuppressedFrameState(ObjectiveTrackerFrame)
             questTrackerSuppression.active = true
         end
 
@@ -804,25 +822,25 @@ local function UpdateQuestTrackerSuppression()
         return
     end
 
+    -- Cleared first: while it is set, the OnShow hooks hide any tracker frame
+    -- that is shown.
+    questTrackerSuppression.active = false
+
     if WatchFrame and questTrackerSuppression.watchShowObjectives ~= nil then
         WatchFrame.showObjectives = questTrackerSuppression.watchShowObjectives
     end
 
+    -- ApplyMythicQuestTrackerSuppression hid these, and nothing in stock shows
+    -- WatchFrame again (only the barber shop does): without this the quest
+    -- tracker stayed gone after every keystone run until a /reload.
+    RestoreSuppressedFrame(WatchFrame, questTrackerSuppression.watchFrameShown)
+    if QuestWatchFrame ~= WatchFrame then
+        RestoreSuppressedFrame(QuestWatchFrame, questTrackerSuppression.questWatchFrameShown)
+    end
+    RestoreSuppressedFrame(ObjectiveTrackerFrame, questTrackerSuppression.objectiveTrackerShown)
+
     RefreshQuestTrackerDisplay()
 
-    if WatchFrame and questTrackerSuppression.watchFrameShown == false then
-        WatchFrame:Hide()
-    end
-
-    if QuestWatchFrame and QuestWatchFrame ~= WatchFrame and questTrackerSuppression.questWatchFrameShown == false then
-        QuestWatchFrame:Hide()
-    end
-
-    if ObjectiveTrackerFrame and questTrackerSuppression.objectiveTrackerShown == false then
-        ObjectiveTrackerFrame:Hide()
-    end
-
-    questTrackerSuppression.active = false
     questTrackerSuppression.watchFrameShown = nil
     questTrackerSuppression.watchShowObjectives = nil
     questTrackerSuppression.questWatchFrameShown = nil
@@ -1255,6 +1273,28 @@ local function UpdateMinimapMythicKeyBadge()
     end
 end
 
+-- Blizzard reads a raid's difficulty 2 as 25-man normal and gives it the plain flag, but on a DC 20-player raid
+-- (one size, Normal/Heroic/Mythic) it is Heroic: show the heroic skull there, with Blizzard's own coordinates.
+local function ApplySingleSizeRaidHeroicFlag()
+    if type(GetInstanceInfo) ~= "function" then
+        return
+    end
+
+    local _, instanceType, difficultyID, _, maxPlayers = GetInstanceInfo()
+    if instanceType ~= "raid" or (tonumber(maxPlayers) or 0) ~= DC_MYTHIC_RAID_SIZE or tonumber(difficultyID) ~= 2 then
+        return
+    end
+
+    local texture = _G.MiniMapInstanceDifficultyTexture
+    local text = _G.MiniMapInstanceDifficultyText
+    if texture and type(texture.SetTexCoord) == "function" then
+        texture:SetTexCoord(0, 0.25, 0.0703125, 0.4140625)
+    end
+    if text and type(text.SetPoint) == "function" then
+        text:SetPoint("CENTER", 0, -9)
+    end
+end
+
 local function EnsureMinimapMythicKeyBadgeHook()
     if namespace._minimapMythicBadgeHooked then
         return
@@ -1269,6 +1309,7 @@ local function EnsureMinimapMythicKeyBadgeHook()
     end
 
     hooksecurefunc("MiniMapInstanceDifficulty_OnEvent", function()
+        ApplySingleSizeRaidHeroicFlag()
         UpdateMinimapMythicKeyBadge()
     end)
     namespace._minimapMythicBadgeHooked = true

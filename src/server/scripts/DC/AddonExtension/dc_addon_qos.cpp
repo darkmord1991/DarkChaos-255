@@ -1588,7 +1588,8 @@ namespace DCQoS
         if (!item || !IsHeirloomEntry(item->GetEntry()))
             return state;
 
-        uint32 enchantId = item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT);
+        // HEIRLOOM_PACKAGE_SLOT, or the permanent-enchant slot on an item not yet moved.
+        uint32 enchantId = GetHeirloomPackageEnchant(item);
         // Determine which enchant range this item uses (Frontier tier 10 vs standard).
         uint32 resolvedBase = 0;
         if (enchantId >= FRONTIER_HEIRLOOM_ENCHANT_BASE_ID
@@ -1981,8 +1982,8 @@ namespace DCQoS
             }
 
             // The permanent enchant ("+22 Agility", "Crusader", ...). Skipped when it
-            // IS the heirloom stat package -- that occupies the same slot and
-            // AppendHeirloomPackageTooltipRows already reports it in full.
+            // IS the heirloom stat package (an item upgraded before the package moved
+            // to HEIRLOOM_PACKAGE_SLOT) -- AppendHeirloomPackageTooltipRows reports it.
             uint32 const permEnchantId =
                 item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT);
             if (permEnchantId != 0
@@ -2735,9 +2736,10 @@ namespace DCQoS
     //    the upgrade multiplier, exactly like the runtime enchant hook does.
     //    Skipped when the item has a real random property/suffix: then those
     //    slots hold the suffix, which the link DOES carry (double count).
-    //  * The heirloom stat package. It is a permanent enchant and so is in the
-    //    link, but its description is "Fury 15/15" -- nothing a stat parser can
-    //    read. Not scaled: heirloom packages are not multiplied.
+    //  * The heirloom stat package. It sits in HEIRLOOM_PACKAGE_SLOT (the permanent
+    //    enchant on items not yet moved), and its description is "Fury 15/15" --
+    //    nothing a stat parser can read. Not scaled: heirloom packages are not
+    //    multiplied.
     //
     // STAT-type effects only. Equip-spell rolls such as "+33 Frost Spell Damage"
     // are school-specific and have no generic stat to be scored as.

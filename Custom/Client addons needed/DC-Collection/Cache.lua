@@ -920,9 +920,10 @@ local function NormalizeType(self, collectionType)
     local t = string.lower(tostring(collectionType))
 
     -- Normalize server/client variations to the canonical keys used by this addon.
-    -- Many code paths assume plural keys (mounts/pets/heirlooms/titles).
+    -- Many code paths assume plural keys (mounts/pets/toys/heirlooms/titles).
     if t == "mount" then return "mounts" end
     if t == "pet" then return "pets" end
+    if t == "toy" then return "toys" end
     if t == "heirloom" then return "heirlooms" end
     if t == "title" then return "titles" end
     if t == "appearances" or t == "appearance" then return "transmog" end
@@ -1428,6 +1429,17 @@ function DC:HasLocalCollectionDefinitions(collectionType)
     end
 
     local typeName = NormalizeType(self, collectionType)
+
+    -- The DLL's transmog catalog is the only one the client uses: HandleDefinitions
+    -- drops the server's transmog pages while it is loaded, whatever the handshake
+    -- policy says. Treat it as local so nothing requests those pages (a request
+    -- whose reply is dropped never completes, and its watchdog resent it every 15 s).
+    if typeName == "transmog" and
+       type(self.HasNativeTransmogCatalog) == "function" and
+       self:HasNativeTransmogCatalog() then
+        return true
+    end
+
     if typeName == "pets" and
        type(state.previewIncompleteDefinitionTypes) == "table" and
          state.previewIncompleteDefinitionTypes.pets == true and
@@ -2461,7 +2473,10 @@ local TYPE_ID_TO_NAME = {
     [1] = "mounts",
     [DC.CollectionType.PET] = "pets",
     [2] = "pets",
-    [3] = "bonus",
+    -- The server's CollectionType 3 is TOY. The shop used to file it as "bonus";
+    -- Protocol.lua's shop resolvers keep that mapping for shop rows themselves.
+    ["toy"] = "toys",
+    [3] = "toys",
     [DC.CollectionType.HEIRLOOM] = "heirlooms",
     [4] = "heirlooms",
     [DC.CollectionType.TITLE] = "titles",

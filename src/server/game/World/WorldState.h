@@ -19,9 +19,11 @@
 #define WORLD_STATE_H
 
 #include "AreaDefines.h"
+#include "DatabaseEnvFwd.h"
 #include "Player.h"
 #include "WorldStateDefines.h"
 #include <atomic>
+#include <mutex>
 
 enum WorldStateCondition
 {
@@ -309,7 +311,12 @@ class WorldState
         void SetSunwellGateCounter(SunwellGateCounters index, uint32 value);
     private:
         typedef std::map<uint32, uint64> WorldStatesMap;
+        // Guards _worldstates and _worldStateWrites: map threads read and write world states. Held only around the
+        // map and the DB enqueue, never while sending packets or calling scripts.
+        mutable std::mutex _worldStatesMutex;
         WorldStatesMap _worldstates;
+        // Result of the last DB write per world state, until a later set of the same value has seen it succeed
+        std::map<uint32, TransactionFuture> _worldStateWrites;
         void SendWorldstateUpdate(std::mutex& mutex, GuidVector const& guids, uint32 value, uint32 worldStateId);
         void StopSunsReachPhase(bool forward);
         void StartSunsReachPhase(bool initial = false);

@@ -261,6 +261,22 @@ struct CreatureTemplate
             return SKILL_SKINNING;                          // normal case
     }
 
+    // DarkChaos: skill needed to skin (or herb, mine, salvage) a creature of this level, from level 20 up.
+    // Stock is 5 x level, which needs 800 at level 160 while the profession cap there is 750. Up to 80 it is
+    // unchanged; above it grows more slowly so it stays one rank behind the cap: 450 at level 100, 525 at 120,
+    // 600 at 140, 675 at 160, 750 at 180, 825 at 200, 900 at 220 (ranks 7-13 cap 525/600/675/750/825/900/975 at
+    // 100/120/140/160/180/200/220).
+    [[nodiscard]] static int32 GetLootSkillForLevel(int32 level)
+    {
+        if (level <= 80)
+            return level * 5;
+
+        if (level < 100)
+            return 400 + (level - 80) * 5 / 2;
+
+        return 450 + (level - 100) * 15 / 4;
+    }
+
     [[nodiscard]] bool IsExotic() const
     {
         return (type_flags & CREATURE_TYPE_FLAG_TAMEABLE_EXOTIC) != 0;

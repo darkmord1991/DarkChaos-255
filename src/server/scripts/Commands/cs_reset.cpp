@@ -594,7 +594,7 @@ private:
         }
 
         // Bag slots
-        for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+        for (uint8 i : CarriedBagSlots)
         {
             Bag* pBag = (Bag*)playerTarget->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
             if (pBag)
@@ -725,8 +725,8 @@ private:
         }
 
         int16 count = 0;
-        // Standard bag slots
-        for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+        // Standard bag slots and the reagent bag
+        for (uint8 i : CarriedBagSlots)
         {
             Bag* pBag = (Bag*)playerTarget->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
             if (pBag)

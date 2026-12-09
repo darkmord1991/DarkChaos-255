@@ -6,15 +6,21 @@
  *   - battle resurrection charges (dc_battle_resurrection.cpp)
  *   - checkpoint revive on spirit release (dc_checkpoint_release.cpp)
  *   - everyone revives when a dungeon's final boss dies (dc_final_boss_revive.cpp)
+ *   - once that boss is down, combat ends after a few quiet seconds (dc_final_boss_revive.cpp)
+ *   - the last player of a 5-player dungeon keeps the instance (dc_dungeon_qol.cpp)
  *
  * Everything that changes difficulty is limited to DC content: active Mythic+
  * runs and the instance maps named in the DC.BattleRes.* / DC.CheckpointRelease.*
  * config keys. Stock 1-80 content is untouched unless a map is listed there.
- * The final boss revive is the exception: it applies to every 5-player dungeon
- * (DC.FinalBossRevive.Enable), and only after the dungeon's last fight is over.
+ * The exceptions apply to every 5-player dungeon and change no difficulty: the
+ * final boss revive and the combat end (DC.FinalBossRevive.Enable,
+ * DC.CompletedDungeonCombat.Enable) only after the dungeon's last fight, and
+ * the last player's stay (DC.LastPlayerKeepsInstance.Enable) only while that
+ * player's own bind is to the instance.
  *
  * Per-instance state lives in Map::CustomData and is only touched from that
- * map's update thread. The config snapshot is the only shared container.
+ * map's update thread. The shared containers are the config snapshot and the
+ * last player's disband table (dc_dungeon_qol.cpp), each behind its own mutex.
  */
 
 #ifndef DC_DUNGEON_QOL_H
@@ -43,7 +49,15 @@ namespace DC::DungeonQoL
         // Share of health and mana the revive gives back, 0.01 - 1.0.
         float finalBossReviveRestore = 1.0f;
         // Final bosses of dungeons without DungeonEncounter data, as FinalBossKey(map, creature entry).
+        // Also the completion signal of the combat end below.
         std::unordered_set<uint64> finalBossReviveExtraBosses;
+
+        // After the final boss, players leave combat once nobody in the instance dealt or took damage for this long.
+        bool completedCombatEnable = true;
+        uint32 completedCombatQuietMs = 3000;
+
+        // A player alone in a 5-player dungeon without a group keeps it instead of the 60 s graveyard boot.
+        bool lastPlayerKeepsInstance = true;
     };
 
     inline uint64 FinalBossKey(uint32 mapId, uint32 creatureEntry)

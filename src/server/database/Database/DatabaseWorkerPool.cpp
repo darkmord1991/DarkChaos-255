@@ -312,11 +312,20 @@ void DatabaseWorkerPool<T>::DirectCommitTransaction(SQLTransaction<T>& transacti
         //todo: handle multiple sync threads deadlocking in a similar way as async threads
         uint8 loopBreaker = 5;
 
+        // Retry only while the transaction deadlocks: another error (a duplicate key, or a connection lost during
+        // COMMIT, which may already have been written) must not run it again.
         for (uint8 i = 0; i < loopBreaker; ++i)
         {
-            if (!connection->ExecuteTransaction(transaction))
+            errorCode = connection->ExecuteTransaction(transaction);
+            if (errorCode != ER_LOCK_DEADLOCK)
                 break;
         }
+
+        if (errorCode == ER_LOCK_DEADLOCK)
+            LOG_ERROR("sql.sql", "Fatal deadlocked SQL Transaction (direct commit), it will not be retried anymore.");
+        else if (errorCode)
+            LOG_ERROR("sql.sql", "Deadlocked SQL Transaction (direct commit) failed on retry with error {}, "
+                "it will not be retried.", errorCode);
     }
 
     //! Clean up now.

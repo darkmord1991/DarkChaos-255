@@ -68,7 +68,7 @@ local PRESETS = {
     {
         label = "Ultra",
         values = {
-            farclip = 3831,
+            farclip = 2150,
             cameraDistance = 500,
             horizonScale = 12.0,
             environmentDetail = 6.0,

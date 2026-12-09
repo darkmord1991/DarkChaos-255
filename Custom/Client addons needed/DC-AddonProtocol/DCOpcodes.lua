@@ -39,6 +39,7 @@ DC.Module = {
     ENCOUNTERS = "DENC",
     TALENTS = "TLNT",
     PATH = "PATH",
+    PROFESSIONS = "PROF",
     EVENTS = "EVNT",
     WORLD = "WRLD",
     COLLECTION = "COLL",
@@ -299,6 +300,27 @@ DC.Opcode = {
         SMSG_STATE = 0x12,           -- { enabled, points, earned, t }
         SMSG_TASK_UPDATE = 0x13,     -- { points, u }
         SMSG_CLAIM_RESULT = 0x14,    -- { ok, msg, points, ids, paid }
+    },
+    -- Professions 80-160 (Professions/dc_professions.cpp) and the crafting orders board
+    -- (Professions/dc_professions_orders.cpp).
+    Professions = {
+        CMSG_GET_STATUS = 0x01,      -- {}
+        CMSG_ORDER_RECIPES = 0x02,   -- { skill, rev } the recipes a profession takes orders for (rev: the one held)
+        CMSG_ORDER_LIST = 0x03,      -- { f, skill, page } f: 0 all, 1 I can fill, 2 mine; skill 0 for all
+        CMSG_ORDER_POST = 0x04,      -- { req, spell, tip } tip in copper; at the board
+        CMSG_ORDER_FILL = 0x05,      -- { req, id } at the board
+        CMSG_ORDER_CANCEL = 0x06,    -- { req, id } the requester's own, anywhere
+        SMSG_STATUS = 0x10,          -- { v, enabled, p = {{skill, known, total}}, t = {{skill, bit, owned}},
+                                     --   w = { c, g, o, cr, gr, or, ends, prize } } (w only with the weekly boards on)
+        SMSG_ORDER_RECIPES = 0x11,   -- { skill, rev, current } or { skill, rev, page, pages,
+                                     --   r = {{spell, item, min, max, {reagent, count, ...}}},
+                                     --   n = {{item, name, quality}} }
+        SMSG_ORDER_LIST = 0x12,      -- { enabled, f, skill, page, pages, total, board, now, mine, max, fee, maxTip,
+                                     --   skills, o = {{id, spell, skill, item, tip, expires, flags, requester}} }
+                                     --   flags: 1 mine, 2 can fill
+        SMSG_ORDER_RESULT = 0x13,    -- { req, op, ok, code, msg, id } op: post, fill, cancel
+        SMSG_ORDER_NOTICE = 0x14,    -- { id, what, item, by } what: filled, expired
+        SMSG_ORDERS_OPEN = 0x15,     -- { board } the board clerk's gossip: open the Orders page
     },
     World = {
         CMSG_GET_CONTENT = 0x01,

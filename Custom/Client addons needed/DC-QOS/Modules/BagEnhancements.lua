@@ -46,6 +46,7 @@ local defaults = {
         fadeNonMatch = true,
         fadeAlpha = 0.2,
         showIlvl = true,
+        markReagentBag = true,  -- Tint the reagent bag's slots (DarkChaos native client)
         columns = 10,           -- Number of columns in inventory
         bankColumns = 14,       -- Number of columns in bank
         scale = 1.0,
@@ -101,6 +102,24 @@ local FRAMES = {
         colsSetting = "bankColumns",
     }
 }
+
+-- DarkChaos native client: the reagent bag is container 12 (REAGENTBAG_CONTAINER, set once the server has sent the
+-- slot). It joins the inventory frame then; on any other client the global stays nil and the frame keeps bags 0-4
+local function SyncReagentBag()
+    local def = FRAMES.inventory
+    if REAGENTBAG_CONTAINER and not def.reagentBag then
+        def.reagentBag = REAGENTBAG_CONTAINER
+        tinsert(def.bags, REAGENTBAG_CONTAINER)
+    end
+end
+
+-- The reagent bag's slots are tinted in the light blue of the client's "Crafting Reagent" tooltip line, so they stand
+-- out among the other bags' slots. A profession bag in that slot is tinted too: it is the slot that is marked
+local REAGENT_SLOT_COLOR = { 0.40, 0.73, 1.00 }
+
+local function IsMarkedReagentBag(bag)
+    return REAGENTBAG_CONTAINER ~= nil and bag == REAGENTBAG_CONTAINER and addon.settings.bags.markReagentBag
+end
 
 local frames = {}       -- [name] = Frame
 local bagProxies = {}   -- [bagID] = Frame
@@ -315,6 +334,7 @@ local function CompareSortRecords(left, right)
 end
 
 local function BuildSortGroups(frameDefName)
+    SyncReagentBag()
     local def = FRAMES[frameDefName]
     if not def then return {} end
 
@@ -325,6 +345,11 @@ local function BuildSortGroups(frameDefName)
         local numSlots = GetContainerNumSlots(bag)
         if numSlots and numSlots > 0 then
             local family = GetBagFamilyMask(bag)
+            if bag == def.reagentBag and family == 0 then
+                -- A reagent bag takes only trade goods, reagents and gems: it sorts on its own. A profession bag in
+                -- that slot sorts with the other bags of its family
+                family = "reagent"
+            end
 
             if not groupsByFamily[family] then
                 groupsByFamily[family] = {}
@@ -773,12 +798,18 @@ local function UpdateButtonItem(button, bag, slot)
         else
             normalTexture:SetTexture("Interface\\Buttons\\UI-Quickslot")
         end
+        if IsMarkedReagentBag(bag) then
+            normalTexture:SetVertexColor(REAGENT_SLOT_COLOR[1], REAGENT_SLOT_COLOR[2], REAGENT_SLOT_COLOR[3])
+        else
+            normalTexture:SetVertexColor(1, 1, 1)
+        end
     end
 end
 
 LayoutFrame = function(frameDefName)
     local frame = frames[frameDefName]
     if not frame then return end
+    SyncReagentBag()
     
     local def = FRAMES[frameDefName]
     local settings = addon.settings.bags
@@ -1214,6 +1245,7 @@ function BagEnhancements.OnEnable()
     -- ============================================================
     if settings.oneBag and not BagEnhancements.oneBagHooksInstalled then
         local function IsInventoryBagSlot(bagSlot)
+            SyncReagentBag()
             for _, b in ipairs(FRAMES.inventory.bags) do
                 if b == bagSlot then
                     return true
@@ -1476,6 +1508,8 @@ function BagEnhancements.CreateSettings(parent)
             -- Force refresh
             if key == "oneBag" then
                 ReloadUI() -- Safest way to switch modes
+            elseif key == "markReagentBag" then
+                RefreshShownFrames()
             end
         end)
         yOffset = yOffset - 30
@@ -1486,6 +1520,7 @@ function BagEnhancements.CreateSettings(parent)
     CreateCb("Show Quality Borders", "qualityBorders")
     CreateCb("Highlight Junk Items (red border + dim)", "junkHighlight")
     CreateCb("Show Item Level", "showIlvl")
+    CreateCb("Mark Reagent Bag Slots", "markReagentBag")
     CreateCb("Enable Search", "searchHighlight")
     
     return yOffset

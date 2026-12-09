@@ -72,7 +72,9 @@ struct boss_emperor_dagran_thaurissan : public BossAI
 
     void JustDied(Unit* /*killer*/) override
     {
-        if (Creature* Moira = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_MOIRA)))
+        // Only a living Moira reacts: killed first, she would otherwise evade, emote and turn friendly as a corpse.
+        Creature* Moira = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_MOIRA));
+        if (Moira && Moira->IsAlive())
         {
             Moira->AI()->EnterEvadeMode();
             Moira->AI()->Talk(0);

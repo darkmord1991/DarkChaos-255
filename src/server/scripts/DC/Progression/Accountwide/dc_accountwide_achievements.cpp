@@ -145,8 +145,8 @@ namespace
         return DCAccountWide::BatchUpsert(
             TABLE_NAME,
             "`account_id`, `achievement_id`, `completed_at`",
-            "`completed_at` = IF(`completed_at` = 0, VALUES(`completed_at`), "
-            "LEAST(`completed_at`, VALUES(`completed_at`))), `updated_at` = NOW()");
+            "`completed_at` = IF(`dc_account_achievement_pools`.`completed_at` = 0, new.`completed_at`, "
+            "LEAST(`dc_account_achievement_pools`.`completed_at`, new.`completed_at`)), `updated_at` = NOW()");
     }
 
     void ParsePool(AchievementPool& pool, QueryResult const& result)

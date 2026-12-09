@@ -22,6 +22,7 @@
 #include "DetourAlloc.h"
 #include "DetourExtended.h"
 #include "DetourNavMesh.h"
+#include <atomic>
 #include <memory>
 
 //  memory management
@@ -48,6 +49,13 @@ namespace MMAP
     static char const* const MAP_FILE_NAME_FORMAT = "{}/mmaps/{:03}.mmap";
     static char const* const TILE_FILE_NAME_FORMAT = "{}/mmaps/{:03}{:02}{:02}.mmtile";
 
+    // A* node pool of each navmesh query (MoveMaps.QueryNodePool). Detour caps it at 65535 (16-bit node index).
+    // When a search runs out of nodes, findPath returns a partial path, so long routes through dense meshes
+    // (cities, bot travel) end short of a target that is reachable on the mesh.
+    constexpr uint32 MMAP_QUERY_NODE_POOL_DEFAULT = 8192;
+    constexpr uint32 MMAP_QUERY_NODE_POOL_MIN = 1024;
+    constexpr uint32 MMAP_QUERY_NODE_POOL_MAX = 65535;
+
     struct NavMeshDeleter
     {
         void operator()(dtNavMesh* navMesh) noexcept { dtFreeNavMesh(navMesh); }
@@ -70,8 +78,14 @@ namespace MMAP
         static bool LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y);
         static ManagedNavMeshQuery CreateNavMeshQuery(dtNavMesh* navMesh);
 
+        // Applies to queries created afterwards; a map keeps the pool its query was created with.
+        static void SetQueryNodePoolSize(uint32 maxNodes);
+
     private:
         static uint32 packTileID(int32 x, int32 y);
+
+        // Written by the world thread on config (re)load, read by the map update threads.
+        inline static std::atomic<uint32> _queryNodePoolSize{ MMAP_QUERY_NODE_POOL_DEFAULT };
     };
 }
 

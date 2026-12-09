@@ -30,7 +30,11 @@
 #include "DC/CrossSystem/EventBus.h"
 #include "DC/CrossSystem/CrossSystemCore.h"
 #include "DC/CrossSystem/CrossSystemDbSchema.h"
+#include "Item.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
+#include "World.h"
+#include "WorldConfig.h"
 #include "WorldSessionMgr.h"
 #include <unordered_map>
 #include <unordered_set>
@@ -1008,6 +1012,49 @@ namespace
         out = ParseCapabilityStateRow(result->Fetch(), hasMetadataColumns);
         return true;
     }
+
+    // Every character gets one small reagent bag, the first time it logs in with a client that shows the slot (bots
+    // and the old client never advertise REAGENT_BAG_NATIVE). It goes straight into the empty slot; a character with
+    // a bag there already is only marked. The mark is a player setting, so a bag thrown away stays gone; without
+    // player settings nothing is given, rather than a new bag at every login
+    constexpr char const* REAGENT_BAG_SETTING_SOURCE = "dc-reagent-bag";
+    constexpr uint32 REAGENT_BAG_SETTING_STARTER = 0;
+
+    void GrantStarterReagentBag(Player* player)
+    {
+        uint32 const itemId = sConfigMgr->GetOption<uint32>("DC.ReagentBag.StarterItem", 900307);
+        if (!itemId || !sWorld->getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED))
+            return;
+
+        if (player->GetPlayerSetting(REAGENT_BAG_SETTING_SOURCE, REAGENT_BAG_SETTING_STARTER).IsEnabled())
+            return;
+
+        if (!player->GetReagentBag())
+        {
+            ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+            if (!proto || !proto->IsReagentBag())
+            {
+                LOG_ERROR("dc.addon", "DC.ReagentBag.StarterItem {} is not a reagent bag (item_template class 1, "
+                    "subclass {})", itemId, uint32(ITEM_SUBCLASS_REAGENT_CONTAINER));
+                return;
+            }
+
+            // In combat, stunned or casting it cannot be equipped now: the next login or /reload tries again
+            uint16 dest = 0;
+            if (player->CanEquipNewItem(REAGENT_BAG_SLOT, dest, itemId, false) != EQUIP_ERR_OK)
+                return;
+
+            if (!player->EquipNewItem(dest, itemId, true))
+                return;
+
+            ChatHandler(player->GetSession()).PSendSysMessage("You received {}, your reagent bag, in the slot left of "
+                "your bags. Trade goods, reagents and uncut gems go into it first.",
+                Acore::StringFormat("|c{:08x}|Hitem:{}:0:0:0:0:0:0:0:0|h[{}]|h|r", ItemQualityColors[proto->Quality],
+                    itemId, proto->Name1));
+        }
+
+        player->UpdatePlayerSetting(REAGENT_BAG_SETTING_SOURCE, REAGENT_BAG_SETTING_STARTER, 1);
+    }
 }
 
 namespace DCAddon
@@ -1046,6 +1093,13 @@ namespace DCAddon
         {
             player->EnableExtendedQuestLog();
             player->EnableExtendedExploredZones();
+        }
+
+        // The native client's reagent bag: the bag and its contents, then SMSG_DC_REAGENT_BAG; and the starter bag
+        if (clientCaps & ProtocolVersion::Capability::REAGENT_BAG_NATIVE)
+        {
+            player->EnableReagentBag();
+            GrantStarterReagentBag(player);
         }
     }
 
@@ -1658,6 +1712,7 @@ struct DCAddonProtocolConfig
     bool EnableDebugLog;
     bool EnableProtocolLogging;  // Log to dc_addon_protocol_log table
     uint32 LoggingRetentionDays; // Prune dc_addon_protocol_log/_errors older than this (0 = keep forever)
+    uint32 StatsRetentionDays;   // Prune dc_addon_protocol_stats rows untouched for this long (0 = keep forever)
     bool ValidateOutboundJson;   // Log malformed JSON fields before they ship
     uint32 MaxMessagesPerSecond;
     uint32 RateLimitAction;
@@ -1970,6 +2025,7 @@ static void LoadAddonConfig()
     s_AddonConfig.EnableDebugLog        = sConfigMgr->GetOption<bool>("DC.AddonProtocol.Debug.Enable", false);
     s_AddonConfig.EnableProtocolLogging = sConfigMgr->GetOption<bool>("DC.AddonProtocol.Logging.Enable", false);
     s_AddonConfig.LoggingRetentionDays  = sConfigMgr->GetOption<uint32>("DC.AddonProtocol.Logging.RetentionDays", 7);
+    s_AddonConfig.StatsRetentionDays    = sConfigMgr->GetOption<uint32>("DC.AddonProtocol.Stats.RetentionDays", 30);
     s_AddonConfig.ValidateOutboundJson  = sConfigMgr->GetOption<bool>("DC.AddonProtocol.ValidateOutboundJson", false);
     s_AddonConfig.MaxMessagesPerSecond  = sConfigMgr->GetOption<uint32>("DC.AddonProtocol.RateLimit.Messages", 30);
     s_AddonConfig.RateLimitAction       = sConfigMgr->GetOption<uint32>("DC.AddonProtocol.RateLimit.Action", 0);
@@ -2734,7 +2790,7 @@ namespace DCAddon
             { Module::DECORATION, EXT }, { Module::ENCOUNTERS, EXT },
             { Module::QUEST_NAV, EXT },  { Module::GRAVEYARD, EXT },
             { Module::BEASTMASTER, EXT }, { Module::TALENTS, EXT },
-            { Module::PATH, EXT },
+            { Module::PATH, EXT },        { Module::PROFESSIONS, EXT },
         };
         return s_map;
     }
@@ -4425,6 +4481,25 @@ static void PruneProtocolLogs()
     }
 }
 
+// Retention for the request totals: one row per character, module and transport, upserted by every flush, so the table
+// grows with characters rather than traffic, but nothing ever removed a row. On 2026-11-28, 46,532 of 47,616 rows were
+// bots' from before their traffic was gated out (last written 2026-10-04) and 68 belonged to deleted characters. A row
+// nobody touched for the retention period goes; a character that comes back starts it again from zero. Same batching
+// as the log prune: one 5000-row batch per stats flush, a cheap index probe on last_request once the backlog is gone.
+static void PruneProtocolStats()
+{
+    uint32 const retentionDays = s_AddonConfig.StatsRetentionDays;
+    if (!retentionDays)
+        return;
+
+    constexpr uint32 PRUNE_BATCH_ROWS = 5000;
+
+    CharacterDatabase.Execute(
+        "DELETE FROM dc_addon_protocol_stats "
+        "WHERE last_request < DATE_SUB(NOW(), INTERVAL {} DAY) LIMIT {}",
+        retentionDays, PRUNE_BATCH_ROWS);
+}
+
 class DCAddonWorldScript : public WorldScript
 {
 public:
@@ -4459,6 +4534,12 @@ public:
         {
             DarkChaos::ScopedUpdateProfiler _pruneProf("AddonProtocol.LogPrune");
             PruneProtocolLogs();
+        }
+
+        // The stats are written whether logging is on or not, so their prune runs either way
+        {
+            DarkChaos::ScopedUpdateProfiler _statsPruneProf("AddonProtocol.StatsPrune");
+            PruneProtocolStats();
         }
     }
 
@@ -4509,6 +4590,9 @@ public:
         LOG_INFO("dc.addon", "  DB Logging:  {}", s_AddonConfig.EnableProtocolLogging ? "Yes" : "No");
         LOG_INFO("dc.addon", "  Log retention: {}", s_AddonConfig.LoggingRetentionDays
             ? Acore::StringFormat("{} day(s)", s_AddonConfig.LoggingRetentionDays)
+            : std::string("unlimited"));
+        LOG_INFO("dc.addon", "  Stats retention: {}", s_AddonConfig.StatsRetentionDays
+            ? Acore::StringFormat("{} day(s) unused", s_AddonConfig.StatsRetentionDays)
             : std::string("unlimited"));
         LOG_INFO("dc.addon", "  Bot traffic: not sent, not logged (playerbots have no addon)");
         LOG_INFO("dc.addon", "===========================================");

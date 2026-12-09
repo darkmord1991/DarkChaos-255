@@ -23,6 +23,11 @@
  * All of it is decided on the server. The client only ever asks to collect what the server has
  * already recorded as complete.
  *
+ * A task can also add prestige talent points to the account (reward_talent_points). Those are
+ * counted when the task completes, not when it is claimed: DC prestige talents read them from the
+ * book (dc_prestige_talents.cpp), which is why the book loads even with the Path switched off. A
+ * task that pays nothing else has nothing to collect and is marked collected as it completes.
+ *
  * Threading: kills, quests and encounters arrive on map threads while claims and the shop run
  * on the world thread, so the account table sits behind one mutex. The book is immutable once
  * published and is swapped whole by a reload. Nothing calls out to a Player, the database or
@@ -35,6 +40,7 @@
 #include "Define.h"
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -116,6 +122,13 @@ namespace Path
         uint32 itemCount = 0;
         uint8 collectionType = 0;       // DCCollection::CollectionType, 0 = none
         uint32 collectionEntry = 0;
+        uint32 talentPoints = 0;        // Prestige talent points, counted on completion
+
+        // What a claim hands out. Talent points are not part of it.
+        bool HasClaimable() const
+        {
+            return points || itemId || collectionType;
+        }
     };
 
     struct Task
@@ -153,6 +166,9 @@ namespace Path
         // Indexes into tasks per objective, so an event only walks the tasks that want it.
         std::array<std::vector<uint32>, static_cast<size_t>(ObjectiveType::Max)> byObjective;
 
+        // Indexes into tasks of those that pay prestige talent points.
+        std::vector<uint32> talentTasks;
+
         Task const* Find(uint32 taskId) const;
         std::vector<uint32> const& TasksFor(ObjectiveType type) const;
     };
@@ -184,6 +200,10 @@ namespace Path
         uint32 points = 0;      // Balance afterwards
     };
 
+    // Told when a task completes, after its row is written and the client told. Runs on the
+    // thread that recorded the progress, a map thread for kills and Mythic+ runs.
+    using TaskCompletedListener = std::function<void(Player* player, Task const& task)>;
+
     class PathMgr
     {
     public:
@@ -193,9 +213,19 @@ namespace Path
         uint32 LoadCatalog();
 
         bool IsEnabled() const;
+
+        // The book while the Path runs, nullptr while it is switched off.
         CatalogPtr GetCatalog() const;
 
-        // Login: reads the account once per uptime, then re-reads the milestones.
+        // The book whether or not the Path runs (nullptr before the first load). What other
+        // systems read rewards from: prestige talent points must not vanish with the Path.
+        CatalogPtr GetBook() const;
+
+        // Startup only: the list is read without the lock.
+        void AddTaskCompletedListener(TaskCompletedListener listener);
+
+        // Login: reads the account once per uptime, then re-reads the milestones and the
+        // achievements of every character on the account.
         void HandleLogin(Player* player);
 
         // Milestones from the character in hand. Cheap enough for level and equip changes.
@@ -272,6 +302,12 @@ namespace Path
         void FinishLoad(uint32 accountId, ResultSet* rows);
         void FinishRecount(uint32 accountId, ResultSet* rows);
 
+        // Achievement tasks count an achievement any character of the account has earned, as
+        // prestige talents always have. The character in hand is read at once (RefreshMilestones);
+        // the others come from the database, for the tasks the account has not completed yet.
+        void RefreshAccountAchievements(Player* player);
+        void FinishAccountAchievements(uint32 accountId, ResultSet* rows);
+
         // Writes the changed rows and tells the client.
         void Publish(Player* player, std::vector<ProgressEntry> const& changed, uint32 points);
         void PayClaims(Player* player, CatalogPtr const& catalog, std::vector<uint32> const& taskIds);
@@ -282,6 +318,7 @@ namespace Path
         CatalogPtr _catalog;
         bool _enabled = false;
         std::unordered_map<uint32, AccountData> _accounts;
+        std::vector<TaskCompletedListener> _completedListeners;
     };
 
     // Client side of the state changes (dc_addon_path.cpp).

@@ -32,7 +32,10 @@ constexpr std::array<char const*, MAX_ITEM_SUBCLASS_CONTAINER> bagSpecsToString 
     "gem",
     "mining",
     "leatherworking",
-    "inscription"
+    "inscription",
+    "tackle",
+    "cooking",
+    "reagent"
 };
 
 constexpr std::array<uint32, MAX_ITEM_SUBCLASS_CONTAINER> bagSpecsColors =
@@ -45,7 +48,10 @@ constexpr std::array<uint32, MAX_ITEM_SUBCLASS_CONTAINER> bagSpecsColors =
     0xff0070dd,     // BLUE - Gem
     0xffc1c8c9,     // GREY - Mining
     0xfff5a925,     // ORANGE - Leatherworking
-    0xff54504f      // DARK GREY - Inscription
+    0xff54504f,     // DARK GREY - Inscription
+    0xfff0de18,     // YELLOW - Tackle (unused in 3.3.5)
+    0xfff0de18,     // YELLOW - Cooking (unused in 3.3.5)
+    0xff40c7eb      // LIGHT BLUE - Reagent (DarkChaos)
 };
 
 //constexpr std::array<const char*, MAX_ITEM_SUBCLASS_CONTAINER> bagSpecsColorToString =
@@ -118,7 +124,7 @@ public:
         }
 
         // Check bags
-        for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; i++)
+        for (uint8 i : CarriedBagSlots)
         {
             if (Bag* bag = target->GetBagByPos(i))
             {

@@ -14,6 +14,7 @@
 #include "ObjectGuid.h"
 #include "Optional.h"
 #include "SharedDefines.h"
+#include <list>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -27,6 +28,7 @@ class GameObject;
 class Map;
 class Player;
 class Unit;
+struct DungeonEncounter;
 struct DungeonProfile;
 
 struct KeystoneDescriptor
@@ -170,6 +172,12 @@ public:
         std::vector<std::string> bossNames;   // parallel to bossOrder: DungeonEncounter name (creature name fallback)
         std::unordered_map<uint32, uint8> bossIndexLookup;
         std::unordered_map<uint32, uint64> bossKillStamps;
+        // Every encounter is a spell credit (Trial of the Champion): its champions yield instead of dying, so the
+        // boss objective counts the instance's completed encounters, not boss deaths.
+        bool countsEncounterCredits = false;
+        uint32 encountersCredited = 0;
+        // Trial of the Champion: the Grand Champions skipped keystone scaling while mounted and get it once on foot.
+        bool joustScaled = false;
         std::vector<uint32> activeAffixes; // Runtime affix ids matching AffixType.
         std::string lastHudPayload;
 
@@ -218,9 +226,12 @@ public:
     void HandlePlayerDeath(Player* player, Creature* killer);
     void HandleBossEvade(Creature* creature);
     void HandleBossDeath(Creature* creature, Unit* killer);
+    void HandleEncounterCredit(Map* map, std::list<DungeonEncounter const*> const* encounters);
     void HandleCreatureKill(Creature* creature, Unit* killer);
     void HandleInstanceReset(Map* map);
     bool IsBossCreature(Creature const* creature) const;
+    // Trial of the Champion's joust runs on the event's mounts, where gear cannot answer a keystone multiplier.
+    bool IsKeystoneExemptJouster(Creature const* creature) const;
     bool IsRecognizedBoss(uint32 mapId, uint32 bossEntry) const;
 
     // Weekly vault support
@@ -376,6 +387,7 @@ private:
     // Flips timerExpired once the (penalised) par end time has passed. True when
     // this call did it.
     bool CheckParTimerExpired(InstanceState* state, Map* map, uint64 now);
+    void ApplyDeferredJoustScaling(InstanceState* state, Map* map);
     void ApplyDeathTimePenalty(InstanceState* state, Map* map, Player* victim);
 
     // Enemy forces

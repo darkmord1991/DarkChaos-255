@@ -2,8 +2,9 @@
  * Dark Chaos - Path of Chaos Addon Handler (PATH)
  * ===============================================
  *
- * The wire side of DC/Progression/Path: the DC-Path addon asks for the book and for this
- * account's state, and claims completed tasks. Progress is pushed as it happens.
+ * The wire side of DC/Progression/Path: the client (DC-Progression, before that the standalone
+ * DC-Path addon) asks for the book and for this account's state, and claims completed tasks.
+ * Progress is pushed as it happens.
  *
  * The book is static data: the client keeps it in saved variables and names the revision it
  * holds, so a login normally costs one short exchange. It is sent in pages because the chat
@@ -67,6 +68,10 @@ namespace Path
             json.Set("ct", JsonValue(uint32(task.reward.collectionType)));
             json.Set("ce", JsonValue(task.reward.collectionEntry));
         }
+
+        // Prestige talent points, counted on completion. Clients from before they existed ignore it.
+        if (task.reward.talentPoints)
+            json.Set("tp", JsonValue(task.reward.talentPoints));
 
         return json;
     }

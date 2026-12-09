@@ -30,6 +30,16 @@
  * its corpse. The core resurrects a ghost that enters a dungeon holding its
  * corpse (WorldSession::HandleMoveWorldportAck, at 50%); a marker on the player
  * raises that to the configured share.
+ *
+ * The same final boss marks the dungeon complete for the combat end
+ * (DC.CompletedDungeonCombat.Enable, port of Ascension CoA 6370649de0): from then
+ * on, once nobody in the instance has dealt or taken damage for
+ * DC.CompletedDungeonCombat.QuietMs (a player, or a pet or guardian of one, on
+ * either side of the hit), every player still in combat there leaves it. A mob
+ * stuck in combat with nothing to fight no longer keeps the group from drinking,
+ * mounting or the revive above. A boss encounter in progress (another wing of
+ * the map, an optional boss) is never ended. The mark lives as long as the
+ * instance is loaded.
  */
 
 #include "dc_dungeon_qol.h"
@@ -42,6 +52,7 @@
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Pet.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 
@@ -67,6 +78,7 @@ namespace
 
     std::string const REVIVE_STATE_KEY = "dc_final_boss_revive";
     std::string const RESTORE_MARKER_KEY = "dc_final_boss_restore";
+    std::string const COMPLETED_STATE_KEY = "dc_dungeon_completed";
 
     // Exists only between the final boss's death and the revive.
     struct ReviveState : DataMap::Base
@@ -82,6 +94,13 @@ namespace
         uint32 mapId = 0;
         float restore = 1.0f;
         uint64 expiresAtMs = 0;
+    };
+
+    // Exists from the final boss's death until the instance unloads: the dungeon counts as complete.
+    struct CompletedState : DataMap::Base
+    {
+        uint64 lastActivityMs = 0; // last damage dealt or taken by a player or a unit of one
+        uint32 timerMs = 0;
     };
 
     struct GhostRequest
@@ -150,6 +169,28 @@ namespace
             "reviving once the instance is out of combat.",
             bossName.empty() ? std::string_view("final encounter") : bossName, creditEntry, map->GetId(),
             map->GetInstanceId(), rule);
+    }
+
+    // The kill itself counts as activity, so the quiet time starts now. A later wing's end boss restarts it.
+    void MarkDungeonCompleted(Map* map)
+    {
+        bool const first = !map->CustomData.Get<CompletedState>(COMPLETED_STATE_KEY);
+        map->CustomData.GetDefault<CompletedState>(COMPLETED_STATE_KEY)->lastActivityMs = NowMs();
+
+        if (first)
+            LOG_DEBUG("scripts.dc", "Completed dungeon: map {} instance {} counts as complete, combat now ends once "
+                "the instance is quiet.", map->GetId(), map->GetInstanceId());
+    }
+
+    // The revive and the combat end follow the same final boss.
+    void OnFinalBossDown(Map* map, Settings const& settings, uint32 creditEntry, std::string_view bossName,
+        char const* rule)
+    {
+        if (settings.completedCombatEnable)
+            MarkDungeonCompleted(map);
+
+        if (settings.finalBossReviveEnable)
+            ScheduleRevive(map, creditEntry, bossName, rule);
     }
 
     uint32 ReviveDeadOnMap(Map* map, float restore)
@@ -252,7 +293,11 @@ namespace
             Difficulty /*difficulty*/, DungeonEncounterList const* encounters, uint32 /*dungeonCompleted*/,
             bool /*updated*/) override
         {
-            if (!map || !map->IsNonRaidDungeon() || !GetSettings()->finalBossReviveEnable)
+            if (!map || !map->IsNonRaidDungeon())
+                return;
+
+            std::shared_ptr<Settings const> const settings = GetSettings();
+            if (!settings->finalBossReviveEnable && !settings->completedCombatEnable)
                 return;
 
             char const* rule = FinalEncounterRule(encounters, type, creditEntry);
@@ -262,8 +307,8 @@ namespace
             // A spell credit's source is its caster, not the boss.
             bool const sourceIsBoss = type == ENCOUNTER_CREDIT_KILL_CREATURE && source
                 && source->GetEntry() == creditEntry;
-            ScheduleRevive(map, creditEntry, sourceIsBoss ? std::string_view(source->GetName()) : std::string_view(),
-                rule);
+            OnFinalBossDown(map, *settings, creditEntry,
+                sourceIsBoss ? std::string_view(source->GetName()) : std::string_view(), rule);
         }
     };
 
@@ -285,9 +330,10 @@ namespace
                 return;
 
             std::shared_ptr<Settings const> const settings = GetSettings();
-            if (settings->finalBossReviveEnable
+            if ((settings->finalBossReviveEnable || settings->completedCombatEnable)
                 && settings->finalBossReviveExtraBosses.contains(FinalBossKey(map->GetId(), creature->GetEntry())))
-                ScheduleRevive(map, creature->GetEntry(), creature->GetName(), "DC.FinalBossRevive.ExtraBosses");
+                OnFinalBossDown(map, *settings, creature->GetEntry(), creature->GetName(),
+                    "DC.FinalBossRevive.ExtraBosses");
         }
     };
 
@@ -390,6 +436,102 @@ namespace
             ChatHandler(player->GetSession()).SendSysMessage(REVIVED_TEXT);
         }
     };
+
+    // Any damage a player's side deals or takes in a completed dungeon keeps it in its fight.
+    class dc_completed_dungeon_combat_activity : public UnitScript
+    {
+    public:
+        dc_completed_dungeon_combat_activity()
+            : UnitScript("dc_completed_dungeon_combat_activity", true, { UNITHOOK_ON_DAMAGE }) { }
+
+        void OnDamage(Unit* attacker, Unit* victim, uint32& /*damage*/) override
+        {
+            // Self-inflicted damage (Life Tap and the like) is no fight.
+            if (!victim || attacker == victim)
+                return;
+
+            Map* map = victim->FindMap();
+            if (!map || !map->IsNonRaidDungeon())
+                return;
+
+            CompletedState* state = map->CustomData.Get<CompletedState>(COMPLETED_STATE_KEY);
+            if (!state)
+                return;
+
+            if (victim->GetCharmerOrOwnerPlayerOrPlayerItself()
+                || (attacker && attacker->GetCharmerOrOwnerPlayerOrPlayerItself()))
+                state->lastActivityMs = NowMs();
+        }
+    };
+
+    // Something alive still attacks the unit: a pack running in, or a fight in a later wing of a multi-wing dungeon
+    // (Scarlet Monastery, Dire Maul, Stratholme) whose first end boss already marked the instance complete.
+    bool HasLiveAttacker(Unit const* unit)
+    {
+        for (Unit const* attacker : unit->getAttackers())
+            if (attacker && attacker->IsInWorld() && attacker->IsAlive())
+                return true;
+
+        return false;
+    }
+
+    class dc_completed_dungeon_combat_map : public AllMapScript
+    {
+    public:
+        dc_completed_dungeon_combat_map()
+            : AllMapScript("dc_completed_dungeon_combat_map", { ALLMAPHOOK_ON_MAP_UPDATE }) { }
+
+        void OnMapUpdate(Map* map, uint32 diff) override
+        {
+            if (!map || !map->IsNonRaidDungeon())
+                return;
+
+            CompletedState* state = map->CustomData.Get<CompletedState>(COMPLETED_STATE_KEY);
+            if (!state)
+                return;
+
+            state->timerMs += diff;
+            if (state->timerMs < EVALUATE_INTERVAL_MS)
+                return;
+
+            state->timerMs = 0;
+
+            std::shared_ptr<Settings const> const settings = GetSettings();
+            uint64 const now = NowMs();
+            if (!settings->completedCombatEnable || now - state->lastActivityMs < settings->completedCombatQuietMs)
+                return;
+
+            if (IsEncounterInProgress(map))
+                return;
+
+            // Collected first: ending combat touches threat and combat references, never the map's player list.
+            // Only lingering combat is ended: a player (or pet) something alive still attacks keeps its fight.
+            std::vector<Player*> fighting;
+            for (auto const& ref : map->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player || !player->IsInWorld() || (!player->IsInCombat() && !player->IsPetInCombat()))
+                    continue;
+
+                Pet const* pet = player->GetPet();
+                if (HasLiveAttacker(player) || (pet && HasLiveAttacker(pet)))
+                    continue;
+
+                fighting.push_back(player);
+            }
+
+            if (fighting.empty())
+                return;
+
+            for (Player* player : fighting)
+                player->CombatStopWithPets();
+
+            // A mob that pulls them straight back in is ended again only after another quiet stretch.
+            state->lastActivityMs = now;
+            LOG_DEBUG("scripts.dc", "Completed dungeon: map {} instance {} was quiet for {} ms, {} player(s) left "
+                "combat.", map->GetId(), map->GetInstanceId(), settings->completedCombatQuietMs, fighting.size());
+        }
+    };
 }
 
 namespace DC::DungeonQoL
@@ -401,5 +543,7 @@ namespace DC::DungeonQoL
         new dc_final_boss_revive_map();
         new dc_final_boss_revive_world();
         new dc_final_boss_revive_player();
+        new dc_completed_dungeon_combat_activity();
+        new dc_completed_dungeon_combat_map();
     }
 }

@@ -1,10 +1,10 @@
 
 /*
- * AzerothCore Custom Script: Ashzara Crater Guard NPC
+ * AzerothCore Custom Script: Azshara Crater Guard NPC
  *
  * Purpose / Feature Overview:
  * - Provides a small in-world helper NPC that shows Points of Interest (POIs)
- *   for the Ashzara Crater area.
+ *   for the Azshara Crater area.
  * - Adds a friendly gossip menu which: shows clear labeled POIs prefixed
  *   with the zone name, places a world map marker for the selected POI and
  *   only teleports for a small subset of entries (Startcamp + Flight Master).
@@ -136,7 +136,7 @@ public:
         }
 
         ACGuardPOI const& poi = ac_guard_pois[action];
-        const std::string poiPrefix = "Ashzara Crater - ";
+        const std::string poiPrefix = "Azshara Crater - ";
 
         // Default behavior: just show a POI marker on the map/minimap.
         if (!poi.teleport)

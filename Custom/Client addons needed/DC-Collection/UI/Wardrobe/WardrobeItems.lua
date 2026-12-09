@@ -838,13 +838,17 @@ function Wardrobe:_GetExpansionItemIdBounds()
         return 0, maxStock
     elseif mode == "wotlkplus" then
         return maxStock + 1, 0
+    elseif mode == "ascension" then
+        return self.ASCENSION_ITEM_MIN or 360000, self.ASCENSION_ITEM_MAX or 399999
     end
     return 0, 0
 end
 
 -- True when `itemId` passes the current expansion filter.
 -- "classic" = stock 3.3.5a entries, "wotlkplus" = retail downports (entries
--- above WOTLK_MAX_ITEM_ID). Unknown/missing ids only pass "all".
+-- above WOTLK_MAX_ITEM_ID, the Ascension band included - see WardrobeCore.lua),
+-- "ascension" = the Ascension appearance band. Unknown/missing ids only pass "all".
+-- Must agree with _GetExpansionItemIdBounds, which the native path uses instead.
 function Wardrobe:_ItemPassesExpansionFilter(itemId)
     local mode = self.selectedExpansionFilter
     if not mode or mode == "all" then
@@ -857,6 +861,8 @@ function Wardrobe:_ItemPassesExpansionFilter(itemId)
     local maxStock = self.WOTLK_MAX_ITEM_ID or 56806
     if mode == "wotlkplus" then
         return id > maxStock
+    elseif mode == "ascension" then
+        return id >= (self.ASCENSION_ITEM_MIN or 360000) and id <= (self.ASCENSION_ITEM_MAX or 399999)
     end
     return id <= maxStock
 end

@@ -25,6 +25,7 @@
 #include "GameTime.h"
 #include <algorithm>
 #include "DC/CrossSystem/CrossSystemWorldBossMgr.h"
+#include "dc_giant_isles_boss_health.h"
 
 #include <cmath>
 
@@ -64,6 +65,7 @@ enum NalakEvents
     EVENT_CHAIN_LIGHTNING       = 8,
     EVENT_BERSERK               = 9,
     EVENT_HP_CHECK              = 10,
+    EVENT_HEADCOUNT             = 11,
 };
 
 enum NalakTexts
@@ -106,7 +108,7 @@ public:
 
     struct boss_nalakAI : public ScriptedAI
     {
-        boss_nalakAI(Creature* creature) : ScriptedAI(creature), summons(me)
+        boss_nalakAI(Creature* creature) : ScriptedAI(creature), summons(me), headcountHealth("Nalak")
         {
             shieldActive = false;
             hpTriggered[0] = hpTriggered[1] = hpTriggered[2] = false;
@@ -114,6 +116,7 @@ public:
 
         EventMap events;
         SummonList summons;
+        DCGiantIsles::HeadcountHealth headcountHealth;
         bool shieldActive;
         bool hpTriggered[3];
 
@@ -129,6 +132,8 @@ public:
 
             // Nalak uses nature/lightning school
             me->SetPower(POWER_MANA, me->GetMaxPower(POWER_MANA));
+
+            headcountHealth.Restore(me);
         }
 
         void JustRespawned() override
@@ -160,6 +165,11 @@ public:
 
             // Notify addon clients via centralized WorldBossMgr
             sWorldBossMgr->OnBossEngaged(me, who);
+
+            // After the engage hook: with DC.WorldBoss.Phase.OnEngage the count must see the fight's phase.
+            headcountHealth.OnEngage(me);
+            if (headcountHealth.IsActive())
+                events.ScheduleEvent(EVENT_HEADCOUNT, headcountHealth.RecountInterval());
         }
 
         void JustReachedHome() override
@@ -366,6 +376,11 @@ public:
                         if (!me->isDead()) events.ScheduleEvent(EVENT_HP_CHECK, 5s);
                     }
                     break;
+
+                    case EVENT_HEADCOUNT:
+                        headcountHealth.OnRecount(me);
+                        events.ScheduleEvent(EVENT_HEADCOUNT, headcountHealth.RecountInterval());
+                        break;
 
                     case EVENT_BERSERK:
                         Talk(SAY_BERSERK);

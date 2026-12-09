@@ -20,6 +20,7 @@
 #include "Errors.h"
 #include "Log.h"
 #include "MapDefines.h"
+#include <algorithm>
 
 namespace MMAP
 {
@@ -127,13 +128,21 @@ namespace MMAP
         dtNavMeshQuery* query = dtAllocNavMeshQuery();
         ASSERT(query);
 
-        if (dtStatusFailed(query->init(navMesh, 1024)))
+        int const maxNodes = int(_queryNodePoolSize.load(std::memory_order_relaxed));
+        if (dtStatusFailed(query->init(navMesh, maxNodes)))
         {
+            LOG_ERROR("maps", "MMAP:CreateNavMeshQuery: Failed to initialize dtNavMeshQuery with {} nodes", maxNodes);
             dtFreeNavMeshQuery(query);
             return nullptr;
         }
 
         ManagedNavMeshQuery navMeshQuery = ManagedNavMeshQuery(query);
         return navMeshQuery;
+    }
+
+    void MMapMgr::SetQueryNodePoolSize(uint32 maxNodes)
+    {
+        _queryNodePoolSize.store(std::clamp(maxNodes, MMAP_QUERY_NODE_POOL_MIN, MMAP_QUERY_NODE_POOL_MAX),
+            std::memory_order_relaxed);
     }
 }

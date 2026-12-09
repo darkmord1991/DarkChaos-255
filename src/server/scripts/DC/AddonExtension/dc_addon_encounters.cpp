@@ -236,6 +236,8 @@ namespace Encounters
         // so the client must never derive this from the difficulty id.
         MapDifficulty const* mapDiff = GetMapDifficultyData(map->GetId(), map->GetDifficulty());
         msg.Set("p", mapDiff ? mapDiff->maxPlayers : 0u);
+        // Single-size raid (Map::IsSingleSizeRaid): its modes 0/1/2 are Normal/Heroic/Mythic, not 10/25.
+        msg.Set("s", map->IsSingleSizeRaid());
         msg.Set("n", GetInstanceName(map->GetId()));
         msg.Set("b", std::move(bosses));
         msg.Send(player);

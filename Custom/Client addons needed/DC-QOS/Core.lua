@@ -177,6 +177,7 @@ addon.defaults = {
         combatPlates = false,
         autoQuestWatch = true,
         questLevelText = true,
+        trackerFinishedObjectives = true,
         hideGryphons = false,
         hideWorldMap = false,
         largerWorldMap = true,

@@ -58,8 +58,10 @@ namespace PrestigeAPI
     // Modelled on the WoW Forever "Legacy" system. Points are earned ACCOUNT-WIDE from
     // two sources:
     //  - every prestige level on any character (Prestige.Talents.PointsPerPrestigeLevel)
-    //  - "challenges": achievements mapped to points in world.dc_prestige_talent_challenges,
-    //    counted once per account
+    //  - "challenges" (feats on the client): Path of Chaos tasks that pay talent points
+    //    (world.dc_path_tasks.reward_talent_points), counted once per account. While the
+    //    Path's book carries none, achievements mapped to points in the legacy
+    //    world.dc_prestige_talent_challenges instead
     // Every character spends that pool independently, up to Prestige.Talents.MaxSpentPoints.
     // The account total (spent or not) also unlocks the reward track
     // (world.dc_prestige_talent_rewards), claimed once per account.
@@ -107,12 +109,22 @@ namespace PrestigeAPI
         char const* icon;
     };
 
+    // One source of talent points besides prestige levels. An achievement feat counts once any
+    // character of the account has the achievement; a Path task feat once the Path recorded it
+    // complete for the account.
     struct PrestigeChallengeDef
     {
-        uint32 achievementId;
-        uint32 points;
+        uint32 taskId = 0;          // Path of Chaos task, 0 for a legacy row
+        uint32 achievementId = 0;   // the achievement that completes it, 0 for other objectives
+        uint32 points = 0;
         std::string category;
-        uint32 sortOrder;
+        uint32 sortOrder = 0;
+    };
+
+    struct PrestigeChallengeStatus
+    {
+        PrestigeChallengeDef def;
+        bool completed = false;
     };
 
     struct PrestigeRewardDef
@@ -133,7 +145,6 @@ namespace PrestigeAPI
         uint32 spent = 0;
         uint32 treeSpent[MAX_PRESTIGE_TREES] = {};
         std::vector<std::pair<uint16, uint8>> ranks; // talent id -> rank (only rank > 0)
-        std::vector<uint32> completedChallenges;     // achievement ids
         std::vector<uint32> claimedRewards;          // thresholds
     };
 
@@ -159,7 +170,10 @@ namespace PrestigeAPI
 
     bool IsTalentsEnabled();
     std::vector<PrestigeTalentDef> const& GetTalentDefinitions();
-    std::vector<PrestigeChallengeDef> const& GetChallengeDefinitions();
+    // The feats in force now: the Path's talent tasks, or the legacy table while the book has none.
+    std::vector<PrestigeChallengeDef> GetChallengeDefinitions();
+    // The same, with this player's account progress. Empty until the login load finished.
+    std::vector<PrestigeChallengeStatus> GetChallengeStatus(Player* player);
     std::vector<PrestigeRewardDef> const& GetRewardDefinitions();
     char const* GetTalentTreeName(uint8 tree);
     char const* GetTalentTreeIcon(uint8 tree);

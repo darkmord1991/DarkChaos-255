@@ -771,7 +771,8 @@ namespace DarkChaos
         class CreatureTokenHooks : public UnitScript
         {
         public:
-            CreatureTokenHooks() : UnitScript("CreatureTokenHooks") {}
+            // Explicit list: an empty one enables every hook, including the per-tick OnUnitUpdate.
+            CreatureTokenHooks() : UnitScript("CreatureTokenHooks", true, { UNITHOOK_ON_UNIT_DEATH }) { }
 
             void OnUnitDeath(Unit* unit, Unit* killer) override
             {

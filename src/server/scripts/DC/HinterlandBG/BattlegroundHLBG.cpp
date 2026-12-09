@@ -213,35 +213,35 @@ namespace
         return out;
     }
 
+    // Returns the map it walked, or nullptr when it is not loaded. A worker must not add or remove objects while
+    // it walks: the store is an unordered_map, so collect guids and act on them afterwards through the map.
     template <typename Worker>
-    void VisitBattlegroundMap(BattlegroundHLBG const* battleground, Worker& worker)
+    BattlegroundMap* VisitBattlegroundMap(BattlegroundHLBG const* battleground, Worker& worker)
     {
         if (!battleground)
-            return;
+            return nullptr;
 
         Map* map = sMapMgr->FindMap(battleground->GetMapId(), battleground->GetInstanceID());
         auto* battlegroundMap = dynamic_cast<BattlegroundMap*>(map);
         if (!battlegroundMap)
-            return;
+            return nullptr;
 
         TypeContainerVisitor<Worker, MapStoredObjectTypesContainer> visitor(worker);
         visitor.Visit(battlegroundMap->GetObjectsStore());
+        return battlegroundMap;
     }
 
     // Applies or removes a whole set of affix auras in a single pass over the
     // battleground map's object store - one traversal per affix spell used to
     // cost a full map walk each.
+    // Collects the battle area's world NPCs; a cast can summon, so the auras go on after the walk.
     struct HLBGNpcAuraWorker
     {
         uint32 areaId = HLBG_AREA_ID;
-        std::vector<uint32> spellIds;
-        bool remove = false;
+        std::vector<ObjectGuid> creatures;
 
         void Visit(std::unordered_map<ObjectGuid, Creature*>& creatureMap)
         {
-            if (spellIds.empty())
-                return;
-
             for (auto const& creatureEntry : creatureMap)
             {
                 Creature* creature = creatureEntry.second;
@@ -254,13 +254,7 @@ namespace
                     continue;
                 }
 
-                for (uint32 spellId : spellIds)
-                {
-                    if (remove)
-                        creature->RemoveAurasDueToSpell(spellId);
-                    else if (!creature->HasAura(spellId))
-                        creature->CastSpell(creature, spellId, true);
-                }
+                creatures.push_back(creatureEntry.first);
             }
         }
 
@@ -270,7 +264,7 @@ namespace
         }
     };
 
-    // Runs `worker` over the battleground map once, if the map is loaded.
+    // Applies or removes the spells on every world NPC in the battle area, if the map is loaded.
     void ApplyNpcAuras(BattlegroundHLBG const* battleground, std::vector<uint32> spellIds, bool remove)
     {
         if (spellIds.empty())
@@ -278,9 +272,24 @@ namespace
 
         HLBGNpcAuraWorker worker;
         worker.areaId = HLBG_AREA_ID;
-        worker.spellIds = std::move(spellIds);
-        worker.remove = remove;
-        VisitBattlegroundMap(battleground, worker);
+        BattlegroundMap* map = VisitBattlegroundMap(battleground, worker);
+        if (!map)
+            return;
+
+        for (ObjectGuid const& guid : worker.creatures)
+        {
+            Creature* creature = map->GetCreature(guid);
+            if (!creature || !creature->IsInWorld())
+                continue;
+
+            for (uint32 spellId : spellIds)
+            {
+                if (remove)
+                    creature->RemoveAurasDueToSpell(spellId);
+                else if (!creature->HasAura(spellId))
+                    creature->CastSpell(creature, spellId, true);
+            }
+        }
     }
 }
 
@@ -752,7 +761,8 @@ void BattlegroundHLBG::ResetMapActors() const
 {
     HLZoneResetWorker worker;
     worker.areaId = HLBG_AREA_ID;
-    VisitBattlegroundMap(this, worker);
+    if (BattlegroundMap* map = VisitBattlegroundMap(this, worker))
+        worker.Apply(map);
 }
 
 void BattlegroundHLBG::AdminResetMatch(bool recordManualReset)

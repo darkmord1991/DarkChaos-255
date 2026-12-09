@@ -21,6 +21,7 @@ L.TAB_OVERVIEW = "My Collection"
 L.TAB_MOUNTS = "Mounts"
 L.TAB_PETS = "Pets"
 L.TAB_BEASTMASTER = "Beastmaster"
+L.TAB_TOYS = "Toys"
 L.TAB_HEIRLOOMS = "Heirlooms"
 L.TAB_TRANSMOG = "Wardrobe"
 L.TAB_WARDROBE = "Wardrobe"
@@ -84,6 +85,7 @@ L.ACTION_SET_TITLE = "Set Title"
 L.ACTION_ADD_WISHLIST = "Add to Wishlist"
 L.ACTION_REMOVE_WISHLIST = "Remove from Wishlist"
 L.ACTION_SUMMON_HEIRLOOM = "Summon to Bag"
+L.ACTION_USE_TOY = "Use"
 
 -- Preview animations (mounts / pets)
 L.ANIM_IDLE = "Idle"
@@ -161,6 +163,14 @@ L.HEIRLOOM_UPGRADE_LEVEL = "Upgrade Level: %d / %d"
 L.HEIRLOOM_ALREADY_HAVE = "You already have this heirloom."
 L.HEIRLOOM_SUMMONED = "Heirloom summoned to your bags!"
 
+-- Toys
+L.TOY_CLICK_TO_USE = "Click to use"
+L.TOY_NONE_AVAILABLE = "No toys available yet."
+L.ERR_NO_TOY = "No toy specified"
+L.ERR_TOY_NOT_OWNED = "You don't have this toy."
+L.ERR_TOY_ON_COOLDOWN = "This toy is on cooldown (%d sec)."
+L.ERR_NO_USABLE_TOYS = "No usable toys available"
+
 -- German localization
 if GetLocale() == "deDE" then
     L.ADDON_NAME = "DC-Collection"
@@ -168,6 +178,7 @@ if GetLocale() == "deDE" then
     L.TAB_MOUNTS = "Reittiere"
     L.TAB_PETS = "Haustiere"
     L.TAB_BEASTMASTER = "Tierherr"
+    L.TAB_TOYS = "Spielzeuge"
     L.TAB_HEIRLOOMS = "Erbstücke"
     L.TAB_TRANSMOG = "Garderobe"
     L.TAB_WARDROBE = "Garderobe"
@@ -189,6 +200,7 @@ if GetLocale() == "deDE" then
     L.ACTION_SUMMON = "Beschwören"
     L.ACTION_FAVORITE = "Favorit"
     L.ACTION_PREVIEW = "Vorschau"
+    L.ACTION_USE_TOY = "Benutzen"
 
     L.ANIM_IDLE = "Stehen"
     L.ANIM_WALK = "Gehen"

@@ -1300,6 +1300,9 @@ public:                                                 // opcodes handlers
     // The client takes the explored-zone words past the update fields (SMSG_DC_EXPLORED_ZONES)
     [[nodiscard]] bool HasExtendedExploredZones() const { return _extendedExploredZones; }
     void SetExtendedExploredZones(bool extended) { _extendedExploredZones = extended; }
+    // The client shows the reagent bag (DC capability REAGENT_BAG_NATIVE, SMSG_DC_REAGENT_BAG)
+    [[nodiscard]] bool HasReagentBag() const { return _reagentBag; }
+    void SetReagentBag(bool reagentBag) { _reagentBag = reagentBag; }
 
     [[nodiscard]] bool IsHeadless() const { return _headless; }
 
@@ -1386,6 +1389,7 @@ private:
     time_t _logoutTime;
     bool _extendedQuestLog = false;
     bool _extendedExploredZones = false;
+    bool _reagentBag = false;
     bool m_inQueue;                                     // session wait in auth.queue
     bool m_playerLoading;                               // code processed in LoginPlayer
     bool m_playerLogout;                                // code processed in LogoutPlayer

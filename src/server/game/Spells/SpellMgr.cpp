@@ -1867,7 +1867,10 @@ void SpellMgr::LoadSpellGroupStackRules()
             // only waylay for the moment (shared group)
             std::vector<std::vector<uint32 /*auraName*/>> const SubGroups =
             {
-                { SPELL_AURA_MOD_MELEE_HASTE, SPELL_AURA_MOD_MELEE_RANGED_HASTE, SPELL_AURA_MOD_RANGED_HASTE }
+                { SPELL_AURA_MOD_MELEE_HASTE, SPELL_AURA_MOD_MELEE_RANGED_HASTE, SPELL_AURA_MOD_RANGED_HASTE },
+                // DarkChaos: the top ranks of the raid buffs give a percentage (137) while the first ranks, which
+                // the guess reads, still give flat stats (29). One family, or the 137 ranks multiply.
+                { SPELL_AURA_MOD_STAT, SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE }
             };
 
             for (uint32 spellId : spellIds)

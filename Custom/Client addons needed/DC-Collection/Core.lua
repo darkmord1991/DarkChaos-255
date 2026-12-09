@@ -38,6 +38,7 @@ DC.MODULE_ID = "COLL"  -- DCAddonProtocol module identifier
 DC.CollectionType = {
     MOUNT = "mount",
     PET = "pet",
+    TOY = "toy",
     HEIRLOOM = "heirloom",
     TRANSMOG = "transmog",
     TITLE = "title",
@@ -126,6 +127,7 @@ local charDefaults = {
 DC.collections = {
     mounts = {},
     pets = {},
+    toys = {},
     heirlooms = {},
     transmog = {},
     titles = {},
@@ -136,6 +138,7 @@ DC.collections = {
 DC.definitions = {
     mounts = {},
     pets = {},
+    toys = {},
     heirlooms = {},
     transmog = {},
     titles = {},
@@ -147,6 +150,7 @@ DC.definitions = {
 DC.stats = {
     mounts = { owned = 0, total = 0 },
     pets = { owned = 0, total = 0 },
+    toys = { owned = 0, total = 0 },
     heirlooms = { owned = 0, total = 0 },
     transmog = { owned = 0, total = 0 },
     titles = { owned = 0, total = 0 },
@@ -190,6 +194,9 @@ local function NormalizeRecentCollectionType(rawType)
     end
     if collType == "pet" then
         return "pets"
+    end
+    if collType == "toy" then
+        return "toys"
     end
     if collType == "heirloom" then
         return "heirlooms"
@@ -1638,7 +1645,7 @@ function DC:RunServerCollectionsTest()
         self:RequestStats()
     end
 
-    local types = { "mounts", "pets", "heirlooms", "titles" }
+    local types = { "mounts", "pets", "toys", "heirlooms", "titles" }
     for _, t in ipairs(types) do
         if type(self.RequestDefinitions) == "function" then
             self:RequestDefinitions(t)
@@ -1668,7 +1675,7 @@ function DC:RunServerCollectionsTest()
 
     if type(self.After) == "function" then
         self.After(3, function()
-            local reportTypes = { "mounts", "pets", "heirlooms", "titles", "transmog" }
+            local reportTypes = { "mounts", "pets", "toys", "heirlooms", "titles", "transmog" }
             self:Print("[DC-Collection] Server test results (client cache snapshot):")
             for _, t in ipairs(reportTypes) do
                 local defs = self.definitions and self.definitions[t]
@@ -1732,6 +1739,13 @@ SlashCmdList["DCCOLLECTION"] = function(msg)
         DC:OpenTab("mounts")
     elseif cmd == "pets" then
         DC:OpenTab("pets")
+    elseif cmd == "toys" then
+        -- DC:OpenTab looks for SelectTab on the frame, which has none, so on its
+        -- own it only opens the window; select the tab directly.
+        DC:Show()
+        if DC.MainFrame and type(DC.SelectTab) == "function" then
+            DC:SelectTab("toys")
+        end
     elseif cmd == "heirlooms" then
         DC:OpenTab("heirlooms")
     elseif cmd == "transmog" then
@@ -1779,6 +1793,8 @@ SlashCmdList["DCCOLLECTION"] = function(msg)
         DC:Print("Collection Statistics:")
         DC:Print(string.format("  Mounts: %d / %d", DC.stats.mounts.owned, DC.stats.mounts.total))
         DC:Print(string.format("  Pets: %d / %d", DC.stats.pets.owned, DC.stats.pets.total))
+        local toyStats = DC.stats.toys or {}
+        DC:Print(string.format("  Toys: %d / %d", tonumber(toyStats.owned) or 0, tonumber(toyStats.total) or 0))
         DC:Print(string.format("  Heirlooms: %d / %d", DC.stats.heirlooms.owned, DC.stats.heirlooms.total))
         DC:Print(string.format("  Total: %d / %d (%.1f%%)", owned, total, total > 0 and (owned/total*100) or 0))
         DC:Print(string.format("  Mount Speed Bonus: +%d%%", DC.mountSpeedBonus))
@@ -1787,7 +1803,7 @@ SlashCmdList["DCCOLLECTION"] = function(msg)
     elseif cmd == "help" then
         DC:Print("Available commands:")
         DC:Print("  /dcc - Toggle collection window")
-        DC:Print("  /dcc mounts|pets|heirlooms|transmog|titles - Open specific tab")
+        DC:Print("  /dcc mounts|pets|toys|heirlooms|transmog|titles - Open specific tab")
         DC:Print("  /dcc shop - Open collection shop")
         DC:Print("  /dcc wishlist - Open wishlist")
         DC:Print("  /dcc settings - Open settings panel")
@@ -2410,6 +2426,7 @@ function DC:RequestInitialData(skipHandshake, forceRefresh)
                 { key = "stats", label = "stats" },
                 { key = "coll:transmog", label = "collection: transmog" },
                 { key = "coll:titles", label = "collection: titles" },
+                { key = "coll:toys", label = "collection: toys" },
                 { key = "shop", label = "shop data" },
             })
         end
@@ -2453,6 +2470,17 @@ function DC:RequestInitialData(skipHandshake, forceRefresh)
             else
                 self:RequestCollection("title")
             end
+
+            -- Toys are outside the handshake hash, so an in-sync handshake says
+            -- nothing about them: always refresh the owned toys, and fetch the
+            -- catalog when none is cached (toys never come from a local CDBC).
+            self:RequestCollection("toy")
+            local toyDefs = self.definitions and self.definitions.toys
+            if type(toyDefs) ~= "table" or next(toyDefs) == nil then
+                if type(self.RequestDefinitions) == "function" then
+                    self:RequestDefinitions("toy")
+                end
+            end
         end
 
         if type(self.RequestShopData) == "function" then
@@ -2474,8 +2502,12 @@ function DC:RequestInitialData(skipHandshake, forceRefresh)
             { key = "stats", label = "stats" },
             { key = "defs:mounts", label = "definitions: mounts" },
             { key = "defs:pets", label = "definitions: pets" },
+            { key = "defs:toys", label = "definitions: toys" },
             { key = "defs:heirlooms", label = "definitions: heirlooms" },
             { key = "defs:titles", label = "definitions: titles" },
+            -- Toys are not part of the full collection, so their collection
+            -- request is planned even when the full collection skips the rest.
+            { key = "coll:toys", label = "collection: toys" },
         }
         local skipColl = false
         do
@@ -2512,6 +2544,11 @@ function DC:RequestInitialData(skipHandshake, forceRefresh)
     local nowT = (type(GetTime) == "function" and GetTime()) or (type(time) == "function" and time()) or 0
     if self._fullCollectionReceivedAt and nowT > 0 and (nowT - self._fullCollectionReceivedAt) < 5.0 then
         self:Debug("Skipping RequestCollections() -- full collection already received")
+        -- The full collection carries no toys; RequestCollection returns at
+        -- once if one that did arrived in the last few seconds.
+        if type(self.RequestCollection) == "function" then
+            self:RequestCollection("toy")
+        end
     else
         self:RequestCollections()
     end

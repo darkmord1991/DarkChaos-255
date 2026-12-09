@@ -78,9 +78,17 @@ bool Roll::IsVoteAllowed(ObjectGuid playerGuid, uint8 choice) const
     return true;
 }
 
-static void SendRollWonItemViaMail(Player* player, LootItem const* lootItem, uint32 itemId)
+// A roll won with full bags is mailed. It gets the same OnPlayerGroupRollRewardItem hook as a win stored in the bags
+// (DarkChaos random enchants roll there), before the item is saved and mailed, so the mail carries what the hook
+// wrote. The item sits in no inventory slot, which the hook implementers do not expect, so two things are made safe
+// around the call:
+//  - A new Item has slot 0 and no container, which Item::IsEquipped() reads as the head slot. Player::
+//    ApplyEnchantment would then add an enchant's stats to the winner. NULL_SLOT makes it read as not equipped.
+//  - Item::SetState (SetEnchantment calls it) queues the item for the owner's inventory save. _SaveInventory would
+//    find nothing at the item's bag and slot and delete it from item_instance, so it leaves the queue again.
+static void SendRollWonItemViaMail(Player* player, LootItem const* lootItem, Roll* roll, RollVote vote)
 {
-    Item* mailItem = Item::CreateItem(itemId, lootItem->count, player, false, lootItem->randomPropertyId);
+    Item* mailItem = Item::CreateItem(roll->itemid, lootItem->count, player, false, lootItem->randomPropertyId);
     if (!mailItem)
         return;
 
@@ -108,6 +116,12 @@ static void SendRollWonItemViaMail(Player* player, LootItem const* lootItem, uin
         stmt->SetData(1, lootersStr);
         CharacterDatabase.Execute(stmt);
     }
+
+    uint8 const slot = mailItem->GetSlot();
+    mailItem->SetSlot(NULL_SLOT);
+    sScriptMgr->OnPlayerGroupRollRewardItem(player, mailItem, lootItem->count, vote, roll);
+    mailItem->RemoveFromUpdateQueueOf(player);
+    mailItem->SetSlot(slot);
 
     player->SendItemRetrievalMail(mailItem);
 }
@@ -1749,7 +1763,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                             roll->getLoot()->NotifyItemRemoved(roll->itemSlot);
                             roll->getLoot()->unlootedCount--;
                             player->SendEquipError(msg, nullptr, nullptr, roll->itemid);
-                            SendRollWonItemViaMail(player, item, roll->itemid);
+                            SendRollWonItemViaMail(player, item, roll, NEED);
                         }
                         else
                         {
@@ -1830,7 +1844,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                                 roll->getLoot()->NotifyItemRemoved(roll->itemSlot);
                                 roll->getLoot()->unlootedCount--;
                                 player->SendEquipError(msg, nullptr, nullptr, roll->itemid);
-                                SendRollWonItemViaMail(player, item, roll->itemid);
+                                SendRollWonItemViaMail(player, item, roll, GREED);
                             }
                             else
                             {
@@ -1848,22 +1862,30 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(roll->itemid);
                         player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CAST_SPELL, 13262); // Disenchant
 
-                        ItemPosCountVec dest;
-                        InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, roll->itemid, item->count);
+                        // Each product is stored, or mailed when it does not fit. Bag space used to be checked for
+                        // the rolled item instead: when that fit, AutoStoreLoot dropped any product without room.
+                        Loot loot;
+                        loot.FillLoot(pProto->DisenchantID, LootTemplates_Disenchant, player, true);
 
-                        if (msg == EQUIP_ERR_OK)
+                        uint32 max_slot = loot.GetMaxSlotInLootFor(player);
+                        for (uint32 i = 0; i < max_slot; ++i)
                         {
-                            player->AutoStoreLoot(pProto->DisenchantID, LootTemplates_Disenchant, true);
-                        }
-                        else
-                        {
-                            Loot loot;
-                            loot.FillLoot(pProto->DisenchantID, LootTemplates_Disenchant, player, true);
+                            LootItem* lootItem = loot.LootItemInSlot(i, player);
+                            if (!lootItem)
+                                continue;
 
-                            uint32 max_slot = loot.GetMaxSlotInLootFor(player);
-                            for(uint32 i = 0; i < max_slot; i++)
+                            ItemPosCountVec dest;
+                            InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, lootItem->itemid,
+                                lootItem->count);
+                            if (msg == EQUIP_ERR_OK)
                             {
-                                LootItem* lootItem = loot.LootItemInSlot(i, player);
+                                Item* pItem = player->StoreNewItem(dest, lootItem->itemid, true,
+                                    lootItem->randomPropertyId);
+                                if (pItem)
+                                    player->SendNewItem(pItem, lootItem->count, false, false, true);
+                            }
+                            else
+                            {
                                 player->SendEquipError(msg, nullptr, nullptr, lootItem->itemid);
                                 player->SendItemRetrievalMail(lootItem->itemid, lootItem->count);
                             }

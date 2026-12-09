@@ -67,6 +67,7 @@
 #include "MailMgr.h"
 #include "MapMgr.h"
 #include "Metric.h"
+#include "MMapMgr.h"
 #include "MotdMgr.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -298,6 +299,9 @@ void World::LoadConfigSettings(bool reload)
     VMAP::VMapFactory::createOrGetVMapMgr()->setEnableLineOfSightCalc(enableLOS);
     VMAP::VMapFactory::createOrGetVMapMgr()->setEnableHeightCalc(enableHeight);
     LOG_INFO("server.loading", "WORLD: VMap support included. LineOfSight:{}, getHeight:{}, indoorCheck:{} PetLOS:{}", enableLOS, enableHeight, enableIndoor, enablePetLOS);
+
+    MMAP::MMapMgr::SetQueryNodePoolSize(getIntConfig(CONFIG_MMAP_QUERY_NODE_POOL));
+    LOG_INFO("server.loading", "WORLD: MMap navmesh query node pool: {}", getIntConfig(CONFIG_MMAP_QUERY_NODE_POOL));
 
     DarkChaos::BalanceReference::LoadConfig();
 

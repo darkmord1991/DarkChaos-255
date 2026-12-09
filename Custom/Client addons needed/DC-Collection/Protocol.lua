@@ -3198,10 +3198,19 @@ function DC:_EnsureTransmogFirstPageWatchdog()
         end
 
         if type(DC.RequestDefinitions) == "function" then
-            DC:RequestDefinitions("transmog", 0)
+            -- The send keeps the retry count for this request only (it resets it
+            -- for any other), so the limit above is reached.
+            DC._transmogFirstPageRetryPending = true
+            if not DC:RequestDefinitions("transmog", 0) then
+                DC._transmogFirstPageRetryPending = nil
+            end
         end
 
-        f:Hide()
+        -- A send that ran at once (no debounce timer) has started this watchdog
+        -- again for the new request: leave it running.
+        if not DC._transmogDefAwaitingFirstPage then
+            f:Hide()
+        end
     end)
 
     self._transmogFirstPageWatchdogFrame = frame
@@ -3360,6 +3369,7 @@ function DC:RequestDefinitions(collType, clientSyncVersion)
         -- Use canonical server type names to avoid double-sending and rate-limit pressure.
         self:RequestDefinitions("mount")
         self:RequestDefinitions("pet")
+        self:RequestDefinitions("toy")
         self:RequestDefinitions("heirloom")
         self:RequestDefinitions("title")
         -- Transmog definitions can be huge; fetch on-demand (and paged) when the Transmog tab is opened.
@@ -3369,12 +3379,14 @@ function DC:RequestDefinitions(collType, clientSyncVersion)
     -- Normalize + map to server type name.
     local normalizedType = (type(self.NormalizeCollectionType) == "function" and self:NormalizeCollectionType(collType)) or collType
 
-    -- Server commonly uses singular names (mount, pet, heirloom, title, transmog).
+    -- Server commonly uses singular names (mount, pet, toy, heirloom, title, transmog).
     local serverType = normalizedType
     if normalizedType == "mounts" then
         serverType = "mount"
     elseif normalizedType == "pets" then
         serverType = "pet"
+    elseif normalizedType == "toys" then
+        serverType = "toy"
     elseif normalizedType == "heirlooms" then
         serverType = "heirloom"
     elseif normalizedType == "titles" then
@@ -3461,7 +3473,11 @@ function DC:RequestDefinitions(collType, clientSyncVersion)
             self._transmogDefStartedAt = (type(GetTime) == "function" and GetTime()) or time()
             self._transmogDefLastReceivedAt = nil
             self._transmogDefAwaitingFirstPage = true
-            self._transmogFirstPageRetryCount = 0
+            if self._transmogFirstPageRetryPending then
+                self._transmogFirstPageRetryPending = nil
+            else
+                self._transmogFirstPageRetryCount = 0
+            end
             self:_StartTransmogFirstPageWatchdog()
 
             if self.Wardrobe and type(self.Wardrobe.UpdateTransmogLoadingProgressUI) == "function" then
@@ -3501,7 +3517,7 @@ function DC:RequestDefinitions(collType, clientSyncVersion)
         return true
     end
 
-    -- Generic request for other types (mount, pet, heirloom, title)
+    -- Generic request for other types (mount, pet, toy, heirloom, title)
     self:_DebounceRequest(reqKey, 0.10, function()
         if self:_IsInflight(reqKey) then
             return
@@ -3516,6 +3532,8 @@ function DC:RequestDefinitions(collType, clientSyncVersion)
                 serverVer = tonumber(self._serverSyncVersions.mounts or self._serverSyncVersions.mount)
             elseif normalizedType == "pets" or serverType == "pet" then
                 serverVer = tonumber(self._serverSyncVersions.pets or self._serverSyncVersions.pet)
+            elseif normalizedType == "toys" or serverType == "toy" then
+                serverVer = tonumber(self._serverSyncVersions.toys or self._serverSyncVersions.toy)
             elseif normalizedType == "heirlooms" or serverType == "heirloom" then
                 serverVer = tonumber(self._serverSyncVersions.heirlooms or self._serverSyncVersions.heirloom)
             elseif normalizedType == "titles" or serverType == "title" then
@@ -3558,6 +3576,11 @@ function DC:RequestDefinitions(collType, clientSyncVersion)
         self:_MarkInflight(reqKey, true)
 
         local payload = { type = serverType }
+        if serverType == "toy" then
+            -- Worldservers built before 2026-11-30 08:xx do not know the string "toy" in GET_DEFINITIONS and
+            -- answer "Unknown collection type"; the numeric collection type (3) works on every build.
+            payload.type = 3
+        end
         local v = clientSyncVersion
         if v == nil then
             v = self:GetSyncVersion(serverType)
@@ -3688,12 +3711,13 @@ end
 
 -- Request type collection items (e.g. "mounts", "pets", "transmog")
 -- If collType is nil, requests all supported types.
--- NOTE: Server uses SINGULAR forms (pet, mount, heirloom, title, transmog)
+-- NOTE: Server uses SINGULAR forms (pet, mount, toy, heirloom, title, transmog)
 function DC:RequestCollection(collType)
     if not collType then
         -- Use canonical server type names to avoid double-sending and rate-limit pressure.
         self:RequestCollection("mount")
         self:RequestCollection("pet")
+        self:RequestCollection("toy")
         self:RequestCollection("heirloom")
         self:RequestCollection("title")
         self:RequestCollection("transmog")
@@ -3710,6 +3734,7 @@ function DC:RequestCollection(collType)
     local serverType = normalizedType
     if normalizedType == "mounts" then serverType = "mount"
     elseif normalizedType == "pets" then serverType = "pet"
+    elseif normalizedType == "toys" then serverType = "toy"
     elseif normalizedType == "heirlooms" then serverType = "heirloom"
     elseif normalizedType == "titles" then serverType = "title"
     end
@@ -4393,6 +4418,12 @@ function DC:RequestSummonHeirloom(entryId)
     return self:RequestUseItem("heirlooms", entryId)
 end
 
+-- Toys are keyed by item id. The server casts the toy's on-use spell and answers
+-- a refusal (not owned, profession, cooldown) with SMSG_ERROR text.
+function DC:RequestUseToy(itemId)
+    return self:RequestUseItem("toys", tonumber(itemId) or itemId)
+end
+
 function DC:RequestSetTitle(entryId)
     local numericEntryId = tonumber(entryId) or entryId
 
@@ -4552,7 +4583,7 @@ end
 
 -- Favorite lists sent with a reply that says the cached collection is current
 -- (handshake ACK without needsSync, or the upToDate full-collection ACK):
--- { mounts = { 1, 2 }, pets = {}, heirlooms = {}, titles = {}, transmog = {} }.
+-- { mounts = { 1, 2 }, pets = {}, toys = {}, heirlooms = {}, titles = {}, transmog = {} }.
 -- Favorites are not part of the collection hash, so this is how a favorite set
 -- on another machine reaches a client whose owned ids already match. A type
 -- the server leaves out keeps its cached flags.
@@ -5599,8 +5630,16 @@ function DC:HandleFullCollection(data)
     end
 
     if data.stats then
+        -- The full collection's stats cover only the types it carries, and toys
+        -- are not among them: keep the toy bucket so GET_STATS can still fill it.
+        local previousToyStats
+        if type(self.stats) == "table" then
+            previousToyStats = self.stats.toys
+        end
         self.stats = data.stats
-        self.stats.toys = nil
+        if type(self.stats.toys) ~= "table" then
+            self.stats.toys = previousToyStats or { owned = 0, total = 0 }
+        end
     end
 
     if data.bonuses then
@@ -5972,6 +6011,12 @@ function DC:HandleShopData(data)
     local mapped = {}
 
     local function ResolveShopTypeName(rawType)
+        -- The shop has always filed collection type 3 under "bonus" (its badges
+        -- and filters have no toy category); the shared id map now says "toys".
+        if rawType == 3 then
+            return "bonus"
+        end
+
         local typeName = self:GetTypeNameFromId(rawType)
         if type(typeName) == "string" then
             typeName = string.lower(typeName)
@@ -6496,6 +6541,11 @@ function DC:HandlePurchaseResult(data)
 
         -- Optimistically mark purchased cards so state updates immediately.
         local function CanonicalShopTypeName(rawType)
+            -- Same rule as HandleShopData: shop rows of type 3 are "bonus".
+            if rawType == 3 then
+                return "bonus"
+            end
+
             local t = self:GetTypeNameFromId(rawType)
             if type(t) == "string" then
                 t = string.lower(t)
@@ -7280,6 +7330,11 @@ function DC:HandleDefinitions(data)
     if collType == "transmog" and
        type(self.HasNativeTransmogCatalog) == "function" and
        self:HasNativeTransmogCatalog() then
+        -- A paging run still waiting for this reply ends here; left running, its
+        -- first-page watchdog would time out and send the request again.
+        if self._transmogDefLoading or self._transmogDefAwaitingFirstPage then
+            self:AbortTransmogDefinitionsPaging("native_catalog")
+        end
         return
     end
 
@@ -7341,6 +7396,13 @@ function DC:HandleDefinitions(data)
     end
 
     self:CacheMergeDefinitions(collType, definitions)
+
+    -- Remember that the server answered for this type, even with an empty
+    -- catalog: the Toys tab tells "no toys" from "still loading" by it.
+    self._definitionsAnsweredAt = self._definitionsAnsweredAt or {}
+    self._definitionsAnsweredAt[tostring(collType)] =
+        (type(GetTime) == "function" and GetTime()) or
+        (type(time) == "function" and time()) or 0
 
     -- When transmog definitions are updated, clear the Wardrobe's itemId->displayId cache
     -- so it gets rebuilt with the new data.
@@ -8008,11 +8070,13 @@ function DC:FullSync()
     self:BeginSyncProgress("full-sync", {
         { key = "defs:mounts", label = "definitions: mounts" },
         { key = "defs:pets", label = "definitions: pets" },
+        { key = "defs:toys", label = "definitions: toys" },
         { key = "defs:heirlooms", label = "definitions: heirlooms" },
         { key = "defs:transmog", label = "definitions: transmog" },
         { key = "defs:titles", label = "definitions: titles" },
         { key = "coll:mounts", label = "collection: mounts" },
         { key = "coll:pets", label = "collection: pets" },
+        { key = "coll:toys", label = "collection: toys" },
         { key = "coll:heirlooms", label = "collection: heirlooms" },
         { key = "coll:transmog", label = "collection: transmog" },
         { key = "coll:titles", label = "collection: titles" },
@@ -8023,7 +8087,7 @@ function DC:FullSync()
     })
     
     -- Request definitions for all types
-    for _, collType in ipairs({"mounts", "pets", "heirlooms", "transmog", "titles"}) do
+    for _, collType in ipairs({"mounts", "pets", "toys", "heirlooms", "transmog", "titles"}) do
         self:RequestDefinitions(collType)
         self:RequestCollection(collType)
     end
@@ -8042,11 +8106,13 @@ function DC:DeltaSync()
     self:BeginSyncProgress("delta-sync", {
         { key = "defs:mounts", label = "definitions: mounts" },
         { key = "defs:pets", label = "definitions: pets" },
+        { key = "defs:toys", label = "definitions: toys" },
         { key = "defs:heirlooms", label = "definitions: heirlooms" },
         { key = "defs:transmog", label = "definitions: transmog" },
         { key = "defs:titles", label = "definitions: titles" },
         { key = "coll:mounts", label = "collection: mounts" },
         { key = "coll:pets", label = "collection: pets" },
+        { key = "coll:toys", label = "collection: toys" },
         { key = "coll:heirlooms", label = "collection: heirlooms" },
         { key = "coll:transmog", label = "collection: transmog" },
         { key = "coll:titles", label = "collection: titles" },
@@ -8056,7 +8122,7 @@ function DC:DeltaSync()
     })
     
     -- Request only definitions that changed
-    for _, collType in ipairs({"mounts", "pets", "heirlooms", "transmog", "titles"}) do
+    for _, collType in ipairs({"mounts", "pets", "toys", "heirlooms", "transmog", "titles"}) do
         local lastVersion = self:GetSyncVersion(collType)
         if lastVersion > 0 then
             self:RequestDefinitions(collType, lastVersion)
@@ -8066,7 +8132,7 @@ function DC:DeltaSync()
     end
     
     -- Always request collection (server handles delta)
-    for _, collType in ipairs({"mounts", "pets", "heirlooms", "transmog", "titles"}) do
+    for _, collType in ipairs({"mounts", "pets", "toys", "heirlooms", "transmog", "titles"}) do
         self:RequestCollection(collType)
     end
     

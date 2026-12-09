@@ -189,7 +189,10 @@ end
 function SeasonPlugin:OnClick(button)
     if button == "LeftButton" then
         local welcome = rawget(_G, "DCWelcome")
-        if welcome and welcome.ShowWelcomeTab then
+        local progression = rawget(_G, "DCProgression")
+        if progression and progression.Open then
+            progression:Open("overview")
+        elseif welcome and welcome.ShowWelcomeTab then
             welcome:ShowWelcomeTab("progress")
         else
             local proto = DCInfoBar:GetProtocol()

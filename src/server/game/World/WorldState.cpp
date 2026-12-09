@@ -148,47 +148,84 @@ void WorldState::LoadWorldStates()
         return;
     }
 
-    do
+    std::size_t loadedCount = 0;
     {
-        Field* fields = result->Fetch();
-        _worldstates[fields[0].Get<uint32>()] = fields[1].Get<uint32>();
-    } while (result->NextRow());
+        std::lock_guard<std::mutex> lock(_worldStatesMutex);
+        _worldStateWrites.clear();
+        do
+        {
+            Field* fields = result->Fetch();
+            _worldstates[fields[0].Get<uint32>()] = fields[1].Get<uint32>();
+        } while (result->NextRow());
+        loadedCount = _worldstates.size();
+    }
 
-    LOG_INFO("server.loading", ">> Loaded {} World States in {} ms", _worldstates.size(), GetMSTimeDiffToNow(oldMSTime));
+    LOG_INFO("server.loading", ">> Loaded {} World States in {} ms", loadedCount, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
 }
 
 // Setting a worldstate will save it to DB
 void WorldState::setWorldState(uint32 index, uint64 timeValue)
 {
+    // Only the map and the DB enqueue run under the lock: no packets, scripts or other locks.
+    std::lock_guard<std::mutex> lock(_worldStatesMutex);
+
     // Crossrealm nodes must not persist worldstates: their CharacterDatabase is
     // the routing proxy and the write would land in an arbitrary realm DB. The
     // in-memory value still has to be updated so read-modify-write users
     // (e.g. the Wintergrasp clock) keep working.
-    if (!sToCloud9Sidecar->IsCrossrealm())
+    if (sToCloud9Sidecar->IsCrossrealm())
     {
-        auto const& it = _worldstates.find(index);
-        if (it != _worldstates.end())
-        {
-            CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_WORLDSTATE);
-            stmt->SetData(0, uint32(timeValue));
-            stmt->SetData(1, index);
-            CharacterDatabase.Execute(stmt);
-        }
-        else
-        {
-            CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_WORLDSTATE);
-            stmt->SetData(0, index);
-            stmt->SetData(1, uint32(timeValue));
-            CharacterDatabase.Execute(stmt);
-        }
+        _worldstates[index] = timeValue;
+        return;
     }
 
+    // An unchanged value is not written again once the DB holds it: GameEventMgr::Update sets the world state of
+    // every inactive event to 0 on every pass. A value is held by the DB when it was loaded from it, or when its
+    // last write succeeded; a write still in flight is left alone, a failed one is made again.
+    auto const it = _worldstates.find(index);
+    if (it != _worldstates.end() && it->second == timeValue)
+    {
+        auto const write = _worldStateWrites.find(index);
+        if (write == _worldStateWrites.end())
+            return;
+
+        if (write->second.valid() && write->second.wait_for(0s) != std::future_status::ready)
+            return;
+
+        bool stored = false;
+        if (write->second.valid())
+        {
+            try
+            {
+                stored = write->second.get();
+            }
+            catch (std::future_error const&)
+            {
+                // The DB pool dropped the task without running it (shutdown): treat it as not written.
+            }
+        }
+
+        _worldStateWrites.erase(write);
+        if (stored)
+            return;
+    }
+
+    // One upsert instead of UPDATE-or-INSERT: the row may exist although the map lacks it, or the reverse
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_WORLDSTATE);
+    stmt->SetData(0, index);
+    stmt->SetData(1, uint32(timeValue));
+    stmt->SetData(2, uint32(timeValue));
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    trans->Append(stmt);
+    _worldStateWrites[index] = CharacterDatabase.AsyncCommitTransaction(trans).m_future;
     _worldstates[index] = timeValue;
 }
 
 uint64 WorldState::getWorldState(uint32 index) const
 {
+    std::lock_guard<std::mutex> lock(_worldStatesMutex);
     auto const& itr = _worldstates.find(index);
     return itr != _worldstates.end() ? itr->second : 0;
 }

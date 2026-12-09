@@ -19,4 +19,4 @@ INSERT INTO `dc_client_data_revisions` (`feature`, `revision`) VALUES ('collecti
 DELETE FROM `dc_client_data_revisions` WHERE `feature` = 'collectionShop';
 INSERT INTO `dc_client_data_revisions` (`feature`, `revision`) VALUES ('collectionShop', 2009008687);
 DELETE FROM `dc_client_data_revisions` WHERE `feature` = 'collectionSets';
-INSERT INTO `dc_client_data_revisions` (`feature`, `revision`) VALUES ('collectionSets', 786799120);
+INSERT INTO `dc_client_data_revisions` (`feature`, `revision`) VALUES ('collectionSets', 1509982882);

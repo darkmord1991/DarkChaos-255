@@ -46,10 +46,12 @@ struct PagedVendorDef
 };
 
 // Page entries live far above any creature_template / npc_vendor entry.
-constexpr std::array<PagedVendorDef, 2> PagedVendors =
+constexpr std::array<PagedVendorDef, 4> PagedVendors =
 {{
-    { 3461020, 2100000000, "Mounts" },  // Skeletal Stablemaster
-    { 3461229, 2100000100, "Pets" },    // Skeletal Petkeeper
+    { 3461020, 2100000000, "Mounts" },     // Skeletal Stablemaster
+    { 3461229, 2100000100, "Pets" },       // Skeletal Petkeeper
+    { 3461021, 2100000200, "Toys" },       // Skeletal Toymaker
+    { 3461022, 2100000300, "Cosmetics" },  // Skeletal Outfitter
 }};
 
 constexpr uint32 PageSize = MAX_VENDOR_ITEMS;

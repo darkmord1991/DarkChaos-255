@@ -67,6 +67,9 @@ void Player::Update(uint32 p_time)
     if (m_exploredZonesExtReplace || m_exploredZonesExtDirty.any())
         SendExtendedExploredZones();
 
+    if (m_reagentBagDirty)
+        SendReagentBag();
+
     // undelivered mail
     if (m_nextMailDelivereTime && m_nextMailDelivereTime <= GameTime::GetGameTime().count())
     {

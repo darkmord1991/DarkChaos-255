@@ -82,26 +82,30 @@ L["GETTING_STARTED_HEADER"] = "New Player Guide"
 L["GETTING_STARTED_STEPS"] = {
     {
         title = "|cffffd700Step 1: Open the Welcome Hub|r",
-        text = "Use this addon as your landing page. The Addons tab opens the DarkChaos client tools, the Progress tab shows your stats and current season, and Endgame surfaces live keys, world windows, and PvP.",
+        text = "Use this addon as your landing page. The Addons tab opens the DarkChaos client tools, the Progress tab sums up where you stand (/progression opens the full view), and Endgame surfaces live keys, world windows, and PvP.",
     },
     {
         title = "|cffffd700Step 2: Run the Introduction Quests|r",
         text = "Hervikus the Chaotic in Azshara Crater starts the opening line: the teleporter network, the flight master, your first item upgrade, and your first heirloom upgrade. Follow it before you leave the crater - it hands over the tokens and gear the rest of the systems assume you have.",
     },
     {
-        title = "|cffffd700Step 3: Follow the Level Milestones|r",
+        title = "|cffffd700Step 3: Walk the Path of Chaos|r",
+        text = "Type /path for the Path of Chaos: tasks and milestones across every Dark Chaos system, shared by your whole account. Each one you finish pays Shop Points for the Collection shop, and the first few take minutes. /progression shows the Path, prestige talents and your season in one window.",
+    },
+    {
+        title = "|cffffd700Step 4: Follow the Level Milestones|r",
         text = "The live bracket currently ends at 80, where Mythic+ opens. Later brackets are planned for 100, 130, 160, 200, and 255, with Prestige reserved for the eventual 255 bracket.",
     },
     {
-        title = "|cffffd700Step 4: Take the Champion's Primer at 80|r",
+        title = "|cffffd700Step 5: Take the Champion's Primer at 80|r",
         text = "At level 80, Chronicler Vaelin in the Jade Forest player base picks the line back up: your first keystone, a Mythic+ run, your guild house, and the Hinterland Battleground. It is the fastest tour of the endgame systems.",
     },
     {
-        title = "|cffffd700Step 5: Enable the Client Tools|r",
-        text = "Open DC-Mapupgrades, DC-QOS, DC-Collection, DC-InfoBar, and the Mythic+ suite from the Addons tab so you have the full DarkChaos UI stack available while leveling.",
+        title = "|cffffd700Step 6: Enable the Client Tools|r",
+        text = "Open DC-Mapupgrades, DC-QOS, DC-Collection, DC-Progression, DC-InfoBar, and the Mythic+ suite from the Addons tab so you have the full DarkChaos UI stack available while leveling.",
     },
     {
-        title = "|cffffd700Step 6: Keep the Resources Handy|r",
+        title = "|cffffd700Step 7: Keep the Resources Handy|r",
         text = "Use the Community tab for Discord, GitHub, current docs, and issue tracking so you always have the latest setup and feature information.",
     },
 }
@@ -120,10 +124,10 @@ L["FEATURE_MYTHIC"] = {
 }
 
 L["FEATURE_PRESTIGE"] = {
-    name = "|cffa335eePrestige System|r",
-    icon = "Interface\\Icons\\Achievement_level_80",
-    desc = "A future-bracket system planned for the eventual level 255 cap, where capped characters can reset for permanent stat bonuses and prestige progression.",
-    unlock = "Planned for the 255 bracket",
+    name = "|cffa335eeProgression: Path of Chaos & Prestige|r",
+    icon = "Interface\\Icons\\Spell_Fire_FelFlameRing",
+    desc = "The Path of Chaos pays Shop Points for tasks across every system. Prestige talents grow from prestige levels and feats and unlock a cosmetic reward track. Prestige itself is planned for the eventual level 255 cap, where capped characters can reset for permanent stat bonuses.",
+    unlock = "Path of Chaos: available now. Prestige: planned for the 255 bracket",
 }
 
 L["FEATURE_HOTSPOTS"] = {
@@ -192,7 +196,7 @@ L["FEATURE_HOUSING"] = {
 L["FEATURE_VAULT"] = {
     name = "|cffa335eeItem Vault|r",
     icon = "Interface\\Icons\\INV_Misc_Bag_CoreFelclothBag",
-    desc = "Weekly reward choices tied to successful Mythic+ activity and tracked directly in the Progress tab.",
+    desc = "Weekly reward choices tied to successful Mythic+ activity and tracked in the progress overview (/progression).",
     unlock = "Weekly progression feature",
 }
 

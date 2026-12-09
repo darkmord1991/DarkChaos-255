@@ -285,7 +285,10 @@ public:
         }
 
         MapEntry const* map = sMapStore.LookupEntry(tele->mapId);
-        if (!map || (map->IsBattlegroundOrArena() && (player->GetMapId() != tele->mapId || !player->IsGameMaster())))
+        // A game master may go onto any battleground map (a copy without a battleground, see MapInstanced),
+        // but not from a battleground they take part in onto another one.
+        if (!map || (map->IsBattlegroundOrArena() &&
+            (!player->IsGameMaster() || (player->InBattleground() && player->GetMapId() != tele->mapId))))
         {
             handler->SendErrorMessage(LANG_CANNOT_TELE_TO_BG);
             return false;

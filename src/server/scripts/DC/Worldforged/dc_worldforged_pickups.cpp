@@ -268,6 +268,12 @@ public:
             return;
 
         Claim(player, go->GetSpawnId());
+
+        // Save the character at its next update: the item and the claim are written together (the claim rows in
+        // OnPlayerSave). Until the next regular save a crash lost both, and the pickup could be looted again after
+        // the item had already left the character and been written elsewhere (mail, trade, guild bank, auction).
+        player->SetSaveTimer(1);
+
         LOG_DEBUG("scripts.dc", "Worldforged: {} (account {}) claimed pickup {} (item {})", player->GetName(),
             player->GetSession()->GetAccountId(), go->GetSpawnId(), item->GetEntry());
 

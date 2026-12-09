@@ -519,10 +519,16 @@ Wardrobe.QUALITY_FILTERS = {
 -- 56806; the retail downport pipeline keeps original retail entry ids, so
 -- every downported (Cata and later) appearance item sits above this bound.
 Wardrobe.WOTLK_MAX_ITEM_ID = 56806
+-- Appearance shells imported from the Ascension client (retroport_tools/_asc_items, 2026-11-29) own the item band
+-- 360000-399999 (14,876 items 360000-374875). The native query takes one item id range, so "WotLK+ (Downports)"
+-- cannot cut this band out of the middle and keeps listing it; "Ascension" lists only the band.
+Wardrobe.ASCENSION_ITEM_MIN = 360000
+Wardrobe.ASCENSION_ITEM_MAX = 399999
 Wardrobe.EXPANSION_FILTERS = {
     { id = "all",       text = "All Expansions" },
     { id = "classic",   text = "Classic - WotLK" },
     { id = "wotlkplus", text = "WotLK+ (Downports)" },
+    { id = "ascension", text = "Ascension" },
 }
 
 -- Sort modes for the "Order By" button (Items/Sets grid).

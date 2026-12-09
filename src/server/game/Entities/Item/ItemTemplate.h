@@ -334,10 +334,13 @@ enum ItemSubclassContainer
     ITEM_SUBCLASS_GEM_CONTAINER                 = 5,
     ITEM_SUBCLASS_MINING_CONTAINER              = 6,
     ITEM_SUBCLASS_LEATHERWORKING_CONTAINER      = 7,
-    ITEM_SUBCLASS_INSCRIPTION_CONTAINER         = 8
+    ITEM_SUBCLASS_INSCRIPTION_CONTAINER         = 8,
+    // DarkChaos: retail's reagent bag subclass (9 and 10 stay unused, as retail's tackle box and cooking bag). It is
+    // equipped only in REAGENT_BAG_SLOT and holds what ItemTemplate::CanGoIntoReagentBag allows
+    ITEM_SUBCLASS_REAGENT_CONTAINER             = 11
 };
 
-#define MAX_ITEM_SUBCLASS_CONTAINER               9
+#define MAX_ITEM_SUBCLASS_CONTAINER               12
 
 enum ItemSubclassWeapon
 {
@@ -816,6 +819,33 @@ struct ItemTemplate
     }
 
     [[nodiscard]] bool IsPotion() const { return Class == ITEM_CLASS_CONSUMABLE && SubClass == ITEM_SUBCLASS_POTION; }
+    // DarkChaos: a reagent bag, and what goes into one: trade goods but the usable engineering ones (explosives,
+    // devices), class reagents, and gems that are not cut yet (no GemProperties)
+    [[nodiscard]] bool IsReagentBag() const
+    {
+        return Class == ITEM_CLASS_CONTAINER && SubClass == ITEM_SUBCLASS_REAGENT_CONTAINER;
+    }
+    // DarkChaos: a profession bag (herbs, enchanting, engineering, gems, mining, leatherworking, inscription). It fits
+    // REAGENT_BAG_SLOT as well as the four bag slots, and holds only its own profession's goods in either
+    [[nodiscard]] bool IsProfessionBag() const
+    {
+        return Class == ITEM_CLASS_CONTAINER && SubClass >= ITEM_SUBCLASS_HERB_CONTAINER
+            && SubClass <= ITEM_SUBCLASS_INSCRIPTION_CONTAINER;
+    }
+    [[nodiscard]] bool CanGoIntoReagentBag() const
+    {
+        switch (Class)
+        {
+            case ITEM_CLASS_TRADE_GOODS:
+                return SubClass != ITEM_SUBCLASS_EXPLOSIVES && SubClass != ITEM_SUBCLASS_DEVICES;
+            case ITEM_CLASS_REAGENT:
+                return true;
+            case ITEM_CLASS_GEM:
+                return !GemProperties;
+            default:
+                return false;
+        }
+    }
     [[nodiscard]] bool IsWeaponVellum() const { return Class == ITEM_CLASS_TRADE_GOODS && SubClass == ITEM_SUBCLASS_WEAPON_ENCHANTMENT; }
     [[nodiscard]] bool IsArmorVellum() const { return Class == ITEM_CLASS_TRADE_GOODS && SubClass == ITEM_SUBCLASS_ARMOR_ENCHANTMENT; }
     [[nodiscard]] bool IsConjuredConsumable() const { return Class == ITEM_CLASS_CONSUMABLE && HasFlag(ITEM_FLAG_CONJURED); }

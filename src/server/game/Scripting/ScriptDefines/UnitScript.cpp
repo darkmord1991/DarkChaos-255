@@ -56,15 +56,8 @@ void ScriptMgr::ModifyAuraEffectAmount(Unit* target, Unit* caster, AuraEffect co
 
 uint32 ScriptMgr::DealDamage(Unit* AttackerUnit, Unit* pVictim, uint32 damage, DamageEffectType damagetype)
 {
-    if (ScriptRegistry<UnitScript>::ScriptPointerList.empty())
-    {
-        return damage;
-    }
-
-    for (auto const& [scriptID, script] : ScriptRegistry<UnitScript>::ScriptPointerList)
-    {
-        damage = script->DealDamage(AttackerUnit, pVictim, damage, damagetype);
-    }
+    CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_DEAL_DAMAGE,
+        damage = script->DealDamage(AttackerUnit, pVictim, damage, damagetype));
 
     return damage;
 }

@@ -618,6 +618,18 @@ function DC:ResolveDefinitionIcon(collType, id, def)
 
         -- Fallback: default heirloom icon
         return "Interface\\Icons\\INV_Misc_Rune_01"
+    elseif collType == "toys" then
+        -- Toys: keyed by item ID -> GetItemInfo (10th return = texture)
+        local itemId = numericId
+        if def then
+            itemId = def.itemId or def.item_id or def.itemID or numericId
+        end
+        itemId = tonumber(itemId) or itemId
+
+        local icon = TryGetItemIcon(itemId)
+        if icon then return icon end
+
+        return "Interface\\Icons\\INV_Misc_Toy_10"
     elseif collType == "achievements" then
         -- Achievements: use GetAchievementInfo if available (WotLK 3.3.5+)
         if numericId and type(GetAchievementInfo) == "function" then
@@ -964,12 +976,13 @@ function DC:CreateTabBar(parent)
     tabBg:SetAllPoints()
     tabBg:SetTexture(0, 0, 0, 0.3)
     
-    -- Create tabs (ordered: My Collection, Wardrobe, Mounts, Pets, then rest)
+    -- Create tabs (ordered: My Collection, Wardrobe, Mounts, Pets, Toys, then rest)
     local tabs = {
         { key = "overview",     text = "My Collection",       icon = "Interface\\Icons\\INV_Misc_Book_09" },
         { key = "wardrobe",     text = "Wardrobe",            icon = "Interface\\Icons\\INV_Chest_Cloth_17" },
         { key = "mounts",       text = L["TAB_MOUNTS"] or "Mounts",       icon = "Interface\\Icons\\Ability_Mount_RidingHorse" },
         { key = "pets",         text = L["TAB_PETS"] or "Pets",   icon = "Interface\\Icons\\INV_Box_PetCarrier_01" },
+        { key = "toys",         text = L["TAB_TOYS"] or "Toys",         icon = "Interface\\Icons\\INV_Misc_Toy_10" },
         { key = "heirlooms",    text = L["TAB_HEIRLOOMS"] or "Heirlooms",    icon = "Interface\\Icons\\INV_Sword_43" },
         { key = "titles",       text = L["TAB_TITLES"] or "Titles",       icon = "Interface\\Icons\\INV_Scroll_11" },
         { key = "achievements", text = L["TAB_ACHIEVEMENTS"] or "Achievements", icon = "Interface\\Icons\\Achievement_General" },
@@ -1391,6 +1404,11 @@ function DC:CreateContentArea(parent)
 
         if collType == "heirlooms" and item.collected then
             DC:RequestSummonHeirloom(item.id)
+            return
+        end
+
+        if collType == "toys" and item.collected then
+            DC:UseCollectionToy(item.id)
             return
         end
 
@@ -2247,13 +2265,16 @@ function DC:UpdateDetailsPanel(item)
         collType = item.collectionTypeName
     end
 
-    if (collType == "mounts" or collType == "pets" or collType == "titles" or collType == "heirlooms") and item.collected then
+    if (collType == "mounts" or collType == "pets" or collType == "titles" or collType == "heirlooms" or
+        collType == "toys") and item.collected then
         if collType == "mounts" then
             d.useBtn:SetText(L["SUMMON"] or "Summon")
         elseif collType == "pets" then
             d.useBtn:SetText(L["SUMMON"] or "Summon")
         elseif collType == "heirlooms" then
             d.useBtn:SetText("Add to bags")
+        elseif collType == "toys" then
+            d.useBtn:SetText(L["ACTION_USE_TOY"] or "Use")
         elseif collType == "titles" then
             d.useBtn:SetText(L["SET_TITLE"] or "Set Title")
         end
@@ -2602,7 +2623,7 @@ function DC:ShowMainFrame()
         self:RequestStats()
         self:RequestCurrencies()
 
-        local collTypes = {"mounts", "pets", "heirlooms", "transmog", "titles"}
+        local collTypes = {"mounts", "pets", "toys", "heirlooms", "transmog", "titles"}
         for _, collType in ipairs(collTypes) do
             if not self.definitions[collType] or not next(self.definitions[collType]) then
                 self:RequestDefinitions(collType)
@@ -2840,6 +2861,11 @@ function DC:SelectTab(tabKey)
     else
         if tabKey == "titles" and type(self.RequestCollection) == "function" then
             self:RequestCollection("title")
+        end
+        -- Toys are outside the handshake hash; refresh ownership on open
+        -- (RequestCollection skips it when a reply just arrived).
+        if tabKey == "toys" and type(self.RequestCollection) == "function" then
+            self:RequestCollection("toy")
         end
         self:RefreshCurrentTab()
     end
@@ -3249,13 +3275,25 @@ function DC:PopulateGrid()
                 scrollChild.loadingText:SetPoint("CENTER", scrollChild, "CENTER", 0, 50)
             end
             
+            -- Toys: the server answered with an empty catalog. Say so instead of
+            -- re-requesting on every refresh (each reply refreshes the tab).
+            if collType == "toys" and type(self._definitionsAnsweredAt) == "table" and
+               self._definitionsAnsweredAt.toys then
+                scrollChild.loadingText:SetText(L["TOY_NONE_AVAILABLE"] or "No toys available yet.")
+                scrollChild.loadingText:Show()
+                self.MainFrame.Footer.pageInfo:SetText("Page 1 of 1")
+                SetWidgetEnabled(self.MainFrame.Footer.prevBtn, false)
+                SetWidgetEnabled(self.MainFrame.Footer.nextBtn, false)
+                return
+            end
+
             if self._transmogDefLoading and collType == "transmog" then
                 scrollChild.loadingText:SetText("Loading wardrobe appearances...")
             else
                 scrollChild.loadingText:SetText("Loading " .. collType .. " data...")
             end
             scrollChild.loadingText:Show()
-            
+
             -- Request definitions again if needed
             if not self.definitions[collType] or not next(self.definitions[collType]) then
                 self:RequestDefinitions(collType)
@@ -3744,6 +3782,17 @@ end
 -- ITEM INTERACTION
 -- ============================================================================
 
+-- Toys: use through the ToyModule (its ownership / cooldown messages), else
+-- send CMSG_USE_ITEM directly. The server casts the toy's spell.
+function DC:UseCollectionToy(itemId)
+    if self.ToyModule and type(self.ToyModule.UseToy) == "function" then
+        return self.ToyModule:UseToy(itemId)
+    end
+    if type(self.RequestUseToy) == "function" then
+        return self:RequestUseToy(itemId)
+    end
+end
+
 function DC:OnItemLeftClick(item)
     -- Shift-click links the entry into chat, the same way an item link does.
     if (item.type == "mounts" or item.type == "pets") and IsModifiedClick("CHATLINK") and
@@ -3782,6 +3831,8 @@ function DC:OnItemLeftClick(item)
         else
             self:RequestSetTitle(item.id)
         end
+    elseif item.type == "toys" then
+        self:UseCollectionToy(item.id)
     elseif item.type == "transmog" then
         -- Retail-ish workflow: click to apply to selected slot; fallback to preview.
         local invSlotId = self.transmogSelectedInvSlotId
@@ -3935,7 +3986,17 @@ function DC:OnItemRightClick(item)
         })
         table.insert(menu, { text = " ", isTitle = true, notCheckable = true })
     end
-    
+
+    -- Toys: use the collected toy (the server casts its spell).
+    if item.type == "toys" and item.collected then
+        table.insert(menu, {
+            text = L["ACTION_USE_TOY"] or "Use",
+            notCheckable = true,
+            func = function() DC:UseCollectionToy(item.id) end,
+        })
+        table.insert(menu, { text = " ", isTitle = true, notCheckable = true })
+    end
+
     if (item.type == "mounts" or item.type == "pets") and type(DC.LinkCollectionEntryToChat) == "function" then
         table.insert(menu, {
             text = (L and L["LINK_TO_CHAT"]) or "Link to Chat",
@@ -3997,7 +4058,62 @@ function DC:ShowItemTooltip(anchor, item)
     end
 
     GameTooltip:SetOwner(anchor, "ANCHOR_RIGHT")
-    
+
+    -- Toys: the item's own tooltip (its "Use:" line says what the toy does)
+    -- with the collection lines under it. Until the client has the item cached
+    -- the hyperlink shows nothing, and the generic tooltip below is used.
+    if item.type == "toys" then
+        local itemId
+        local def = item.definition
+        if type(def) == "table" then
+            itemId = tonumber(def.itemId or def.item_id or def.itemID)
+        end
+        if not itemId then
+            itemId = tonumber(item.id)
+        end
+
+        if itemId and itemId > 0 then
+            pcall(function() GameTooltip:SetHyperlink("item:" .. itemId) end)
+        end
+
+        local lines = 0
+        if type(GameTooltip.NumLines) == "function" then
+            lines = GameTooltip:NumLines() or 0
+        end
+
+        if lines > 0 then
+            local toySource = item.sourceText
+            if not toySource then
+                toySource = self:FormatSource(item.source)
+            end
+            if toySource and toySource ~= "" then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine(LT("SOURCE", "Source") .. ": " .. tostring(toySource), 0.7, 0.7, 0.7)
+            end
+
+            GameTooltip:AddLine(" ")
+            if item.collected then
+                GameTooltip:AddLine(LT("COLLECTED", "Collected"), 0, 1, 0)
+                GameTooltip:AddLine(LT("TOY_CLICK_TO_USE", "Click to use"), 0.5, 0.5, 0.5)
+            else
+                GameTooltip:AddLine(LT("NOT_COLLECTED", "Not collected"), 1, 0, 0)
+            end
+
+            if item.is_favorite then
+                GameTooltip:AddLine("★ " .. LT("FAVORITE", "Favorite"), 1, 0.82, 0)
+            end
+
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(LT("RIGHT_CLICK_MENU", "Right-click for options"), 0.5, 0.5, 0.5)
+            GameTooltip:Show()
+            return
+        end
+
+        if type(GameTooltip.ClearLines) == "function" then
+            GameTooltip:ClearLines()
+        end
+    end
+
     -- Name with rarity color
     local r, g, b = GetRarityColor(self, item.rarity or 1)
     GameTooltip:AddLine(item.name or "Unknown", r, g, b)
@@ -4030,6 +4146,8 @@ function DC:ShowItemTooltip(anchor, item)
             GameTooltip:AddLine(LT("CLICK_SUMMON", "Click to summon"), 0.5, 0.5, 0.5)
         elseif item.type == "heirlooms" then
             GameTooltip:AddLine("Click to preview", 0.5, 0.5, 0.5)
+        elseif item.type == "toys" then
+            GameTooltip:AddLine(LT("TOY_CLICK_TO_USE", "Click to use"), 0.5, 0.5, 0.5)
         elseif item.type == "titles" then
             GameTooltip:AddLine("Click to set as active title", 0.5, 0.5, 0.5)
         elseif item.type == "transmog" then

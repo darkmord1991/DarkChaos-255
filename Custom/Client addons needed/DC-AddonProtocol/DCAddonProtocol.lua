@@ -40,6 +40,10 @@ DCAddonProtocol = {
         JSON_MESSAGES = 0x00000001,
         BATCH_MESSAGES = 0x00000002,
         -- DLL-advertised (GetDCClientCapabilities): the native x64 client shows
+        -- the reagent bag (container 12) from SMSG_DC_REAGENT_BAG. Not in
+        -- BASE_CAPABILITIES.
+        REAGENT_BAG_NATIVE = 0x00000004,
+        -- DLL-advertised (GetDCClientCapabilities): the native x64 client shows
         -- spell charges from SMSG_DC_SPELL_CHARGES. Not in BASE_CAPABILITIES.
         SPELL_CHARGES_NATIVE = 0x00000040,
         -- Lua-advertised (no DLL bit): this client routes the later generic-
@@ -832,6 +836,10 @@ function DC:DescribeCapabilities(mask)
     if HasCapabilityBit(capabilities,
             self.Capability.SPELL_CHARGES_NATIVE) then
         table.insert(parts, "NativeSpellCharges")
+    end
+    if HasCapabilityBit(capabilities,
+            self.Capability.REAGENT_BAG_NATIVE) then
+        table.insert(parts, "NativeReagentBag")
     end
 
     if #parts == 0 then
@@ -2161,6 +2169,8 @@ DC._nativeBridges = {
     { module = "TLNT", capability = DC.Capability.GENERIC_MESSAGE_NATIVE,
       kind = "generic", requires = DC.Capability.NATIVE_MODULES_EXT },
     { module = "PATH", capability = DC.Capability.GENERIC_MESSAGE_NATIVE,
+      kind = "generic", requires = DC.Capability.NATIVE_MODULES_EXT },
+    { module = "PROF", capability = DC.Capability.GENERIC_MESSAGE_NATIVE,
       kind = "generic", requires = DC.Capability.NATIVE_MODULES_EXT },
 }
 

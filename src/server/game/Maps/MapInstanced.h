@@ -58,8 +58,10 @@ public:
 private:
     InstanceMap* CreateInstance(uint32 InstanceId, InstanceSave* save, Difficulty difficulty, Player* player);
     BattlegroundMap* CreateBattleground(uint32 InstanceId, Battleground* bg);
+    BattlegroundMap* FindOrCreateGameMasterBattleground();
 
     InstancedMaps m_InstancedMaps;
+    uint32 _gameMasterBattlegroundInstanceId{0};  // the copy FindOrCreateGameMasterBattleground made last
 
     // DarkChaos: Update() runs on a map worker, and destroying an instance there let ~InstanceMap
     // erase from InstanceSaveMgr's unlocked save map while other workers read it. Update() only

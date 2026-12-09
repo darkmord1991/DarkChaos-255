@@ -37,6 +37,7 @@
 #include <string>
 #include <vector>
 
+class Creature;
 class GameObject;
 class Player;
 class Unit;
@@ -45,6 +46,11 @@ class WorldSession;
 
 namespace DC::GameplayTest
 {
+    // Spawn "scale_stats": the level the next SelectLevel of this creature takes. Set and cleared around
+    // Creature::UpdateEntry on the world thread; read by the OnBeforeCreatureSelectLevel hook in dc_gameplay_test.cpp.
+    void SetSpawnLevelOverride(Creature const* creature, uint8 level);
+    bool FindSpawnLevelOverride(Creature const* creature, uint8& level);
+
     constexpr char const* LOG_CATEGORY = "scripts.dc.test";
 
     // Player::SetPhaseLayer id owned by the harness. DC systems use ids 1-5
@@ -149,6 +155,13 @@ namespace DC::GameplayTest
         float o = 0.0f;
     };
 
+    struct SkillSnapshot
+    {
+        uint16 step = 0;
+        uint16 value = 0;                       // 0: the actor did not have the skill
+        uint16 max = 0;
+    };
+
     struct ActorState
     {
         std::string id;
@@ -173,14 +186,24 @@ namespace DC::GameplayTest
         bool captured = false;
         uint8 originalLevel = 0;
         uint32 originalMoney = 0;
+        uint32 originalXp = 0;                  // put back with the level (restore_level)
+        float originalRestBonus = 0.0f;
+        bool restBonusTouched = false;          // set_rest_bonus ran: cleanup puts the rested XP pool back
+        bool originalNoXpGain = false;          // PLAYER_FLAGS_NO_XP_GAIN; reaching the max level sets it
         Location originalLocation;
         bool prestigeTouched = false;
         uint32 originalPrestige = 0;
         std::map<uint32, uint32> addedItems;    // entry -> count the run added
         std::set<uint32> learnedSpells;         // learned by the run, unknown before
         std::set<uint32> unlearnedSpells;       // known before, unlearned by the run
+        std::map<uint16, SkillSnapshot> originalSkills; // skills set_skill or a learned skill spell changed
         std::set<uint32> addedAuras;            // auras the run put on this actor
         std::set<uint32> addedQuests;           // quests the run added, completed or rewarded
+        std::vector<std::pair<uint8, ObjectGuid>> displacedItems; // worn pieces unequip/equip moved to the bags
+        std::vector<uint32> originalTitles;     // PLAYER__FIELD_KNOWN_TITLES words: titles the run grants go again
+        std::set<uint32> originalMails;         // mail ids held at capture: cleanup deletes the run's letters
+        bool mailTouched = false;               // an order step or clear_mail ran on this actor
+        bool ordersTouched = false;             // an order step ran: cleanup discards the actor's open orders
     };
 
     struct SpawnRecord
@@ -226,6 +249,7 @@ namespace DC::GameplayTest
         bool restoreLevel = false;
         bool restoreMoney = true;
         bool restorePrestige = true;
+        bool restoreEquipment = true;       // pieces unequip/equip moved to the bags go back on
         bool restorePosition = true;        // online: back where they were; headless: parked at the run location
     };
 
@@ -297,6 +321,13 @@ namespace DC::GameplayTest
     // The core's `.quest remove` sequence, shared by the quest_remove step and cleanup.
     void RemoveQuestFromPlayer(Player* player, uint32 questId);
 
+    // Deletes the player's letters (items and money with them) as the mailbox's delete button does, except the ids
+    // in keep; the database follows at the player's next save. Shared by the clear_mail step and cleanup.
+    uint32 DeleteMail(Player* player, std::set<uint32> const& keep);
+
+    // The mail ids the player holds now (not deleted).
+    std::set<uint32> MailIds(Player const* player);
+
     class Runner
     {
     public:
@@ -333,6 +364,7 @@ namespace DC::GameplayTest
         void EnforcePhase(Run& run, Player* player);
         void CleanupWorldState(Run& run);
         void LogoutActors(Run& run);
+        void RestoreDisplacedItem(Run& run, ActorState const& actor, Player* player, uint8 slot, ObjectGuid itemGuid);
         void Finish(Run& run);
         void WriteReport(Run& run);
         void Fail(Run& run, std::string const& error);
@@ -357,9 +389,14 @@ namespace DC::GameplayTest
         Outcome StepTeleport(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepSetLevel(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepLearn(Run& run, JsonValue const& step, StepRecord& record, bool learn);
+        Outcome StepSetSkill(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepAddItem(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepRemoveItem(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepEquip(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepUnequip(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepSetRestBonus(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepSetXpGain(Run& run, JsonValue const& step, StepRecord& record);
+        bool ApplyBaselines(Run& run, JsonValue const& spec, Value& value, StepRecord& record, std::string& error);
         Outcome StepCast(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepAddAura(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepRemoveAura(Run& run, JsonValue const& step, StepRecord& record);
@@ -374,6 +411,10 @@ namespace DC::GameplayTest
         Outcome StepQuest(Run& run, JsonValue const& step, StepRecord& record, std::string const& action);
         Outcome StepItemUpgrade(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepPrestige(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepSkillUp(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepOrder(Run& run, JsonValue const& step, StepRecord& record, std::string const& action);
+        Outcome StepForceMasterwork(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepClearMail(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepWait(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepSnapshot(Run& run, JsonValue const& step, StepRecord& record);
 

@@ -1,5 +1,5 @@
 --[[
-    DC-Leaderboards - Unified Leaderboard Addon v1.5.0
+    DC-Leaderboards - Unified Leaderboard Addon v1.5.1
     DarkChaos Full-Screen Leaderboard System
 
     Features:
@@ -21,6 +21,10 @@
     7. Duels (Wins, Win Rate, Total, Damage)
     8. AOE Loot (Looted Items, Filtered Items, Gold) - with separate quality columns
     9. Achievements (Points, Completed) - ranked per account
+    10. Professions (Crafts / Gathers this week) - top places get Artisan's Tokens
+
+    v1.5.1 Changes:
+    - Professions category: weekly crafts and gathers of the 80-160 tier (/lb prof).
 
     v1.5.0 Changes:
     - Achievements rank ACCOUNTS (achievements are shared account-wide) from the
@@ -61,7 +65,7 @@
 ]]
 
 local ADDON_NAME = "DC-Leaderboards"
-local VERSION = "1.5.0"
+local VERSION = "1.5.2"
 
 local addonNameGlobal = ...
 if not addonNameGlobal or addonNameGlobal == "" then
@@ -222,6 +226,19 @@ LB.Categories = {
         }
     },
     {
+        id = "prof",
+        name = "Professions",
+        icon = "Interface\\Icons\\Trade_BlackSmithing",
+        color = "ffa040",
+        -- Weekly boards of the 80-160 tier and the crafting orders board; the top places get Artisan's Tokens
+        -- after the reset.
+        subcats = {
+            { id = "prof_crafts", name = "Crafts This Week" },
+            { id = "prof_gathers", name = "Gathers This Week" },
+            { id = "prof_orders", name = "Orders Filled This Week" },
+        }
+    },
+    {
         id = "statistics",
         name = "Statistics",
         icon = "Interface\\Icons\\INV_Misc_Book_09",
@@ -239,6 +256,8 @@ LB.CategoryAliases = {
     season = "seasons",
     achievement = "achieve",
     achievements = "achieve",
+    profession = "prof",
+    professions = "prof",
     artifact = "mastery",
 }
 
@@ -283,6 +302,9 @@ LB.ColumnLabels = {
     aoe_gold = { "Gold", "Items Looted" },
     achieve_points = { "Points", "Details" },
     achieve_completed = { "Completed", "Details" },
+    prof_crafts = { "Crafts", "Gathers" },
+    prof_gathers = { "Gathers", "Crafts" },
+    prof_orders = { "Orders", "Crafts" },
 }
 
 -- Info column width: full width, or narrow while the AOE quality columns show.
@@ -3152,6 +3174,9 @@ SlashCmdList["DCLEADERBOARDS"] = function(msg)
     elseif cmd:match("^achieve") then
         LB:Show()
         LB:SelectCategory("achieve")
+    elseif cmd:match("^prof") then
+        LB:Show()
+        LB:SelectCategory("prof")
     elseif cmd == "testtables" or cmd == "tables" or cmd == "dbtest" then
         -- Quick test of database tables
         LB:TestDatabaseTables()
@@ -3198,7 +3223,7 @@ SlashCmdList["DCLEADERBOARDS"] = function(msg)
         Print("  /lb setseason <id> - Set season (0=current)")
         Print("  /lb debug - Toggle verbose logging")
         Print("  /lb protocol - Show protocol info")
-        Print("  /lb mplus|season|hlbg|prestige|mastery|upgrade|duel|aoe|achieve - Jump to category")
+        Print("  /lb mplus|season|hlbg|prestige|mastery|upgrade|duel|aoe|achieve|prof - Jump to category")
     end
 end
 

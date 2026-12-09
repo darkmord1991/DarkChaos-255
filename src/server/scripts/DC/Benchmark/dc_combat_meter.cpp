@@ -50,8 +50,13 @@
  *
  * Off by default (DC.Bench.Meter.Enable). The table comes from a pending
  * characters SQL file; apply it before switching the meter on.
+ *
+ * Rows older than DC.Bench.Meter.RetentionDays are deleted in small batches
+ * every few minutes, also while the meter is off. A deleted row frees disk
+ * space only once OPTIMIZE TABLE rebuilds the table.
  */
 
+#include "AsyncCallbackProcessor.h"
 #include "Config.h"
 #include "Creature.h"
 #include "DataMap.h"
@@ -73,6 +78,14 @@
 
 namespace
 {
+    // Rows older than this many days are deleted (DC.Bench.Meter.RetentionDays, 0 keeps every row).
+    constexpr uint32 DEFAULT_RETENTION_DAYS = 14;
+
+    // The prune runs this often and looks at this many ids per table per run, oldest first. That clears about
+    // 14 million rows a day per table; the meter writes about 3 million with thousands of bots online.
+    constexpr uint32 PRUNE_INTERVAL_MS = 5 * MINUTE * IN_MILLISECONDS;
+    constexpr uint64 PRUNE_BATCH_IDS = 50000;
+
     struct MeterConfig
     {
         std::atomic<bool> enabled{false};
@@ -82,6 +95,10 @@ namespace
         std::atomic<uint32> samplePct{100};
         std::atomic<uint32> minDurationMs{3000};
         std::atomic<uint32> minLevel{1};
+        std::atomic<uint32> retentionDays{DEFAULT_RETENTION_DAYS};
+
+        // Set at config load: whether dc_bench_fight exists, so the prune never runs against a missing table.
+        std::atomic<bool> hasFightTable{false};
 
         // Set at config load: whether dc_bench_fight already has the two
         // biggest_spell_* columns. They arrived in a later SQL file than the
@@ -335,12 +352,31 @@ class dc_combat_meter_world : public WorldScript
 {
 public:
     dc_combat_meter_world() : WorldScript("dc_combat_meter_world",
-        { WORLDHOOK_ON_AFTER_CONFIG_LOAD, WORLDHOOK_ON_STARTUP }) { }
+        { WORLDHOOK_ON_AFTER_CONFIG_LOAD, WORLDHOOK_ON_STARTUP, WORLDHOOK_ON_UPDATE }) { }
 
     // The first config load runs before the world is up; the column check waits for OnStartup then.
     void OnStartup() override
     {
         RefreshColumns();
+    }
+
+    void OnUpdate(uint32 diff) override
+    {
+        _queryProcessor.ProcessReadyCallbacks();
+
+        _pruneTimer += diff;
+        if (_pruneTimer < PRUNE_INTERVAL_MS)
+            return;
+
+        _pruneTimer = 0;
+        uint32 const retentionDays = s_config.retentionDays;
+        if (!retentionDays)
+            return;
+
+        if (s_config.hasFightTable)
+            PruneOldest("dc_bench_fight", retentionDays);
+        if (s_config.hasSpellTable)
+            PruneOldest("dc_bench_spell", retentionDays);
     }
 
     void OnAfterConfigLoad(bool reload) override
@@ -354,12 +390,31 @@ public:
         s_config.samplePct = std::min<uint32>(sConfigMgr->GetOption<uint32>("DC.Bench.Meter.SamplePct", 100), 100);
         s_config.minDurationMs = sConfigMgr->GetOption<uint32>("DC.Bench.Meter.MinDurationMs", 3000);
         s_config.minLevel = sConfigMgr->GetOption<uint32>("DC.Bench.Meter.MinLevel", 1);
+        s_config.retentionDays = sConfigMgr->GetOption<uint32>("DC.Bench.Meter.RetentionDays", DEFAULT_RETENTION_DAYS);
         s_config.enabled = sConfigMgr->GetOption<bool>("DC.Bench.Meter.Enable", false);
     }
 
 private:
+    // Ids grow with fight_time and neither table indexes fight_time, so this looks up the oldest id and deletes the
+    // expired rows among the next PRUNE_BATCH_IDS ids: a primary key range, never a full table scan.
+    void PruneOldest(char const* table, uint32 retentionDays)
+    {
+        _queryProcessor.AddCallback(CharacterDatabase.AsyncQuery(Acore::StringFormat("SELECT MIN(id) FROM {}", table))
+            .WithCallback([table, retentionDays](QueryResult result)
+            {
+                if (!result || result->Fetch()[0].IsNull())
+                    return;
+
+                uint64 const oldestId = result->Fetch()[0].Get<uint64>();
+                CharacterDatabase.Execute(Acore::StringFormat(
+                    "DELETE FROM {} WHERE id < {} AND fight_time < NOW() - INTERVAL {} DAY",
+                    table, oldestId + PRUNE_BATCH_IDS, retentionDays));
+            }));
+    }
+
     static void RefreshColumns()
     {
+        s_config.hasFightTable = CharacterDatabase.Query("SHOW TABLES LIKE 'dc_bench_fight'") != nullptr;
         s_config.hasSpellHitColumns =
             CharacterDatabase.Query("SHOW COLUMNS FROM dc_bench_fight LIKE 'biggest_spell_hit'") != nullptr;
         s_config.hasSpellTable = CharacterDatabase.Query("SHOW TABLES LIKE 'dc_bench_spell'") != nullptr;
@@ -370,6 +425,9 @@ private:
         s_config.hasRatingColumns =
             CharacterDatabase.Query("SHOW COLUMNS FROM dc_bench_fight LIKE 'spell_crits'") != nullptr;
     }
+
+    QueryCallbackProcessor _queryProcessor;
+    uint32 _pruneTimer = 0;
 };
 
 class dc_combat_meter_unit : public UnitScript

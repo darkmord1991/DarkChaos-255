@@ -7733,14 +7733,6 @@ Navigation._ResolveWatchIndexFromClickFrame = function(frame)
         end
     end
 
-    local frameName = frame.GetName and frame:GetName() or nil
-    if type(frameName) == "string" then
-        local nameWatchIndex = tonumber(frameName:match("WatchFrameItem(%d+)"))
-        if nameWatchIndex and nameWatchIndex > 0 then
-            return nameWatchIndex
-        end
-    end
-
     if frame.GetParent then
         local parent = frame:GetParent()
         if parent and parent ~= frame then
@@ -7783,18 +7775,25 @@ Navigation._AnnotateWatchFrameQuestIndices = function()
     if not WatchFrame then
         return
     end
-    if type(GetNumQuestWatches) ~= "function" then
-        return
+    -- 3.3.5 WatchFrame: WatchFrameItem<N> are the quest ITEM buttons and N
+    -- counts only the quests that have an item, so N is not a watch index;
+    -- stock stores the quest log index as the button's ID. The quest rows are
+    -- the link buttons over each title (.type "QUEST", .index = watch index).
+    for itemIndex = 1, tonumber(WATCHFRAME_NUM_ITEMS) or 0 do
+        local button = _G and _G["WatchFrameItem" .. itemIndex] or nil
+        local questLogIndex = button and button.GetID and tonumber(button:GetID()) or nil
+        if questLogIndex and questLogIndex > 0 then
+            Navigation._TagFrameTreeWithQuestData(button, questLogIndex, GetQuestIdFromLogIndex(questLogIndex), nil, 0)
+        end
     end
 
-    local numWatches = GetNumQuestWatches() or 0
-    for watchIndex = 1, numWatches do
-        local watchRoot = _G and _G["WatchFrameItem" .. tostring(watchIndex)] or nil
-        if watchRoot then
-            local questLogIndex = ResolveQuestLogIndexFromWatchIndex(watchIndex)
+    if type(WATCHFRAME_LINKBUTTONS) == "table" then
+        for _, button in ipairs(WATCHFRAME_LINKBUTTONS) do
+            local watchIndex = button.type == "QUEST" and tonumber(button.index) or nil
+            local questLogIndex = watchIndex and ResolveQuestLogIndexFromWatchIndex(watchIndex) or nil
             if questLogIndex and questLogIndex > 0 then
-                local questId = GetQuestIdFromLogIndex(questLogIndex)
-                Navigation._TagFrameTreeWithQuestData(watchRoot, questLogIndex, questId, watchIndex, 0)
+                Navigation._TagFrameTreeWithQuestData(button, questLogIndex, GetQuestIdFromLogIndex(questLogIndex),
+                    watchIndex, 0)
             end
         end
     end
@@ -8118,11 +8117,12 @@ Navigation._TrySetFollowFromTrackerClickFrame = function(frame, silent, bypassSe
         return false
     end
 
-    local questLogIndex = Navigation._ResolveQuestLogIndexFromClickFrame(frame)
-    if (not questLogIndex or questLogIndex <= 0) and WatchFrame then
+    -- The tags go stale on every tracker layout (the item and link buttons are
+    -- pooled and reassigned), so refresh them before reading one.
+    if WatchFrame then
         Navigation._AnnotateWatchFrameQuestIndices()
-        questLogIndex = Navigation._ResolveQuestLogIndexFromClickFrame(frame)
     end
+    local questLogIndex = Navigation._ResolveQuestLogIndexFromClickFrame(frame)
     if (not questLogIndex or questLogIndex <= 0) then
         Navigation._PrimeQuestPoiButtonCacheFromVisibleButtons()
         questLogIndex = Navigation._ResolveQuestLogIndexFromClickFrame(frame)

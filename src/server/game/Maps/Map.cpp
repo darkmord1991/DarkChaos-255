@@ -2409,7 +2409,8 @@ Map::EnterState BattlegroundMap::CannotEnter(Player* player, bool loginCheck)
         return CANNOT_ENTER_ALREADY_IN_MAP;
     }
 
-    if (player->GetBattlegroundId() != GetInstanceId())
+    // A copy that holds no battleground is a game master's (MapInstanced::FindOrCreateGameMasterBattleground).
+    if (player->GetBattlegroundId() != GetInstanceId() && (m_bg || !player->IsGameMaster()))
         return CANNOT_ENTER_INSTANCE_BIND_MISMATCH;
 
     // pussywizard: no need to check player limit here, invitations are limited by Battleground::GetFreeSlotsForTeam
@@ -2420,9 +2421,19 @@ Map::EnterState BattlegroundMap::CannotEnter(Player* player, bool loginCheck)
 bool BattlegroundMap::AddPlayerToMap(Player* player)
 {
     player->m_InstanceValid = true;
-    if (IsBattleArena())
+    if (!m_bg)
+        m_unloadTimer = 0;  // a game master's copy: kept while someone is in it
+    else if (IsBattleArena())
         player->CastSpell(player, 100102, true);
     return Map::AddPlayerToMap(player);
+}
+
+void BattlegroundMap::AfterPlayerUnlinkFromMap()
+{
+    // A game master's copy unloads like an instance once the last one has left; a battleground's map goes with it.
+    if (!m_bg && !m_unloadTimer && !HavePlayers())
+        m_unloadTimer = std::max(sWorld->getIntConfig(CONFIG_INSTANCE_UNLOAD_DELAY), (uint32)MIN_UNLOAD_DELAY);
+    Map::AfterPlayerUnlinkFromMap();
 }
 
 void BattlegroundMap::RemovePlayerFromMap(Player* player, bool remove)

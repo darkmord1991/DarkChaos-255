@@ -1,0 +1,11 @@
+-- Tombshroom (gameobject 204420, Deepholm map 646): make the 62 traps inert.
+-- The template is a type 6 trap that casts spell 81318 on any player within 2.5 yards
+-- (Data2 = diameter 5, Data3 = spell). Spell 81318 exists neither in the server Spell.dbc
+-- nor in Custom/CSV DBC/Spell.csv nor in the Cata reference databases, so every trigger
+-- logged "CastSpell: unknown spell 81318" and did nothing else: 10,713 lines on
+-- 2026-12-06/07, once bots reached Deepholm, 10,574 of them from one trap a bot stood on.
+-- Nothing references the trap or the spell (smart_scripts, conditions, quests,
+-- spell_script_names). Diameter 0 with Data5 (cooldown) 1 means the trap never arms, so it
+-- also stops searching for players every update. To restore after porting 81318:
+-- Data2 = 5, Data3 = 81318. Takes effect after a worldserver restart.
+UPDATE `gameobject_template` SET `Data2` = 0, `Data3` = 0 WHERE `entry` = 204420;

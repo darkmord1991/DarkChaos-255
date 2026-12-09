@@ -38,16 +38,29 @@ function ToyModule:GetToyDefinitions()
     return DC.definitions.toys or {}
 end
 
+-- Toys are keyed by item id; the cache stores numeric keys (Cache.lua NormalizeId).
+local function NormalizeToyId(itemId)
+    return tonumber(itemId) or itemId
+end
+
 function ToyModule:GetToy(itemId)
-    return DC.collections.toys and DC.collections.toys[itemId]
+    local toys = DC.collections.toys
+    if type(toys) ~= "table" then
+        return nil
+    end
+    return toys[NormalizeToyId(itemId)]
 end
 
 function ToyModule:GetToyDefinition(itemId)
-    return DC.definitions.toys and DC.definitions.toys[itemId]
+    local defs = DC.definitions.toys
+    if type(defs) ~= "table" then
+        return nil
+    end
+    return defs[NormalizeToyId(itemId)]
 end
 
 function ToyModule:IsToyCollected(itemId)
-    return DC.collections.toys and DC.collections.toys[itemId] ~= nil
+    return self:GetToy(itemId) ~= nil
 end
 
 -- ============================================================================
@@ -135,25 +148,33 @@ function ToyModule:UseToy(itemId)
         return
     end
     
+    itemId = NormalizeToyId(itemId)
+
     if not self:IsToyCollected(itemId) then
-        DC:Print(L["ERR_NOT_OWNED"])
+        DC:Print(L["ERR_TOY_NOT_OWNED"] or L["ERROR_NOT_OWNED"] or "You don't have this toy.")
         return
     end
-    
-    -- Check cooldown
+
+    -- Check cooldown (only when the server sent the timing fields; the server
+    -- checks the real spell cooldown itself and answers with SMSG_ERROR).
     local collData = self:GetToy(itemId)
     local def = self:GetToyDefinition(itemId)
-    
+
     if collData and collData.lastUsed and def and def.cooldown then
         local remaining = (collData.lastUsed + def.cooldown) - time()
         if remaining > 0 then
-            DC:Print(string.format(L["ERR_ON_COOLDOWN"], math.ceil(remaining)))
+            DC:Print(string.format(L["ERR_TOY_ON_COOLDOWN"] or "This toy is on cooldown (%d sec).",
+                math.ceil(remaining)))
             return
         end
     end
-    
-    -- Route through the shared use/summon opcode (there is no DC:RequestUseToy).
-    DC:RequestUseItem("toys", itemId)
+
+    -- CMSG_USE_ITEM { type = 3, entryId = itemId }: the server casts the toy's spell.
+    if type(DC.RequestUseToy) == "function" then
+        DC:RequestUseToy(itemId)
+    else
+        DC:RequestUseItem("toys", itemId)
+    end
 end
 
 function ToyModule:UseRandomToy()
@@ -189,7 +210,7 @@ end
 -- ============================================================================
 
 function ToyModule:ToggleFavorite(itemId)
-    DC:RequestToggleFavorite("toys", itemId)
+    DC:RequestToggleFavorite("toys", NormalizeToyId(itemId))
 end
 
 function ToyModule:GetFavorites()

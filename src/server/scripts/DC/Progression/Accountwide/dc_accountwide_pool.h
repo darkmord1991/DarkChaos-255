@@ -117,6 +117,12 @@ namespace DCAccountWide
      * was the single most expensive thing these systems did.
      *
      * Rows are pre-rendered by the caller ("(1, 2, 3)").
+     *
+     * With an ON DUPLICATE KEY UPDATE clause the incoming rows are aliased `new`
+     * (MySQL 8.0.19+): read an incoming value as new.`col`, not VALUES(`col`),
+     * which is deprecated and logs one warning per reference per statement.
+     * The alias makes an unqualified column on the right-hand side ambiguous
+     * (error 1052), so read the stored row as `table`.`col`.
      */
     class BatchUpsert
     {
@@ -180,7 +186,7 @@ namespace DCAccountWide
 
             if (_onDuplicate && *_onDuplicate)
             {
-                sql += " ON DUPLICATE KEY UPDATE ";
+                sql += " AS new ON DUPLICATE KEY UPDATE ";
                 sql += _onDuplicate;
             }
 

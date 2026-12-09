@@ -278,7 +278,7 @@ public:
         }
 
         handler->PSendSysMessage("=== Prestige Talents ===");
-        handler->PSendSysMessage("Account points: {} ({} from prestige, {} from challenges) | Spendable on this character: {} | Spent: {} | Unspent: {}",
+        handler->PSendSysMessage("Account points: {} ({} from prestige, {} from feats) | Spendable on this character: {} | Spent: {} | Unspent: {}",
             snapshot.accountPoints, snapshot.prestigePoints, snapshot.challengePoints,
             snapshot.spendCap, snapshot.spent, snapshot.spendCap - snapshot.spent);
 

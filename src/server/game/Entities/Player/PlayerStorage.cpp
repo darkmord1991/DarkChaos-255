@@ -213,6 +213,24 @@ uint8 Player::FindEquipSlot(ItemTemplate const* proto, uint32 slot, bool swap) c
             slots[0] = EQUIPMENT_SLOT_MAINHAND;
             break;
         case INVTYPE_BAG:
+            // DarkChaos: a reagent bag goes in its own slot only. Asked for that slot (the native client's swap, or
+            // the inventory load, which runs before any handshake) it always fits; picked automatically only for a
+            // client that shows it, so the old client cannot lose a bag into a slot it never sees
+            if (proto->IsReagentBag())
+            {
+                if (slot == REAGENT_BAG_SLOT || CanUseReagentBag())
+                    slots[0] = REAGENT_BAG_SLOT;
+                break;
+            }
+
+            // A profession bag fits the reagent bag slot too, but only when asked for it: picked automatically it
+            // goes in a bag slot, as it always did
+            if (proto->IsProfessionBag() && slot == REAGENT_BAG_SLOT)
+            {
+                slots[0] = REAGENT_BAG_SLOT;
+                break;
+            }
+
             slots[0] = INVENTORY_SLOT_BAG_START + 0;
             slots[1] = INVENTORY_SLOT_BAG_START + 1;
             slots[2] = INVENTORY_SLOT_BAG_START + 2;
@@ -314,7 +332,7 @@ InventoryResult Player::CanUnequipItems(uint32 item, uint32 count) const
                     return EQUIP_ERR_OK;
             }
 
-    for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+    for (uint8 i : CarriedBagSlots)
         if (Bag* pBag = GetBagByPos(i))
             for (uint32 j = 0; j < pBag->GetBagSize(); ++j)
                 if (Item* pItem = GetItemByPos(i, j))
@@ -342,7 +360,11 @@ uint32 Player::GetItemCount(uint32 item, bool inBankAlso, Item* skipItem) const
             if (pItem != skipItem && pItem->GetEntry() == item)
                 count += pItem->GetCount();
 
-    for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+    if (Item* pItem = GetItemByPos(INVENTORY_SLOT_BAG_0, REAGENT_BAG_SLOT))
+        if (pItem != skipItem && pItem->GetEntry() == item)
+            count += pItem->GetCount();
+
+    for (uint8 i : CarriedBagSlots)
         if (Bag* pBag = GetBagByPos(i))
             count += pBag->GetItemCount(item, skipItem);
 
@@ -391,7 +413,7 @@ uint32 Player::GetItemCountWithLimitCategory(uint32 limitCategory, Item* skipIte
                     if (pProto->ItemLimitCategory == limitCategory)
                         count += pItem->GetCount();
 
-    for (int i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+    for (uint8 i : CarriedBagSlots)
         if (Bag* pBag = GetBagByPos(i))
             count += pBag->GetItemCountWithLimitCategory(limitCategory, skipItem);
 
@@ -426,7 +448,11 @@ Item* Player::GetItemByGuid(ObjectGuid guid) const
             if (pItem->GetGUID() == guid)
                 return pItem;
 
-    for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+    if (Item* pItem = GetItemByPos(INVENTORY_SLOT_BAG_0, REAGENT_BAG_SLOT))
+        if (pItem->GetGUID() == guid)
+            return pItem;
+
+    for (uint8 i : CarriedBagSlots)
         if (Bag* pBag = GetBagByPos(i))
             for (uint32 j = 0; j < pBag->GetBagSize(); ++j)
                 if (Item* pItem = pBag->GetItemByPos(j))
@@ -452,7 +478,8 @@ Item* Player::GetItemByPos(uint16 pos) const
 
 Item* Player::GetItemByPos(uint8 bag, uint8 slot) const
 {
-    if (bag == INVENTORY_SLOT_BAG_0 && (slot < BANK_SLOT_BAG_END || (slot >= KEYRING_SLOT_START && slot < CURRENCYTOKEN_SLOT_END)))
+    if (bag == INVENTORY_SLOT_BAG_0 && (slot < BANK_SLOT_BAG_END
+        || (slot >= KEYRING_SLOT_START && slot < CURRENCYTOKEN_SLOT_END) || slot == REAGENT_BAG_SLOT))
         return m_items[slot];
     else if (Bag* pBag = GetBagByPos(bag))
         return pBag->GetItemByPos(slot);
@@ -462,7 +489,8 @@ Item* Player::GetItemByPos(uint8 bag, uint8 slot) const
 Bag* Player::GetBagByPos(uint8 bag) const
 {
     if ((bag >= INVENTORY_SLOT_BAG_START && bag < INVENTORY_SLOT_BAG_END)
-        || (bag >= BANK_SLOT_BAG_START && bag < BANK_SLOT_BAG_END))
+        || (bag >= BANK_SLOT_BAG_START && bag < BANK_SLOT_BAG_END)
+        || bag == REAGENT_BAG_SLOT)
         if (Item* item = GetItemByPos(INVENTORY_SLOT_BAG_0, bag))
             return item->ToBag();
     return nullptr;
@@ -567,6 +595,8 @@ bool Player::IsInventoryPos(uint8 bag, uint8 slot)
         return true;
     if (bag >= INVENTORY_SLOT_BAG_START && bag < INVENTORY_SLOT_BAG_END)
         return true;
+    if (bag == REAGENT_BAG_SLOT)
+        return true;
     if (bag == INVENTORY_SLOT_BAG_0 && (slot >= KEYRING_SLOT_START && slot < CURRENCYTOKEN_SLOT_END))
         return true;
     return false;
@@ -577,6 +607,8 @@ bool Player::IsEquipmentPos(uint8 bag, uint8 slot)
     if (bag == INVENTORY_SLOT_BAG_0 && (slot < EQUIPMENT_SLOT_END))
         return true;
     if (bag == INVENTORY_SLOT_BAG_0 && (slot >= INVENTORY_SLOT_BAG_START && slot < INVENTORY_SLOT_BAG_END))
+        return true;
+    if (bag == INVENTORY_SLOT_BAG_0 && slot == REAGENT_BAG_SLOT)
         return true;
     return false;
 }
@@ -600,6 +632,8 @@ bool Player::IsBagPos(uint16 pos)
         return true;
     if (bag == INVENTORY_SLOT_BAG_0 && (slot >= BANK_SLOT_BAG_START && slot < BANK_SLOT_BAG_END))
         return true;
+    if (bag == INVENTORY_SLOT_BAG_0 && slot == REAGENT_BAG_SLOT)
+        return true;
     return false;
 }
 
@@ -621,6 +655,10 @@ bool Player::IsValidPos(uint8 bag, uint8 slot, bool explicit_pos)
 
         // bag equip slots
         if (slot >= INVENTORY_SLOT_BAG_START && slot < INVENTORY_SLOT_BAG_END)
+            return true;
+
+        // reagent bag equip slot
+        if (slot == REAGENT_BAG_SLOT)
             return true;
 
         // backpack slots
@@ -680,7 +718,16 @@ bool Player::HasItemCount(uint32 item, uint32 count, bool inBankAlso) const
                 return true;
         }
     }
-    for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; i++)
+    if (Item* pItem = GetItemByPos(INVENTORY_SLOT_BAG_0, REAGENT_BAG_SLOT))
+    {
+        if (pItem->GetEntry() == item && !pItem->IsInTrade())
+        {
+            tempcount += pItem->GetCount();
+            if (tempcount >= count)
+                return true;
+        }
+    }
+    for (uint8 i : CarriedBagSlots)
     {
         if (Bag* pBag = GetBagByPos(i))
         {
@@ -873,7 +920,7 @@ bool Player::HasItemTotemCategory(uint32 TotemCategory) const
         if (pItem && IsTotemCategoryCompatiableWith(pItem->GetTemplate(), TotemCategory))
             return true;
     }
-    for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+    for (uint8 i : CarriedBagSlots)
     {
         if (Bag* pBag = GetBagByPos(i))
         {
@@ -964,8 +1011,9 @@ InventoryResult Player::CanStoreItem_InSpecificSlot(uint8 bag, uint8 slot, ItemP
             if (slot >= CURRENCYTOKEN_SLOT_START && slot < CURRENCYTOKEN_SLOT_END && !(pProto->IsCurrencyToken()))
                 return EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG;
 
-            // prevent cheating
-            if ((slot >= BUYBACK_SLOT_START && slot < BUYBACK_SLOT_END) || slot >= PLAYER_SLOT_END)
+            // prevent cheating (the reagent bag slot takes its bag through CanEquipItem only)
+            if ((slot >= BUYBACK_SLOT_START && slot < BUYBACK_SLOT_END) || slot == REAGENT_BAG_SLOT
+                || slot >= PLAYER_SLOT_END)
                 return EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG;
         }
         else
@@ -1406,6 +1454,21 @@ InventoryResult Player::CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& des
             return EQUIP_ERR_CANT_CARRY_MORE_OF_THIS;
         }
 
+        // DarkChaos: a reagent tops up its stacks in the reagent bag before the backpack's
+        if (CanUseReagentBag() && pProto->CanGoIntoReagentBag())
+        {
+            res = CanStoreItem_InBag(REAGENT_BAG_SLOT, dest, pProto, count, true, false, pItem, bag, slot);
+            if (res == EQUIP_ERR_OK && count == 0)
+            {
+                if (no_similar_count == 0)
+                    return EQUIP_ERR_OK;
+
+                if (no_space_count)
+                    *no_space_count = count + no_similar_count;
+                return EQUIP_ERR_CANT_CARRY_MORE_OF_THIS;
+            }
+        }
+
         res = CanStoreItem_InInventorySlots(INVENTORY_SLOT_ITEM_START, INVENTORY_SLOT_ITEM_END, dest, pProto, count, true, pItem, bag, slot);
         if (res != EQUIP_ERR_OK)
         {
@@ -1459,6 +1522,21 @@ InventoryResult Player::CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& des
                     *no_space_count = count + no_similar_count;
                 return EQUIP_ERR_CANT_CARRY_MORE_OF_THIS;
             }
+        }
+    }
+
+    // DarkChaos: a reagent takes a free slot of the reagent bag before any other
+    if (CanUseReagentBag() && pProto->CanGoIntoReagentBag())
+    {
+        res = CanStoreItem_InBag(REAGENT_BAG_SLOT, dest, pProto, count, false, false, pItem, bag, slot);
+        if (res == EQUIP_ERR_OK && count == 0)
+        {
+            if (no_similar_count == 0)
+                return EQUIP_ERR_OK;
+
+            if (no_space_count)
+                *no_space_count = count + no_similar_count;
+            return EQUIP_ERR_CANT_CARRY_MORE_OF_THIS;
         }
     }
 
@@ -1575,17 +1653,26 @@ InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimit
 {
     Item* item2;
 
+    // DarkChaos: the carried bags by index into CarriedBagSlots; the reagent bag takes items only for a client that
+    // shows it
+    auto storeBag = [this](uint8 k) -> Bag*
+    {
+        if (CarriedBagSlots[k] == REAGENT_BAG_SLOT && !CanUseReagentBag())
+            return nullptr;
+        return GetBagByPos(CarriedBagSlots[k]);
+    };
+
     // fill space tables, creating a mock-up of the player's inventory
 
     // counts
     uint32 inventoryCounts[INVENTORY_SLOT_ITEM_END - INVENTORY_SLOT_ITEM_START] = {};
-    uint32 bagCounts[INVENTORY_SLOT_BAG_END - INVENTORY_SLOT_BAG_START][MAX_BAG_SIZE] = {};
+    uint32 bagCounts[std::size(CarriedBagSlots)][MAX_BAG_SIZE] = {};
     uint32 keyringCounts[KEYRING_SLOT_END - KEYRING_SLOT_START] = {};
     uint32 currencyCounts[CURRENCYTOKEN_SLOT_END - CURRENCYTOKEN_SLOT_START] = {};
 
     // Item pointers
     Item* inventoryPointers[INVENTORY_SLOT_ITEM_END - INVENTORY_SLOT_ITEM_START] = {};
-    Item* bagPointers[INVENTORY_SLOT_BAG_END - INVENTORY_SLOT_BAG_START][MAX_BAG_SIZE] = {};
+    Item* bagPointers[std::size(CarriedBagSlots)][MAX_BAG_SIZE] = {};
     Item* keyringPointers[KEYRING_SLOT_END - KEYRING_SLOT_START] = {};
     Item* currencyPointers[CURRENCYTOKEN_SLOT_END - CURRENCYTOKEN_SLOT_START] = {};
 
@@ -1623,16 +1710,16 @@ InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimit
         }
     }
 
-    for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; i++)
-        if (Bag* pBag = GetBagByPos(i))
+    for (uint8 k = 0; k < std::size(CarriedBagSlots); k++)
+        if (Bag* pBag = GetBagByPos(CarriedBagSlots[k]))
             for (uint32 j = 0; j < pBag->GetBagSize(); j++)
             {
                 // build item counts in equippable bags
-                item2 = GetItemByPos(i, j);
+                item2 = pBag->GetItemByPos(j);
                 if (item2 && !item2->IsInTrade())
                 {
-                    bagCounts[i - INVENTORY_SLOT_BAG_START][j] = item2->GetCount();
-                    bagPointers[i - INVENTORY_SLOT_BAG_START][j] = item2;
+                    bagCounts[k][j] = item2->GetCount();
+                    bagPointers[k][j] = item2;
                 }
             }
 
@@ -1732,22 +1819,23 @@ InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimit
             if (b_found)
                 continue;
 
-            for (int t = INVENTORY_SLOT_BAG_START; !b_found && t < INVENTORY_SLOT_BAG_END; ++t)
+            for (uint8 k = 0; !b_found && k < std::size(CarriedBagSlots); ++k)
             {
-                if (Bag* bag = GetBagByPos(t))
+                if (Bag* bag = storeBag(k))
                 {
                     if (!ItemCanGoIntoBag(item->GetTemplate(), bag->GetTemplate()))
                         continue;
 
                     for (uint32 j = 0; j < bag->GetBagSize(); j++)
                     {
-                        item2 = bagPointers[t - INVENTORY_SLOT_BAG_START][j];
-                        if (item2 && item2->CanBeMergedPartlyWith(pProto) == EQUIP_ERR_OK && bagCounts[t - INVENTORY_SLOT_BAG_START][j] < pProto->GetMaxStackSize())
+                        item2 = bagPointers[k][j];
+                        if (item2 && item2->CanBeMergedPartlyWith(pProto) == EQUIP_ERR_OK
+                            && bagCounts[k][j] < pProto->GetMaxStackSize())
                         {
                             // add count to stack so that later items in the list do not double-book
-                            bagCounts[t - INVENTORY_SLOT_BAG_START][j] += remaining_count;
-                            remaining_count =
-                                bagCounts[t - INVENTORY_SLOT_BAG_START][j] < pProto->GetMaxStackSize() ? 0 : bagCounts[t - INVENTORY_SLOT_BAG_START][j] - pProto->GetMaxStackSize();
+                            bagCounts[k][j] += remaining_count;
+                            remaining_count = bagCounts[k][j] < pProto->GetMaxStackSize()
+                                ? 0 : bagCounts[k][j] - pProto->GetMaxStackSize();
 
                             b_found = remaining_count == 0;
 
@@ -1804,9 +1892,9 @@ InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimit
             if (b_found)
                 continue;
 
-            for (int t = INVENTORY_SLOT_BAG_START; !b_found && t < INVENTORY_SLOT_BAG_END; ++t)
+            for (uint8 k = 0; !b_found && k < std::size(CarriedBagSlots); ++k)
             {
-                if (Bag* bag = GetBagByPos(t))
+                if (Bag* bag = storeBag(k))
                 {
                     pBagProto = bag->GetTemplate();
 
@@ -1815,10 +1903,10 @@ InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimit
                     {
                         for (uint32 j = 0; j < bag->GetBagSize(); j++)
                         {
-                            if (bagCounts[t - INVENTORY_SLOT_BAG_START][j] == 0)
+                            if (bagCounts[k][j] == 0)
                             {
-                                bagCounts[t - INVENTORY_SLOT_BAG_START][j] = remaining_count;
-                                bagPointers[t - INVENTORY_SLOT_BAG_START][j] = item;
+                                bagCounts[k][j] = remaining_count;
+                                bagPointers[k][j] = item;
 
                                 b_found = true;
                                 break;
@@ -1850,9 +1938,9 @@ InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimit
             continue;
 
         // search free slot in bags
-        for (uint8 t = INVENTORY_SLOT_BAG_START; !b_found && t < INVENTORY_SLOT_BAG_END; ++t)
+        for (uint8 k = 0; !b_found && k < std::size(CarriedBagSlots); ++k)
         {
-            if (Bag* bag = GetBagByPos(t))
+            if (Bag* bag = storeBag(k))
             {
                 pBagProto = bag->GetTemplate();
 
@@ -1862,10 +1950,10 @@ InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimit
 
                 for (uint32 j = 0; j < bag->GetBagSize(); j++)
                 {
-                    if (bagCounts[t - INVENTORY_SLOT_BAG_START][j] == 0)
+                    if (bagCounts[k][j] == 0)
                     {
-                        bagCounts[t - INVENTORY_SLOT_BAG_START][j] = remaining_count;
-                        bagPointers[t - INVENTORY_SLOT_BAG_START][j] = item;
+                        bagCounts[k][j] = remaining_count;
+                        bagPointers[k][j] = item;
 
                         b_found = true;
                         break;
@@ -2771,7 +2859,7 @@ Item* Player::_StoreItem(uint16 pos, Item* pItem, uint32 count, bool clone, bool
         if (!pBag)
         {
             m_items[slot] = pItem;
-            SetGuidValue(PLAYER_FIELD_INV_SLOT_HEAD + (slot * 2), pItem->GetGUID());
+            SetInventorySlotField(slot, pItem->GetGUID());
             pItem->SetGuidValue(ITEM_FIELD_CONTAINED, GetGUID());
             pItem->SetGuidValue(ITEM_FIELD_OWNER, GetGUID());
 
@@ -3021,7 +3109,7 @@ void Player::VisualizeItem(uint8 slot, Item* pItem)
     LOG_DEBUG("entities.player.items", "STORAGE: EquipItem slot = {}, item = {}", slot, pItem->GetEntry());
 
     m_items[slot] = pItem;
-    SetGuidValue(PLAYER_FIELD_INV_SLOT_HEAD + (slot * 2), pItem->GetGUID());
+    SetInventorySlotField(slot, pItem->GetGUID());
     pItem->SetGuidValue(ITEM_FIELD_CONTAINED, GetGUID());
     pItem->SetGuidValue(ITEM_FIELD_OWNER, GetGUID());
     pItem->SetSlot(slot);
@@ -3090,7 +3178,7 @@ void Player::RemoveItem(uint8 bag, uint8 slot, bool update)
                 }
             }
 
-            SetGuidValue(PLAYER_FIELD_INV_SLOT_HEAD + (slot * 2), ObjectGuid::Empty);
+            SetInventorySlotField(slot, ObjectGuid::Empty);
 
             if (slot < EQUIPMENT_SLOT_END)
                 SetVisibleItemSlot(slot, nullptr);
@@ -3190,7 +3278,7 @@ void Player::DestroyItem(uint8 bag, uint8 slot, bool update)
 
         if (bag == INVENTORY_SLOT_BAG_0)
         {
-            SetGuidValue(PLAYER_FIELD_INV_SLOT_HEAD + (slot * 2), ObjectGuid::Empty);
+            SetInventorySlotField(slot, ObjectGuid::Empty);
 
             // equipment and equipped bags can have applied bonuses
             if (slot < INVENTORY_SLOT_BAG_END)
@@ -3307,7 +3395,7 @@ void Player::DestroyItemCount(uint32 itemEntry, uint32 count, bool update, bool 
     }
 
     // in inventory bags
-    for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; i++)
+    for (uint8 i : CarriedBagSlots)
     {
         if (Bag* bag = GetBagByPos(i))
         {
@@ -3341,9 +3429,10 @@ void Player::DestroyItemCount(uint32 itemEntry, uint32 count, bool update, bool 
         }
     }
 
-    // in equipment and bag list
-    for (uint8 i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_BAG_END; i++)
+    // in equipment and bag list (DarkChaos: the pass after the last bag slot is the reagent bag's slot)
+    for (uint8 pass = EQUIPMENT_SLOT_START; pass <= INVENTORY_SLOT_BAG_END; pass++)
     {
+        uint8 const i = pass < INVENTORY_SLOT_BAG_END ? pass : uint8(REAGENT_BAG_SLOT);
         if (Item* item = GetItemByPos(INVENTORY_SLOT_BAG_0, i))
         {
             if (item && item->GetEntry() == itemEntry && !item->IsInTrade())
@@ -3451,7 +3540,7 @@ void Player::DestroyZoneLimitedItem(bool update, uint32 new_zone)
                 DestroyItem(INVENTORY_SLOT_BAG_0, i, update);
 
     // in inventory bags
-    for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; i++)
+    for (uint8 i : CarriedBagSlots)
         if (Bag* pBag = GetBagByPos(i))
             for (uint32 j = 0; j < pBag->GetBagSize(); j++)
                 if (Item* pItem = pBag->GetItemByPos(j))
@@ -3478,7 +3567,7 @@ void Player::DestroyConjuredItems(bool update)
                 DestroyItem(INVENTORY_SLOT_BAG_0, i, update);
 
     // in inventory bags
-    for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; i++)
+    for (uint8 i : CarriedBagSlots)
         if (Bag* pBag = GetBagByPos(i))
             for (uint32 j = 0; j < pBag->GetBagSize(); j++)
                 if (Item* pItem = pBag->GetItemByPos(j))
@@ -3505,7 +3594,7 @@ Item* Player::GetItemByEntry(uint32 entry) const
             if (pItem->GetEntry() == entry)
                 return pItem;
 
-    for (int i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+    for (uint8 i : CarriedBagSlots)
         if (Bag* pBag = GetBagByPos(i))
             for (uint32 j = 0; j < pBag->GetBagSize(); ++j)
                 if (Item* pItem = pBag->GetItemByPos(j))
@@ -3516,6 +3605,10 @@ Item* Player::GetItemByEntry(uint32 entry) const
         if (Item* pItem = GetItemByPos(INVENTORY_SLOT_BAG_0, i))
             if (pItem->GetEntry() == entry)
                 return pItem;
+
+    if (Item* pItem = GetItemByPos(INVENTORY_SLOT_BAG_0, REAGENT_BAG_SLOT))
+        if (pItem->GetEntry() == entry)
+            return pItem;
 
     return nullptr;
 }
@@ -4393,7 +4486,7 @@ void Player::RemoveArenaEnchantments(EnchantmentSlot slot)
                     pItem->ClearEnchantment(slot);
 
     // in inventory bags
-    for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+    for (uint8 i : CarriedBagSlots)
         if (Bag* pBag = GetBagByPos(i))
             for (uint32 j = 0; j < pBag->GetBagSize(); j++)
                 if (Item* pItem = pBag->GetItemByPos(j))

@@ -21,8 +21,8 @@
  * Pseudo-forms (ride the same catalog/picks/opcodes/UI as real forms):
  *   240-243 ... shaman totem element slots, applied by Totem.cpp.
  *   250-254 ... warlock demons (Imp, Voidwalker, Succubus, Felhunter,
- *               Felguard), applied to the summoned pet by the display hooks
- *               at the bottom of this file. Only the native look is replaced;
+ *               Felguard), and 255 the death knight ghoul, applied to the
+ *               summoned pet by the display hooks at the bottom of this file. Only the native look is replaced;
  *               transform auras still win, and the pet row keeps saving the
  *               native display, so clearing a pick restores it.
  *
@@ -79,24 +79,29 @@ namespace Forms
     constexpr uint8 FORM_DEMON_SUCCUBUS   = 252;
     constexpr uint8 FORM_DEMON_FELHUNTER  = 253;
     constexpr uint8 FORM_DEMON_FELGUARD   = 254;
+    // The death knight's ghoul, the same way (Ascension's "Blood Soaked Vellum" skins). Only the permanent ghoul
+    // (Master of Ghouls) is a Pet; the talentless Raise Dead ghoul is a guardian and keeps its own look.
+    constexpr uint8 FORM_DK_GHOUL         = 255;
 
     // Creature entries from PetDefines.h (NPCEntries).
     static uint8 DemonFormForEntry(uint32 entry)
     {
         switch (entry)
         {
-            case NPC_IMP:        return FORM_DEMON_IMP;
-            case NPC_VOIDWALKER: return FORM_DEMON_VOIDWALKER;
-            case NPC_SUCCUBUS:   return FORM_DEMON_SUCCUBUS;
-            case NPC_FELHUNTER:  return FORM_DEMON_FELHUNTER;
-            case NPC_FELGUARD:   return FORM_DEMON_FELGUARD;
-            default:             return 0;
+            case NPC_IMP:         return FORM_DEMON_IMP;
+            case NPC_VOIDWALKER:  return FORM_DEMON_VOIDWALKER;
+            case NPC_SUCCUBUS:    return FORM_DEMON_SUCCUBUS;
+            case NPC_FELHUNTER:   return FORM_DEMON_FELHUNTER;
+            case NPC_FELGUARD:    return FORM_DEMON_FELGUARD;
+            case NPC_RISEN_GHOUL: return FORM_DK_GHOUL;
+            default:              return 0;
         }
     }
 
+    // Pseudo-forms worn by a summoned pet rather than by the player
     static bool IsDemonForm(uint8 form)
     {
-        return form >= FORM_DEMON_IMP && form <= FORM_DEMON_FELGUARD;
+        return (form >= FORM_DEMON_IMP && form <= FORM_DEMON_FELGUARD) || form == FORM_DK_GHOUL;
     }
 
     // --- Catalog (world, read-only after load) ------------------------------
@@ -147,6 +152,8 @@ namespace Forms
             case FORM_DEMON_FELHUNTER:
             case FORM_DEMON_FELGUARD:
                 return CLASS_WARLOCK;
+            case FORM_DK_GHOUL:
+                return CLASS_DEATH_KNIGHT;
             default:
                 return 0;
         }
@@ -176,6 +183,7 @@ namespace Forms
             case FORM_DEMON_SUCCUBUS:   return "Succubus";
             case FORM_DEMON_FELHUNTER:  return "Felhunter";
             case FORM_DEMON_FELGUARD:   return "Felguard";
+            case FORM_DK_GHOUL:         return "Ghoul";
             default:               return "Form";
         }
     }
@@ -183,7 +191,7 @@ namespace Forms
     static bool ClassHasForms(uint8 playerClass)
     {
         return playerClass == CLASS_DRUID || playerClass == CLASS_SHAMAN
-            || playerClass == CLASS_WARLOCK;
+            || playerClass == CLASS_WARLOCK || playerClass == CLASS_DEATH_KNIGHT;
     }
 
     // Tables are created by SQL migrations under data/sql/updates/pending_*
@@ -282,8 +290,8 @@ namespace Forms
     // ------------------------------------------------------------------------
     // Warlock demon skins
     // ------------------------------------------------------------------------
-    // The pick for a summoned warlock demon, or 0 when the pet is not one of
-    // the five demons, its owner is not a warlock, or no pick is stored.
+    // The pick for a summoned warlock demon or death knight ghoul, or 0 when the pet is none of them, its owner is
+    // not of the pet's class, or no pick is stored.
     static uint32 GetDemonSkin(Pet const* pet)
     {
         if (!pet || pet->getPetType() != SUMMON_PET)
@@ -294,7 +302,7 @@ namespace Forms
             return 0;
 
         Player const* owner = pet->GetOwner();
-        if (!owner || owner->getClass() != CLASS_WARLOCK)
+        if (!owner || owner->getClass() != ClassForForm(form))
             return 0;
 
         return GetPick(owner->GetGUID().GetCounter(), form);

@@ -286,24 +286,26 @@ DCWelcome.RegisteredAddons = {
         end,
     },
     {
-        id = "dc-path",
-        name = "Path of Chaos",
-        description = "Tasks and milestones across every Dark Chaos system, paying Shop Points for the Collection shop.",
-        icon = "Interface\\Icons\\INV_Misc_Coin_16",
+        id = "dc-progression",
+        name = "Progression",
+        description = "The Path of Chaos (tasks that pay Shop Points), prestige talents with their reward track and feats, and your progress overview, in one window.",
+        icon = "Interface\\Icons\\Spell_Fire_FelFlameRing",
         color = {1.0, 0.82, 0.0},  -- Gold
         category = "World",
         minLevel = 1,
-        openCommand = "/path",
+        openCommand = "/progression",
         settingsCommand = nil,
         openFunc = function()
-            if DCPath and DCPath.Toggle then
-                DCPath:Toggle()
+            local progression = rawget(_G, "DCProgression")
+            if progression and progression.Open then
+                DCWelcome:HideWelcome()
+                progression:Open("overview")
             else
-                DCWelcome.Print("Path of Chaos addon not loaded")
+                DCWelcome.Print("Progression addon not loaded")
             end
         end,
         isLoaded = function()
-            return DCPath ~= nil
+            return rawget(_G, "DCProgression") ~= nil
         end,
     },
     {

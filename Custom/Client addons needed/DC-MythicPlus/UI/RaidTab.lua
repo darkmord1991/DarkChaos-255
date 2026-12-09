@@ -130,9 +130,11 @@ function GF:UpdateRaidList(raidData)
             bosses = r.bosses or 0,
             minDiff = r.minDiff or r.min_diff or 0,
             maxDiff = r.maxDiff or r.max_diff or 0,
+            -- Set for a single-size raid (Timbermaw Hold, Emerald Sanctum: 20): Normal/Heroic/Mythic at 0/1/2.
+            tierSize = tonumber(r.tierSize),
         })
     end
-    
+
     raidListLoaded = true
     GF.Print("Raid list updated: " .. #RAID_LIST .. " raids from server")
 end
@@ -151,9 +153,18 @@ end
 -- Get available difficulties for a specific raid
 local function GetDifficultiesForRaid(raid)
     if not raid then return {} end
-    
+
     local era = raid.era or ERA_WOTLK
     local eraDiffs = DIFFICULTY_BY_ERA[era] or DIFFICULTY_BY_ERA[ERA_WOTLK]
+    -- A single-size raid is not 10/25: its modes are Normal/Heroic/Mythic at the one size the server sends.
+    if raid.tierSize and raid.tierSize > 0 then
+        local size = tostring(raid.tierSize)
+        eraDiffs = {
+            { id = 0, name = size .. " Normal" },
+            { id = 1, name = size .. " Heroic" },
+            { id = 2, name = size .. " Mythic" },
+        }
+    end
     local available = {}
     
     for _, diff in ipairs(eraDiffs) do

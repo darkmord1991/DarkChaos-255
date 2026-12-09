@@ -524,7 +524,14 @@ namespace ItemUpgrade
     class ItemUpgradeProcScript : public UnitScript
     {
     public:
-        ItemUpgradeProcScript() : UnitScript("ItemUpgradeProcScript") {}
+        // Explicit list: an empty one enables every hook, including the per-tick OnUnitUpdate.
+        ItemUpgradeProcScript() : UnitScript("ItemUpgradeProcScript", true,
+            {
+                UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN,
+                UNITHOOK_MODIFY_PERIODIC_DAMAGE_AURAS_TICK,
+                UNITHOOK_MODIFY_HEAL_RECEIVED,
+                UNITHOOK_MODIFY_AURA_EFFECT_AMOUNT
+            }) { }
 
         // Hook: Spell Damage Calculation
         // Note: Signature depends on Core version. Assuming standard AC/TC hook.

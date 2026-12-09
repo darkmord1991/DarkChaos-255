@@ -372,6 +372,9 @@ public:
     [[nodiscard]] bool IsDamageEnoughForLootingAndReward() const;
     void LowerPlayerDamageReq(uint32 unDamage, bool damagedByPlayer = true, uint8 attackerLevel = 0);
     void ResetPlayerDamageReq();
+    // For a script that rescales max health mid-life: the outstanding requirement keeps its share of max health.
+    // Unlike ResetPlayerDamageReq, damage players already dealt and the highest attacker level stay counted.
+    void ScalePlayerDamageReq(uint32 oldMaxHealth, uint32 newMaxHealth);
     [[nodiscard]] uint32 GetPlayerDamageReq() const;
     [[nodiscard]] uint8 GetHighestPlayerAttackerLevel() const { return _highestPlayerAttackerLevel; }
 

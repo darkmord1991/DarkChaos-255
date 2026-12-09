@@ -74,6 +74,8 @@ local FORM_META = {
     [252] = { name = "Succubus",      icon = "Interface\\Icons\\Spell_Shadow_SummonSuccubus" },
     [253] = { name = "Felhunter",     icon = "Interface\\Icons\\Spell_Shadow_SummonFelHunter" },
     [254] = { name = "Felguard",      icon = "Interface\\Icons\\Spell_Shadow_SummonFelGuard" },
+    -- Death knight ghoul (pseudo-form 255), worn by the permanent ghoul pet.
+    [255] = { name = "Ghoul",         icon = "Interface\\Icons\\Spell_Shadow_AnimateDead" },
 }
 
 -- Names that must override whatever the server sends, to disambiguate the two
@@ -107,6 +109,7 @@ local FORM_CLASSES = {
     DRUID = true,
     SHAMAN = true,   -- ghost wolf + totem element slots
     WARLOCK = true,  -- metamorphosis + demon pets (250-254)
+    DEATHKNIGHT = true,  -- ghoul pet (255)
 }
 
 function FormModule:PlayerHasForms()

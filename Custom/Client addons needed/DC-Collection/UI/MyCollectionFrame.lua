@@ -44,6 +44,7 @@ local COLLECTION_TYPES = {
     { key = "transmog",  name = "Appearances", icon = "Interface\\Icons\\INV_Chest_Cloth_17",              color = {0.9, 0.6, 0.2} },
     { key = "titles",    name = "Titles",      icon = "Interface\\Icons\\INV_Scroll_11",                   color = {0.8, 0.8, 0.2} },
     { key = "heirlooms", name = "Heirlooms",   icon = "Interface\\Icons\\INV_Sword_43",                    color = {0.9, 0.8, 0.5} },
+    { key = "toys",      name = "Toys",        icon = "Interface\\Icons\\INV_Misc_Toy_10",                 color = {0.4, 0.8, 0.9} },
 }
 
 -- Class-gated quick-access shortcuts (Forms/Beastmaster). These don't have a
@@ -287,6 +288,8 @@ local function GetRecentTypeDisplayInfo(rawType)
         titles = "titles",
         heirloom = "heirlooms",
         heirlooms = "heirlooms",
+        toy = "toys",
+        toys = "toys",
     }
 
     local canonical = aliases[recentType or ""]
@@ -533,7 +536,7 @@ local function FocusRecentTransmog(data)
     end
 end
 
--- Focus a collection entry (mount/pet/appearance/title/heirloom) in the main
+-- Focus a collection entry (mount/pet/appearance/title/heirloom/toy) in the main
 -- UI. Shared by the recent-additions strip below and by the mount/pet chat
 -- links in Modules/CollectionLinks.lua.
 --
@@ -548,7 +551,7 @@ local function OpenRecentItem(data)
         FocusRecentPet(data)
     elseif collType == "transmog" then
         FocusRecentTransmog(data)
-    elseif collType == "titles" or collType == "heirlooms" then
+    elseif collType == "titles" or collType == "heirlooms" or collType == "toys" then
         FocusRecentGridItem(collType, data)
     elseif type(DC.SelectTab) == "function" and type(collType) == "string" and collType ~= "" then
         DC:SelectTab(collType)

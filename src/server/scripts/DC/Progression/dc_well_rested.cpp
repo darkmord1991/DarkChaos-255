@@ -38,6 +38,7 @@
  */
 
 #include "dc_xp_rate.h"
+#include "DC/GameplayTest/GameplayTestSession.h"
 
 #include "Chat.h"
 #include "Config.h"
@@ -97,9 +98,10 @@ namespace
         return s_enabled && s_spellExists;
     }
 
+    // Gameplay test actors log in headless, which counts as a bot; the harness marks them so the bonus is testable.
     bool IsBot(Player const* player)
     {
-        return player->GetSession()->IsBot();
+        return player->GetSession()->IsBot() && !DC::GameplayTest::IsGameplayTestActor(player);
     }
 
     bool IsEligible(Player const* player)

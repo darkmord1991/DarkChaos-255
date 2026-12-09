@@ -6,7 +6,11 @@
 #include "Config.h"
 #include "DatabaseEnv.h"
 #include "hlbg_constants.h"
+#include "hlbg_rating.h"
+#include "Log.h"
 #include "Player.h"
+
+#include <array>
 
 namespace
 {
@@ -192,8 +196,11 @@ void HLBGService::RecordResult(TeamId winnerTeamId, uint32 mapId,
     stmt->SetData(12, durationSeconds);
     transaction->Append(stmt);
 
-    for (HLBGMatchParticipant const& participant : participants)
+    std::vector<int32> const ratingChanges = ApplyRatingChanges(season, winnerTeamId, participants);
+
+    for (std::size_t index = 0; index < participants.size(); ++index)
     {
+        HLBGMatchParticipant const& participant = participants[index];
         if (!participant.guid)
             continue;
 
@@ -209,8 +216,96 @@ void HLBGService::RecordResult(TeamId winnerTeamId, uint32 mapId,
         participantStmt->SetData(7, participant.healingDone);
         participantStmt->SetData(8, participant.damageDone);
         participantStmt->SetData(9, participant.resourcesCaptured);
+        participantStmt->SetData(10, ratingChanges[index]);
         transaction->Append(participantStmt);
     }
 
     CharacterDatabase.CommitTransaction(transaction);
+}
+
+std::vector<int32> HLBGService::ApplyRatingChanges(uint32 season, TeamId winnerTeamId,
+    std::vector<HLBGMatchParticipant> const& participants)
+{
+    std::vector<int32> changes(participants.size(), 0);
+    if (participants.empty())
+        return changes;
+
+    bool loaded;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        loaded = _ratingSeason == season;
+    }
+
+    std::unordered_map<uint32, int32> deltas;
+    if (!loaded)
+    {
+        QueryResult result = CharacterDatabase.Query(
+            "SELECT guid, CAST(SUM(rating_change) AS SIGNED) FROM dc_hlbg_match_participants "
+            "WHERE season_id = {} GROUP BY guid", season);
+        if (result)
+        {
+            do
+            {
+                Field* fields = result->Fetch();
+                deltas[fields[0].Get<uint32>()] = static_cast<int32>(fields[1].Get<int64>());
+            }
+            while (result->NextRow());
+        }
+    }
+
+    std::lock_guard<std::mutex> lock(_mutex);
+
+    // Another HLBG instance may have loaded the season meanwhile, and its match is already in the map.
+    if (_ratingSeason != season)
+    {
+        _ratingDelta = std::move(deltas);
+        _ratingSeason = season;
+    }
+
+    auto ratingOf = [this](uint32 guid)
+    {
+        auto const itr = _ratingDelta.find(guid);
+        return HinterlandBGRating::BASE_RATING + (itr != _ratingDelta.end() ? itr->second : 0);
+    };
+
+    std::array<int64, 2> teamSum = {};
+    std::array<uint32, 2> teamCount = {};
+    for (HLBGMatchParticipant const& participant : participants)
+    {
+        if (!participant.guid || participant.team > TEAM_HORDE)
+            continue;
+
+        teamSum[participant.team] += ratingOf(participant.guid);
+        ++teamCount[participant.team];
+    }
+
+    if (!teamCount[TEAM_ALLIANCE] || !teamCount[TEAM_HORDE])
+        return changes;
+
+    std::array<int32, 2> const teamAverage = {
+        static_cast<int32>(teamSum[TEAM_ALLIANCE] / teamCount[TEAM_ALLIANCE]),
+        static_cast<int32>(teamSum[TEAM_HORDE] / teamCount[TEAM_HORDE]) };
+
+    bool const decided = winnerTeamId == TEAM_ALLIANCE || winnerTeamId == TEAM_HORDE;
+    for (std::size_t index = 0; index < participants.size(); ++index)
+    {
+        HLBGMatchParticipant const& participant = participants[index];
+        if (!participant.guid || participant.team > TEAM_HORDE)
+            continue;
+
+        float const result = decided ? (participant.team == winnerTeamId ? 1.0f : 0.0f) : 0.5f;
+        uint8 const opponent = participant.team == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE;
+        changes[index] = HinterlandBGRating::RatingChange(ratingOf(participant.guid), teamAverage[opponent], result);
+    }
+
+    // Applied after the loop, so every change is computed from the ratings before this match.
+    for (std::size_t index = 0; index < participants.size(); ++index)
+        if (changes[index])
+            _ratingDelta[participants[index].guid] += changes[index];
+
+    LOG_INFO("bg.battleground", "HLBG rating (season {}): Alliance {} players avg {}, Horde {} players avg {}, winner {}",
+        season, teamCount[TEAM_ALLIANCE], teamAverage[TEAM_ALLIANCE], teamCount[TEAM_HORDE], teamAverage[TEAM_HORDE],
+        decided ? (winnerTeamId == TEAM_ALLIANCE ? "Alliance" : "Horde") : "none");
+
+    return changes;
 }

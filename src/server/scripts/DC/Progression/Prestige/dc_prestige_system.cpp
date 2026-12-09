@@ -1174,7 +1174,7 @@ private:
         }
 
         // 3. Remove Bags and their contents
-        for (uint8 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+        for (uint8 i : CarriedBagSlots)
         {
             if (Bag* bag = player->GetBagByPos(i))
             {

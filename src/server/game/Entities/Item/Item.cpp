@@ -16,6 +16,7 @@
  */
 
 #include "Item.h"
+#include "Bag.h"
 #include "Common.h"
 #include "DatabaseEnv.h"
 #include "GameTime.h"
@@ -30,6 +31,115 @@
 #include "TC9Sidecar.h"
 #include "Tokenize.h"
 #include "WorldPacket.h"
+#include <cstdlib>
+
+#if __has_include(<execinfo.h>)
+#include <execinfo.h>
+#endif
+
+namespace
+{
+    // The calling frames as "binary(+offset)"; resolve them with addr2line -fCi against the same build.
+    std::string CallerFrames()
+    {
+#if __has_include(<execinfo.h>)
+        void* frames[24];
+        int const count = backtrace(frames, 24);
+        char** names = backtrace_symbols(frames, count);
+        if (!names)
+            return {};
+
+        std::string out;
+        for (int i = 1; i < count; ++i)
+            out.append("\n    ").append(names[i]);
+
+        std::free(names);
+        return out;
+#else
+        return " (no backtrace on this platform)";
+#endif
+    }
+
+    // The owner's inventory or bag position still holding item. GetItemByPos skips the buyback slots, which
+    // RemoveItemFromBuyBackSlot legitimately empties only after the delete.
+    bool FindStoredPosition(Player const* owner, Item const* item, uint8& bagOut, uint8& slotOut)
+    {
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < PLAYER_SLOT_END; ++slot)
+        {
+            if (owner->GetItemByPos(INVENTORY_SLOT_BAG_0, slot) == item)
+            {
+                bagOut = INVENTORY_SLOT_BAG_0;
+                slotOut = slot;
+                return true;
+            }
+        }
+
+        auto searchBag = [&](uint8 bagSlot)
+        {
+            Bag const* bag = owner->GetBagByPos(bagSlot);
+            if (!bag)
+                return false;
+
+            for (uint32 j = 0; j < bag->GetBagSize(); ++j)
+            {
+                if (bag->GetItemByPos(uint8(j)) == item)
+                {
+                    bagOut = bagSlot;
+                    slotOut = uint8(j);
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        for (uint8 bagSlot : CarriedBagSlots)
+            if (searchBag(bagSlot))
+                return true;
+
+        for (uint8 bagSlot = BANK_SLOT_BAG_START; bagSlot < BANK_SLOT_BAG_END; ++bagSlot)
+            if (searchBag(bagSlot))
+                return true;
+
+        return false;
+    }
+
+    // An item being removed must not stay in an inventory or bag slot: the slot would point at freed memory and
+    // the next scan of it crashes (bot gear score, 2026-12-02). Logs who removed it, with the stack, and takes it
+    // out of the slot and the world as DestroyItem does. owner is null where the remover is not the owner's own
+    // thread; then only the item's container is checked.
+    void ReleaseIfStillStored(Item* item, Player* owner, char const* path)
+    {
+        uint8 bag = 0;
+        uint8 slot = 0;
+        if (owner && FindStoredPosition(owner, item, bag, slot))
+        {
+            bool const isBot = owner->GetSession() && owner->GetSession()->IsBot();
+            LOG_ERROR("entities.item", "Item {} (entry {}, state {}) removed by {} while {} {} ({}) still holds it in "
+                "bag {} slot {}; slot emptied. Removed from:{}", item->GetGUID().ToString(), item->GetEntry(),
+                uint32(item->GetState()), path, isBot ? "bot" : "player", owner->GetName(),
+                owner->GetGUID().ToString(), bag, slot, CallerFrames());
+            owner->RemoveItem(bag, slot, false);
+            if (item->IsInWorld())
+            {
+                item->RemoveFromWorld();
+                item->DestroyForPlayer(owner);
+            }
+            return;
+        }
+
+        Bag* container = item->GetContainer();
+        if (!container || container->GetItemByPos(item->GetSlot()) != item)
+            return;
+
+        LOG_ERROR("entities.item", "Item {} (entry {}, state {}) removed by {} while its bag {} (entry {}, owner {}) "
+            "still holds it in slot {}; slot emptied. Removed from:{}", item->GetGUID().ToString(), item->GetEntry(),
+            uint32(item->GetState()), path, container->GetGUID().ToString(), container->GetEntry(),
+            container->GetOwnerGUID().ToString(), item->GetSlot(), CallerFrames());
+        container->RemoveItem(item->GetSlot(), false);
+        if (item->IsInWorld())
+            item->RemoveFromWorld();
+    }
+}
 
 void AddItemsSetItem(Player* player, Item* item)
 {
@@ -229,6 +339,8 @@ bool ItemCanGoIntoBag(ItemTemplate const* pProto, ItemTemplate const* pBagProto)
                         if (!(pProto->BagFamily & BAG_FAMILY_MASK_INSCRIPTION_SUPP))
                             return false;
                         return true;
+                    case ITEM_SUBCLASS_REAGENT_CONTAINER:
+                        return pProto->CanGoIntoReagentBag();
                     default:
                         return false;
                 }
@@ -402,6 +514,7 @@ void Item::SaveToDB(CharacterDatabaseTransaction trans)
                 if (!isInTransaction)
                     CharacterDatabase.CommitTransaction(trans);
 
+                ReleaseIfStillStored(this, nullptr, "SaveToDB(ITEM_REMOVED)");
                 delete this;
                 return;
             }
@@ -712,6 +825,9 @@ void Item::UpdateItemSuffixFactor()
 
 void Item::SetState(ItemUpdateState state, Player* forplayer)
 {
+    if (state == ITEM_REMOVED)
+        ReleaseIfStillStored(this, forplayer, "SetState(ITEM_REMOVED)");
+
     if (uState == ITEM_NEW && state == ITEM_REMOVED)
     {
         // pretend the item never existed
