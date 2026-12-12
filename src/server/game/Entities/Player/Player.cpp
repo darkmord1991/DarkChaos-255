@@ -1404,6 +1404,7 @@ bool Player::IsClass(Classes unitClass, ClassContext context) const
 void Player::ToggleAFK()
 {
     ToggleFlag(PLAYER_FLAGS, PLAYER_FLAGS_AFK);
+    sSocialMgr->SendFriendStatus(this, FRIEND_FLAGS_CHANGED, GetGUID(), true);
 
     // afk player not allowed in battleground
     if (!GetSession()->HasPermission(rbac::RBAC_PERM_CAN_AFK_ON_BATTLEGROUND) && isAFK() && InBattleground() && !InArena())
@@ -1413,6 +1414,7 @@ void Player::ToggleAFK()
 void Player::ToggleDND()
 {
     ToggleFlag(PLAYER_FLAGS, PLAYER_FLAGS_DND);
+    sSocialMgr->SendFriendStatus(this, FRIEND_FLAGS_CHANGED, GetGUID(), true);
 }
 
 uint8 Player::GetChatTag() const
@@ -2496,13 +2498,14 @@ bool Player::IsInSameGroupWith(Player const* p) const
 }
 
 ///- If the player is invited, remove him. If the group if then only 1 person, disband the group.
-void Player::UninviteFromGroup()
+void Player::UninviteFromGroup(bool sendCancel /* = false */)
 {
     Group* group = GetGroupInvite();
     if (!group)
         return;
 
-    group->RemoveInvite(this);
+    bool const isLeader = group->GetLeaderGUID() == GetGUID();
+    group->RemoveInvite(this, sendCancel);
 
     if (group->IsCreated())
     {
@@ -2514,9 +2517,9 @@ void Player::UninviteFromGroup()
     }
     else
     {
-        if (group->GetInviteeCount() <= 1)
+        if (isLeader || group->GetInviteeCount() <= 1)
         {
-            group->RemoveAllInvites();
+            group->RemoveAllInvites(true);
             delete group;
             group = nullptr;
         }
@@ -5256,11 +5259,33 @@ bool Player::CanJoinConstantChannelInZone(ChatChannelsEntry const* channel, Area
 void Player::JoinedChannel(Channel* c)
 {
     m_channels.push_back(c);
+    if (c->GetChannelId())
+        SetBuiltInChannelJoined(c->GetChannelId(), true);
 }
 
 void Player::LeftChannel(Channel* c)
 {
     m_channels.remove(c);
+}
+
+void Player::SetBuiltInChannelJoined(uint32 channelId, bool joined)
+{
+    if (!channelId || channelId > 32)
+        return;
+
+    uint32 const bit = 1u << (channelId - 1);
+    if (joined)
+        _builtInChannelMask |= bit;
+    else
+        _builtInChannelMask &= ~bit;
+}
+
+bool Player::HasBuiltInChannelJoined(uint32 channelId) const
+{
+    if (!channelId || channelId > 32)
+        return false;
+
+    return (_builtInChannelMask & (1u << (channelId - 1))) != 0;
 }
 
 void Player::CleanupChannels()

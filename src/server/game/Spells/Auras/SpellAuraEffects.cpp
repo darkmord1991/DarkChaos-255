@@ -5033,8 +5033,10 @@ void AuraEffect::HandleModDamageDone(AuraApplication const* aurApp, uint8 mode, 
     if (target->IsPlayer())
     {
         uint16 baseField = GetAmount() >= 0 ? PLAYER_FIELD_MOD_DAMAGE_DONE_POS : PLAYER_FIELD_MOD_DAMAGE_DONE_NEG;
+        bool const includeMagic = GetSpellInfo()->EquippedItemClass == -1 &&
+            GetSpellInfo()->EquippedItemInventoryTypeMask == 0;
         for (uint16 i = 0; i < MAX_SPELL_SCHOOL; ++i)
-            if (GetMiscValue() & (1 << i))
+            if ((i == SPELL_SCHOOL_NORMAL || includeMagic) && (GetMiscValue() & (1 << i)))
                 target->ApplyModInt32Value(baseField + i, GetAmount(), apply);
 
         if (Guardian* pet = target->ToPlayer()->GetGuardianPet())
@@ -6799,7 +6801,7 @@ void AuraEffect::HandlePeriodicManaLeechAuraTick(Unit* target, Unit* caster) con
     }
 
     // remove CC auras
-    target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE);
+    target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE, 0, false, caster, GetId());
 
     // Drain Mana
     if (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARLOCK
@@ -6934,10 +6936,28 @@ void AuraEffect::HandlePeriodicPowerBurnAuraTick(Unit* target, Unit* caster) con
 
 void AuraEffect::HandleBreakableCCAuraProc(AuraApplication* aurApp, ProcEventInfo& eventInfo)
 {
-    int32 const damageLeft = GetAmount() - static_cast<int32>(eventInfo.GetDamageInfo()->GetDamage());
+    DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+    if (!damageInfo)
+        return;
+
+    int32 const damageLeft = GetAmount() - static_cast<int32>(damageInfo->GetDamage());
 
     if (damageLeft <= 0)
-        aurApp->GetTarget()->RemoveAura(aurApp);
+    {
+        Unit* target = aurApp->GetTarget();
+        uint32 const auraSpellId = aurApp->GetBase()->GetId();
+        bool const isHarmful = !aurApp->IsPositive();
+        ObjectGuid const attackerGuid = damageInfo->GetAttacker()
+            ? damageInfo->GetAttacker()->GetGUID()
+            : ObjectGuid::Empty;
+        SpellInfo const* breakingSpell = eventInfo.GetSpellInfo();
+        uint32 const breakingSpellId = breakingSpell ? breakingSpell->Id : 0;
+
+        bool const wasApplied = !aurApp->GetRemoveMode();
+        target->RemoveAura(aurApp);
+        if (wasApplied && aurApp->GetRemoveMode())
+            target->SendSpellBreakLog(attackerGuid, breakingSpellId, auraSpellId, isHarmful);
+    }
     else
         SetAmount(damageLeft);
 }
