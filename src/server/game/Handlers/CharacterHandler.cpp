@@ -995,6 +995,8 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     {
         group->SendUpdate();
         group->ResetMaxEnchantingLevel();
+        if (group->GetLeaderGUID() == pCurrChar->GetGUID())
+            group->StopLeaderOfflineTimer();
     }
 
     // pussywizard: send instance welcome message as when entering the instance through a portal
@@ -1301,7 +1303,11 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     }
 
     if (Group* group = pCurrChar->GetGroup())
+    {
         group->SendUpdate();
+        if (group->GetLeaderGUID() == pCurrChar->GetGUID())
+            group->StopLeaderOfflineTimer();
+    }
 
     // pussywizard: send instance welcome message as when entering the instance through a portal
     if (MapDifficulty const* mapDiff = GetMapDifficultyData(pCurrChar->GetMap()->GetId(), pCurrChar->GetMap()->GetDifficulty()))

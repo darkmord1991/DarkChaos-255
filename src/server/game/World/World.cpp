@@ -1330,6 +1330,11 @@ void World::Update(uint32 diff)
 
     sGroupMgr->ProcessPendingEndRolls();
 
+    {
+        METRIC_TIMER("world_update_time", METRIC_TAG("type", "Update groups"));
+        sGroupMgr->Update(diff);
+    }
+
     if (getBoolConfig(CONFIG_AUTOBROADCAST))
     {
         if (_timers[WUPDATE_AUTOBROADCAST].Passed())
