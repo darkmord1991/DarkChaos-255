@@ -46,6 +46,7 @@
 #include "Group.h"
 #include "Log.h"
 #include "MapMgr.h"
+#include "MapTickStats.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "MovementGenerator.h"
@@ -751,6 +752,9 @@ void Unit::UpdateSplineMovement(uint32 t_diff)
 {
     if (movespline->Finalized())
         return;
+
+    // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
+    DarkChaos::TerrainActivityScope terrainActivity(DarkChaos::MapTickStats::ACT_SPLINE);
 
     // xinef: process movementinform
     // this code cant be placed inside EscortMovementGenerator, because we cant delete active MoveGen while it is updated
@@ -3823,6 +3827,8 @@ void Unit::_DeleteRemovedAuras()
 
 void Unit::_UpdateSpells(uint32 time)
 {
+    DarkChaos::TerrainActivityScope terrainActivity(DarkChaos::MapTickStats::ACT_SPELLS);
+
     if (m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
         _UpdateAutoRepeatSpell();
 
@@ -3852,7 +3858,8 @@ void Unit::_UpdateSpells(uint32 time)
     {
         if (i->second->IsExpired())
             RemoveOwnedAura(i, AURA_REMOVE_BY_EXPIRE);
-        else if (i->second->GetSpellInfo()->IsChanneled() && i->second->GetCasterGUID() != GetGUID() && !ObjectAccessor::GetWorldObject(*this, i->second->GetCasterGUID()))
+        // the caster check first: most auras are the unit's own, and it needs no spell data read
+        else if (i->second->GetCasterGUID() != GetGUID() && i->second->GetSpellInfo()->IsChanneled() && !ObjectAccessor::GetWorldObject(*this, i->second->GetCasterGUID()))
             RemoveOwnedAura(i, AURA_REMOVE_BY_CANCEL); // remove channeled auras when caster is not on the same map
         else
             ++i;
@@ -16331,6 +16338,10 @@ void Unit::ExecuteDelayedUnitRelocationEvent()
     if (!this->IsInWorld() || this->IsDuringRemoveFromWorld())
         return;
 
+    // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off. Only
+    // Map::HandleDelayedVisibility calls this, whose phase already sets the relocation-notify activity.
+    DarkChaos::TerrainOwnerScope terrainOwner(this);
+
     if (this->HasSharedVision())
         for (SharedVisionList::const_iterator itr = this->GetSharedVisionList().begin(); itr != this->GetSharedVisionList().end(); ++itr)
             if (Player* player = (*itr))
@@ -16402,6 +16413,14 @@ void Unit::ExecuteDelayedUnitRelocationEvent()
         Cell::VisitFarVisibleObjects(player->GetSightPosition().GetPositionX(), player->GetSightPosition().GetPositionY(), player->GetMap(), notifier, VISIBILITY_DISTANCE_GIGANTIC);
         notifier.SendToSelf();
 
+        // DarkChaos: a bot's sight is capped on continents (DC.Perf.BotSightRange), so the notifier above reached only
+        // the players within the cap. Real players further out still see the bot up to the map's range.
+        if (player->GetBotSightCap() > 0.0f && player->GetMap()->HasRealPlayers())
+        {
+            Acore::BotRelocationRealPlayerNotifier realPlayers(*player);
+            Cell::VisitObjects(player, realPlayers, player->GetMap()->GetVisibilityRange());
+        }
+
         this->AddToNotify(NOTIFY_AI_RELOCATION);
     }
     else if (Creature* unit = this->ToCreature())
@@ -16431,6 +16450,9 @@ void Unit::ExecuteDelayedUnitAINotifyEvent()
     this->RemoveFromNotify(NOTIFY_AI_RELOCATION);
     if (!this->IsInWorld() || this->IsDuringRemoveFromWorld())
         return;
+
+    // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
+    DarkChaos::TerrainActivityScope terrainActivity(DarkChaos::MapTickStats::ACT_AI_NOTIFY);
 
     Acore::AIRelocationNotifier notifier(*this);
     float radius = 60.0f;

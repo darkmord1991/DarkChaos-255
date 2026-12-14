@@ -83,6 +83,10 @@ typedef TypeMapContainer<AllMapGridStoredObjectTypes> GridTypeMapContainer;
 typedef TypeVectorContainer<AllFarVisibleObjectTypes> FarVisibleGridContainer;
 typedef TypeUnorderedMapContainer<AllMapStoredObjectTypes, ObjectGuid> MapStoredObjectTypesContainer;
 
+// The map of one object type in MapStoredObjectTypesContainer, as TypeContainerVisitor hands it to a worker's Visit().
+template<class T>
+using MapStoredObjectsOf = TypeUnorderedMap<T, ObjectGuid>;
+
 template<uint32 LIMIT>
 struct CoordPair
 {

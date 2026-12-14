@@ -414,6 +414,7 @@ namespace DC::GameplayTest
         Outcome StepSkillUp(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepOrder(Run& run, JsonValue const& step, StepRecord& record, std::string const& action);
         Outcome StepForceMasterwork(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepForceKit(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepClearMail(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepWait(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepSnapshot(Run& run, JsonValue const& step, StepRecord& record);

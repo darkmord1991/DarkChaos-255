@@ -1493,7 +1493,7 @@ public:
     public:
         CreatureCountWorker() { }
 
-        void Visit(std::unordered_map<ObjectGuid, Creature*>& creatureMap)
+        void Visit(MapStoredObjectsOf<Creature>& creatureMap)
         {
             for (auto const& p : creatureMap)
             {
@@ -1503,7 +1503,7 @@ public:
         }
 
         template<class T>
-        void Visit(std::unordered_map<ObjectGuid, T*>&) { }
+        void Visit(MapStoredObjectsOf<T>&) { }
 
         std::vector<std::pair<uint32, uint32>> GetTopCreatureCount(uint32 count)
         {

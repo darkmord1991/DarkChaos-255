@@ -1,0 +1,855 @@
+creature templates 500 (cata 453, nelt 47), gameobject templates 229
+spawns: creatures 4609 (+3 cata extras), gameobjects 1096, addons 111, paths 10 (106 points), formations 0, pools 161
+quests 119, starters 107+7, enders 107+5, poi 232 (697 points)
+items 92
+loot creature 102 ids/24314 rows, skinning 9 ids/23 rows, pickpocketing 1 ids/7 rows, gameobject 20 ids/32 rows, item 0 ids/0 rows, reference 3 ids/62 rows
+gossip menus 88 (41 options), npc_text 1, broadcast_text 0, creature_text 194, vendor rows 132
+smartai rows 1289 (208 creatures, 1 objects, 88 lists), conditions 22: 25, escort points 142
+conditions 16, missing spells 253
+
+== creature templates (101)
+38916: SmartAI in the source but no rows survive here, no AI name
+39077: SmartAI in the source but no rows survive here, no AI name
+39908: C++ ScriptName npc_hoo_brann_bronzebeard dropped (no such script here)
+45159: vehicle 1083 not in Vehicle.dbc, 0
+45186: vehicle 1086 not in Vehicle.dbc, 0
+45190: vehicle 1086 not in Vehicle.dbc, 0
+45190: SmartAI in the source but no rows survive here, no AI name
+45204: vehicle 1089 not in Vehicle.dbc, 0
+45291: vehicle 1098 not in Vehicle.dbc, 0
+45716: vehicle 1135 not in Vehicle.dbc, 0
+45874: vehicle 1152 not in Vehicle.dbc, 0
+45949: invisibility aura of type 12+ [85629] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in Uldum detects the type
+46024: vehicle 1161 not in Vehicle.dbc, 0
+46087: vehicle 1163 not in Vehicle.dbc, 0
+46126: family 53 not in CreatureFamily.dbc, 0
+46127: family 53 not in CreatureFamily.dbc, 0
+46128: family 53 not in CreatureFamily.dbc, 0
+46129: family 53 not in CreatureFamily.dbc, 0
+46276: vehicle 1190 not in Vehicle.dbc, 0
+46282: vehicle 1174 not in Vehicle.dbc, 0
+46333: SmartAI in the source but no rows survive here, no AI name
+46362: vehicle 1184 not in Vehicle.dbc, 0
+46715: vehicle 1215 not in Vehicle.dbc, 0
+46750: vehicle 1219 not in Vehicle.dbc, 0
+46750: cata_world displays [35246] missing here, Neltharion's [37557] used
+47005: invisibility aura of type 12+ [88195] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in Uldum detects the type
+47032: vehicle 1232 not in Vehicle.dbc, 0
+47032: SmartAI in the source but no rows survive here, no AI name
+47092: vehicle 1240 not in Vehicle.dbc, 0
+47221: vehicle 1252 not in Vehicle.dbc, 0
+47222: display 35495 not in CreatureDisplayInfo.dbc, left out
+47223: vehicle 1253 not in Vehicle.dbc, 0
+47224: vehicle 1254 not in Vehicle.dbc, 0
+47283: SmartAI in the source but no rows survive here, no AI name
+47452: vehicle 1265 not in Vehicle.dbc, 0
+47461: SmartAI in the source but no rows survive here, no AI name
+47472: SmartAI in the source but no rows survive here, no AI name
+47514: SmartAI in the source but no rows survive here, no AI name
+47625: SmartAI in the source but no rows survive here, no AI name
+47670: SmartAI in the source but no rows survive here, no AI name
+47727: SmartAI in the source but no rows survive here, no AI name
+47732: vehicle 1284 not in Vehicle.dbc, 0
+47732: invisibility aura of type 12+ [89954] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in Uldum detects the type
+47738: SmartAI in the source but no rows survive here, no AI name
+47749: SmartAI in the source but no rows survive here, no AI name
+47801: family 53 not in CreatureFamily.dbc, 0
+47801: SmartAI in the source but no rows survive here, no AI name
+47801: cata_world displays [37580] missing here, Neltharion's [35103, 35105] used
+47810: SmartAI in the source but no rows survive here, no AI name
+47940: invisibility aura of type 12+ [90442] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in Uldum detects the type
+47980: SmartAI in the source but no rows survive here, no AI name
+48040: vehicle 1297 not in Vehicle.dbc, 0
+48040: SmartAI in the source but no rows survive here, no AI name
+48041: vehicle 1298 not in Vehicle.dbc, 0
+48041: SmartAI in the source but no rows survive here, no AI name
+48043: SmartAI in the source but no rows survive here, no AI name
+48162: invisibility aura of type 12+ [82358] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in Uldum detects the type
+48171: cata_world displays [37176] missing here, Neltharion's [16480] used
+48334: vehicle 741 not in Vehicle.dbc, 0
+48428: SmartAI in the source but no rows survive here, no AI name
+48444: SmartAI in the source but no rows survive here, no AI name
+48563: invisibility aura of type 12+ [88639, 85096] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in Uldum detects the type
+48598: invisibility aura of type 12+ [29266, 85096] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in Uldum detects the type
+48644: vehicle 1344 not in Vehicle.dbc, 0
+48699: vehicle 1345 not in Vehicle.dbc, 0
+48887: C++ ScriptName npc_stable_master dropped (no such script here)
+49113: display 36147 not in CreatureDisplayInfo.dbc, left out
+49255: SmartAI in the source but no rows survive here, no AI name
+49408: C++ ScriptName npc_stable_master dropped (no such script here)
+49499: vehicle 1398 not in Vehicle.dbc, 0
+50063: SmartAI in the source but no rows survive here, no AI name
+50064: SmartAI in the source but no rows survive here, no AI name
+50065: vehicle 1411 not in Vehicle.dbc, 0
+50065: SmartAI in the source but no rows survive here, no AI name
+50470: vehicle 1527 not in Vehicle.dbc, 0
+51196: invisibility aura of type 12+ [29266, 87872] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in Uldum detects the type
+51259: invisibility aura of type 12+ [84957] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in Uldum detects the type
+51672: SmartAI in the source but no rows survive here, no AI name
+51672: cata_world displays [34909] missing here, Neltharion's [27617] used
+51673: SmartAI in the source but no rows survive here, no AI name
+51673: cata_world displays [37603] missing here, Neltharion's [2488] used
+51674: family 53 not in CreatureFamily.dbc, 0
+51674: SmartAI in the source but no rows survive here, no AI name
+51676: display 37605 not in CreatureDisplayInfo.dbc, left out
+51676: display 37606 not in CreatureDisplayInfo.dbc, left out
+51676: display 37607 not in CreatureDisplayInfo.dbc, left out
+51759: SmartAI in the source but no rows survive here, no AI name
+75039: SmartAI in the source but no rows survive here, no AI name
+75040: SmartAI in the source but no rows survive here, no AI name
+75041: SmartAI in the source but no rows survive here, no AI name
+75042: SmartAI in the source but no rows survive here, no AI name
+75043: SmartAI in the source but no rows survive here, no AI name
+75044: SmartAI in the source but no rows survive here, no AI name
+75045: SmartAI in the source but no rows survive here, no AI name
+75046: SmartAI in the source but no rows survive here, no AI name
+75047: SmartAI in the source but no rows survive here, no AI name
+75050: SmartAI in the source but no rows survive here, no AI name
+75051: SmartAI in the source but no rows survive here, no AI name
+75052: SmartAI in the source but no rows survive here, no AI name
+75053: SmartAI in the source but no rows survive here, no AI name
+75066: SmartAI in the source but no rows survive here, no AI name
+
+== creature_text (34)
+39908/0/0: sound 20897 not in SoundEntries.dbc, 0
+39908/1/0: sound 20898 not in SoundEntries.dbc, 0
+39908/2/0: sound 20899 not in SoundEntries.dbc, 0
+39908/3/0: sound 20900 not in SoundEntries.dbc, 0
+39908/4/0: sound 20902 not in SoundEntries.dbc, 0
+39908/5/0: sound 20901 not in SoundEntries.dbc, 0
+39908/6/0: sound 20903 not in SoundEntries.dbc, 0
+39908/7/0: sound 20904 not in SoundEntries.dbc, 0
+39908/8/0: sound 20905 not in SoundEntries.dbc, 0
+39908/9/0: sound 20906 not in SoundEntries.dbc, 0
+39908/10/0: sound 20907 not in SoundEntries.dbc, 0
+39908/11/0: sound 23709 not in SoundEntries.dbc, 0
+39908/12/0: sound 23710 not in SoundEntries.dbc, 0
+53519/1/0: sound 24683 not in SoundEntries.dbc, 0
+53519/2/0: sound 24684 not in SoundEntries.dbc, 0
+53519/2/1: sound 24685 not in SoundEntries.dbc, 0
+53519/2/2: sound 24687 not in SoundEntries.dbc, 0
+53519/2/3: sound 24688 not in SoundEntries.dbc, 0
+53519/3/0: sound 24689 not in SoundEntries.dbc, 0
+53524/0/0: sound 25327 not in SoundEntries.dbc, 0
+53652/0/0: sound 24726 not in SoundEntries.dbc, 0
+53652/1/0: sound 24725 not in SoundEntries.dbc, 0
+53652/1/1: sound 24731 not in SoundEntries.dbc, 0
+53652/1/2: sound 24734 not in SoundEntries.dbc, 0
+53652/1/3: sound 24738 not in SoundEntries.dbc, 0
+53652/1/4: sound 24736 not in SoundEntries.dbc, 0
+53652/2/0: sound 24727 not in SoundEntries.dbc, 0
+53652/3/0: sound 24737 not in SoundEntries.dbc, 0
+53652/4/0: sound 24739 not in SoundEntries.dbc, 0
+53677/0/0: sound 24782 not in SoundEntries.dbc, 0
+53677/1/0: sound 24783 not in SoundEntries.dbc, 0
+53677/2/0: sound 24784 not in SoundEntries.dbc, 0
+53677/3/0: sound 24785 not in SoundEntries.dbc, 0
+53677/4/0: sound 24786 not in SoundEntries.dbc, 0
+
+== dc changes (3)
+quest 27003 Easy Money: starter 44833 (Tanaris, not on map 752) -> 46873 Adarrah at the caravan camp, which also ends it; objective 'caravan ride' (credit 44833) removed, so it completes on accept and only moves the player from phase 2 to phase 4
+quest 28633 The Coffer of Promise: starter 49248 (Cradle of the Ancients before the flood) -> 49351, its copy at the same spot in the flooded oasis
+quest 28622 Three if by Air: ender 49248 (Cradle of the Ancients before the flood) -> 49351, its copy at the same spot in the flooded oasis
+
+== gameobject templates (1)
+202309 Vault of Lights Hall Door 1: display 9305 not in GameObjectDisplayInfo.dbc
+
+== gossip (7)
+menu 9203: exists here, kept
+menu 9278: exists here, kept
+menu 9820: exists here, kept
+menu 9821: exists here, kept
+menu 9848: exists here, kept
+menu 9868: exists here, kept
+menu 39908: not in cata_world
+
+== items (1)
+61930 Scout's Journal: page text 3710 not imported, 0
+
+== kept as they are here (32)
+creature 305
+creature 6144
+creature 6491
+creature 12376
+creature 32520
+creature 33857
+creature 42098
+creature 53518
+gameobject 19902
+gameobject 160409
+gameobject 160410
+gameobject 174863
+gameobject 181300
+gameobject 181302
+gameobject 181306
+gameobject 181355
+gameobject 181388
+gameobject 181392
+gameobject 181605
+gameobject 187235
+gameobject 187567
+gameobject 187576
+gameobject 187653
+gameobject 187667
+gameobject 188020
+gameobject 188021
+gameobject 195573
+gameobject 201716
+gameobject 202738
+gameobject 202741
+gameobject 202747
+gameobject 205581
+
+== loot (1)
+reference_loot_template 24708 exists here with other rows (42 here, 44 in cata): kept as is
+
+== missing spells (8)
+85372 spellclick of creature 45715
+89185 spellclick of creature 46041
+89185 spellclick of creature 46042
+89278 spellclick of creature 46333
+87961 spellclick of creature 47201
+87975 spellclick of creature 47213
+93473 spellclick of creature 50409
+93269 spellclick of creature 50410
+
+== phases (3)
+rule for bit 65536 (Tomb of the Sun King: A Disarming Distraction phase) has no spawn
+rule for bit 131072 (Gnomebliteration in the log) has no spawn
+rule for bit 262144 (Statues before Battlezone) has no spawn
+
+== pools (1)
+pool 75201 (Uldum: worldboss Pool): 1 members kept, max 2 (part of the Neltharion pool is off this map)
+
+== quest npc spawns (3)
+48022: 1 bfa_world spawn(s) added, always visible
+48698: 1 bfa_world spawn(s) added, always visible
+49523: 1 bfa_world spawn(s) added, always visible
+
+== quest poi (5)
+27511 poi 4: map 1 area 249 is not Uldum, left out
+27779 poi 1: map 1 area 249 is not Uldum, left out
+27779 poi 2: map 1 area 249 is not Uldum, left out
+28501 poi 1: map 1 area 249 is not Uldum, left out
+28501 poi 2: map 1 area 249 is not Uldum, left out
+
+== quest relations from neltharion (2)
+27187 Do the World a Favor: ender c 45180
+27707 Neferset Prison: ender c 46136
+
+== quests (14)
+27003 Easy Money: RewardSpell 89328 spell missing, 0
+27541 Lessons From the Past: RewardSpell 85559 spell missing, 0
+27549 By the Light of the Stars: RewardSpell 84625 spell missing, 0
+27627 Just a Fancy Cockroach: RewardSpell 86060 spell missing, 0
+27628 Send Word to Phaoris: RewardSpell 91377 spell missing, 0
+27669 Do the Honors: RewardSpell 89360 spell missing, 0
+27903 Ignition: RewardSpell 93939 spell missing, 0
+28002 Crisis Management: RewardSpell 88356 spell missing, 0
+28194 The Great Escape: RewardSpell 89225 spell missing, 0
+28352 Camel Tow: RewardSpell 94685 spell missing, 0
+28404 I'll Do It By Hand: RewardSpell 94237 spell missing, 0
+28500 The Cypher of Keset: RewardSpell 94261 spell missing, 0
+28533 The High Council's Decision: RewardSpell 91628 spell missing, 0
+28633 The Coffer of Promise: RewardNextQuest 28654 quest missing, 0
+
+== quests left out (32)
+25069 The Secrets of Uldum (sort 440)
+25070 What Lies Within (sort 440)
+25107 The Grand Tablet (sort 440)
+25421 The Grand Tablet (sort 440)
+25535 A Powerful Need To Eat (sort 5144)
+25566 The Secrets of Uldum (sort 440)
+26015 Phosphora Hunting (sort 5145)
+27946 NYI (sort 5034)
+28295 Meetup with the Caravan (sort 440)
+28296 Meetup with the Caravan (sort 440)
+28557 Warchief's Command: Uldum! (sort 989), exists here already
+28558 Hero's Call: Uldum! (sort 989)
+28654 The Heart of the Matter (sort 4945)
+28746 Penetrating Their Defenses (sort 4945)
+28753 Doing it the Hard Way (sort 4945)
+28760 Vengeance for Orsis (sort 5035)
+28779 A Long Way from Home (sort 5035)
+28781 Targets of Opportunity (sort 5396)
+28783 The Source of Their Power (sort 5396)
+28845 The Vortex Pinnacle (sort 5035)
+28870 Return to the Lost City (sort 5396)
+28947 Desecrate this Fire! (sort -22)
+28948 Desecrate this Fire! (sort -22)
+28949 Honor the Flame (sort -22)
+28950 Honor the Flame (sort -22)
+29016 Candy Bucket (sort -21)
+29017 Candy Bucket (sort -21)
+29327 Elemental Bonds: Doubt (sort -381), exists here already
+29335 Into Slashing Winds (sort -381), exists here already
+29336 Into Coaxing Tides (sort -381)
+29741 Sekhemi the Elder (sort -366)
+29742 Menkhaf the Elder (sort -366)
+
+== quests without a spawned ender (7)
+27627 Just a Fancy Cockroach (enders []): auto-complete
+27925 Efficient Excavations (enders []): NOWHERE TO TURN IN
+27940 Dirty Birds (enders []): auto-complete
+27950 Gobbles! (enders []): auto-complete
+28270 Riding Shotgun! (enders []): NOWHERE TO TURN IN
+28555 Expel the Envoys (enders []): NOWHERE TO TURN IN
+28743 Tailgunner! (enders []): NOWHERE TO TURN IN
+
+== quests without a spawned starter (9)
+27627 Just a Fancy Cockroach (starters []): offered SmartAI 46126/0/3, SmartAI 46127/0/3, SmartAI 46128/0/3, SmartAI 46129/0/1
+27760 Artificial Intelligence (starters []): offered item 62483
+27925 Efficient Excavations (starters []): NOTHING OFFERS IT
+27940 Dirty Birds (starters []): offered SmartAI 47202/0/1
+28132 Efficient Excavations (starters []): offered item 62768
+28270 Riding Shotgun! (starters []): NOTHING OFFERS IT
+28376 Myzerian's Head (starters []): offered item 63700
+28555 Expel the Envoys (starters []): NOTHING OFFERS IT
+28743 Tailgunner! (starters []): NOTHING OFFERS IT
+
+== smartai (372)
+note 75070/0/0: Neltharion spell 151028 -> 49417 (the same detection aura, WotLK id)
+note 75071/0/1: Neltharion spell 151027 -> 49416 (the same detection aura, WotLK id)
+note 4854702/9/2: Neltharion spell 151027 -> 49416 (the same detection aura, WotLK id)
+drop 38916/0/1: spell 83567 missing  [Cast Sparkling Sands at 40% HP]
+drop 38916/0/0: spell 73864 missing  [Cast Sand Trap]
+drop 39077/0/2: spell 83567 missing  [Cast Sparkling Sands]
+drop 39077/0/1: spell 73864 missing  [Cast Sand Trap on Close]
+drop 39077/0/0: spell 80380 missing  [Cast Sand Breath on Close]
+drop 45190/0/0: spell 86695 missing  [Cast Whirlwind on Close]
+drop 45190/0/1: spell 86699 missing  [Cast Shockwave]
+drop 45204/0/0: spell 85835 missing  [Cast Maul]
+drop 45205/0/4: spell 87341 missing  [Cast Shoot]
+drop 45205/0/1: spell 87341 missing  [Cast Shoot on Aggro]
+drop 45205/0/21: spell 87322 missing  [Cast Veil of Shimmering Sand]
+drop 45296/0/3: spell 85629 missing  []
+drop 45670/0/5: spell 151057 missing  []
+drop 45670/0/4: spell 151059 missing  []
+drop 45679/0/2: spell 89710 missing  []
+drop 45715/0/0: spell 85372 missing  []
+drop 45772/0/4: spell 85232 missing  [Cast Shoot]
+drop 45772/0/1: spell 85232 missing  [Cast Shoot on Aggro]
+drop 45799/0/4: spell 85232 missing  [Cast Shoot]
+drop 45799/0/1: spell 85232 missing  [Cast Shoot on Aggro]
+drop 45859/0/1: spell 88882 missing  []
+drop 45874/0/0: spell 85796 missing  []
+drop 45874/0/2: spell 85798 missing  []
+drop 45949/0/1: spell 85688 missing  []
+drop 46041/0/0: spell 89185 missing  [Colossus of the Sun - On Spellhit 'Stealing' - Run Actionlist]
+drop 46042/0/0: spell 89185 missing  [Colossus of the Moon - On Spellhit 'Stealing' - Run Actionlist]
+drop 46126/0/2: spell 88023 missing  [Cast Shroud of Gold on Aggro]
+drop 46126/0/1: spell 88023 missing  [Cast Shroud of Gold]
+drop 46126/0/0: spell 87395 missing  [Cast Serrated Slash]
+drop 46127/0/0: spell 87395 missing  [Cast Serrated Slash]
+drop 46127/0/1: spell 87396 missing  [Cast Sapphire Gaze]
+drop 46128/0/0: spell 87395 missing  [Cast Serrated Slash]
+drop 46128/0/1: spell 87393 missing  [Cast Corrosive Spray on Close]
+drop 46129/0/0: spell 87395 missing  [Cast Serrated Slash]
+drop 46134/0/4: spell 85232 missing  [Cast Shoot]
+drop 46134/0/1: spell 85232 missing  [Cast Shoot on Aggro]
+drop 46136/0/1: spell 88846 missing  [Cast Shockwave]
+drop 46276/0/5: spell 86569 missing  []
+drop 46276/0/4: spell 86569 missing; spell 86593 missing  []
+drop 46283/0/0: spell 89317 missing  []
+drop 46333/0/0: spell 89278 missing  []
+drop 46362/0/1: spell 151087 missing  []
+drop 46362/0/4: spell 151089 missing  []
+drop 46372/0/1: spell 151085 missing  []
+drop 46372/0/3: spell 151086 missing  []
+drop 46372/0/5: spell 86420 missing  []
+drop 46372/0/7: spell 151088 missing  []
+drop 46372/0/8: spell 151085 missing  []
+drop 46384/0/1: spell 151087 missing; spell 86426 missing  []
+drop 46384/0/4: spell 151089 missing  []
+drop 46402/0/4: spell 85232 missing  [Cast Shoot]
+drop 46402/0/1: spell 85232 missing  [Cast Shoot on Aggro]
+drop 46568/0/1: spell 151087 missing; spell 86426 missing  []
+drop 46587/0/1: spell 87368 missing  []
+drop 46617/0/0: spell 87122 missing  [Eredar]
+drop 46617/0/1: spell 87125 missing  [strider]
+drop 46617/0/2: spell 87126 missing  [shark]
+drop 46646/0/2: spell 87990 missing  []
+drop 46646/0/3: spell 87988 missing  []
+drop 46715/0/1: spell 87072 missing  []
+drop 46750/0/0: spell 86418 missing  []
+drop 46750/0/1: spell 86418 missing  []
+drop 46872/0/1: spell 151038 missing  []
+drop 46872/0/0: spell 89074 missing  []
+drop 46979/0/21: spell 93449 missing  [Cast Bomb]
+drop 46993/0/21: spell 93449 missing  [Cast Bomb]
+drop 47032/0/0: spell 87753 missing  [Cast Blazing Eruption]
+drop 47032/0/1: spell 87698 missing  [Cast Summon Meteor]
+drop 47032/0/2: spell 87623 missing  []
+drop 47159/0/2: spell 88235 missing  []
+drop 47160/0/2: spell 87967 missing  []
+drop 47160/0/3: spell 87967 missing  []
+drop 47190/0/0: spell 85835 missing  [Cast Maul]
+drop 47201/0/0: spell 87963 missing  []
+drop 47213/0/1: spell 85500 missing  []
+drop 47213/0/0: spell 88068 missing  []
+drop 47220/0/1: spell 92919 missing  [Cast Wail of Souls]
+drop 47220/0/2: spell 87976 missing  []
+drop 47221/0/0: spell 84172 missing  []
+drop 47255/0/1: spell 88119 missing  []
+drop 47283/0/0: spell 89905 missing  [Cast Venomous Bite]
+drop 47385/0/0: spell 87753 missing  [Cast Blazing Eruption]
+drop 47385/0/1: spell 88891 missing  []
+drop 47567/0/3: spell 79883 missing  [Cast Shattering Throw on Aggro]
+drop 47684/0/2: spell 151038 missing  [ID - 91628 Summon High Council Event Camera]
+drop 47684/0/0: spell 151037 missing  [ID - 91377 Summon Post-Orsis Event Camera]
+drop 47699/0/4: spell 85232 missing  [Cast Shoot]
+drop 47699/0/1: spell 85232 missing  [Cast Shoot on Aggro]
+drop 47726/0/0: spell 85835 missing  [Cast Maul]
+drop 47727/0/0: spell 88844 missing  [Cast Cauterizing Strike]
+drop 47729/0/1: spell 88846 missing  [Cast Shockwave]
+drop 47730/0/3: spell 79932 missing  [Cast bolt]
+drop 47730/0/2: spell 79932 missing  [Cast bolt on Aggro]
+drop 47730/0/14: spell 86845 missing  [Cast Shadow Eruption]
+drop 47732/0/0: spell 88870 missing  []
+drop 47732/0/1: spell 88847 missing  []
+drop 47738/0/0: spell 88863 missing  [Cast Instant Poison]
+drop 47738/0/1: spell 88862 missing  [Cast Viper's Call]
+drop 47741/0/1: spell 88867 missing  [Cast Anesthetics]
+drop 47742/0/1: spell 88863 missing  [Cast Instant Poison]
+drop 47742/0/0: spell 89424 missing  [Cast Call Scorpid on Aggro]
+drop 47743/0/0: spell 88871 missing  []
+drop 47749/0/0: spell 88876 missing  [Cast Paralytic Venom]
+drop 47753/0/10: spell 88883 missing  [Cast Pact of Darkness]
+drop 47753/0/11: spell 88887 missing  [Cast Dark Rune on Close]
+drop 47753/0/13: spell 89019 missing  []
+drop 47753/0/3: spell 88886 missing  [Cast bolt]
+drop 47753/0/2: spell 88886 missing  [Cast bolt on Aggro]
+drop 47753/0/19: spell 94394 missing  []
+drop 47760/0/0: spell 88901 missing  [Cast Curse of Blood]
+drop 47762/0/15: spell 88902 missing  [Cast Meteor on Close]
+drop 47762/0/2: spell 88886 missing  [Cast bolt on Aggro]
+drop 47762/0/3: spell 88886 missing  [Cast bolt]
+drop 47801/0/1: spell 87393 missing  [Cast Corrosive Spray on Close]
+drop 47801/0/0: spell 87395 missing  [Cast Serrated Slash]
+drop 47810/0/0: spell 87753 missing  [Cast Blazing Eruption]
+drop 47810/0/1: spell 88639 missing  []
+drop 47810/0/2: spell 88639 missing  []
+drop 47873/0/4: spell 151038 missing  []
+drop 47873/0/6: spell 86520 missing  []
+drop 47873/0/7: spell 151051 missing  []
+drop 47873/0/1: spell 89094 missing  []
+drop 47873/0/0: spell 89080 missing  []
+drop 47980/0/1: spell 93456 missing  [Cast Smoke Bomb on Close]
+drop 47980/0/0: spell 86738 missing  [Cast Deep Bruise]
+drop 47981/0/1: spell 84309 missing  [Cast Coin Toss on Close]
+drop 48012/0/4: spell 87215 missing  [Cast Shoot]
+drop 48012/0/1: spell 87215 missing  [Cast Shoot on Aggro]
+drop 48022/0/2: spell 151052 missing  []
+drop 48040/0/0: spell 89442 missing  [kill credit for q28250]
+drop 48041/0/0: spell 89442 missing  [kill credit for q28250]
+drop 48043/0/0: spell 89442 missing  [kill credit for q28250]
+drop 48169/0/2: spell 89300 missing  []
+drop 48169/0/0: spell 92796 missing; spell 97776 missing  []
+drop 48171/0/4: spell 89608 missing  []
+drop 48171/0/5: spell 151054 missing  []
+drop 48171/0/9: spell 151056 missing  []
+drop 48198/0/2: spell 151053 missing  []
+drop 48199/0/3: spell 89300 missing  []
+drop 48237/0/4: spell 151052 missing  []
+drop 48237/0/1: spell 89533 missing  []
+drop 48237/0/0: spell 151037 missing  []
+drop 48428/0/2: spell 90078 missing  [Cast Rupture Line]
+drop 48428/0/1: spell 90076 missing  [Cast Fire Spit]
+drop 48428/0/0: spell 90075 missing  [Cast Black Cleave]
+drop 48428/0/3: spell 90074 missing  [Cast Tail Sweep]
+drop 48443/0/21: spell 93449 missing  [Cast Bomb]
+drop 48444/0/2: spell 90078 missing  [Cast Rupture Line]
+drop 48444/0/1: spell 90076 missing  [Cast Fire Spit]
+drop 48444/0/0: spell 90075 missing  [Cast Black Cleave]
+drop 48444/0/3: spell 90074 missing  [Cast Tail Sweep]
+drop 48486/0/2: spell 151058 missing  []
+drop 48514/0/4: spell 85232 missing  [Cast Shoot]
+drop 48514/0/1: spell 85232 missing  [Cast Shoot on Aggro]
+drop 48514/0/21: spell 90329 missing  [S]
+drop 48529/0/0: spell 99410 missing  []
+drop 48558/0/2: spell 151027 missing  []
+drop 48625/0/3: spell 88886 missing  [Cast bolt]
+drop 48625/0/2: spell 88886 missing  [Cast bolt on Aggro]
+drop 48625/0/14: spell 90607 missing  [Cast Curse of Impotence]
+drop 48631/0/21: spell 93449 missing  [Cast Bomb]
+drop 48631/0/22: spell 91108 missing  []
+drop 48668/0/21: spell 88844 missing  [Cast Cauterizing Strike]
+drop 48668/0/23: spell 91108 missing  []
+drop 48713/0/20: text 48713 group 0 missing
+drop 48713/0/21: spell 93449 missing  [Cast Bomb]
+drop 48713/0/22: spell 91108 missing  []
+drop 48728/0/0: spell 91122 missing  []
+drop 48728/0/1: spell 151079 missing  []
+drop 48991/0/3: spell 151037 missing  []
+drop 48991/0/5: spell 151037 missing  []
+drop 48991/0/7: spell 86520 missing  []
+drop 48991/0/1: spell 91380 missing  []
+drop 49148/0/4: spell 91600 missing  []
+drop 49151/0/1: spell 151028 missing  []
+drop 49167/0/2: spell 151043 missing  []
+drop 49167/0/3: spell 151038 missing  []
+drop 49167/0/5: spell 151038 missing  []
+drop 49167/0/7: spell 86520 missing  []
+drop 49167/0/1: spell 91653 missing  []
+drop 49211/0/0: spell 91957 missing  []
+drop 49215/0/0: spell 91957 missing  []
+drop 49216/0/0: spell 91957 missing  []
+drop 49227/0/1: spell 91758 missing  []
+drop 49255/0/0: spell 151060 missing  []
+drop 50063/0/1: spell 93578 missing  [Cast Sands of Time]
+drop 50063/0/2: spell 94968 missing  [Cast Shockwave on Close]
+drop 50063/0/0: spell 94946 missing  [Cast Fury of the Sands]
+drop 50063/0/3: spell 93561 missing  [Cast Stone Mantle ]
+drop 50064/0/2: spell 93585 missing  [Cast Serum of Torment at 50% HP]
+drop 50064/0/1: spell 93587 missing  [Cast Ritual of Bloodletting]
+drop 50064/0/0: spell 93589 missing  [Cast Disease Breath]
+drop 50065/0/0: spell 93598 missing  [Armagedillo - Spiked Charge]
+drop 50065/0/1: spell 93592 missing  [Armagedillo - Dillogeddon]
+drop 50065/0/2: spell 93590 missing  [Armagedillo - Flame Breath]
+drop 50154/0/2: spell 79443 missing  [Cast Sand Step on Aggro]
+drop 50154/0/1: spell 79443 missing  [Cast Sand Step at 30% HP]
+drop 50409/0/0: spell 93269 missing  [Mysterious Camel Figure - cast Dormus Rage after Sandstorm]
+drop 50672/0/20: text 50672 group 0 missing
+drop 50672/0/21: spell 93449 missing  [Cast Bomb]
+drop 51193/0/1: spell 94436 missing  []
+drop 51193/0/0: spell 94428 missing  []
+drop 51217/0/2: spell 93753 missing  []
+drop 51217/0/1: spell 86699 missing  [Cast Shockwave]
+drop 51217/0/0: spell 86695 missing  [Cast Whirlwind on Close]
+drop 51401/0/2: spell 79443 missing  [Cast Sand Step on Aggro]
+drop 51401/0/1: spell 79443 missing  [Cast Sand Step at 30% HP]
+drop 51402/0/2: spell 79443 missing  [Cast Sand Step on Aggro]
+drop 51402/0/1: spell 79443 missing  [Cast Sand Step at 30% HP]
+drop 51403/0/2: spell 79443 missing  [Cast Sand Step on Aggro]
+drop 51403/0/1: spell 79443 missing  [Cast Sand Step at 30% HP]
+drop 51404/0/2: spell 79443 missing  [Cast Sand Step on Aggro]
+drop 51404/0/1: spell 79443 missing  [Cast Sand Step at 30% HP]
+drop 51672/0/0: spell 77500 missing  [Cast Wind Blast on Close]
+drop 51673/0/0: spell 88876 missing  [Cast Paralytic Venom]
+drop 51674/0/1: spell 87393 missing  [Cast Corrosive Spray on Close]
+drop 51674/0/0: spell 87395 missing  [Cast Serrated Slash]
+drop 51759/0/1: spell 84031 missing  [Cast Spinal Pierce]
+drop 51759/0/0: spell 96098 missing  [Cast Fan of Knives]
+drop 53519/0/0: spell 100268 missing  []
+drop 53519/0/5: text 53519 group 4 missing
+drop 53652/0/3: quest 29328 missing  [Aggra - On quest accept say text]
+drop 53652/0/4: quest 29328 missing  [Aggra - On quest reward make Hydros say text]
+drop 75040/0/0: spell 88283 missing  []
+drop 75041/0/0: spell 88284 missing  []
+drop 75050/0/0: spell 88284 missing  []
+drop 75051/0/0: spell 88283 missing  []
+drop 75052/0/0: spell 86732 missing  []
+drop 75053/0/0: spell 86731 missing  []
+drop 75054/0/1: spell 86569 missing  []
+drop 75061/0/2: spell 89300 missing  []
+drop 75061/0/0: spell 92796 missing; spell 97776 missing  []
+drop 75062/0/2: spell 89300 missing  []
+drop 75062/0/0: spell 92796 missing; spell 97776 missing  []
+drop 75067/0/0: spell 151050 missing  []
+drop 75069/0/1: spell 87967 missing  []
+drop -231507/0/3: spell 88886 missing  [Cast bolt]
+drop -231507/0/2: spell 88886 missing  [Cast bolt on Aggro]
+drop -231507/0/15: spell 88902 missing  [Cast Meteor on Close]
+drop -231507/0/16: spell 88960 missing  []
+drop -231507/0/17: spell 88966 missing  []
+drop -231507/0/18: spell 88960 missing  []
+drop -231508/0/3: spell 88886 missing  [Cast bolt]
+drop -231508/0/2: spell 88886 missing  [Cast bolt on Aggro]
+drop -231508/0/15: spell 88902 missing  [Cast Meteor on Close]
+drop -231508/0/16: spell 88960 missing  []
+drop -231508/0/17: spell 88966 missing  []
+drop -231508/0/18: spell 88960 missing  []
+drop -231510/0/3: spell 88886 missing  [Cast bolt]
+drop -231510/0/2: spell 88886 missing  [Cast bolt on Aggro]
+drop -231510/0/15: spell 88902 missing  [Cast Meteor on Close]
+drop -231510/0/16: spell 88960 missing  []
+drop -231510/0/17: spell 88966 missing  []
+drop -231510/0/18: spell 88960 missing  []
+drop -246321/0/0: spell 73389 missing  [Cast 73389 on creature ]
+drop 205582/1/0: spell 85688 missing  []
+drop 206579/1/0: spell 88525 missing  []
+drop 4518000/9/1: spell 84475 missing  []
+drop 4571500/9/1: spell 85377 missing  []
+drop 4604100/9/1: spell 85377 missing  [Osiris Colossus Vehicle - Cast 'Sand Burst']
+drop 4604100/9/3: spell 85840 missing  [Colossus of the Sun - Cast 'Thunderclap']
+drop 4604200/9/1: spell 85377 missing  [Osiris Colossus Vehicle - Cast 'Sand Burst']
+drop 4604200/9/3: spell 85840 missing  [Colossus of the Moon - Cast 'Thunderclap']
+drop 4642501/9/3: spell 88284 missing  []
+drop 4642501/9/4: spell 88283 missing  []
+drop 4649601/9/1: spell 86747 missing  []
+drop 4661700/9/1: spell 151082 missing  []
+drop 4661701/9/1: spell 151082 missing  []
+drop 4661702/9/1: spell 151082 missing  []
+drop 4664600/9/0: spell 86985 missing  []
+drop 4671500/9/1: spell 87033 missing  []
+drop 4671500/9/2: spell 87032 missing  []
+drop 4671500/9/4: spell 87043 missing  []
+drop 4671500/9/5: spell 87043 missing  []
+drop 4671500/9/6: spell 87048 missing  []
+drop 4671500/9/7: spell 87052 missing  []
+drop 4703200/9/1: spell 87617 missing  []
+drop 4715800/9/1: spell 94051 missing  []
+drop 4715900/9/0: spell 88108 missing  []
+drop 4716000/9/0: spell 87968 missing  []
+drop 4724900/9/24: spell 88118 missing  []
+drop 4724900/9/20: spell 88117 missing  []
+drop 4729200/9/1: spell 84186 missing  []
+drop 4729201/9/1: spell 84186 missing  []
+drop 4729202/9/1: spell 84186 missing  []
+drop 4729203/9/1: spell 84186 missing  []
+drop 4794000/9/2: spell 94680 missing  []
+drop 4794000/9/1: spell 89178 missing  []
+drop 4796700/9/1: spell 88225 missing  []
+drop 4819800/9/0: spell 151055 missing  []
+drop 4820300/9/4: spell 93641 missing  []
+drop 4852800/9/2: spell 151078 missing  []
+drop 4866800/9/0: spell 89640 missing  []
+drop 4899100/9/0: spell 151041 missing  []
+drop 4922700/9/0: spell 91758 missing  []
+drop 4922700/9/1: spell 91758 missing  []
+drop 4922800/9/2: spell 85208 missing  []
+drop 4922800/9/1: spell 151036 missing  []
+drop 4924400/9/1: spell 91877 missing  []
+drop 4924800/9/0: spell 89120 missing  []
+drop 4924800/9/1: spell 94572 missing  []
+drop 4925300/9/1: spell 91878 missing  []
+drop 4925303/9/9: spell 151060 missing  []
+drop 5040100/9/3: spell 72942 missing  []
+drop 5040100/9/1: spell 72942 missing  []
+drop 7505600/9/2: spell 89116 missing  []
+drop 7505600/9/1: spell 89120 missing  []
+drop 7505600/9/0: spell 151038 missing  []
+drop 7506300/9/1: spell 151053 missing  []
+drop 7506300/9/0: spell 151037 missing  []
+drop 7506400/9/1: spell 151058 missing  []
+drop 7506400/9/0: spell 151036 missing  []
+drop 7506800/9/1: spell 90092 missing  []
+drop 7506800/9/3: spell 90800 missing  []
+splice smart 45205/0/0: link 1 dropped -> links to 2
+splice smart 45670/0/3: link 4 dropped -> links to nothing
+splice smart 45772/0/0: link 1 dropped -> links to 2
+splice smart 45799/0/0: link 1 dropped -> links to 2
+splice smart 46134/0/0: link 1 dropped -> links to 2
+splice smart 46402/0/0: link 1 dropped -> links to 2
+splice smart 47699/0/0: link 1 dropped -> links to 2
+splice smart 47753/0/12: link 13 dropped -> links to nothing
+splice smart 48012/0/0: link 1 dropped -> links to 2
+splice smart 48514/0/0: link 1 dropped -> links to 2
+splice smart 45205/0/5: takes over event 9 of dropped row 4
+splice smart 45670/0/6: takes over event 28 of dropped row 5
+splice smart 45772/0/5: takes over event 9 of dropped row 4
+splice smart 45799/0/5: takes over event 9 of dropped row 4
+splice smart 45874/0/1: takes over event 62 of dropped row 0
+splice smart 45874/0/3: takes over event 62 of dropped row 2
+splice smart 46134/0/5: takes over event 9 of dropped row 4
+splice smart 46372/0/4: takes over event 28 of dropped row 3
+splice smart 46402/0/5: takes over event 9 of dropped row 4
+splice smart 46715/0/2: takes over event 28 of dropped row 1
+splice smart 46750/0/2: takes over event 19 of dropped row 0
+splice smart 46872/0/2: takes over event 19 of dropped row 0
+splice smart 47160/0/4: takes over event 38 of dropped row 3
+splice smart 47201/0/1: takes over event 73 of dropped row 0
+splice smart 47213/0/2: takes over event 73 of dropped row 0
+splice smart 47684/0/1: takes over event 20 of dropped row 0
+splice smart 47684/0/3: takes over event 8 of dropped row 2
+splice smart 47699/0/5: takes over event 9 of dropped row 4
+splice smart 47873/0/8: takes over event 28 of dropped row 7
+splice smart 48012/0/5: takes over event 9 of dropped row 4
+splice smart 48171/0/10: takes over event 28 of dropped row 9
+splice smart 48237/0/2: takes over event 62 of dropped row 0
+splice smart 48514/0/5: takes over event 9 of dropped row 4
+splice smart 48991/0/4: takes over event 28 of dropped row 3
+splice smart 49167/0/4: takes over event 28 of dropped row 3
+splice smart 50409/0/1: takes over event 73 of dropped row 0
+splice smart 53519/0/1: takes over event 62 of dropped row 0
+splice smart 75054/0/2: takes over event 10 of dropped row 1
+splice smart 75067/0/1: takes over event 10 of dropped row 0
+drop 45715/0/1: LINK row whose source was dropped
+drop 46041/0/1: LINK row whose source was dropped
+drop 46042/0/1: LINK row whose source was dropped
+drop 47385/0/2: LINK row whose source was dropped
+drop 48040/0/1: LINK row whose source was dropped
+drop 48041/0/1: LINK row whose source was dropped
+drop 48043/0/1: LINK row whose source was dropped
+drop 49211/0/1: LINK row whose source was dropped
+drop 49215/0/1: LINK row whose source was dropped
+drop 49216/0/1: LINK row whose source was dropped
+drop 51193/0/2: LINK row whose source was dropped
+drop 51217/0/3: LINK row whose source was dropped
+drop 51217/0/4: LINK row whose source was dropped
+drop 53652/0/1: LINK row whose source was dropped
+drop 47221/0/1: calls action list(s) [4722100] with no rows left
+drop 49227/0/0: calls action list(s) [4922700] with no rows left
+
+== spawns (3)
+creature 224475 entry 46136: MovementType 2 without a path, 0
+33 Neltharion spawns carry npcflag 16777216: written as 0 (the template's flags apply)
+1 Neltharion spawns carry npcflag 16777219: written as 0 (the template's flags apply)
+
+== spawns left out (108)
+creature 223628 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223629 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223630 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223631 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223632 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223633 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223634 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223635 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223636 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223637 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223638 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223639 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223640 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223641 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223642 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223643 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223644 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223645 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223646 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223647 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223648 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223649 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223650 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223651 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223652 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223653 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223654 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223655 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223656 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223657 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223658 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223659 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223660 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223661 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223662 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223663 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223664 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223665 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223666 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 223667 entry 45949: invisibility type 15, which nothing in Uldum detects
+creature 236705 entry 48563: invisibility type 15, which nothing in Uldum detects
+creature 236717 entry 48598: invisibility type 15, which nothing in Uldum detects
+creature 241491 entry 49248: only in phase 16384
+creature 241685 entry 49353: only in phase 16384
+creature 248604 entry 51196: invisibility type 30, which nothing in Uldum detects
+creature 248643 entry 51259: invisibility type 27, which nothing in Uldum detects
+creature 248644 entry 51259: invisibility type 27, which nothing in Uldum detects
+creature 248966 entry 51613: game event spawn
+creature 248967 entry 51613: game event spawn
+creature 248968 entry 51613: game event spawn
+creature 248969 entry 51613: game event spawn
+creature 248970 entry 51613: game event spawn
+creature 248971 entry 51613: game event spawn
+creature 248972 entry 51613: game event spawn
+creature 248973 entry 51613: game event spawn
+creature 248974 entry 51613: game event spawn
+creature 248975 entry 51613: game event spawn
+creature 248976 entry 51613: game event spawn
+creature 248977 entry 51613: game event spawn
+creature 248978 entry 51613: game event spawn
+creature 248979 entry 51613: game event spawn
+creature 248980 entry 51613: game event spawn
+creature 248981 entry 51613: game event spawn
+creature 248982 entry 51613: game event spawn
+creature 248983 entry 51613: game event spawn
+creature 248984 entry 51613: game event spawn
+creature 248985 entry 51613: game event spawn
+creature 248986 entry 51613: game event spawn
+creature 248987 entry 51613: game event spawn
+creature 249004 entry 51652: game event spawn
+creature 249005 entry 51653: game event spawn
+creature 255572 entry 55210: game event spawn
+creature 255573 entry 55211: game event spawn
+gameobject 60752 entry 181300: game event spawn
+gameobject 60926 entry 181302: game event spawn
+gameobject 60927 entry 181302: game event spawn
+gameobject 60928 entry 181302: game event spawn
+gameobject 60934 entry 181302: game event spawn
+gameobject 61232 entry 181306: game event spawn
+gameobject 61240 entry 181306: game event spawn
+gameobject 61914 entry 181355: game event spawn
+gameobject 61956 entry 181355: game event spawn
+gameobject 62747 entry 181355: game event spawn
+gameobject 63786 entry 181388: game event spawn
+gameobject 65067 entry 181392: game event spawn
+gameobject 69121 entry 181605: game event spawn
+gameobject 69122 entry 181605: game event spawn
+gameobject 80338 entry 187235: game event spawn
+gameobject 83079 entry 187567: game event spawn
+gameobject 83747 entry 187576: game event spawn
+gameobject 84069 entry 187653: game event spawn
+gameobject 84302 entry 187667: game event spawn
+gameobject 85164 entry 188020: game event spawn
+gameobject 85165 entry 188020: game event spawn
+gameobject 85214 entry 188020: game event spawn
+gameobject 85215 entry 188020: game event spawn
+gameobject 85216 entry 188020: game event spawn
+gameobject 85456 entry 188021: game event spawn
+gameobject 85462 entry 188021: game event spawn
+gameobject 106108 entry 201716: game event spawn
+gameobject 106109 entry 201716: game event spawn
+gameobject 106110 entry 201716: game event spawn
+gameobject 106111 entry 201716: game event spawn
+gameobject 121047 entry 207292: only in phase 16384
+gameobject 121824 entry 208093: game event spawn
+gameobject 121825 entry 208094: game event spawn
+gameobject 121890 entry 208178: game event spawn
+gameobject 121891 entry 208179: game event spawn
+
+== template closure (5)
+creature 53652: named by an imported template or script
+gameobject 2061: named by an imported template or script (exists here)
+gameobject 2066: named by an imported template or script (exists here)
+gameobject 195641: named by an imported template or script (exists here)
+gameobject 202309: named by an imported template or script
+
+== templates from neltharion (49)
+60485 Khartut's Tomb Digsite
+60487 Tombs of the Precursors Digsite
+60489 Steps of Fate Digsite
+60491 Neferset Digsite
+60493 Orsis Digsite
+60495 Ruins of Ammon Digsite
+60497 Ruins of Khintaset Digsite
+60499 Temple of Uldum Digsite
+60501 Ruins of Ahmtul Digsitee
+60570 River Delta Digsite
+60572 Cursed Landing Digsite
+60574 Keset Pass Digsite
+60576 Akhenet Fields Digsite
+60578 Obelisk of the Stars Digsite
+60581 Sahket Wastes Digsite
+60583 Schnottz's Landing
+75039 Wondi's Bunny - Adarrah Breakout
+75040 Wondi's Bunny - Prince Nadun Chain 1
+75041 Wondi's Bunny - Prince Nadun Chain 2
+75042 Wondi's Bunny - Generic Nearby Target 0
+75043 Wondi's Bunny - Burn Hay - Target
+75044 Wondi's Bunny - Generic Nearby Target 1
+75045 Wondi's Bunny - Generic Nearby Target 2
+75046 Wondi's Bunny - Generic Nearby Target 3
+75047 Wondi's Bunny - Generic Nearby Target 4
+75049 Wondi's Bunny - Camera Target - Send Word to Phaoris CUTSCENE
+75050 Wondi's Bunny - Neferset Prison - Ramkahen Prisoner Chain 1
+75051 Wondi's Bunny - Neferset Prison - Ramkahen Prisoner Chain 2
+75052 Wondi's Bunny - The Pit of Scales - Tahet Rope 1
+75053 Wondi's Bunny - The Pit of Scales - Tahet Rope 2
+75054 Wondi's Bunny - Croc Egg Trigger
+75055 Wondi's Bunny - Camera Target - The High Council's Decision CUTSCENE
+75056 Wondi's Bunny - MANTAUR - Leave Vehicle
+75057 Wondi's Bunny - Summon Lions Target 1 - Salhet the Tactician
+75058 Wondi's Bunny - Summon Controller Target - Salhet the Tactician
+75059 Wondi's Bunny - Summon Lions Target 2 - Salhet the Tactician
+75060 Wondi's Bunny - Summon Lions Target 3 - Salhet the Tactician
+75061 Salhet's Lion
+75062 Salhet's Lion
+75063 Wondi's Bunny - Salhet the Tactician - Leave Vehicle
+75064 Wondi's Bunny - The Defense of Nahom - Leave Vehicle
+75066 Wondi's Bunny - Fire in Schnottz's Landing
+75067 Wondi's Bunny - Battlezone - Remove Phase 128
+75068 Confiscated Artillery
+75069 Wondi's Bunny - Fortune and Glory - Controller
+75070 Wondi's Bunny - Fortune and Glory - See Harrison
+75071 Wondi's Bunny - Three if by Air - Trigger
+gameobject 211085 Forge
+gameobject 301083 Ancient Mechanism

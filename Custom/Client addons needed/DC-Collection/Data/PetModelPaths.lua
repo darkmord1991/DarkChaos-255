@@ -2087,4 +2087,12 @@ DC.PetModelPaths = DC.PetModelPaths or {
     [505193] = "petpreview\\aqirflying\\aqirflying_505193.m2",
     [505194] = "petpreview\\aqirscarab\\aqirscarab_505194.m2",
     [505196] = "petpreview\\8171869\\8171869_505196.m2",
+    [505207] = "petpreview\\stegodonprimalpet\\stegodonprimalpet_505207.m2",
+    [505208] = "petpreview\\stegodonprimalpet\\stegodonprimalpet_505208.m2",
+    [505209] = "petpreview\\stegodonprimalpet\\stegodonprimalpet_505209.m2",
+    [505210] = "petpreview\\stegodonprimalpet\\stegodonprimalpet_505210.m2",
+    [505211] = "petpreview\\lunargoatpet\\lunargoatpet_505211.m2",
+    [505212] = "petpreview\\babynaga2\\babynaga2_505212.m2",
+    [505213] = "petpreview\\snowman2\\snowman2_505213.m2",
+    [505214] = "petpreview\\wickerbeastpet\\wickerbeastpet_505214.m2",
 }

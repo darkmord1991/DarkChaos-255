@@ -240,7 +240,7 @@ namespace
         uint32 areaId = HLBG_AREA_ID;
         std::vector<ObjectGuid> creatures;
 
-        void Visit(std::unordered_map<ObjectGuid, Creature*>& creatureMap)
+        void Visit(MapStoredObjectsOf<Creature>& creatureMap)
         {
             for (auto const& creatureEntry : creatureMap)
             {
@@ -259,7 +259,7 @@ namespace
         }
 
         template <class T>
-        void Visit(std::unordered_map<ObjectGuid, T*>&)
+        void Visit(MapStoredObjectsOf<T>&)
         {
         }
     };

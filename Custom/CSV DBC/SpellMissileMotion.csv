@@ -2178,3 +2178,84 @@ speedAbs = totalDistance/6.5","0","1"
 
 	modelPitch = progress * 180","0","1"
 "2895","Creature - Crystal Storm (Slabhide Encounter)","modelPitch = -90","0","1"
+"2901","Parabola (Pitch Spin, Slow Reverse)","local angle = 0
+local maxMagnitude = startDistance * .15
+local spinRate = -360
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+modelPitch = time * spinRate
+","0","1"
+"2854","Parabola (Roll)","local angle = 0
+local maxMagnitude = startDistance * .10
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+modelRoll = progress * 6000","0","1"
+2849,Always Miss (Down),"transRight = progress * 2
+transUp = progress * -4
+transFront = progress * 20",0,1
+2885,Spiral Flat JS (Howling Gale 16),"local numSpirals = 4
+
+if missileIndex == 0 then
+	radius = 5
+elseif missileIndex == 1 then
+	radius = 10
+else
+	radius = 16
+end
+
+local curAngle = numSpirals * progress * 360
+
+transFront = (sin(curAngle) * radius) - distanceToFirePos
+transRight = (cos(curAngle) * radius)
+
+transUp = rand2 * 5
+
+-- spin them a little so they look good from the side
+modelRoll = 30",0,3
+2887,Spiral Flat JS (Howling Gale 5),"local numSpirals = 2
+
+radius = 5
+
+local curAngle = numSpirals * progress * 360
+
+transFront = (sin(curAngle) * radius) - distanceToFirePos
+transRight = (cos(curAngle) * radius)
+
+transUp = rand2 * 5
+
+-- spin them a little so they look good from the side
+modelRoll = 30",0,1
+2889,"Parabola (Roll) (3 Missiles, Grow)","local angle = 0
+local maxMagnitude = startDistance * .10
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+modelRoll = progress * 6000
+
+scale = progress",0,3
+2843,Fast Spiral + Spin (1 Missile) (Tightens) (+180),"local spread = .5
+
+local startAngle = 360 * missileIndex / missileCount + 180;
+local degreesPerSec = 360
+
+transAngle = startAngle + (time * degreesPerSec)
+transMag = spread * (1-progress);
+
+local pause = 0.2	
+
+if ( progress < pause ) then 
+	transFront = 0;
+else
+	progress = progress - pause + pause * progress
+    transFront = progress*progress*progress
+end
+
+local spinRate = 360
+modelRoll = time * spinRate
+",0,1

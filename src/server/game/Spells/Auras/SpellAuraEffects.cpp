@@ -629,6 +629,7 @@ void AuraEffect::CalculatePeriodic(Unit* caster, bool create, bool load)
     }
 
     GetBase()->CallScriptEffectCalcPeriodicHandlers(this, m_isPeriodic, m_amplitude);
+    GetBase()->_SetEffectPeriodic(m_effIndex, m_isPeriodic);
 
     if (!m_isPeriodic)
         return;
@@ -988,7 +989,7 @@ void AuraEffect::UpdatePeriodic(Unit* caster)
                             {
                                 if (aurEff->GetAuraType() != SPELL_AURA_MOD_POWER_REGEN)
                                 {
-                                    m_isPeriodic = false;
+                                    SetPeriodic(false);
                                     LOG_ERROR("spells.aura.effect", "Aura {} structure has been changed - first aura is no longer SPELL_AURA_MOD_POWER_REGEN", GetId());
                                 }
                                 else
@@ -997,7 +998,7 @@ void AuraEffect::UpdatePeriodic(Unit* caster)
                                     if (!caster->ToPlayer()->InArena())
                                     {
                                         aurEff->ChangeAmount(GetAmount());
-                                        m_isPeriodic = false;
+                                        SetPeriodic(false);
                                     }
                                     else
                                     {
@@ -1024,7 +1025,7 @@ void AuraEffect::UpdatePeriodic(Unit* caster)
                                             default:  // 100% - normal regen
                                                 aurEff->ChangeAmount(GetAmount());
                                                 // No need to update after 4th tick
-                                                m_isPeriodic = false;
+                                                SetPeriodic(false);
                                                 break;
                                         }
                                     }

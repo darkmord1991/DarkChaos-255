@@ -22,6 +22,8 @@
 #include "Map.h"
 #include "MapMgr.h"
 #include "Metric.h"
+#include "StringFormat.h"
+#include "dc_thread_utils.h"
 
 class UpdateRequest
 {
@@ -99,7 +101,12 @@ void MapUpdater::activate(std::size_t num_threads)
     _workerThreads.reserve(num_threads);
     for (std::size_t i = 0; i < num_threads; ++i)
     {
-        _workerThreads.push_back(std::thread(&MapUpdater::WorkerThread, this));
+        _workerThreads.push_back(std::thread([this, i]
+        {
+            // DarkChaos: named so top -H and perf can tell the map workers apart.
+            DarkChaos::SetCurrentThreadName(Acore::StringFormat("map-upd-{:02}", i).c_str());
+            WorkerThread();
+        }));
     }
 }
 

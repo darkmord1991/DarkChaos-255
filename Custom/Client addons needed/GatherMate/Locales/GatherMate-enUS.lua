@@ -360,3 +360,30 @@ NL["Snow Lily"] = true
 NL["Fool's Cap"] = true
 NL["Golden Lotus"] = true
 
+-- DarkChaos professions 160-180 (Draenor tier; Uldum, map 752, first)
+NL["Blackrock Deposit"] = true
+NL["Rich Blackrock Deposit"] = true
+NL["True Iron Deposit"] = true
+NL["Rich True Iron Deposit"] = true
+NL["Frostweed"] = true
+NL["Fireweed"] = true
+NL["Gorgrond Flytrap"] = true
+NL["Talador Orchid"] = true
+NL["Starflower"] = true
+NL["Nagrand Arrowbloom"] = true
+
+-- DarkChaos professions 180-200 (Legion tier; Twilight Highlands, map 753, 180-190 areas, first)
+NL["Leystone Deposit"] = true
+NL["Rich Leystone Deposit"] = true
+NL["Felslate Deposit"] = true
+NL["Rich Felslate Deposit"] = true
+NL["Empyrium Deposit"] = true
+NL["Rich Empyrium Deposit"] = true
+NL["Aethril"] = true
+NL["Dreamleaf"] = true
+NL["Foxflower"] = true
+NL["Fjarnskaggl"] = true
+NL["Starlight Rose"] = true
+NL["Felwort"] = true
+NL["Astral Glory"] = true
+

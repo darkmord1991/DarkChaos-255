@@ -32,6 +32,7 @@
 #include "Log.h"
 #include "LootMgr.h"
 #include "MapReference.h"
+#include "MapTickStats.h"
 #include "MoveSpline.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -896,7 +897,12 @@ void Creature::Update(uint32 diff)
             {
                 // do not allow the AI to be changed during update
                 m_AI_locked = true;
-                i_AI->UpdateAI(diff);
+                {
+                    // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op
+                    // while it is off.
+                    DarkChaos::TerrainActivityScope terrainActivity(DarkChaos::MapTickStats::ACT_CREATURE_AI);
+                    i_AI->UpdateAI(diff);
+                }
                 m_AI_locked = false;
             }
 

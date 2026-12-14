@@ -26,6 +26,7 @@
 #include "HomeMovementGenerator.h"
 #include "IdleMovementGenerator.h"
 #include "Log.h"
+#include "MapTickStats.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "Player.h"
@@ -108,6 +109,9 @@ void MotionMaster::UpdateMotion(uint32 diff)
 {
     if (!_owner)
         return;
+
+    // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
+    DarkChaos::TerrainActivityScope terrainActivity(DarkChaos::MapTickStats::ACT_MOTION);
 
     ASSERT(!empty());
 
@@ -499,6 +503,24 @@ void MotionMaster::MovePoint(uint32 id, float x, float y, float z, ForcedMovemen
         LOG_DEBUG("movement.motionmaster", "Creature ({}) targeted point (ID: {} X: {} Y: {} Z: {})", _owner->GetGUID().ToString(), id, x, y, z);
         Mutate(new PointMovementGenerator<Creature>(id, x, y, z, forcedMovement, speed, orientation, nullptr, generatePath, forceDestination, animTier), slot);
     }
+}
+
+void MotionMaster::MovePointByPath(uint32 id, Movement::PointsArray const& path, ForcedMovement forcedMovement,
+    float speed, MovementSlot slot)
+{
+    if (_owner->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE) || path.size() < 2)
+        return;
+
+    // The generator walks a precomputed path of more than two points as it is; with two it falls back to a searched
+    // move to the end point, which generatePath = true keeps identical to MovePoint.
+    G3D::Vector3 const& end = path.back();
+    bool const generatePath = path.size() <= 2;
+    if (_owner->IsPlayer())
+        Mutate(new PointMovementGenerator<Player>(id, end.x, end.y, end.z, forcedMovement, speed, 0.0f, &path,
+            generatePath, false), slot);
+    else
+        Mutate(new PointMovementGenerator<Creature>(id, end.x, end.y, end.z, forcedMovement, speed, 0.0f, &path,
+            generatePath, false), slot);
 }
 
 void MotionMaster::MoveSplinePath(Movement::PointsArray* path, ForcedMovement forcedMovement)

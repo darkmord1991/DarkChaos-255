@@ -145,12 +145,24 @@ public:
     virtual void DestroyForPlayer(Player* target, bool onDeath = false) const;
 
     [[nodiscard]] int32 GetInt32Value(uint16 index) const;
-    [[nodiscard]] uint32 GetUInt32Value(uint16 index) const;
+    // DarkChaos: GetUInt32Value, GetGuidValue and HasFlag are inline, with their range check's failure path out of
+    // line: as calls they built a whole stack frame around one load (GetGuidValue ~5% of map-thread time).
+    [[nodiscard]] uint32 GetUInt32Value(uint16 index) const
+    {
+        if (index >= m_valuesCount) [[unlikely]]
+            ValueIndexError(index);
+        return m_uint32Values[index];
+    }
     [[nodiscard]] uint64 GetUInt64Value(uint16 index) const;
     [[nodiscard]] float GetFloatValue(uint16 index) const;
     [[nodiscard]] uint8 GetByteValue(uint16 index, uint8 offset) const;
     [[nodiscard]] uint16 GetUInt16Value(uint16 index, uint8 offset) const;
-    [[nodiscard]] ObjectGuid GetGuidValue(uint16 index) const;
+    [[nodiscard]] ObjectGuid GetGuidValue(uint16 index) const
+    {
+        if (index + 1 >= m_valuesCount) [[unlikely]]
+            ValueIndexError(index);
+        return *((ObjectGuid*) &(m_uint32Values[index]));
+    }
 
     void SetInt32Value(uint16 index, int32 value);
     void SetUInt32Value(uint16 index, uint32 value);
@@ -176,7 +188,12 @@ public:
     void SetFlag(uint16 index, uint32 newFlag);
     void RemoveFlag(uint16 index, uint32 oldFlag);
     void ToggleFlag(uint16 index, uint32 flag);
-    [[nodiscard]] bool HasFlag(uint16 index, uint32 flag) const;
+    [[nodiscard]] bool HasFlag(uint16 index, uint32 flag) const
+    {
+        if (index >= m_valuesCount) [[unlikely]]
+            return PrintIndexError(index, false);
+        return (m_uint32Values[index] & flag) != 0;
+    }
     void ApplyModFlag(uint16 index, uint32 flag, bool apply);
 
     void SetByteFlag(uint16 index, uint8 offset, uint8 newFlag);
@@ -287,6 +304,8 @@ private:
 
     // for output helpfull error messages from asserts
     [[nodiscard]] bool PrintIndexError(uint32 index, bool set) const;
+    // logs through PrintIndexError, then fails the ASSERT the out-of-line getters had
+    void ValueIndexError(uint16 index) const;
     Object(Object const&);                              // prevent generation copy constructor
     Object& operator=(Object const&);                   // prevent generation assigment operator
 };

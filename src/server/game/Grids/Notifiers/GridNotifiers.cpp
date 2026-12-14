@@ -18,9 +18,11 @@
 #include "GridNotifiers.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "PetAI.h"
 #include "Transport.h"
 #include "UpdateData.h"
 #include "WorldPacket.h"
+#include <typeinfo>
 
 using namespace Acore;
 
@@ -124,6 +126,14 @@ void VisibleChangesNotifier::Visit(DynamicObjectMapType& m)
                         player->UpdateVisibilityOf(&i_object);
 }
 
+// DarkChaos: the plain PetAI does nothing in MoveInLineOfSight (PetAI.h), so of the worker below only the alert for a
+// stealthed player can act for it. Exact type only, as an AI derived from PetAI may react; the minion mask is tested
+// first, so other creatures pay one flag test.
+static bool IgnoresLineOfSight(Creature const* c)
+{
+    return c->HasUnitTypeMask(UNIT_MASK_MINION) && c->IsAIEnabled && typeid(*c->AI()) == typeid(PetAI);
+}
+
 inline void CreatureUnitRelocationWorker(Creature* c, Unit* u)
 {
     if (!u->IsAlive() || !c->IsAlive() || c == u || u->IsInFlight())
@@ -133,6 +143,11 @@ inline void CreatureUnitRelocationWorker(Creature* c, Unit* u)
 
     if (!c->HasUnitState(UNIT_STATE_SIGHTLESS))
     {
+        // DarkChaos: bot pets follow their bots and are notified of every unit moving near them; their visibility
+        // checks had no effect unless the unit is a stealthed player.
+        if (IgnoresLineOfSight(c) && !(u->IsPlayer() && u->HasStealthAura()))
+            return;
+
         if (c->IsAIEnabled && c->CanSeeOrDetect(u, false, true))
         {
             c->AI()->MoveInLineOfSight_Safe(u);
@@ -161,12 +176,28 @@ void CreatureRelocationNotifier::Visit(PlayerMapType& m)
         Player* player = iter->GetSource();
 
         // NOTIFY_VISIBILITY_CHANGED does not guarantee that player will do it himself (because distance is also checked), but screw it, it's not that important
-        if (!player->m_seer->isNeedNotify(NOTIFY_VISIBILITY_CHANGED))
+        // DarkChaos: a bot with a capped sight (DC.Perf.BotSightRange) that neither has nor can see the creature has
+        // nothing to update.
+        if (!player->m_seer->isNeedNotify(NOTIFY_VISIBILITY_CHANGED) &&
+            !(player->GetBotSightCap() > 0.0f && !player->HaveAtClient(&i_creature) &&
+              player->IsWorldObjectOutOfSightRange(&i_creature)))
             player->UpdateVisibilityOf(&i_creature);
 
         // NOTIFY_AI_RELOCATION does not guarantee that player will do it himself (because distance is also checked), but screw it, it's not that important
         if (!player->m_seer->isNeedNotify(NOTIFY_AI_RELOCATION) && !i_creature.IsMoveInLineOfSightStrictlyDisabled())
             CreatureUnitRelocationWorker(&i_creature, player);
+    }
+}
+
+void BotRelocationRealPlayerNotifier::Visit(PlayerMapType& m)
+{
+    for (PlayerMapType::iterator iter = m.begin(); iter != m.end(); ++iter)
+    {
+        Player* player = iter->GetSource();
+        if (player == &i_bot || !player->GetSession() || player->GetSession()->IsBot())
+            continue;
+
+        player->UpdateVisibilityOf(&i_bot);
     }
 }
 

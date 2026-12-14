@@ -87,6 +87,16 @@ namespace Acore
         void Visit(PlayerMapType&);
     };
 
+    // DarkChaos: a moving bot with a capped sight (DC.Perf.BotSightRange) tells the real players around it, out to the
+    // map's range, that it moved; its own relocation notifier only reached the players within the cap.
+    struct BotRelocationRealPlayerNotifier
+    {
+        Player& i_bot;
+        explicit BotRelocationRealPlayerNotifier(Player& bot) : i_bot(bot) {}
+        template<class T> void Visit(GridRefMgr<T>&) {}
+        void Visit(PlayerMapType&);
+    };
+
     struct AIRelocationNotifier
     {
         Unit& i_unit;

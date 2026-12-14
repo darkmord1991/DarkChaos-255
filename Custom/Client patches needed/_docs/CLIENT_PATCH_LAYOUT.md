@@ -17,17 +17,61 @@ The machine-readable source of truth is `K:\Dark-Chaos\retroport_tools\dc_mpq_la
 | `patch-8` | WORLD 1/2 | `World\` — WMO, doodads, `expansionNN`, continents, environment | 38,394 | 1.42 GB |
 | `patch-9` | WORLD 2/2 | (continues alphabetically from `world\lordaeron\lordaeron_stat01.blp`) | 11,752 | 1.36 GB |
 | `patch-A` | PREVIEW | `mountpreview\`, `petpreview\` | 6,895 | 2.68 GB |
-| `patch-B` | ITEMOBJ 1/3 | `Item\ObjectComponents\` | 49,777 | 2.76 GB |
-| `patch-C` | ITEMOBJ 2/3 | (from `…\collections\collections_cloth_revendreth_d_01_hu_m00.skin`) | 73,410 | 2.90 GB |
-| `patch-D` | ITEMOBJ 3/3 | (from `…\head\helm_cloth_nzothraid_d_01_go_m00.skin`) | 110,174 | 3.32 GB |
+| `patch-B` | ITEMOBJ 1/4 | `Item\ObjectComponents\` | 49,777 | 2.76 GB |
+| `patch-C` | ITEMOBJ 2/4 | (from `…\collections\collections_cloth_revendreth_d_01_hu_m00.skin`) | 73,410 | 2.90 GB |
+| `patch-D` | ITEMOBJ 3/4 | (from `…\head\helm_cloth_nzothraid_d_01_go_m00.skin` up to `…\shield\`) | 110,174 | 3.32 GB |
 | `patch-E` | ITEMTEX | `Item\TextureComponents\` + other `Item\` / `items\` leftovers | 62,540 | 1.51 GB |
 | ~~`patch-F`~~ | — | retired 2026-09-19, icons merged into `patch-5` — **delete it from client installs** | — | — |
 | `patch-G` | CREATURE 1/2 | `creature\` | 13,891 | 2.51 GB |
 | `patch-H` | CREATURE 2/2 | (from `creature\kalecgos2\kalecgos200.skin`) | 13,420 | 2.52 GB |
+| `patch-I` | ITEMOBJ 4/4 | (from `…\shoulder\`: `Shoulder\`, `Waist\`, `Weapon\`) | — | — |
+| `patch-Y` | HDTEX overlay 1/2 | WoW Forever 4x textures, paths before `world\expansion03` — **test client only**, stored uncompressed | 3,380 | 2.94 GB |
+| `patch-Z` | HDTEX overlay 2/2 | (from `world\expansion03`) — **test client only**, stored uncompressed | 2,234 | 2.64 GB |
 | | | **total** | **464,844** | **24.99 GB** |
 
 Counts and sizes verified 2026-09-03 (patch-5 row 2026-09-19). `patch-D` at 3.32 GB is still the
 closest to the 4 GB MPQ cap — watch it when adding item models.
+
+**2026-11-29: `wxl-collections.tsv` is packed** at the root of `patch-6` (MISC, where `dest_for()` sends a root
+path). The native client's collection loader (`CollectionComponents.cpp`) reads the archive copy first and the loose
+file beside the exe only as a fallback, so the loose copy was retired (`wxl-collections.tsv.packed-20261129.bak`).
+The source is `Custom/Client patches needed/_native/wxl-collections.tsv` (underscore folder: `dc_mpq_deploy.py`
+skips it, and it skips stage-root files anyway). Re-pack after an edit with
+`mpq_stormlib_patch.py --mpq <Data>\patch-6.MPQ --set "<that file>=wxl-collections.tsv"`.
+`wxl-item-textures.tsv` is still a loose file beside the exe.
+
+**2026-11-29: patch-I, the 4th ITEMOBJ shard.** The Ascension item-appearance import (14,876 items,
+`retroport_tools/_asc_items/`) would have taken patch-D past the 4 GB cap (3.60 GB on disk +
+~0.76 GB of new models). patch-D was split at the folder boundary `item\objectcomponents\shoulder`:
+patch-D keeps the head tail, quiver, scroll and shield (93,491 files, 2.01 GB on the test client) and
+the new patch-I holds shoulder, waist and weapon (39,409 files, 2.36 GB). E..H were taken, so the 4th
+shard is the next free letter; rule 1 below no longer holds for ITEMOBJ, which is harmless because load
+order inside the custom layer does not matter. **Every client install needs the new patch-D *and*
+patch-I** - an install that has only the new patch-D loses every shoulder, belt and weapon model, and
+an old patch-D next to a new patch-I just holds those paths twice. Only `K:\WoWDecompDark` has the
+split so far; `K:\WoW_3.3.5a_ 255 Fun` still has the 3-shard layout, so a deploy there must split its
+patch-D the same way first (or `dc_mpq_deploy.py` routes shoulder/waist/weapon files to a patch-I it
+does not have).
+
+**2026-11-29: patch-Y + patch-Z, the HD texture overlay (test client only).** WoW Forever ships the classic
+world's textures at 4x resolution under the same paths. The overlay carries 5,614 of them, the textures drawn on
+maps 750/751, map 37 (18 added later the same day, `map37/m37_gate.tsv`) and in the leveling dungeons (Scholomance, Stratholme, Shadowfang Keep, Blackfathom Deeps, plus the
+Turtle maps that reuse Blizzard art). Each one passed a gate against the copy the client served before: a
+3.3.5-loadable BLP (DXT1/3/5), strictly larger at the same aspect ratio, alpha kept where ours had alpha, and the
+same picture when shrunk (RGB correlation >= 0.85, mean difference <= 20). 207 failed and were left out, among them
+DarkChaos's own waterfall texture; the list is `hd_gate.tsv` in
+`retroport_tools/_forever_port/hd_survey/`, with the scripts that rebuild the overlay.
+- **It breaks rule 3 on purpose.** The overlay re-ships paths that patch-6/8/9 or the Blizzard base already hold,
+  and takes the LAST letters so it outranks all of them. `dest_for()` never returns Y or Z, and role shards must
+  not take those letters (`OVERLAY_LETTERS` in `dc_mpq_layout.py`).
+- **A later edit to a path the overlay holds is shadowed by it.** Change that path in the overlay, or drop it from
+  the overlay, as well as in its role archive.
+- **Never deploy it to the old 32-bit client** (`K:\WoW_3.3.5a_ 255 Fun`): 16x the texture memory. A player
+  package of the native client needs both Y and Z, or neither.
+- The texture paths are shared, so maps 0/1 and other dungeons that use the same textures get sharper too.
+- **Stored uncompressed** (`mpq_stormlib_pack.py --no-compress`). The client reads every file on ONE async thread,
+  and inflating zlib there ran at ~240 MB/s against ~2,450 MB/s for raw reads: DXT barely compresses (5.55 -> 3.6 GB),
+  so the compressed overlay made zone loads hang 7-13 s in `AsyncFileReadWaitAll`.
 
 **2026-09-19 changes:**
 - **patch-F merged into patch-5.** `dest_for()` now sends `Interface\Icons\` to patch-5. patch-F
@@ -51,7 +95,8 @@ Every archive carries a `(listfile)`, so any MPQ reader shows real paths rather 
    that already holds its neighbours, with no manifest lookup and no drift.
 3. **No path exists twice in the custom layer.** Root load order is therefore irrelevant to
    correctness within the custom patches. (It still matters against the Blizzard base chain: every
-   custom patch outranks every base archive.)
+   custom patch outranks every base archive.) The only exception is the HD overlay `patch-Y`/`patch-Z`,
+   which exists to override (see 2026-11-29 above).
 4. **Nothing byte-identical to Blizzard stock is shipped.** The base chain already supplies it.
 5. **Never edit an archive in place.** `SFileRemoveFile` marks a file gone but does not reclaim its
    bytes — that is how the old `patch-4` came to occupy 5.03 GB while holding 2.49 GB of live files.

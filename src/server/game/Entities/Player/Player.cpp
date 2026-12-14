@@ -1130,8 +1130,8 @@ void Player::setDeathState(DeathState s, bool /*despawn = false*/)
             return;
         }
 
-        // clear all pending spell cast requests when dying
-        SpellQueue.clear();
+        // cancel all pending spell cast requests when dying (the client is told each one failed)
+        CancelSpellQueue();
 
         // drunken state is cleared on death
         SetDrunkValue(0);
@@ -1666,6 +1666,9 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
             if (!(options & TELE_TO_SPELL))
                 if (IsNonMeleeSpellCast(true))
                     InterruptNonMeleeSpells(true);
+
+            // queued casts would run on the new map; drop them and tell the client
+            CancelSpellQueue();
 
             //remove auras before removing from map...
             RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_CHANGE_MAP | AURA_INTERRUPT_FLAG_MOVE | AURA_INTERRUPT_FLAG_TURNING);
@@ -17386,6 +17389,26 @@ float Player::GetSightRange(WorldObject const* target) const
         sightRange += *_farSightDistance;
 
     return sightRange;
+}
+
+float Player::GetBotSightCap() const
+{
+    float const cap = World::GetBotSightRangeOnContinents();
+    if (cap <= 0.0f || !m_session || !m_session->IsBot())
+        return 0.0f;
+
+    Map const* map = FindMap();
+    if (!map || map->Instanceable())
+        return 0.0f;
+
+    return cap;
+}
+
+float Player::GetMapSightRange() const
+{
+    float const range = GetMap()->GetVisibilityRange();
+    float const cap = GetBotSightCap();
+    return cap > 0.0f && cap < range ? cap : range;
 }
 
 bool Player::IsWorldObjectOutOfSightRange(WorldObject const* target) const

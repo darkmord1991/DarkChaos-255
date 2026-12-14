@@ -119,6 +119,7 @@ uint32 World::m_worldLoopCounter = 0;
 float World::_maxVisibleDistanceOnContinents = DEFAULT_VISIBILITY_DISTANCE;
 float World::_maxVisibleDistanceInInstances  = DEFAULT_VISIBILITY_INSTANCE;
 float World::_maxVisibleDistanceInBGArenas   = DEFAULT_VISIBILITY_BGARENAS;
+float World::_botSightRangeOnContinents      = 0.0f;
 
 Realm realm;
 
@@ -260,6 +261,24 @@ void World::LoadConfigSettings(bool reload)
         LOG_ERROR("server.loading", "Visibility.Distance.BGArenas can't be greater {}", MAX_VISIBILITY_DISTANCE);
         _maxVisibleDistanceInBGArenas = MAX_VISIBILITY_DISTANCE;
     }
+
+    // DarkChaos: a bot has no client, so on continents its sight and grid activation range can be shorter than the
+    // map's (DC.Perf.BotSightRange, 0 = off). Real players keep the map's range, also for seeing bots.
+    _botSightRangeOnContinents = sConfigMgr->GetOption<float>("DC.Perf.BotSightRange", 0.0f);
+    if (_botSightRangeOnContinents > 0.0f)
+    {
+        float const minRange = 45 * getRate(RATE_CREATURE_AGGRO);
+        if (_botSightRangeOnContinents < minRange)
+        {
+            LOG_ERROR("server.loading", "DC.Perf.BotSightRange can't be less than the max aggro radius {}", minRange);
+            _botSightRangeOnContinents = minRange;
+        }
+
+        if (_botSightRangeOnContinents >= _maxVisibleDistanceOnContinents)
+            _botSightRangeOnContinents = 0.0f;
+    }
+    else
+        _botSightRangeOnContinents = 0.0f;
 
     LOG_INFO("server.loading", "Will clear `logs` table of entries older than {} seconds every {} minutes.",
         getIntConfig(CONFIG_LOGDB_CLEARTIME), getIntConfig(CONFIG_LOGDB_CLEARINTERVAL));

@@ -19,7 +19,7 @@ struct HLZoneResetWorker
     std::vector<ObjectGuid> creatures;
     std::vector<ObjectGuid> gameObjects;
 
-    void Visit(std::unordered_map<ObjectGuid, Creature*>& creatureMap)
+    void Visit(MapStoredObjectsOf<Creature>& creatureMap)
     {
         for (auto const& p : creatureMap)
         {
@@ -36,7 +36,7 @@ struct HLZoneResetWorker
         }
     }
 
-    void Visit(std::unordered_map<ObjectGuid, GameObject*>& goMap)
+    void Visit(MapStoredObjectsOf<GameObject>& goMap)
     {
         for (auto const& p : goMap)
         {
@@ -50,7 +50,7 @@ struct HLZoneResetWorker
     }
 
     template<class T>
-    void Visit(std::unordered_map<ObjectGuid, T*>&) { /* ignore other object types */ }
+    void Visit(MapStoredObjectsOf<T>&) { /* ignore other object types */ }
 
     void Apply(Map* map)
     {

@@ -27,7 +27,9 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "QuestDef.h"
+#include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringFormat.h"
@@ -102,6 +104,7 @@ namespace DC::GameplayTest
                 { "order_bot_fill",    { { "order" } } },
                 { "order_expire",      { { "order" } } },
                 { "force_masterwork",  { { "enabled" } } },
+                { "force_kit",         { { "enabled" } } },
                 { "clear_mail",        { {} } },
                 { "wait",              { {} } },
                 { "assert",            { { "metric" } } },
@@ -121,7 +124,8 @@ namespace DC::GameplayTest
                 { "display_id", "" }, { "native_display_id", "" }, { "phase_mask", "" }, { "map_id", "" },
                 { "zone_id", "" }, { "exists", "" }, { "creature_alive", "" },
                 { "aura", "spell" }, { "aura_stacks", "spell" }, { "aura_charges", "spell" },
-                { "aura_duration_ms", "spell" }, { "stat", "stat" }, { "knows_spell", "spell" },
+                { "aura_duration_ms", "spell" }, { "aura_amount", "spell" }, { "aura_count", "spells" },
+                { "spell_cooldown_ms", "spell" }, { "stat", "stat" }, { "knows_spell", "spell" },
                 { "item_count", "item" }, { "equipped_item", "slot" }, { "quest_status", "quest" },
                 { "quest_rewarded", "quest" }, { "money", "" }, { "distance", "target" },
                 { "resurrect_requested", "" },
@@ -579,6 +583,35 @@ namespace DC::GameplayTest
                 {
                     error = "\"board\" must be crafts, gathers or orders";
                     return false;
+                }
+            }
+
+            if (metric == "aura_amount")
+            {
+                JsonValue const* effect = spec.Find("effect");
+                if (effect && (!effect->IsNumber() || effect->AsNumber() < 0.0 ||
+                    effect->AsNumber() >= double(MAX_SPELL_EFFECTS)))
+                {
+                    error = Acore::StringFormat("\"effect\" must be an effect index 0-{}", MAX_SPELL_EFFECTS - 1);
+                    return false;
+                }
+            }
+
+            if (metric == "aura_count")
+            {
+                JsonValue const* spells = spec.Find("spells");
+                if (!spells->IsArray() || spells->Items().empty())
+                {
+                    error = "\"spells\" must be a non-empty array of spell ids";
+                    return false;
+                }
+                for (JsonValue const& spell : spells->Items())
+                {
+                    if (!spell.IsNumber() || !sSpellMgr->GetSpellInfo(uint32(spell.AsNumber())))
+                    {
+                        error = "unknown spell " + spell.Dump(false) + " in \"spells\"";
+                        return false;
+                    }
                 }
             }
 
@@ -1119,7 +1152,23 @@ namespace DC::GameplayTest
                 casterGuid = caster->GetGUID();
             }
 
+            // How many of the listed auras the unit has (one card of a Darkmoon deck, one buff of a set).
+            if (metric == "aura_count")
+            {
+                uint32 count = 0;
+                for (JsonValue const& spell : spec.Find("spells")->Items())
+                    if (unit->GetAura(uint32(spell.AsNumber()), casterGuid))
+                        ++count;
+                return MetricOk(count);
+            }
+
             Aura const* aura = unit->GetAura(spec.GetUInt("spell"), casterGuid);
+            // The effect's amount now (a stat buff's points, a shield's absorb left); 0 without the aura or effect.
+            if (metric == "aura_amount")
+            {
+                AuraEffect const* effect = aura ? aura->GetEffect(uint8(spec.GetUInt("effect", 0))) : nullptr;
+                return MetricOk(effect ? effect->GetAmount() : 0);
+            }
             if (metric == "aura")
                 return MetricOk(aura ? 1.0 : 0.0);
             if (metric == "aura_stacks")
@@ -1135,6 +1184,9 @@ namespace DC::GameplayTest
 
         if (metric == "knows_spell")
             return MetricOk(player->HasSpell(spec.GetUInt("spell")) ? 1.0 : 0.0);
+        // What is left of the spell's own or category cooldown, in ms (0 when it is ready).
+        if (metric == "spell_cooldown_ms")
+            return MetricOk(player->GetSpellHistory()->GetRemainingCooldown(spec.GetUInt("spell")));
         if (metric == "skill")
             return MetricOk(player->GetPureSkillValue(spec.GetUInt("skill")));
         if (metric == "skill_max")
@@ -1443,6 +1495,8 @@ namespace DC::GameplayTest
             return StepOrder(run, step, record, action);
         if (action == "force_masterwork")
             return StepForceMasterwork(run, step, record);
+        if (action == "force_kit")
+            return StepForceKit(run, step, record);
         if (action == "clear_mail")
             return StepClearMail(run, step, record);
 
@@ -1824,11 +1878,15 @@ namespace DC::GameplayTest
         if (!caster)
             return StepError(record, "actor is not in the world");
 
+        // A unit, or a gameobject the run spawned (a gathering node for Herb Gathering, Mining, ...).
         Unit* target = nullptr;
+        GameObject* targetObject = nullptr;
         if (step.Has("target"))
         {
             target = ResolveUnit(run, step.GetString("target"));
             if (!target)
+                targetObject = ResolveGameObject(run, step.GetString("target"));
+            if (!target && !targetObject)
                 return StepError(record, "target '" + step.GetString("target") + "' is not in the world");
         }
 
@@ -1846,8 +1904,8 @@ namespace DC::GameplayTest
         {
             if (target)
                 caster->SetSelection(target->GetGUID());
-            SpellCastResult const result = caster->CastSpell(target, spell,
-                triggered ? TRIGGERED_FULL_MASK : TRIGGERED_NONE);
+            SpellCastResult const result = targetObject ? caster->CastSpell(targetObject, spell, triggered) :
+                caster->CastSpell(target, spell, triggered ? TRIGGERED_FULL_MASK : TRIGGERED_NONE);
             record.values.Set("cast_result", uint32(result));
             castOk = result == SPELL_CAST_OK;
         }
@@ -2325,6 +2383,18 @@ namespace DC::GameplayTest
 
         if (!DCProfessionsTest::ForceMasterwork(player, step.GetBool("enabled", true)))
             return StepFail(record, "only a headless gameplay-test actor can have its Masterwork rolls forced");
+
+        return Outcome::Pass;
+    }
+
+    Outcome Runner::StepForceKit(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        Player* player = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
+        if (!player)
+            return StepError(record, "actor is not in the world");
+
+        if (!DCProfessionsTest::ForceKit(player, step.GetBool("enabled", true)))
+            return StepFail(record, "only a headless gameplay-test actor can have its profession kit rolls forced");
 
         return Outcome::Pass;
     }

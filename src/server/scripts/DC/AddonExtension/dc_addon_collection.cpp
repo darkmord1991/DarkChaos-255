@@ -4878,8 +4878,21 @@ namespace DCCollection
 
     namespace
     {
-        std::unordered_map<uint32, bool> sCollectionMountedState;
-        std::mutex sCollectionMountedStateMutex;
+        // Mounted state per character (low guid). HasMountedStateChanged runs for every player on every update, on
+        // all map threads, so the state is spread over shards with a lock each instead of one lock all threads queue
+        // on. A character always maps to the same shard: its state, and so every result, is the same as with one map.
+        struct alignas(64) MountedStateShard
+        {
+            std::mutex lock;
+            std::unordered_map<uint32, bool> state;
+        };
+        constexpr uint32 MOUNTED_STATE_SHARDS = 64;
+        std::array<MountedStateShard, MOUNTED_STATE_SHARDS> sCollectionMountedState;
+
+        MountedStateShard& MountedStateShardFor(uint32 guid)
+        {
+            return sCollectionMountedState[guid % MOUNTED_STATE_SHARDS];
+        }
 
         // Per-account mount-count cache. UpdateMountSpeedBonus fires on every
         // mount/dismount from OnPlayerUpdate (a map-worker thread); the old
@@ -4904,8 +4917,10 @@ namespace DCCollection
         if (!player)
             return;
 
-        std::lock_guard<std::mutex> lock(sCollectionMountedStateMutex);
-        sCollectionMountedState[player->GetGUID().GetCounter()] = player->IsMounted();
+        uint32 const guid = player->GetGUID().GetCounter();
+        MountedStateShard& shard = MountedStateShardFor(guid);
+        std::lock_guard<std::mutex> lock(shard.lock);
+        shard.state[guid] = player->IsMounted();
     }
 
     bool HasMountedStateChanged(Player* player)
@@ -4913,14 +4928,15 @@ namespace DCCollection
         if (!player)
             return false;
 
-        uint32 guid = player->GetGUID().GetCounter();
-        bool mountedNow = player->IsMounted();
+        uint32 const guid = player->GetGUID().GetCounter();
+        bool const mountedNow = player->IsMounted();
 
-        std::lock_guard<std::mutex> lock(sCollectionMountedStateMutex);
-        auto it = sCollectionMountedState.find(guid);
-        if (it == sCollectionMountedState.end())
+        MountedStateShard& shard = MountedStateShardFor(guid);
+        std::lock_guard<std::mutex> lock(shard.lock);
+        auto it = shard.state.find(guid);
+        if (it == shard.state.end())
         {
-            sCollectionMountedState[guid] = mountedNow;
+            shard.state[guid] = mountedNow;
             return false;
         }
 
@@ -4936,8 +4952,10 @@ namespace DCCollection
         if (!player)
             return;
 
-        std::lock_guard<std::mutex> lock(sCollectionMountedStateMutex);
-        sCollectionMountedState.erase(player->GetGUID().GetCounter());
+        uint32 const guid = player->GetGUID().GetCounter();
+        MountedStateShard& shard = MountedStateShardFor(guid);
+        std::lock_guard<std::mutex> lock(shard.lock);
+        shard.state.erase(guid);
     }
 
     void InvalidateMountCountCache(uint32 accountId)

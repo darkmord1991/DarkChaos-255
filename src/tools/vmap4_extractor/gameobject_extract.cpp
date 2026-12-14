@@ -87,6 +87,10 @@ void ExtractGameobjectModels()
         if (path.length() < 4)
             continue;
 
+        // fixnamen / fixname2 rewrite `path` in place (spaces in the file name become '_') to build the output name.
+        // The archive lookup needs the path as stored, or every model whose file name has a space is skipped.
+        std::string archivePath = path;
+
         fixnamen((char*)path.c_str(), path.size());
         char* name = GetPlainName((char*)path.c_str());
         fixname2(name, strlen(name));
@@ -102,7 +106,7 @@ void ExtractGameobjectModels()
         if (!strcmp(ch_ext, ".wmo"))
         {
             isWmo = 1;
-            result = ExtractSingleWmo(path);
+            result = ExtractSingleWmo(archivePath);
         }
         else if (!strcmp(ch_ext, ".mdl"))
         {
@@ -111,17 +115,23 @@ void ExtractGameobjectModels()
         }
         else //if (!strcmp(ch_ext, ".mdx") || !strcmp(ch_ext, ".m2"))
         {
-            result = ExtractSingleModel(path);
+            result = ExtractSingleModel(archivePath);
         }
 
         if (result)
         {
+            // ExtractSingleModel writes .mdx / .mdl models as .m2, so the list has to name that file. (Before the
+            // archivePath copy this happened by accident: the rename ran on the buffer `name` points into.)
+            std::string listName = name;
+            if (!isWmo && (listName.ends_with(".mdx") || listName.ends_with(".mdl")))
+                listName.replace(listName.size() - 2, 2, "2");
+
             uint32 displayId = it.getUInt(0);
-            uint32 path_length = strlen(name);
+            uint32 path_length = static_cast<uint32>(listName.size());
             fwrite(&displayId, sizeof(uint32), 1, model_list);
             fwrite(&isWmo, sizeof(uint8), 1, model_list);
             fwrite(&path_length, sizeof(uint32), 1, model_list);
-            fwrite(name, sizeof(char), path_length, model_list);
+            fwrite(listName.c_str(), sizeof(char), path_length, model_list);
         }
     }
 

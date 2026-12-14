@@ -126,6 +126,16 @@ public:
     void UpdateOwner(uint32 diff, WorldObject* owner);
     void Update(uint32 diff, Unit* caster);
 
+    // AuraEffect calls this whenever its periodic flag is set, so the aura knows without touching its effects
+    // whether one of them ticks (UpdateOwner skips the per-tick work of auras without one, see there)
+    void _SetEffectPeriodic(uint8 effIndex, bool periodic)
+    {
+        if (periodic)
+            m_periodicEffectMask |= uint8(1 << effIndex);
+        else
+            m_periodicEffectMask &= uint8(~(1 << effIndex));
+    }
+
     time_t GetApplyTime() const { return m_applyTime; }
     bool HasCasterDiedSinceApply(Unit const* caster) const;
     int32 GetMaxDuration() const { return m_maxDuration; }
@@ -271,6 +281,7 @@ protected:
     uint8 const m_casterLevel;                          // Aura level (store caster level for correct show level dep amount)
     uint8 m_procCharges;                                // Aura charges (0 for infinite)
     uint8 m_stackAmount;                                // Aura stack amount
+    uint8 m_periodicEffectMask;                         // effects whose m_isPeriodic is set, see _SetEffectPeriodic
 
     AuraEffect* m_effects[3];
     ApplicationMap m_applications;

@@ -25,6 +25,8 @@
 
 #include "Dynamic/TypeList.h"
 #include "GridRefMgr.h"
+#include <boost/unordered/unordered_flat_map.hpp>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
@@ -69,10 +71,18 @@ struct ContainerVector<TypeList<H, T>>
     ContainerVector<T> _TailElements;
 };
 
+// DarkChaos: open addressing for the map's object store. Map::GetCreature and the other guid lookups search it, among
+// them Aura::GetCaster for every aura whose caster is not its owner, on every update (with 4,000 bots the creature
+// lookup took 0.45% of the map threads, walking a bucket and a chain of nodes). Same contents and operations (find,
+// insert, erase by key, size, iteration); the order of iteration was unspecified before and still is. std::hash is
+// kept, and boost mixes it, since it is not avalanching.
+template<class OBJECT, class KEY_TYPE>
+using TypeUnorderedMap = boost::unordered_flat_map<KEY_TYPE, OBJECT*, std::hash<KEY_TYPE>>;
+
 template<class OBJECT, class KEY_TYPE>
 struct ContainerUnorderedMap
 {
-    std::unordered_map<KEY_TYPE, OBJECT*> _element;
+    TypeUnorderedMap<OBJECT, KEY_TYPE> _element;
 };
 
 template<class KEY_TYPE>

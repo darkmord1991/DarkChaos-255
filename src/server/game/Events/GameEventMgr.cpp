@@ -1898,7 +1898,7 @@ class GameEventAIHookWorker
 public:
     GameEventAIHookWorker(uint16 eventId, bool activate) : _eventId(eventId), _activate(activate) { }
 
-    void Visit(std::unordered_map<ObjectGuid, Creature*>& creatureMap)
+    void Visit(MapStoredObjectsOf<Creature>& creatureMap)
     {
         for (ObjectGuid const& guid : CollectGuids(creatureMap))
         {
@@ -1913,7 +1913,7 @@ public:
         }
     }
 
-    void Visit(std::unordered_map<ObjectGuid, GameObject*>& gameObjectMap)
+    void Visit(MapStoredObjectsOf<GameObject>& gameObjectMap)
     {
         for (ObjectGuid const& guid : CollectGuids(gameObjectMap))
         {
@@ -1928,11 +1928,11 @@ public:
     }
 
     template<class T>
-    void Visit(std::unordered_map<ObjectGuid, T*>&) { }
+    void Visit(MapStoredObjectsOf<T>&) { }
 
 private:
     template<class T>
-    static std::vector<ObjectGuid> CollectGuids(std::unordered_map<ObjectGuid, T*> const& objects)
+    static std::vector<ObjectGuid> CollectGuids(MapStoredObjectsOf<T> const& objects)
     {
         std::vector<ObjectGuid> guids;
         guids.reserve(objects.size());

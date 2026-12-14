@@ -129,13 +129,16 @@ bool ADTFile::init(uint32 map_num, uint32 tileX, uint32 tileY)
                 char* p = buf;
                 while (p < buf + size)
                 {
+                    // Copy before fixnamen / fixname2 rewrite the name in place (spaces -> '_'): the archive lookup
+                    // needs the stored path, as in the MWMO branch below.
+                    string path(p);
+
                     fixnamen(p, strlen(p));
                     char* s = GetPlainName(p);
                     fixname2(s, strlen(s));
 
                     ModelInstanceNames.emplace_back(s);
 
-                    string path(p);
                     ExtractSingleModel(path);
 
                     p = p + strlen(p) + 1;

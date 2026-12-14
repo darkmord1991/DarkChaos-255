@@ -241,6 +241,12 @@ public:
     void MovePoint(uint32 id, Position const& pos, ForcedMovement forcedMovement = FORCED_MOVEMENT_NONE, float speed = 0.f, bool generatePath = true, bool forceDestination = true, std::optional<AnimTier> animTier = std::nullopt)
     { MovePoint(id, pos.m_positionX, pos.m_positionY, pos.m_positionZ, forcedMovement, speed, pos.GetOrientation(), generatePath, forceDestination, MOTION_SLOT_ACTIVE, animTier); }
     void MovePoint(uint32 id, float x, float y, float z, ForcedMovement forcedMovement = FORCED_MOVEMENT_NONE, float speed = 0.f, float orientation = 0.0f, bool generatePath = true, bool forceDestination = true, MovementSlot slot = MOTION_SLOT_ACTIVE, std::optional<AnimTier> animTier = std::nullopt);
+    // DarkChaos: MovePoint to the end of a path the caller has just searched from the unit's position
+    // (PathGenerator::GetPath()), so the generator does not search it a second time. Stuns, roots, pauses and speed
+    // changes behave as for MovePoint. A path of two points or fewer is searched again, as MovePoint does.
+    void MovePointByPath(uint32 id, Movement::PointsArray const& path,
+        ForcedMovement forcedMovement = FORCED_MOVEMENT_NONE, float speed = 0.f,
+        MovementSlot slot = MOTION_SLOT_ACTIVE);
     void MoveSplinePath(Movement::PointsArray* path, ForcedMovement forcedMovement = FORCED_MOVEMENT_NONE);
     void MovePath(uint32 path_id, ForcedMovement forcedMovement = FORCED_MOVEMENT_NONE, PathSource pathSource = PathSource::WAYPOINT_MGR);
 

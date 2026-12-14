@@ -137,7 +137,7 @@ INSERT INTO `skilllineability_dbc` (`ID`, `SkillLine`, `Spell`, `RaceMask`, `Cla
 DELETE FROM `trainer_spell` WHERE `SpellId` = 74556;
 INSERT INTO `trainer_spell` (`TrainerId`, `SpellId`, `MoneyCost`, `ReqSkillLine`, `ReqSkillRank`, `ReqAbility1`, `ReqAbility2`, `ReqAbility3`, `ReqLevel`, `VerifiedBuild`) SELECT `TrainerId`, 74556, 20000, 129, 450, 0, 0, 0, 0, 0 FROM `trainer_spell` WHERE `SpellId` = 50299 AND `TrainerId` >= 95000; -- Embersilk Bandage
 DELETE FROM `trainer_spell` WHERE `SpellId` = 74557;
-INSERT INTO `trainer_spell` (`TrainerId`, `SpellId`, `MoneyCost`, `ReqSkillLine`, `ReqSkillRank`, `ReqAbility1`, `ReqAbility2`, `ReqAbility3`, `ReqLevel`, `VerifiedBuild`) SELECT `TrainerId`, 74557, 57500, 129, 525, 0, 0, 0, 0, 0 FROM `trainer_spell` WHERE `SpellId` = 50299 AND `TrainerId` >= 95000; -- Heavy Embersilk Bandage
+INSERT INTO `trainer_spell` (`TrainerId`, `SpellId`, `MoneyCost`, `ReqSkillLine`, `ReqSkillRank`, `ReqAbility1`, `ReqAbility2`, `ReqAbility3`, `ReqLevel`, `VerifiedBuild`) SELECT `TrainerId`, 74557, 50000, 129, 510, 0, 0, 0, 0, 0 FROM `trainer_spell` WHERE `SpellId` = 50299 AND `TrainerId` >= 95000; -- Heavy Embersilk Bandage
 DELETE FROM `trainer_spell` WHERE `SpellId` = 74558;
 INSERT INTO `trainer_spell` (`TrainerId`, `SpellId`, `MoneyCost`, `ReqSkillLine`, `ReqSkillRank`, `ReqAbility1`, `ReqAbility2`, `ReqAbility3`, `ReqLevel`, `VerifiedBuild`) SELECT `TrainerId`, 74558, 95000, 129, 600, 0, 0, 0, 0, 0 FROM `trainer_spell` WHERE `SpellId` = 50299 AND `TrainerId` >= 95000; -- Field Bandage: Dense Embersilk
 DELETE FROM `trainer_spell` WHERE `SpellId` = 88893;

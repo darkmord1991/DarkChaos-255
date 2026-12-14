@@ -27,12 +27,14 @@
 #include "Guild.h"
 #include "InstanceScript.h"
 #include "Language.h"
+#include "MapTickStats.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SkillDiscovery.h"
 #include "SocialMgr.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -57,7 +59,15 @@ void Player::Update(uint32 p_time)
     if (!IsInWorld())
         return;
 
-    sScriptMgr->OnPlayerBeforeUpdate(this, p_time);
+    // DarkChaos: per-map tick summary (DC.Perf.MapSummary.*); null while it is off. Taken once, so the
+    // hooks below are charged to the map that runs this update.
+    DarkChaos::MapTickStats* const tickStats = GetMap()->GetDCTickStats();
+
+    {
+        DarkChaos::PlayerPartTimer partTimer(tickStats, DarkChaos::MapTickStats::PART_HOOKS);
+        DarkChaos::TerrainActivityScope terrainActivity(DarkChaos::MapTickStats::ACT_PLAYER_HOOKS);
+        sScriptMgr->OnPlayerBeforeUpdate(this, p_time);
+    }
 
     if (m_clientQuestSlotFreed)
         FillClientQuestSlots();
@@ -321,7 +331,11 @@ void Player::Update(uint32 p_time)
             m_zoneUpdateTimer -= p_time;
     }
 
-    sScriptMgr->OnPlayerUpdate(this, p_time);
+    {
+        DarkChaos::PlayerPartTimer partTimer(tickStats, DarkChaos::MapTickStats::PART_HOOKS);
+        DarkChaos::TerrainActivityScope terrainActivity(DarkChaos::MapTickStats::ACT_PLAYER_HOOKS);
+        sScriptMgr->OnPlayerUpdate(this, p_time);
+    }
 
     if (IsAlive())
     {
@@ -451,6 +465,8 @@ void Player::Update(uint32 p_time)
         }
     }
 
+    DarkChaos::PlayerPartTimer partTimer(tickStats, DarkChaos::MapTickStats::PART_AFTER_UPDATE);
+    DarkChaos::TerrainActivityScope terrainActivity(DarkChaos::MapTickStats::ACT_AFTER_UPDATE_HOOKS);
     sScriptMgr->OnPlayerAfterUpdate(this, p_time);
 }
 
@@ -2497,12 +2513,46 @@ bool Player::CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry /*
     return true;
 }
 
+// The 3.3.5a client keeps a cast it sent as pending until the server answers it. A request dropped without an answer
+// left that entry behind: a frozen precast animation, and no melee for spells with interrupt flag 0x8.
+// Ported from CoA ced01cd4e9 (#15358).
+void Player::CancelSpellCastRequest(PendingSpellCastRequest const& request)
+{
+    WorldSession* session = GetSession();
+    if (!session || session->PlayerLogout())
+        return;
+
+    if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(request.spellId))
+        Spell::SendCastResult(this, spellInfo, request.castCount, SPELL_FAILED_DONT_REPORT);
+
+    // SMSG_CAST_FAILED first, so the client frees its pending cast quietly, then the item slot is unlocked.
+    if (request.isItem && request.itemGuid)
+        if (Item* item = GetItemByGuid(request.itemGuid))
+            SendEquipError(EQUIP_ERR_NONE, item, nullptr);
+}
+
+void Player::CancelSpellQueue()
+{
+    if (SpellQueue.empty())
+        return;
+
+    std::deque<PendingSpellCastRequest> pending;
+    pending.swap(SpellQueue);
+
+    for (PendingSpellCastRequest const& request : pending)
+        CancelSpellCastRequest(request);
+}
+
 void Player::ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* request, bool isCancel /* = false*/)
 {
     if (isCancel)
+    {
         request->cancelInProgress = true;
+        CancelSpellCastRequest(*request);
+        return;
+    }
 
-    if (WorldSession* session = GetSession())
+    if (WorldSession* session = GetSession(); session && !session->PlayerLogout())
     {
         if (request->isItem)
             session->HandleUseItemOpcode(request->requestPacket);
@@ -2520,21 +2570,16 @@ void Player::ProcessSpellQueue()
         if (!spellInfo)
         {
             LOG_ERROR("entities.player", "Player::ProcessSpellQueue: Invalid spell {}", request.spellId);
-            SpellQueue.clear();
+            CancelSpellQueue();
             break;
         }
         if (CanExecutePendingSpellCastRequest(spellInfo, request.ItemEntry))
         {
-            ExecuteOrCancelSpellCastRequest(&request);
-
-            // ExecuteOrCancelSpellCastRequest() can lead to clearing the SpellQueue.
-            // Example scenario:
-            //   Handling a spell → Dealing damage to yourself (e.g., spell_pri_vampiric_touch) →
-            //   Killing yourself → Player::setDeathState() → SpellQueue.clear().
-            // Calling std::deque::pop_front() on an empty deque results in undefined behavior,
-            // so an additional check is added.
-            if (!SpellQueue.empty())
-                SpellQueue.pop_front();
+            // Taken off the queue before it runs: the cast can kill or teleport the player, which cancels the queue
+            // (e.g. spell_pri_vampiric_touch damaging the caster), and the handler still reads this request's packet.
+            PendingSpellCastRequest requestToExecute = std::move(SpellQueue.front());
+            SpellQueue.pop_front();
+            ExecuteOrCancelSpellCastRequest(&requestToExecute);
         }
         else // If the first spell can't execute, stop processing
             break;

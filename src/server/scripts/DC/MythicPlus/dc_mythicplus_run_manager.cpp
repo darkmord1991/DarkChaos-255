@@ -276,7 +276,7 @@ namespace
     {
         std::vector<ObjectGuid> champions;
 
-        void Visit(std::unordered_map<ObjectGuid, Creature*>& creatures)
+        void Visit(MapStoredObjectsOf<Creature>& creatures)
         {
             for (auto const& [guid, creature] : creatures)
                 if (creature && creature->IsAlive() && IsTocGrandChampion(creature->GetEntry()))
@@ -284,7 +284,7 @@ namespace
         }
 
         template<class T>
-        void Visit(std::unordered_map<ObjectGuid, T*>&) { }
+        void Visit(MapStoredObjectsOf<T>&) { }
     };
 }
 

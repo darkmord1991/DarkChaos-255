@@ -28,6 +28,61 @@
 #include "Pet.h"
 #include "Player.h"
 #include "Transport.h"
+#include <atomic>
+
+// DarkChaos: the holder's lock was one std::shared_mutex for every thread. Each Find takes it shared, and taking a
+// shared lock still writes the lock's reader count, so the map threads looking up players (pet and totem owners, aura
+// casters, visibility checks) kept that one cache line moving between cores (R9 at 4,000 bots: about 1% of map-thread
+// time in the lock calls alone). Readers now take one of several locks, picked per thread; Insert and Remove take all
+// of them, in order, so a writer still excludes every reader exactly as before. GetLock() is the first of them: code
+// that shared-locks it to walk GetContainer() still excludes Insert and Remove.
+namespace
+{
+    constexpr std::size_t HOLDER_LOCK_SLOTS = 32;
+
+    struct alignas(64) HolderLockSlot
+    {
+        std::shared_mutex lock;
+    };
+
+    // Never destroyed, like the container and the lock it replaces (see GetContainer below).
+    template<class T>
+    HolderLockSlot* HolderLockSlots()
+    {
+        static HolderLockSlot* slots = new HolderLockSlot[HOLDER_LOCK_SLOTS];
+        return slots;
+    }
+
+    std::size_t ThisThreadLockSlot()
+    {
+        static std::atomic<std::size_t> nextSlot{0};
+        thread_local std::size_t const slot = nextSlot.fetch_add(1, std::memory_order_relaxed) % HOLDER_LOCK_SLOTS;
+        return slot;
+    }
+
+    template<class T>
+    class HolderWriteLock
+    {
+    public:
+        HolderWriteLock() : _slots(HolderLockSlots<T>())
+        {
+            for (std::size_t i = 0; i < HOLDER_LOCK_SLOTS; ++i)
+                _slots[i].lock.lock();
+        }
+
+        ~HolderWriteLock()
+        {
+            for (std::size_t i = HOLDER_LOCK_SLOTS; i > 0; --i)
+                _slots[i - 1].lock.unlock();
+        }
+
+        HolderWriteLock(HolderWriteLock const&) = delete;
+        HolderWriteLock& operator=(HolderWriteLock const&) = delete;
+
+    private:
+        HolderLockSlot* _slots;
+    };
+}
 
 template<class T>
 void HashMapHolder<T>::Insert(T* o)
@@ -36,7 +91,7 @@ void HashMapHolder<T>::Insert(T* o)
         || std::is_same<MotionTransport, T>::value,
         "Only Player and Motion Transport can be registered in global HashMapHolder");
 
-    std::unique_lock<std::shared_mutex> lock(*GetLock());
+    HolderWriteLock<T> lock;
 
     GetContainer()[o->GetGUID()] = o;
 }
@@ -44,7 +99,7 @@ void HashMapHolder<T>::Insert(T* o)
 template<class T>
 void HashMapHolder<T>::Remove(T* o)
 {
-    std::unique_lock<std::shared_mutex> lock(*GetLock());
+    HolderWriteLock<T> lock;
 
     GetContainer().erase(o->GetGUID());
 }
@@ -52,7 +107,7 @@ void HashMapHolder<T>::Remove(T* o)
 template<class T>
 T* HashMapHolder<T>::Find(ObjectGuid guid)
 {
-    std::shared_lock<std::shared_mutex> lock(*GetLock());
+    std::shared_lock<std::shared_mutex> lock(HolderLockSlots<T>()[ThisThreadLockSlot()].lock);
 
     typename MapType::iterator itr = GetContainer().find(guid);
     return (itr != GetContainer().end()) ? itr->second : nullptr;
@@ -92,8 +147,7 @@ auto HashMapHolder<T>::GetContainer() -> MapType&
 template<class T>
 std::shared_mutex* HashMapHolder<T>::GetLock()
 {
-    static std::shared_mutex* _lock = new std::shared_mutex();
-    return _lock;
+    return &HolderLockSlots<T>()[0].lock;
 }
 
 HashMapHolder<Player>::MapType const& ObjectAccessor::GetPlayers()

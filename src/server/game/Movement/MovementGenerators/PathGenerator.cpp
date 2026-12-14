@@ -22,7 +22,9 @@
 #include "Log.h"
 #include "MMapMgr.h"
 #include "Map.h"
+#include "MapTickStats.h"
 #include "Metric.h"
+#include <algorithm>
 #ifdef MOD_PLAYERBOTS
 #include "Player.h"
 #include "WorldSession.h"
@@ -129,7 +131,7 @@ namespace
  ////////////////// PathGenerator //////////////////
 PathGenerator::PathGenerator(WorldObject const* owner) :
     _polyLength(0), _type(PATHFIND_BLANK), _useStraightPath(false), _forceDestination(false),
-    _slopeCheck(false), _pointPathLimit(MAX_POINT_PATH_LENGTH), _useRaycast(false),
+    _slopeCheck(false), _pointPathLimit(MAX_POINT_PATH_LENGTH), _useRaycast(false), _keepLimitedPath(false),
     _endPosition(G3D::Vector3::zero()), _source(owner), _navMesh(nullptr),
     _navMeshQuery(nullptr)
 {
@@ -184,7 +186,60 @@ bool PathGenerator::CalculatePath(float x, float y, float z, float destX, float 
 
     UpdateFilter();
 
+    // DarkChaos: per-map path line of the tick summary (DC.Perf.MapSummary.Paths); a no-op while it is off
+    DarkChaos::PathTimer pathTimer(_source, x, y, z, destX, destY, destZ, _useRaycast);
     BuildPolyPath(start, dest);
+    return true;
+}
+
+bool PathGenerator::CalculatePathAlongCorridor(std::vector<dtPolyRef> const& corridor, float destX, float destY,
+    float destZ)
+{
+    float x, y, z;
+    _source->GetPosition(x, y, z);
+    if (corridor.empty() || !Acore::IsValidMapCoord(destX, destY, destZ) || !Acore::IsValidMapCoord(x, y, z))
+        return false;
+
+    G3D::Vector3 const start(x, y, z);
+    Unit const* sourceUnit = _source->ToUnit();
+    if (!_navMesh || !_navMeshQuery || _useRaycast || _useStraightPath ||
+        (sourceUnit && sourceUnit->HasUnitState(UNIT_STATE_IGNORE_PATHFINDING)) || !HaveTile(start))
+        return false;
+
+    // A polygon of a tile unloaded since gets a new salt and fails here
+    uint32 const length = std::min<uint32>(corridor.size(), MAX_PATH_LENGTH);
+    for (uint32 i = 0; i < length; ++i)
+        if (!_navMesh->isValidPolyRef(corridor[i]))
+            return false;
+
+    // DarkChaos: per-map path line of the tick summary (DC.Perf.MapSummary.Paths); a no-op while it is off
+    DarkChaos::PathTimer pathTimer(_source, x, y, z, destX, destY, destZ, false);
+
+    float startPoint[VERTEX_SIZE] = { y, z, x };
+    float endPoint[VERTEX_SIZE] = { destY, destZ, destX };
+
+    // GetPathPolyByPosition accepts a polygon within ~1.7 yd of the owner
+    dtPolyRef const startPoly = GetPathPolyByPosition(corridor.data(), length, startPoint, nullptr);
+    if (startPoly == INVALID_POLYREF)
+        return false;
+
+    auto const corridorEnd = corridor.begin() + length;
+    uint32 const startIndex = uint32(std::find(corridor.begin(), corridorEnd, startPoly) - corridor.begin());
+    _polyLength = length - startIndex;
+    std::copy(corridor.begin() + startIndex, corridorEnd, _pathPolyRefs);
+
+    SetStartPosition(start);
+    SetEndPosition(G3D::Vector3(destX, destY, destZ));
+    _forceDestination = false;
+    UpdateFilter();
+
+    // A corridor whose last polygon holds the destination is a whole path; any other ends short of it
+    float closestPoint[VERTEX_SIZE];
+    bool const reachesDestination = dtStatusSucceed(_navMeshQuery->closestPointOnPoly(_pathPolyRefs[_polyLength - 1],
+        endPoint, closestPoint, nullptr)) && dtVdistSqr(closestPoint, endPoint) < 3.0f;
+    _type = reachesDestination ? PATHFIND_NORMAL : PATHFIND_INCOMPLETE;
+
+    BuildPointPath(startPoint, endPoint);
     return true;
 }
 
@@ -660,6 +715,19 @@ void PathGenerator::BuildPointPath(float const* startPoint, float const* endPoin
         // First point is start position, append end position
         dtVcopy(&pathPoints[1 * VERTEX_SIZE], endPoint);
         pointCount++;
+    }
+    // A smoothed path that filled the point limit (FindSmoothPath reports that as a failure): keep its first points
+    else if (_keepLimitedPath && !_useStraightPath && !_forceDestination && pointCount >= _pointPathLimit &&
+        !(dtResult & DT_SLOPE_TOO_STEEP))
+    {
+        _pathPoints.resize(pointCount);
+        for (uint32 i = 0; i < pointCount; ++i)
+            _pathPoints[i] = G3D::Vector3(pathPoints[i * VERTEX_SIZE + 2], pathPoints[i * VERTEX_SIZE], pathPoints[i * VERTEX_SIZE + 1]);
+
+        NormalizePath();
+        SetActualEndPosition(_pathPoints[pointCount - 1]);
+        _type = PathType((_type & ~PATHFIND_NORMAL) | PATHFIND_INCOMPLETE | PATHFIND_SHORT);
+        return;
     }
     else if (pointCount < 2 || dtStatusFailed(dtResult))
     {

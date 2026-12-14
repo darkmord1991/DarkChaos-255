@@ -3651,6 +3651,9 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
 
     if (!sScriptMgr->CanPrepare(this, targets, triggeredByAura))
     {
+        // a cast the client sent (m_cast_count) stays pending on the client until it gets an answer
+        if (m_cast_count)
+            SendCastResult(SPELL_FAILED_DONT_REPORT);
         finish(false);
         return SPELL_FAILED_UNKNOWN;
     }

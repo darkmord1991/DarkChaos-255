@@ -35,6 +35,7 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
+#include <atomic>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -363,7 +364,8 @@ Aura::Aura(SpellInfo const* spellproto, WorldObject* owner, Unit* caster, Item* 
     m_castItemGuid(itemGUID ? itemGUID : castItem ? castItem->GetGUID() : ObjectGuid::Empty), m_castItemEntry(castItem ? castItem->GetEntry() : 0), m_applyTime(GameTime::GetGameTime().count()),
     m_refreshTime(GameTime::GetGameTimeMS()), m_owner(owner), m_timeCla(0), m_updateTargetMapInterval(0),
     m_casterLevel(caster ? caster->GetLevel() : m_spellInfo->SpellLevel), m_procCharges(0), m_stackAmount(1),
-    m_isRemoved(false), m_isSingleTarget(false), m_isUsingCharges(false), m_triggeredByAuraSpellInfo(nullptr)
+    m_periodicEffectMask(0), m_isRemoved(false), m_isSingleTarget(false), m_isUsingCharges(false),
+    m_triggeredByAuraSpellInfo(nullptr)
 {
     if ((m_spellInfo->ManaPerSecond || m_spellInfo->ManaPerSecondPerLevel) && !m_spellInfo->HasAttribute(SPELL_ATTR2_NO_TARGET_PER_SECOND_COST))
         m_timeCla = 1 * IN_MILLISECONDS;
@@ -771,6 +773,23 @@ void Aura::UpdateOwner(uint32 diff, WorldObject* owner)
         ABORT();
     }
 
+    // Most auras (passives, buffs) have nothing to do on most ticks: no periodic effect, no power cost per second,
+    // no target map update due and no removed application to delete. The full update below then only counts the
+    // duration and the target map timer down: the caster lookup is unused, the spellmod bracket sets and clears the
+    // same spell with nothing in between, and the effect updates return at once. Do just the countdown, the same way.
+    if (!m_periodicEffectMask && !m_timeCla && m_updateTargetMapInterval > int32(diff) && m_removedApplications.empty())
+    {
+        if (m_duration > 0)
+        {
+            m_duration -= diff;
+            if (m_duration < 0)
+                m_duration = 0;
+        }
+
+        m_updateTargetMapInterval -= diff;
+        return;
+    }
+
     Unit* caster = GetCaster();
     // Apply spellmods for channeled auras
     // used for example when triggered spell of spell:10 is modded
@@ -793,6 +812,21 @@ void Aura::UpdateOwner(uint32 diff, WorldObject* owner)
         UpdateTargetMap(caster);
     else
         m_updateTargetMapInterval -= diff;
+
+    // the effects are touched here anyway: check that the periodic mask the fast path above relies on is right
+    uint8 periodicEffectMask = 0;
+    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+        if (m_effects[i] && m_effects[i]->IsPeriodic())
+            periodicEffectMask |= uint8(1 << i);
+
+    if (periodicEffectMask != m_periodicEffectMask)
+    {
+        static std::atomic<uint32> mismatchLogs{0};
+        if (mismatchLogs.fetch_add(1, std::memory_order_relaxed) < 20)
+            LOG_ERROR("spells.aura", "Aura::UpdateOwner: spell {} periodic effect mask {} but effects say {} - corrected",
+                GetId(), m_periodicEffectMask, periodicEffectMask);
+        m_periodicEffectMask = periodicEffectMask;
+    }
 
     // update aura effects
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)

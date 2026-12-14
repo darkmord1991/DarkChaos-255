@@ -1,0 +1,1432 @@
+creature templates 857 (cata 852, nelt 5), gameobject templates 309
+spawns: creatures 5845 (+0 cata extras), gameobjects 1789, addons 213, paths 115 (655 points), formations 0, pools 135
+quests 254, starters 247+4, enders 245+4, poi 527 (1755 points)
+items 172
+loot creature 176 ids/30257 rows, skinning 0 ids/0 rows, pickpocketing 0 ids/0 rows, gameobject 23 ids/26 rows, item 0 ids/0 rows, reference 0 ids/0 rows
+gossip menus 98 (44 options), npc_text 8, broadcast_text 0, creature_text 111, vendor rows 251
+smartai rows 329 (74 creatures, 1 objects, 42 lists), conditions 22: 2, escort points 36
+conditions 0, missing spells 216
+
+== band (7)
+39605 Garrosh Hellscream (rank 1): stock HP 1271.4x a same-level player, above 3x the target: keeps 1271.4x and 7.5% swing
+45580 Highbank Siege Tank - Quest Tracker 1 (rank 0): stock HP 9.7x a same-level player, above 3x the target: keeps 9.7x and 4.5% swing
+45581 Highbank Siege Tank - Quest Tracker 2 (rank 0): stock HP 9.7x a same-level player, above 3x the target: keeps 9.7x and 4.5% swing
+46163 Cho'gall (rank 1): stock HP 1112.5x a same-level player, above 3x the target: keeps 1112.5x and 7.5% swing
+46732 Skullcrusher the Mountain (rank 1): stock HP 148.8x a same-level player, above 3x the target: keeps 148.8x and 7.5% swing
+48051 Thrall (rank 3): stock HP 529.8x a same-level player, above 3x the target: keeps 529.8x and 15.0% swing
+50089 Julak-Doom (rank 2): stock HP 158.9x a same-level player, above 3x the target: keeps 158.9x and 11.0% swing
+
+== band ladder (45)
+42516 Twilight Swarmer: hostile, spawned, no loot in Cata: lootid = entry
+43189 Warchief Mor'ghor: hostile, spawned, no loot in Cata: lootid = entry
+43394 Dragonmaw Warlock: hostile, spawned, no loot in Cata: lootid = entry
+43575 Dragonmaw Enforcer: hostile, spawned, no loot in Cata: lootid = entry
+43678 Dragonmaw Felblade: hostile, spawned, no loot in Cata: lootid = entry
+45706 Vermillion Sentinel: hostile, spawned, no loot in Cata: lootid = entry
+45986 Skullcrusher the Mountain: hostile, spawned, no loot in Cata: lootid = entry
+46009 Fathom-Lord Heth'Jatar: hostile, spawned, no loot in Cata: lootid = entry
+46163 Cho'gall: hostile, spawned, no loot in Cata: lootid = entry
+46256 Edemantus: hostile, spawned, no loot in Cata: lootid = entry
+46258 Apexar: hostile, spawned, no loot in Cata: lootid = entry
+46259 Aetharon: hostile, spawned, no loot in Cata: lootid = entry
+46270 Debilitated Aetharon: hostile, spawned, no loot in Cata: lootid = entry
+46272 Debilitated Edemantus: hostile, spawned, no loot in Cata: lootid = entry
+46273 Debilitated Apexar: hostile, spawned, no loot in Cata: lootid = entry
+46341 Dame Alys Finnsson: hostile, spawned, no loot in Cata: lootid = entry
+46342 Master Klem: hostile, spawned, no loot in Cata: lootid = entry
+46343 Mia the Rose: hostile, spawned, no loot in Cata: lootid = entry
+46732 Skullcrusher the Mountain: hostile, spawned, no loot in Cata: lootid = entry
+46839 Servias Windterror: hostile, spawned, no loot in Cata: lootid = entry
+47199 Twilight Stormbender: hostile, spawned, no loot in Cata: lootid = entry
+47394 Twilight Guardsman: hostile, spawned, no loot in Cata: lootid = entry
+47406 Twilight Sentinel: hostile, spawned, no loot in Cata: lootid = entry
+47407 Twilight Earthbinder: hostile, spawned, no loot in Cata: lootid = entry
+47410 Bound Groundshaker: hostile, spawned, no loot in Cata: lootid = entry
+47658 Torth: hostile, spawned, no loot in Cata: lootid = entry
+47669 Torth: hostile, spawned, no loot in Cata: lootid = entry
+47823 Wailing Dead: hostile, spawned, no loot in Cata: lootid = entry
+47824 Tormented Dead: hostile, spawned, no loot in Cata: lootid = entry
+47853 Obsidian Hatchling: hostile, spawned, no loot in Cata: lootid = entry
+47976 Faceless Nightmare: hostile, spawned, no loot in Cata: lootid = entry
+49632 Wildhammer Raider: hostile, spawned, no loot in Cata: lootid = entry
+49873 Twilight Shadowdrake: hostile, spawned, no loot in Cata: lootid = entry
+50540 Obsidian Hatchling: hostile, spawned, no loot in Cata: lootid = entry
+50593 Twilight Shadowshifter: hostile, spawned, no loot in Cata: lootid = entry
+band 170, rank 0: 52 loot tables (ladder 1.2%, epic 0.10%)
+band 170, rank 1: 6 loot tables (ladder 6.0%, epic 0.50%)
+band 175, rank 0: 36 loot tables (ladder 1.2%, epic 0.10%)
+band 175, rank 1: 3 loot tables (ladder 6.0%, epic 0.50%)
+band 175, rank 4: 2 loot tables (ladder 20.0%, epic 1.67%)
+band 180, rank 0: 17 loot tables (ladder 1.2%, epic 0.10%)
+band 180, rank 1: 2 loot tables (ladder 6.0%, epic 0.50%)
+band 185, rank 0: 35 loot tables (ladder 1.2%, epic 0.10%)
+band 185, rank 1: 9 loot tables (ladder 6.0%, epic 0.50%)
+band 185, rank 4: 2 loot tables (ladder 20.0%, epic 1.67%)
+
+== band levels (120)
+tier 0, rank 0, stock 80-80 -> 171-173: 24 templates
+tier 0, rank 0, stock 80-80 -> 188-188: 3 templates
+tier 0, rank 0, stock 81-81 -> 171-173: 2 templates
+tier 0, rank 0, stock 82-82 -> 171-173: 5 templates
+tier 0, rank 0, stock 82-82 -> 188-188: 7 templates
+tier 0, rank 0, stock 82-83 -> 171-173: 10 templates
+tier 0, rank 0, stock 82-83 -> 188-188: 6 templates
+tier 0, rank 0, stock 83-83 -> 171-173: 15 templates
+tier 0, rank 0, stock 83-83 -> 188-188: 6 templates
+tier 0, rank 0, stock 84-84 -> 171-173: 68 templates
+tier 0, rank 0, stock 84-84 -> 188-188: 56 templates
+tier 0, rank 0, stock 85-85 -> 171-173: 33 templates
+tier 0, rank 0, stock 85-85 -> 190-190: 47 templates
+tier 0, rank 0, stock 88-88 -> 171-173: 1 templates
+tier 0, rank 1, stock 84-84 -> 172-174: 4 templates
+tier 0, rank 1, stock 85-85 -> 172-174: 3 templates
+tier 0, rank 1, stock 85-85 -> 190-190: 3 templates
+tier 0, rank 1, stock 88-88 -> 190-190: 1 templates
+tier 0, rank 4, stock 85-85 -> 174-175: 2 templates
+tier 1, rank 0, stock 80-80 -> 176-178: 8 templates
+tier 1, rank 0, stock 81-85 -> 188-188: 1 templates
+tier 1, rank 0, stock 82-82 -> 188-188: 2 templates
+tier 1, rank 0, stock 82-83 -> 176-178: 2 templates
+tier 1, rank 0, stock 83-83 -> 176-178: 1 templates
+tier 1, rank 0, stock 84-84 -> 176-178: 58 templates
+tier 1, rank 0, stock 84-84 -> 188-188: 9 templates
+tier 1, rank 0, stock 85-85 -> 176-178: 42 templates
+tier 1, rank 0, stock 85-85 -> 190-190: 41 templates
+tier 1, rank 1, stock 83-83 -> 177-179: 1 templates
+tier 1, rank 1, stock 84-84 -> 176-178: 1 templates
+tier 1, rank 1, stock 84-84 -> 177-179: 3 templates
+tier 1, rank 1, stock 84-84 -> 188-188: 3 templates
+tier 1, rank 1, stock 85-85 -> 176-178: 5 templates
+tier 1, rank 1, stock 85-85 -> 177-179: 19 templates
+tier 1, rank 1, stock 85-85 -> 190-190: 27 templates
+tier 1, rank 2, stock 88-88 -> 190-190: 1 templates
+tier 1, rank 3, stock 84-84 -> 176-178: 1 templates
+tier 2, rank 0, stock 80-80 -> 181-183: 3 templates
+tier 2, rank 0, stock 81-81 -> 181-183: 1 templates
+tier 2, rank 0, stock 81-84 -> 181-183: 2 templates
+tier 2, rank 0, stock 84-84 -> 181-183: 9 templates
+tier 2, rank 0, stock 84-84 -> 188-188: 1 templates
+tier 2, rank 0, stock 85-85 -> 181-183: 44 templates
+tier 2, rank 0, stock 85-85 -> 190-190: 32 templates
+tier 2, rank 1, stock 85-85 -> 181-183: 1 templates
+tier 2, rank 1, stock 85-85 -> 182-184: 25 templates
+tier 2, rank 1, stock 85-85 -> 190-190: 24 templates
+tier 2, rank 4, stock 85-85 -> 184-185: 1 templates
+tier 3, rank 0, stock 80-80 -> 186-188: 4 templates
+tier 3, rank 0, stock 84-84 -> 186-188: 5 templates
+tier 3, rank 0, stock 84-84 -> 188-188: 3 templates
+tier 3, rank 0, stock 84-85 -> 186-188: 5 templates
+tier 3, rank 0, stock 85-85 -> 186-188: 62 templates
+tier 3, rank 0, stock 85-85 -> 190-190: 14 templates
+tier 3, rank 0, stock 88-88 -> 190-190: 1 templates
+tier 3, rank 1, stock 85-85 -> 187-189: 24 templates
+tier 3, rank 1, stock 85-85 -> 190-190: 8 templates
+tier 3, rank 1, stock 88-88 -> 190-190: 3 templates
+tier 3, rank 3, stock 88-88 -> 190-190: 3 templates
+tier 3, rank 4, stock 85-85 -> 189-190: 1 templates
+39270 Injured Razor Hill Grunt: left at 8-9 (critter or stock level below 80)
+39859 Dave's Industrial Light and Magic Bunny (Large)(Sessile): left at 1-1 (critter or stock level below 80)
+41940 Windfury Totem: left at 32-32 (critter or stock level below 80)
+42000 Tornado: left at 1-1 (critter or stock level below 80)
+43483 Dragonmaw Invisible Bunny Trigger - Chapter I Only: left at 1-1 (critter or stock level below 80)
+43602 Small Dragonmaw Fires: left at 1-1 (critter or stock level below 80)
+43868 Zeppelin Explosion Bunny: left at 1-1 (critter or stock level below 80)
+43869 Zeppelin Explosion Bunny (Large): left at 1-1 (critter or stock level below 80)
+44003 Dragonmaw Smoke: left at 1-1 (critter or stock level below 80)
+44050 Dragonmaw Portal to Orgrimmar: left at 1-1 (critter or stock level below 80)
+45396 Dave's Industrial Light and Magic Bunny (Medium)(Sessile)(Large AOI): left at 1-1 (critter or stock level below 80)
+45439 Cockroach: left at 1-1 (critter or stock level below 80)
+45506 Vermillion Egg: left at 1-1 (critter or stock level below 80)
+45508 Vermillion Egg: left at 1-1 (critter or stock level below 80)
+45833 Growing Flower, Red Stemmed: left at 1-1 (critter or stock level below 80)
+45834 Growing Flower, Blurple: left at 1-1 (critter or stock level below 80)
+45835 Growing Flower, Blurple Stemmed: left at 1-1 (critter or stock level below 80)
+45862 "Call in the Artillery" Southern Building Bunny: left at 1-1 (critter or stock level below 80)
+45863 "Call in the Artillery" Southwestern Building Bunny: left at 1-1 (critter or stock level below 80)
+45864 "Call in the Artillery" Northeastern Building Bunny: left at 1-1 (critter or stock level below 80)
+45865 "Call in the Artillery" Northern Building Bunny: left at 1-1 (critter or stock level below 80)
+45877 "SI:7/Kor'kron Drop" Area Trigger Kill Credit: left at 1-1 (critter or stock level below 80)
+45902 "SI:7/Kor'kron Drop" Summon Kill Credit: left at 1-1 (critter or stock level below 80)
+46000 "Signal the Attack" Kill Credit: left at 1-1 (critter or stock level below 80)
+46075 Krazzworks Invisible Stalker: left at 1-1 (critter or stock level below 80)
+46121 "Up to the Citadel" Kill Credit: left at 1-1 (critter or stock level below 80)
+46459 "Mr. Goldmine's Wild Ride" Kill Credit: left at 1-1 (critter or stock level below 80)
+46668 Twilight Rune of Air Bunny: left at 1-1 (critter or stock level below 80)
+46672 Twilight Rune of Water Bunny: left at 1-1 (critter or stock level below 80)
+46673 Twilight Rune of Fire Bunny: left at 1-1 (critter or stock level below 80)
+46677 "A Fiery Reunion" Teleport Kill Credit: left at 1-1 (critter or stock level below 80)
+46967 "Skullcrusher the Mountain" Kill Credit: left at 1-1 (critter or stock level below 80)
+46975 Twilight Trapper Bindings: left at 1-1 (critter or stock level below 80)
+47077 Healing Stream Totem: left at 20-20 (critter or stock level below 80)
+47242 General Purpose Bunny JMF (Look 2): left at 1-1 (critter or stock level below 80)
+48489 Find Fanny Quest Tracker: left at 1-1 (critter or stock level below 80)
+48683 Yellow-Bellied Marmot: left at 1-1 (critter or stock level below 80)
+48688 Highlands Skunk: left at 1-1 (critter or stock level below 80)
+48689 Highlands Mouse: left at 1-1 (critter or stock level below 80)
+48706 Highlands Turkey: left at 5-5 (critter or stock level below 80)
+48786 Highlands Clucker: left at 1-1 (critter or stock level below 80)
+48915 Wildhammer Gryphon Hatchling: left at 1-1 (critter or stock level below 80)
+49019 Beak: left at 1-1 (critter or stock level below 80)
+49143 Cannon Powder Barrel: left at 1-1 (critter or stock level below 80)
+49354 Highbank Woodworker: left at 65-65 (critter or stock level below 80)
+49357 Beak: left at 1-1 (critter or stock level below 80)
+49371 Beak: left at 1-1 (critter or stock level below 80)
+49451 Oil Leak Bunny: left at 1-1 (critter or stock level below 80)
+49809 Deathwing Quest Tracker: left at 1-1 (critter or stock level below 80)
+49831 "Everything But the Kitchen Sink" Kill Credit: left at 1-1 (critter or stock level below 80)
+50418 Beak: left at 1-1 (critter or stock level below 80)
+50655 Dragonmaw Drums: left at 1-1 (critter or stock level below 80)
+51354 Alexstrasza the Life-Binder: left at 1-1 (critter or stock level below 80)
+51472 Crushblow Defender: left at 1-1 (critter or stock level below 80)
+51473 Victor's Point Soldier: left at 1-1 (critter or stock level below 80)
+51474 Highbank Guardsman: left at 1-1 (critter or stock level below 80)
+60477 Dunwald Ruins Digsite: left at 1-1 (critter or stock level below 80)
+60479 Thundermar Ruins Digsite: left at 1-1 (critter or stock level below 80)
+60481 Humboldt Conflagration Digsite: left at 1-1 (critter or stock level below 80)
+60483 Grim Batol Digsite: left at 1-1 (critter or stock level below 80)
+
+== band nodes (50)
+753001 Leystone Deposit: lock 2121, loot 360050 (template 241726), display 10157 size 0.6
+753002 Rich Leystone Deposit: lock 2122, loot 360051 (template 245324), display 10158 size 0.6
+753003 Felslate Deposit: lock 2122, loot 360052 (template 241743), display 10155 size 0.7
+753004 Rich Felslate Deposit: lock 2123, loot 360053 (template 245325), display 10160 size 1.0
+753005 Rich True Iron Deposit: lock 2120, loot 360043 (template 228510), display 10159 size 1.0
+753006 Aethril: lock 2131, loot 360056 (template 244774), display 10258 size 1.25
+753007 Dreamleaf: lock 2132, loot 360057 (template 244775), display 10256 size 0.6
+753008 Foxflower: lock 2132, loot 360058 (template 241641), display 10255 size 1.0
+753009 Fjarnskaggl: lock 2133, loot 360059 (template 244777), display 10259 size 2.0
+753010 Starlight Rose: lock 2134, loot 360060 (template 244778), display 10266 size 3.0
+753011 Felwort: lock 2135, loot 360061 (template 244786), display 10257 size 1.0
+753012 Starflower: lock 2130, loot 360048 (template 228574), display 10256 size 0.6
+753013 Nagrand Arrowbloom: lock 2130, loot 360049 (template 228575), display 10259 size 2.0
+ore point (Neltharion pool 450341, 2 objects): shares 30 -> 100
+ore point (Neltharion pool 450348, 2 objects): shares 30 -> 100
+ore point (Neltharion pool 450349, 2 objects): shares 30 -> 100
+202737 -> 752003 True Iron Deposit: 53 spawns
+202737 -> 753003 Felslate Deposit: 52 spawns
+202737 -> 753005 Rich True Iron Deposit: 22 spawns
+202738 -> 752001 Blackrock Deposit: 50 spawns
+202738 -> 753001 Leystone Deposit: 52 spawns
+202738 -> 753005 Rich True Iron Deposit: 22 spawns
+202741 -> 752002 Rich Blackrock Deposit: 53 spawns
+202741 -> 753002 Rich Leystone Deposit: 52 spawns
+202741 -> 753004 Rich Felslate Deposit: 22 spawns
+202747 -> 752004 Frostweed: 8 spawns
+202747 -> 752005 Fireweed: 8 spawns
+202747 -> 752006 Gorgrond Flytrap: 3 spawns
+202747 -> 752007 Talador Orchid: 3 spawns
+202747 -> 753006 Aethril: 8 spawns
+202747 -> 753007 Dreamleaf: 6 spawns
+202747 -> 753008 Foxflower: 6 spawns
+202747 -> 753009 Fjarnskaggl: 4 spawns
+202747 -> 753010 Starlight Rose: 2 spawns
+202747 -> 753011 Felwort: 1 spawns
+202747 -> 753012 Starflower: 6 spawns
+202747 -> 753013 Nagrand Arrowbloom: 6 spawns
+202751 -> 752004 Frostweed: 73 spawns
+202751 -> 752005 Fireweed: 73 spawns
+202751 -> 752006 Gorgrond Flytrap: 32 spawns
+202751 -> 752007 Talador Orchid: 32 spawns
+202751 -> 753006 Aethril: 20 spawns
+202751 -> 753007 Dreamleaf: 15 spawns
+202751 -> 753008 Foxflower: 14 spawns
+202751 -> 753009 Fjarnskaggl: 10 spawns
+202751 -> 753010 Starlight Rose: 5 spawns
+202751 -> 753011 Felwort: 5 spawns
+202751 -> 753012 Starflower: 15 spawns
+202751 -> 753013 Nagrand Arrowbloom: 14 spawns
+202777 -> 208311 fishing pool: 7 spawns
+
+== band professions (163)
+42195 Captain Krazz (type 7): no loot table of its own, reference 360080 not attached
+42243 Fergus Gearchum (type 7): no loot table of its own, reference 360080 not attached
+42300 Kor'kron Air Marine (type 7): no loot table of its own, reference 360080 not attached
+43192 Wounded Axebite Warrior (type 7): no loot table of its own, reference 360080 not attached
+43212 Gregor Medical Supplies Quest Tracker (type 7): no loot table of its own, reference 360080 not attached
+43260 Warchief Mor'ghor (type 7): no loot table of its own, reference 360080 not attached
+43271 Dragonmaw Felblade (type 7): no loot table of its own, reference 360080 not attached
+43387 Dragonmaw Worker (type 7): no loot table of its own, reference 360080 not attached
+43482 Axebite Warrior (type 7): no loot table of its own, reference 360080 not attached
+43579 Axebite Warrior (type 7): no loot table of its own, reference 360080 not attached
+43626 Dragonmaw Warrior (type 7): no loot table of its own, reference 360080 not attached
+43627 Dragonmaw Warrior (type 7): no loot table of its own, reference 360080 not attached
+43629 Dragonmaw Shaman (type 7): no loot table of its own, reference 360080 not attached
+43654 Dragonmaw Revolutionary Quest Tracker (type 7): no loot table of its own, reference 360080 not attached
+43939 Zaela (type 7): no loot table of its own, reference 360080 not attached
+43941 Dragonmaw Worker (type 7): no loot table of its own, reference 360080 not attached
+43958 Dragonmaw Merchant (type 7): no loot table of its own, reference 360080 not attached
+43962 Zaela (type 7): no loot table of its own, reference 360092 not attached
+44002 Dragonmaw Warrior (type 7): no loot table of its own, reference 360080 not attached
+44026 Dragonmaw Shaman (type 7): no loot table of its own, reference 360080 not attached
+45177 Highbank Defender (type 7): no loot table of its own, reference 360080 not attached
+45192 Blackscale Naga Quest Tracker (type 7): no loot table of its own, reference 360080 not attached
+45210 Stranded Crewman (type 7): no loot table of its own, reference 360080 not attached
+45390 Toshe Chaosrender (type 7): no loot table of its own, reference 360080 not attached
+45392 Hargoth Dimblaze (type 7): no loot table of its own, reference 360080 not attached
+45393 Tawn Winterbluff (type 7): no loot table of its own, reference 360080 not attached
+45435 Earthen Ring Gryphon (type 1): no loot table of its own, reference 360087 not attached
+45560 Acridostrasz (type 2): no loot table of its own, reference 360093 not attached
+45568 Vermillion Deflector (type 2): no loot table of its own, reference 360093 not attached
+45569 Vermillion Flamelash (type 2): no loot table of its own, reference 360093 not attached
+45570 Vermillion Enforcer (type 2): no loot table of its own, reference 360093 not attached
+45708 Lirastrasza (type 2): no loot table of its own, reference 360093 not attached
+45746 Vermillion Mender (type 2): no loot table of its own, reference 360093 not attached
+45767 Thordun Hammerblow Quest Credit (type 7): no loot table of its own, reference 360080 not attached
+45768 Lightning (type 1): no loot table of its own, reference 360087 not attached
+45857 Celastrasza (type 2): no loot table of its own, reference 360093 not attached
+45866 Novrastrasz (type 2): no loot table of its own, reference 360093 not attached
+45869 Highbank Shaman (type 7): no loot table of its own, reference 360080 not attached
+45900 SI:7 Agent (type 7): no loot table of its own, reference 360092 not attached
+45943 Crushblow Flyer (type 7): no loot table of its own, reference 360092 not attached
+45944 Kor'kron Assassin (type 7): no loot table of its own, reference 360092 not attached
+45998 Blackscale Naga Quest Tracker Horde (type 7): no loot table of its own, reference 360080 not attached
+46101 Bilgewater Salvage Expert (type 7): no loot table of its own, reference 360080 not attached
+46112 Bilgewater Salvage Expert (type 7): no loot table of its own, reference 360080 not attached
+46385 Master Mathias Shaw (type 7): no loot table of its own, reference 360092 not attached
+46386 Garona Halforcen (type 7): no loot table of its own, reference 360092 not attached
+46451 Captured Gryphon (type 1): no loot table of its own, reference 360087 not attached
+46472 Initiate Goldmine (type 7): no loot table of its own, reference 360092 not attached
+46551 Wildhammer Keg Quest Tracker (type 7): no loot table of its own, reference 360080 not attached
+46615 Donnelly Dunwald (type 7): no loot table of its own, reference 360080 not attached
+46763 Captain Fizzlesneer (type 7): no loot table of its own, reference 360080 not attached
+46764 Captain Smoldersmitten (type 7): no loot table of its own, reference 360080 not attached
+46893 Garona Halforcen (type 7): no loot table of its own, reference 360092 not attached
+46897 Warlord Zaela (type 7): no loot table of its own, reference 360092 not attached
+47039 Lady Cozwynn (type 7): no loot table of its own, reference 360092 not attached
+47168 Wildhammer Homesteader (type 7): no loot table of its own, reference 360080 not attached
+47252 Eye of Twilight's Vision (type 7): no loot table of its own, reference 360092 not attached
+47416 Black Drake Quest Tracker (type 2): no loot table of its own, reference 360093 not attached
+47422 Baited Black Drake (type 2): no loot table of its own, reference 360093 not attached
+47427 Grisly Gryphon Guts (type 1): no loot table of its own, reference 360087 not attached
+47489 Bilgewater Marksman (type 7): no loot table of its own, reference 360092 not attached
+47494 Axebite Soldier (type 7): no loot table of its own, reference 360092 not attached
+47495 Grit (type 7): no loot table of its own, reference 360092 not attached
+47496 Newt (type 7): no loot table of its own, reference 360092 not attached
+47497 Ticker (type 7): no loot table of its own, reference 360092 not attached
+47498 Volt (type 7): no loot table of its own, reference 360092 not attached
+47505 Axebite Soldier (type 7): no loot table of its own, reference 360092 not attached
+47506 Bilgewater Marksman (type 7): no loot table of its own, reference 360092 not attached
+47525 Servant of Lord Geoffery (type 7): no loot table of its own, reference 360092 not attached
+47596 SI:7 Marksman (type 7): no loot table of its own, reference 360092 not attached
+47597 Highbank Marine (type 7): no loot table of its own, reference 360092 not attached
+47612 Highbank Demolitionist (type 7): no loot table of its own, reference 360080 not attached
+47613 Highbank Medic (type 7): no loot table of its own, reference 360080 not attached
+47614 Highbank Sniper (type 7): no loot table of its own, reference 360080 not attached
+47615 Highbank Marine (type 7): no loot table of its own, reference 360080 not attached
+47618 Narkrall Rakeclaw (type 7): no loot table of its own, reference 360080 not attached
+47685 Highbank Marine (type 7): no loot table of its own, reference 360092 not attached
+47686 SI:7 Marksman (type 7): no loot table of its own, reference 360092 not attached
+47691 Zaela (type 7): no loot table of its own, reference 360080 not attached
+47780 Vermillion Skyscreamer (type 2): no loot table of its own, reference 360093 not attached
+47798 Vermillion Slayer (type 2): no loot table of its own, reference 360093 not attached
+47799 Vermillion Ashmaw (type 2): no loot table of its own, reference 360093 not attached
+47838 Shrine 1 Cleansed (type 7): no loot table of its own, reference 360092 not attached
+47839 Shrine 2 Cleansed (type 7): no loot table of its own, reference 360092 not attached
+47840 Shrine 3 Cleansed (type 7): no loot table of its own, reference 360092 not attached
+47907 Tederastrasz (type 2): no loot table of its own, reference 360093 not attached
+47990 Stormcaller Jalara (type 7): no loot table of its own, reference 360080 not attached
+47995 Yuldris Smolderfury (type 7): no loot table of its own, reference 360080 not attached
+47996 Stormcaller Mylra (type 7): no loot table of its own, reference 360080 not attached
+47997 Windspeaker Lorvarius (type 7): no loot table of its own, reference 360080 not attached
+47998 Seer Galekk (type 7): no loot table of its own, reference 360080 not attached
+48170 Thundermar Defender (type 7): no loot table of its own, reference 360080 not attached
+48172 Bahrum Forgehammer (type 7): no loot table of its own, reference 360092 not attached
+48176 Fanny Thundermar (type 7): no loot table of its own, reference 360080 not attached
+48369 Colin Thundermar (type 7): no loot table of its own, reference 360092 not attached
+48408 Baleflame (type 2): no loot table of its own, reference 360093 not attached
+48473 Thundermar Defender (type 7): no loot table of its own, reference 360080 not attached
+48712 Russell Brower Quest Tracker (type 7): no loot table of its own, reference 360092 not attached
+48743 Hargoth Dimblaze (type 7): no loot table of its own, reference 360080 not attached
+48759 Kirthaven Courier (type 7): no loot table of its own, reference 360080 not attached
+48762 Hammelhand's Caravan Escort Tracker (type 7): no loot table of its own, reference 360092 not attached
+48789 Stormcaller Jalara (type 7): no loot table of its own, reference 360080 not attached
+48795 Stormcaller Mylra (type 7): no loot table of its own, reference 360092 not attached
+49003 Newt (type 7): no loot table of its own, reference 360080 not attached
+49004 Volt (type 7): no loot table of its own, reference 360080 not attached
+49005 Grit (type 7): no loot table of its own, reference 360080 not attached
+49196 Kurdran Wildhammer (type 7): no loot table of its own, reference 360080 not attached
+49271 Keegan Firebeard (type 7): no loot table of its own, reference 360080 not attached
+49279 Russell Brower (type 7): no loot table of its own, reference 360080 not attached
+49314 Donnelly Dunwald (type 7): no loot table of its own, reference 360080 not attached
+49335 Cailin Longfellow (type 7): no loot table of its own, reference 360080 not attached
+49344 Highbank Cannoneer (type 7): no loot table of its own, reference 360080 not attached
+49360 Fanny Firebeard (type 7): no loot table of its own, reference 360080 not attached
+49361 Colin Thundermar (type 7): no loot table of its own, reference 360080 not attached
+49362 Flynn Dunwald (type 7): no loot table of its own, reference 360080 not attached
+49363 Keely Dunwald (type 7): no loot table of its own, reference 360080 not attached
+49364 Eoin Dunwald (type 7): no loot table of its own, reference 360080 not attached
+49365 Iain Firebeard (type 7): no loot table of its own, reference 360080 not attached
+49367 Cliff Thundermar (type 7): no loot table of its own, reference 360080 not attached
+49369 Donnelly Dunwald (type 7): no loot table of its own, reference 360080 not attached
+49548 Krazzworks Laborer (type 7): no loot table of its own, reference 360080 not attached
+49551 Grizz (type 7): no loot table of its own, reference 360080 not attached
+49557 Dakam (type 7): no loot table of its own, reference 360080 not attached
+49562 Dragonmaw Guard (type 7): no loot table of its own, reference 360080 not attached
+49567 Dragonmaw Worker (type 7): no loot table of its own, reference 360080 not attached
+49569 Dragonmaw Porter (type 7): no loot table of its own, reference 360080 not attached
+49570 Wounded Axebite Warrior (type 7): no loot table of its own, reference 360080 not attached
+49571 Dragonmaw Shaman (type 7): no loot table of its own, reference 360080 not attached
+49572 Axebite Warrior (type 7): no loot table of its own, reference 360080 not attached
+49629 Krazzworks Defender (type 7): no loot table of its own, reference 360080 not attached
+49721 Frederick Zyda (type 7): no loot table of its own, reference 360080 not attached
+49872 Vermillion Defender (type 2): no loot table of its own, reference 360093 not attached
+49910 Vermillion Vanguard (type 2): no loot table of its own, reference 360093 not attached
+50093 Rae (type 1): no loot table of its own, reference 360083 not attached
+50461 Marlow Harston (type 7): no loot table of its own, reference 360080 not attached
+50515 Garon Grey (type 7): no loot table of its own, reference 360080 not attached
+50599 Dragonmaw Black Drake (type 1): no loot table of its own, reference 360100 not attached
+50600 Dragonmaw Skyclaw (type 7): no loot table of its own, reference 360092 not attached
+50641 Victor's Point Captain (type 7): no loot table of its own, reference 360092 not attached
+51313 Wildhammer Homesteader (type 7): no loot table of its own, reference 360080 not attached
+51468 Wildhammer Guard (type 7): no loot table of its own, reference 360080 not attached
+51471 Krazzworks Defender (type 7): no loot table of its own, reference 360080 not attached
+51773 Dragonmaw Guard (type 7): no loot table of its own, reference 360080 not attached
+52025 Dragonmaw Black Drake (type 1): no loot table of its own, reference 360087 not attached
+52026 Dragonmaw Skyclaw (type 7): no loot table of its own, reference 360080 not attached
+52038 Dragonmaw Skyclaw (type 7): no loot table of its own, reference 360080 not attached
+55690 Get Message Kill Credit (type 2): no loot table of its own, reference 360093 not attached
+56333 Mostrasz (type 2): no loot table of its own, reference 360093 not attached
+reference 360080 (Draenor): 75
+reference 360085 (Draenor): 1
+reference 360086 (Draenor): 2
+reference 360087 (Draenor): 6
+reference 360092 (Legion): 34
+reference 360093 (Legion): 14
+reference 360096 (Legion): 1
+reference 360100 (Legion): 2
+skinloot 360079 (Draenor), by DC rule: 12
+skinloot 360091 (Legion), by DC rule: 17
+fishing pool 202777 Highland Guppy School -> Mossgill Perch School: loot 28556 -> 360103 (legion)
+fishing pool 208311 Deepsea Sagefish School -> Sea Scorpion School: loot 39449 -> 360090 (draenor)
+gameobject_loot_template 28556 (Cata) is no longer used: not written
+gameobject_loot_template 39449 (Cata) is no longer used: not written
+fishing: zone 16876 -> 360089, skill 630; 27 tier 2-3 subzones -> 360102
+
+== band quests (9)
+tier 0 (MinLevel 168), by giver: 92 quests
+tier 0 (MinLevel 168), by stock level: 3 quests
+tier 1 (MinLevel 173), by ender: 1 quests
+tier 1 (MinLevel 173), by giver: 48 quests
+tier 2 (MinLevel 178), by ender: 2 quests
+tier 2 (MinLevel 178), by giver: 50 quests
+tier 2 (MinLevel 178), by stock level: 10 quests
+tier 3 (MinLevel 183), by ender: 2 quests
+tier 3 (MinLevel 183), by giver: 46 quests
+
+== band tiers (1)
+spawns by tier: [(0, 2429), (1, 2185), (2, 1267), (3, 1753)] (786 in the zone itself took the nearest subzone's tier)
+
+== creature templates (75)
+39270: SmartAI in the source but no rows survive here, no AI name
+42205: vehicle 889 not in Vehicle.dbc, 0
+42205: cata_world displays [37753] missing here, Neltharion's [11686] used
+42207: cata_world displays [37753] missing here, Neltharion's [11686] used
+42241: vehicle 877 not in Vehicle.dbc, 0
+42245: vehicle 878 not in Vehicle.dbc, 0
+42246: vehicle 879 not in Vehicle.dbc, 0
+42247: vehicle 880 not in Vehicle.dbc, 0
+42254: cata_world displays [37754] missing here, Neltharion's [11686] used
+42255: vehicle 881 not in Vehicle.dbc, 0
+42257: cata_world displays [37754] missing here, Neltharion's [11686] used
+42258: cata_world displays [37754] missing here, Neltharion's [11686] used
+42267: vehicle 883 not in Vehicle.dbc, 0
+42576: vehicle 905 not in Vehicle.dbc, 0
+43189: vehicle 999 not in Vehicle.dbc, 0
+45224: vehicle 1090 not in Vehicle.dbc, 0
+45510: vehicle 1512 not in Vehicle.dbc, 0
+45511: vehicle 1512 not in Vehicle.dbc, 0
+45524: gossip menu 12042 missing, 0
+45527: vehicle 1116 not in Vehicle.dbc, 0
+45693: vehicle 1512 not in Vehicle.dbc, 0
+45694: vehicle 1512 not in Vehicle.dbc, 0
+45869: SmartAI in the source but no rows survive here, no AI name
+46088: vehicle 1166 not in Vehicle.dbc, 0
+46107: vehicle 1168 not in Vehicle.dbc, 0
+46141: vehicle 1285 not in Vehicle.dbc, 0
+46624: vehicle 1442 not in Vehicle.dbc, 0
+46706: display 35235 not in CreatureDisplayInfo.dbc, left out
+46935: C++ ScriptName npc_th_gurgthock dropped (no such script here)
+46945: vehicle 1269 not in Vehicle.dbc, 0
+46946: vehicle 1269 not in Vehicle.dbc, 0
+46948: vehicle 1279 not in Vehicle.dbc, 0
+47186: vehicle 1250 not in Vehicle.dbc, 0
+47241: vehicle 1255 not in Vehicle.dbc, 0
+47242: SmartAI in the source but no rows survive here, no AI name
+47316: vehicle 1261 not in Vehicle.dbc, 0
+47476: SmartAI in the source but no rows survive here, no AI name
+47482: vehicle 613 not in Vehicle.dbc, 0
+47482: SmartAI in the source but no rows survive here, no AI name
+47780: vehicle 1286 not in Vehicle.dbc, 0
+48197: vehicle 1310 not in Vehicle.dbc, 0
+48256: vehicle 1312 not in Vehicle.dbc, 0
+48382: invisibility aura of type 12+ [87871] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in the Highlands detects the type
+48411: vehicle 1326 not in Vehicle.dbc, 0
+48476: vehicle 1330 not in Vehicle.dbc, 0
+48739: vehicle 1347 not in Vehicle.dbc, 0
+48790: vehicle 1352 not in Vehicle.dbc, 0
+48794: vehicle 1353 not in Vehicle.dbc, 0
+48795: invisibility aura of type 12+ [80816] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in the Highlands detects the type
+48796: vehicle 1354 not in Vehicle.dbc, 0
+48796: invisibility aura of type 12+ [80816, 94524] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in the Highlands detects the type
+48909: display 35235 not in CreatureDisplayInfo.dbc, left out
+49135: vehicle 1376 not in Vehicle.dbc, 0
+49182: vehicle 1384 not in Vehicle.dbc, 0
+49284: display 31207 not in CreatureDisplayInfo.dbc, left out
+49554: C++ ScriptName npc_stable_master dropped (no such script here)
+49577: C++ ScriptName npc_stable_master dropped (no such script here)
+49593: C++ ScriptName npc_stable_master dropped (no such script here)
+49600: C++ ScriptName npc_stable_master dropped (no such script here)
+49680: vehicle 1402 not in Vehicle.dbc, 0
+49683: vehicle 1404 not in Vehicle.dbc, 0
+49689: C++ ScriptName npc_stable_master dropped (no such script here)
+49755: C++ ScriptName npc_stable_master dropped (no such script here)
+49767: C++ ScriptName npc_stable_master dropped (no such script here)
+49790: C++ ScriptName npc_stable_master dropped (no such script here)
+49803: C++ ScriptName npc_stable_master dropped (no such script here)
+49841: vehicle 1407 not in Vehicle.dbc, 0
+49848: vehicle 1408 not in Vehicle.dbc, 0
+50426: vehicle 1419 not in Vehicle.dbc, 0
+50473: vehicle 1420 not in Vehicle.dbc, 0
+50473: invisibility aura of type 12+ [87237] not written (this core holds types 0-11): its spawns get a phase bit, or are left out where nothing in the Highlands detects the type
+50612: vehicle 1517 not in Vehicle.dbc, 0
+50635: cata_world displays [38384] missing here, Neltharion's [37043] used
+51033: vehicle 1435 not in Vehicle.dbc, 0
+55488: gossip menu 13160 missing, 0
+
+== dc changes (19)
+quest 26840 Return to the Highlands: the way back from Orgrimmar (26798 now ends in Dragonmaw Port) left out
+quest 26539 Stalled Negotiations: acore_world's orphan copy (sorted under Deepholm 4922, MinLevel 124, no giver or ender) is replaced by the Highlands quest
+quest 26549 Madness: acore_world's orphan copy (sorted under Deepholm 4922, MinLevel 124, no giver or ender) is replaced by the Highlands quest
+quest 26608 Negotiations Terminated: acore_world's orphan copy (sorted under Deepholm 4922, MinLevel 124, no giver or ender) is replaced by the Highlands quest
+quest 28832 Twilight Shores: starter 44806 -> 49022 (the arrival happens by teleporter; 49022 also ends it)
+quest 26798 The Warchief Will be Pleased: ender 39605 -> 44169 (Orgrimmar is not on this map)
+gameobject 211105: name 'TrÃƒÂ©fondCanoniÃƒÂ¨re' -> 'Gunship'
+gameobject 211106: name 'Horde_Zeppelin ' -> 'Horde Zeppelin'
+gameobject 301005: name 'TEMP Lirastraza Encadenada' -> "Lirastrasza's Chains"
+gameobject 301006: name 'TEMP Sombra del arbol de obsidiana' -> 'Obsidian Tree Shadow'
+gameobject 690999: name 'Tonneaux de biere de Tonnemar' -> 'Thundermar Ale Barrel'
+quest 26539 Stalled Negotiations: PrevQuestID 26388 (map 750's Twilight Skies, which cannot be finished) -> 0
+RewardXPDifficulty 1 -> 2: 12 quests
+RewardXPDifficulty 2 -> 3: 6 quests
+RewardXPDifficulty 3 -> 5: 47 quests
+RewardXPDifficulty 4 -> 8: 8 quests
+RewardXPDifficulty 5 -> 8: 146 quests
+RewardXPDifficulty 6 -> 8: 21 quests
+RewardXPDifficulty 7 -> 8: 10 quests
+
+== dead recipes (62)
+item 52376 teaches spell 0, which this server lacks: left out of loot and vendors (named by the professions session)
+item 52377 teaches spell 0, which this server lacks: left out of loot and vendors (named by the professions session)
+item 52388 teaches spell 0, which this server lacks: left out of loot and vendors (named by the professions session)
+item 52494 teaches spell 0, which this server lacks: left out of loot and vendors (named by the professions session)
+item 52495 teaches spell 0, which this server lacks: left out of loot and vendors (named by the professions session)
+item 52496 teaches spell 0, which this server lacks: left out of loot and vendors (named by the professions session)
+item 54593 teaches spell 75306, which this server lacks: left out of loot and vendors
+item 54594 teaches spell 75307, which this server lacks: left out of loot and vendors
+item 54595 teaches spell 75305, which this server lacks: left out of loot and vendors
+item 54596 teaches spell 75304, which this server lacks: left out of loot and vendors
+item 54597 teaches spell 75302, which this server lacks: left out of loot and vendors
+item 54598 teaches spell 75303, which this server lacks: left out of loot and vendors
+item 64412 teaches spell 74253, which this server lacks: left out of loot and vendors
+item 64414 teaches spell 74255, which this server lacks: left out of loot and vendors
+item 66117 teaches spell 76456, which this server lacks: left out of loot and vendors
+item 66118 teaches spell 76457, which this server lacks: left out of loot and vendors
+item 66119 teaches spell 76458, which this server lacks: left out of loot and vendors
+item 66120 teaches spell 76459, which this server lacks: left out of loot and vendors
+item 66121 teaches spell 76461, which this server lacks: left out of loot and vendors
+item 66122 teaches spell 76462, which this server lacks: left out of loot and vendors
+item 66123 teaches spell 76463, which this server lacks: left out of loot and vendors
+item 66124 teaches spell 76464, which this server lacks: left out of loot and vendors
+item 66125 teaches spell 76465, which this server lacks: left out of loot and vendors
+item 66126 teaches spell 76466, which this server lacks: left out of loot and vendors
+item 66127 teaches spell 76467, which this server lacks: left out of loot and vendors
+item 66128 teaches spell 76468, which this server lacks: left out of loot and vendors
+item 66129 teaches spell 76469, which this server lacks: left out of loot and vendors
+item 66130 teaches spell 76470, which this server lacks: left out of loot and vendors
+item 66131 teaches spell 76471, which this server lacks: left out of loot and vendors
+item 66132 teaches spell 76472, which this server lacks: left out of loot and vendors
+item 67042 teaches spell 78444, which this server lacks: left out of loot and vendors
+item 67044 teaches spell 78445, which this server lacks: left out of loot and vendors
+item 67046 teaches spell 78446, which this server lacks: left out of loot and vendors
+item 67048 teaches spell 78447, which this server lacks: left out of loot and vendors
+item 67049 teaches spell 78448, which this server lacks: left out of loot and vendors
+item 67053 teaches spell 78449, which this server lacks: left out of loot and vendors
+item 67054 teaches spell 78450, which this server lacks: left out of loot and vendors
+item 67055 teaches spell 78451, which this server lacks: left out of loot and vendors
+item 67056 teaches spell 78452, which this server lacks: left out of loot and vendors
+item 67058 teaches spell 78453, which this server lacks: left out of loot and vendors
+item 67060 teaches spell 78454, which this server lacks: left out of loot and vendors
+item 67062 teaches spell 78455, which this server lacks: left out of loot and vendors
+item 67063 teaches spell 78456, which this server lacks: left out of loot and vendors
+item 67064 teaches spell 78457, which this server lacks: left out of loot and vendors
+item 67065 teaches spell 78458, which this server lacks: left out of loot and vendors
+item 67066 teaches spell 78459, which this server lacks: left out of loot and vendors
+item 67074 teaches spell 78464, which this server lacks: left out of loot and vendors
+item 67075 teaches spell 78467, which this server lacks: left out of loot and vendors
+item 67076 teaches spell 78468, which this server lacks: left out of loot and vendors
+item 67077 teaches spell 78469, which this server lacks: left out of loot and vendors
+item 67078 teaches spell 78470, which this server lacks: left out of loot and vendors
+item 67079 teaches spell 78471, which this server lacks: left out of loot and vendors
+item 67080 teaches spell 78473, which this server lacks: left out of loot and vendors
+item 67081 teaches spell 78474, which this server lacks: left out of loot and vendors
+item 67085 teaches spell 78479, which this server lacks: left out of loot and vendors
+item 67086 teaches spell 78480, which this server lacks: left out of loot and vendors
+item 67087 teaches spell 78481, which this server lacks: left out of loot and vendors
+item 67089 teaches spell 78482, which this server lacks: left out of loot and vendors
+item 67090 teaches spell 78483, which this server lacks: left out of loot and vendors
+item 67091 teaches spell 78484, which this server lacks: left out of loot and vendors
+item 67092 teaches spell 78485, which this server lacks: left out of loot and vendors
+item 67093 teaches spell 78486, which this server lacks: left out of loot and vendors
+
+== gossip (13)
+menu 342: exists here, kept
+menu 9203: exists here, kept
+menu 9278: exists here, kept
+menu 9820: exists here, kept
+menu 9821: exists here, kept
+menu 9868: exists here, kept
+menu 12042: exists here, kept -- WITH OTHER TEXTS ([3304] here, [16872] in Cata)
+menu 12594: exists here, kept
+menu 13160: not in cata_world
+menu 45947: not in cata_world
+menu 46813: not in cata_world
+menu 49018: not in cata_world
+menu 54003: not in cata_world
+
+== items (2)
+60819 Evidence Against Samuelson: page text 3707 not imported, 0
+74752 Solved Cipher: page text 4330 not imported, 0
+
+== kept as they are here (68)
+creature 284
+creature 2630
+creature 3139
+creature 5187
+creature 5525
+creature 5913
+creature 6491
+creature 12923
+creature 12924
+creature 12925
+creature 17016
+creature 18781
+creature 19922
+creature 22252
+creature 22272
+creature 23213
+creature 23311
+creature 24832
+creature 30140
+creature 31640
+creature 31690
+creature 40947
+creature 42895
+creature 43243
+gameobject 1732
+gameobject 1733
+gameobject 1896
+gameobject 175544
+gameobject 181300
+gameobject 181302
+gameobject 181305
+gameobject 181306
+gameobject 181307
+gameobject 181355
+gameobject 181388
+gameobject 181391
+gameobject 181392
+gameobject 181393
+gameobject 181401
+gameobject 181605
+gameobject 184395
+gameobject 184396
+gameobject 185434
+gameobject 185437
+gameobject 185582
+gameobject 187194
+gameobject 187234
+gameobject 187235
+gameobject 187567
+gameobject 187572
+gameobject 187573
+gameobject 187576
+gameobject 187653
+gameobject 187667
+gameobject 188020
+gameobject 188021
+gameobject 190192
+gameobject 192034
+gameobject 192035
+gameobject 192036
+gameobject 192037
+gameobject 195664
+gameobject 202737
+gameobject 202738
+gameobject 202739
+gameobject 202741
+gameobject 202747
+gameobject 205111
+
+== missing spells (25)
+73705 spellclick of creature 39270
+79418 spellclick of creature 42603
+82450 spellclick of creature 44050
+91271 spellclick of creature 45435
+85491 spellclick of creature 45508
+85897 spellclick of creature 46100
+93799 spellclick of creature 46892
+93799 spellclick of creature 46895
+93799 spellclick of creature 47038
+88083 spellclick of creature 47241
+88258 spellclick of creature 47316
+89480 spellclick of creature 48116
+91586 spellclick of creature 49143
+92793 spellclick of creature 49680
+92932 spellclick of creature 49910
+93323 spellclick of creature 50268
+93523 spellclick of creature 50426
+68742 spellclick of creature 50635
+94271 spellclick of creature 50635
+68742 spellclick of creature 50636
+94272 spellclick of creature 50636
+68742 spellclick of creature 50638
+94275 spellclick of creature 50638
+68742 spellclick of creature 50643
+94269 spellclick of creature 50643
+
+== pools (1)
+pool 76001 (Twilight Highlands: worldboss Pool): 2 members kept, max 2 (part of the Neltharion pool is off this map)
+
+== quest npc spawns (1)
+48051: spawned nowhere on the map (script or summon only?)
+
+== quest poi (3)
+26798 poi 0: map 1 area 321 is not the Highlands, left out
+28247 poi 0: map 0 area 241 is not the Highlands, left out
+28247 poi 1: map 0 area 241 is not the Highlands, left out
+
+== quest relations from neltharion (7)
+27495 Move the Mountain: ender c 45658
+27590 Signal the Attack: ender c 45658
+27501 Four Heads are Better than None: ender c 45665
+27503 Up to the Citadel: ender c 45665
+27494 Move the Mountain: ender c 45668
+27588 Signal the Attack: ender c 45668
+27502 Up to the Citadel: ender c 45669
+
+== quests (9)
+26798 The Warchief Will be Pleased: RewardNextQuest 26830 quest missing, 0
+27516 Wings Over Highbank: RewardSpell 85448 spell missing, 0
+27744 Rune Ruination: RewardSpell 87003 spell missing, 0
+28170 Night Terrors: RewardSpell 94552 spell missing, 0
+28234 They Took Me Pants!: RewardSpell 89537 spell missing, 0
+28294 The Kirthaven Summit: RewardSpell 89943 spell missing, 0
+28346 The Bachelor: RewardSpell 89978 spell missing, 0
+28712 Enter the Dragon Queen: RewardSpell 95203 spell missing, 0
+28832 Twilight Shores: PrevQuestID 28238 not here, 0
+
+== quests left out (55)
+7783 The Lord of Blackrock (sort 1637), exists here already
+9626 Meeting the Warchief (sort 1637), exists here already
+9627 Allegiance to the Horde (sort 3487), exists here already
+9813 Meeting the Warchief (sort 1637), exists here already
+10839 Veil Skith: Darkstone of Terokk (sort 3519), exists here already
+10848 Veil Rhaze: Unliving Evil (sort 3519), exists here already
+10849 Seek Out Kirrik (sort 3519), exists here already
+10861 Veil Lithic: Preemptive Strike (sort 3519), exists here already
+10874 Veil Shalas: Signal Fires (sort 3519), exists here already
+10889 Return to Shattrath (sort 3519), exists here already
+10908 Speak with Rilak the Redeemed (sort 3519), exists here already
+13189 Warchief's Blessing (sort -372), exists here already
+13841 All Apologies (sort 331), exists here already
+13842 Dread Head Redemption (sort 331), exists here already
+14093 All Hell Breaks Loose (sort 4755)
+24612 A Gift for the Warchief (sort -376), exists here already
+25171 Riding On (sort 14)
+25173 From Bad to Worse (sort 14)
+25177 Storming the Beaches (sort 14)
+25179 Loss Reduction (sort 14)
+25267 Message for Garrosh (sort 1637), exists here already
+25275 Report to the Labor Captain (sort 16), exists here already
+26293 Machines of War (sort 1637), exists here already
+26294 Weapons of Mass Dysfunction (sort 1637), exists here already
+26324 Where Is My Warfleet? (sort 1637), exists here already
+26388 Twilight Skies (sort 16), exists here already
+26397 Walk With The Earth Mother (sort 1637)
+26804 Flight to Razor Hill (sort 1637)
+26806 Reports to Orgrimmar (sort 1637)
+26830 Traitor's Bait (sort 1637)
+26840 Return to the Highlands (sort 4922)
+26865 Enemies Below (sort 2437)
+27038 Missing Parts (sort 1519)
+27072 The Old Barracks (sort 1519)
+27092 Cataclysm in the Catacombs (sort 1519)
+27106 A Villain Unmasked (sort 1519)
+28238 Twilight Shores (sort 1519)
+28717 Warchief's Command: Twilight Highlands! (sort 1637), exists here already
+28909 Sauranok Will Point the Way (sort 1637)
+28943 Desecrate this Fire! (sort -22)
+28944 Desecrate this Fire! (sort -22)
+28945 Honor the Flame (sort -22)
+28946 Honor the Flame (sort -22)
+28973 Candy Bucket (sort -21)
+28974 Candy Bucket (sort -21)
+28976 Candy Bucket (sort -21)
+28977 Candy Bucket (sort -21)
+28978 Candy Bucket (sort -21)
+28979 Candy Bucket (sort -21)
+28980 Candy Bucket (sort -21)
+29736 Darkfeather the Elder (sort -366)
+29737 Firebeard the Elder (sort -366)
+29802 A Hidden Message (sort -162)
+29847 To Catch a Thief (sort -162)
+29934 To Ravenholdt (sort -162)
+
+== quests without a spawned ender (14)
+27377 Devoured (enders [('c', 48051)]): auto-complete
+27498 Signal the Attack (enders []): auto-complete
+27499 Signal the Attack (enders []): auto-complete
+27637 Just You and Mathias (enders []): NOWHERE TO TURN IN
+27639 Just You and Garona (enders []): NOWHERE TO TURN IN
+27861 The Crucible of Carnage: The Bloodeye Bruiser! (enders []): NOWHERE TO TURN IN
+27862 The Crucible of Carnage: The Bloodeye Bruiser! (enders []): NOWHERE TO TURN IN
+28095 Breadcrumb Out (enders []): NOWHERE TO TURN IN
+28106 The Gates of Grim Batol (DO NOT DELETE, DO NOT DEPRECATE!) (enders []): NOWHERE TO TURN IN
+28110 Breadcrumb Out (enders []): NOWHERE TO TURN IN
+28236 The Lost Brother (enders []): NOWHERE TO TURN IN
+28412 Blessing of the Family (enders []): NOWHERE TO TURN IN
+28585 Polished (enders []): NOWHERE TO TURN IN
+28754 Battle of Life and Death (enders []): NOWHERE TO TURN IN
+
+== quests without a spawned starter (18)
+27378 The Worldbreaker (starters [('c', 48051)]): offered after 27377 (RewardNextQuest)
+27498 Signal the Attack (starters []): offered after 27494 (RewardNextQuest)
+27499 Signal the Attack (starters []): offered after 27495 (RewardNextQuest)
+27500 Four Heads are Better than None (starters []): offered after 27498 (RewardNextQuest), after 27588 (RewardNextQuest)
+27501 Four Heads are Better than None (starters []): offered after 27499 (RewardNextQuest), after 27590 (RewardNextQuest)
+27636 Just You and Mathias (starters []): offered after 27502 (RewardNextQuest)
+27637 Just You and Mathias (starters []): NOTHING OFFERS IT
+27638 Just You and Garona (starters []): offered after 27503 (RewardNextQuest)
+27639 Just You and Garona (starters []): NOTHING OFFERS IT
+27861 The Crucible of Carnage: The Bloodeye Bruiser! (starters []): NOTHING OFFERS IT
+27862 The Crucible of Carnage: The Bloodeye Bruiser! (starters []): NOTHING OFFERS IT
+28095 Breadcrumb Out (starters []): NOTHING OFFERS IT
+28106 The Gates of Grim Batol (DO NOT DELETE, DO NOT DEPRECATE!) (starters []): NOTHING OFFERS IT
+28110 Breadcrumb Out (starters []): NOTHING OFFERS IT
+28236 The Lost Brother (starters []): NOTHING OFFERS IT
+28412 Blessing of the Family (starters []): NOTHING OFFERS IT
+28585 Polished (starters []): NOTHING OFFERS IT
+28754 Battle of Life and Death (starters []): NOTHING OFFERS IT
+
+== smartai (91)
+drop 39270/0/0: spell 73705 missing  []
+drop 39605/0/14: spell 84715 missing  [Garrosh Hellscream - cast Shockwave]
+drop 39605/0/15: spell 84724 missing  [Garrosh Hellscream - cast Whirlwind]
+drop 39605/0/16: spell 97934 missing  [Garrosh Hellscream - cast Intimidating Shout]
+drop 39605/0/3: spell 84742 missing  [Garrosh Hellscream - cast Charge on random player in distance]
+drop 39605/0/2: spell 84742 missing  [Garrosh Hellscream - cast Charge on aggro]
+drop 43189/0/1: spell 82032 missing  []
+drop 43189/0/2: spell 82033 missing  []
+drop 43238/0/3: spell 80930 missing  []
+drop 43260/0/0: spell 80909 missing  []
+drop 43627/0/2: spell 81624 missing  []
+drop 43629/0/1: spell 101650 missing  []
+drop 43629/0/2: spell 81645 missing  []
+drop 43629/0/3: text 43629 group 0 missing
+drop 43629/0/5: text 43629 group 0 missing
+drop 45172/0/1: spell 85375 missing  [Summon mount]
+drop 45862/0/1: spell 85478 missing  [Type a script description here.]
+drop 45863/0/1: spell 85478 missing  [Type a script description here.]
+drop 45864/0/1: spell 85478 missing  [Type a script description here.]
+drop 45865/0/1: spell 85478 missing  [Type a script description here.]
+drop 45869/0/15: spell 78155 missing  [Summon Totem]
+drop 45869/0/16: spell 78159 missing  [Summon Totem]
+drop 45944/0/0: spell 84442 missing  [On OCC do emote (radom time)]
+drop 46091/0/0: spell 85230 missing  [On OCC do emote (radom time)]
+drop 46144/0/0: spell 84442 missing  [On OCC do emote (radom time)]
+drop 46591/0/0: spell 87704 missing  [Cast Hamstring]
+drop 46591/0/1: spell 95769 missing  [Cast Hamstring]
+drop 46849/0/0: spell 87250 missing  [on spellhit 87250 do action]
+drop 46944/0/1: spell 91933 missing  [Rugissement d'intimidation]
+drop 46944/0/0: spell 88482 missing  [Frappe de haut en bas]
+drop 46944/0/2: spell 83016 missing  [Tourbillon]
+drop 46947/0/0: spell 88605 missing  [Coup de pied]
+drop 46947/0/1: spell 88607 missing  [Rot]
+drop 46947/0/2: spell 88615 missing  [Inalation]
+drop 46947/0/3: spell 88614 missing  [Explosion]
+drop 46947/0/4: spell 90447 missing  [Nuage]
+drop 46948/0/0: spell 88616 missing  [FrÃƒÆ’Ã‚Â©nÃƒÆ’Ã‚Â©sie]
+drop 46948/0/2: spell 88619 missing  [Paysan]
+drop 46949/0/0: spell 90446 missing  [cast fireball]
+drop 47186/0/0: spell 87937 missing  [Dismount rider]
+drop 49143/0/0: spell 91625 missing  [cast 91625 on self after spellclick]
+drop 49548/0/0: spell 92335 missing  [Talk 0 call for help!!!]
+drop 49548/0/1: spell 92317 missing  [on spellhit call action 4954800]
+drop 50085/0/1: spell 80819 missing  [Overlord Sunderfury]
+drop 50085/0/0: spell 77703 missing  [Overlord Sunderfury]
+drop 50086/0/1: spell 78472 missing  [Tarvus the Vile]
+drop 56314/0/0: spell 105829 missing  [Summon Mostrasz Vehicle]
+drop 56375/0/0: quest 29847 missing; spell 106015 missing  [Mostrasz (Ravenholdt) - cast Mostrasz's Vision on player on questaccept]
+drop 56375/0/2: event 78 has no counterpart here  [Mostrasz (Ravenholdt) - call timed action list]
+drop 987655/0/3: spell 90852 missing  [1Shot Lightning]
+drop 987655/0/2: spell 83504 missing  [AoEHeal @ 15-19%]
+drop 4318900/9/1: spell 82273 missing  []
+drop 4323800/9/0: spell 80788 missing  []
+drop 4323801/9/0: spell 80862 missing  []
+drop 4323802/9/2: spell 80910 missing  []
+drop 4326000/9/5: spell 80920 missing  []
+drop 4326000/9/11: spell 80959 missing  []
+drop 4326000/9/13: spell 151094 missing  []
+drop 4338700/9/2: spell 81647 missing  []
+drop 4338701/9/2: spell 81684 missing  []
+drop 4357800/9/2: spell 81647 missing  []
+drop 4357801/9/2: spell 81684 missing  []
+drop 4552400/9/2: spell 85214 missing  [Summon attacker]
+drop 4552400/9/3: spell 85214 missing  [Summon attacker]
+drop 4552400/9/4: spell 85214 missing  [Summon attacker]
+drop 4552400/9/5: spell 85214 missing  [Summon attacker]
+drop 4552400/9/7: spell 85214 missing  [Summon attacker]
+drop 4552400/9/8: spell 85214 missing  [Summon attacker]
+drop 4552400/9/9: spell 85214 missing  [Summon attacker]
+drop 4552400/9/10: spell 85214 missing  [Summon attacker]
+drop 4694701/9/2: spell 88615 missing  [cast 88615]
+drop 4694900/9/1: spell 90333 missing  [cast 90333]
+drop 4854900/9/0: spell 90391 missing  [cast 90391 on self]
+drop 4854900/9/1: spell 90391 missing  [remove aura]
+drop 4954800/9/0: spell 92335 missing  [action 1 add poney on self]
+splice smart 39605/0/1: link 16 dropped -> links to nothing
+splice smart 45172/0/0: link 1 dropped -> links to 2
+splice smart 45862/0/0: link 1 dropped -> links to nothing
+splice smart 45863/0/0: link 1 dropped -> links to nothing
+splice smart 45864/0/0: link 1 dropped -> links to nothing
+splice smart 45865/0/0: link 1 dropped -> links to nothing
+splice smart 43627/0/3: takes over event 54 of dropped row 2
+splice smart 43629/0/4: takes over event 54 of dropped row 2
+splice smart 43629/0/6: takes over event 38 of dropped row 5
+splice smart 46947/0/6: takes over event 0 of dropped row 0
+splice smart 49143/0/1: takes over event 73 of dropped row 0
+drop 47186/0/1: LINK row whose source was dropped
+drop 47186/0/2: LINK row whose source was dropped
+drop 56375/0/1: LINK row whose source was dropped
+drop 48549/0/0: calls action list(s) [4854900] with no rows left
+escort path 45435 missing in Neltharion too
+
+== spawns (59)
+creature 211654 entry 43390: MovementType 2 without a path, 0
+creature 212051 entry 43579: MovementType 2 without a path, 0
+creature 212052 entry 43579: MovementType 2 without a path, 0
+creature 212053 entry 43579: MovementType 2 without a path, 0
+creature 212433 entry 43683: MovementType 2 without a path, 0
+creature 212435 entry 43683: MovementType 2 without a path, 0
+creature 213134 entry 43939: MovementType 2 without a path, 0
+creature 218600 entry 45177: MovementType 2 without a path, 0
+creature 218602 entry 45177: MovementType 2 without a path, 0
+creature 218603 entry 45177: MovementType 2 without a path, 0
+creature 225543 entry 46331: MovementType 2 without a path, 0
+creature 225564 entry 46332: MovementType 2 without a path, 0
+creature 225575 entry 46332: MovementType 2 without a path, 0
+creature 225580 entry 46332: MovementType 2 without a path, 0
+creature 230779 entry 47506: MovementType 2 without a path, 0
+creature 230780 entry 47506: MovementType 2 without a path, 0
+creature 230782 entry 47506: MovementType 2 without a path, 0
+creature 230783 entry 47506: MovementType 2 without a path, 0
+creature 230965 entry 47611: MovementType 2 without a path, 0
+creature 230967 entry 47611: MovementType 2 without a path, 0
+creature 230969 entry 47611: MovementType 2 without a path, 0
+creature 231092 entry 47658: MovementType 2 without a path, 0
+creature 234656 entry 48243: MovementType 2 without a path, 0
+creature 234657 entry 48243: MovementType 2 without a path, 0
+creature 234658 entry 48243: MovementType 2 without a path, 0
+creature 234659 entry 48243: MovementType 2 without a path, 0
+creature 234660 entry 48243: MovementType 2 without a path, 0
+creature 234661 entry 48243: MovementType 2 without a path, 0
+creature 234662 entry 48243: MovementType 2 without a path, 0
+creature 234664 entry 48244: MovementType 2 without a path, 0
+creature 234665 entry 48244: MovementType 2 without a path, 0
+creature 234666 entry 48244: MovementType 2 without a path, 0
+creature 234667 entry 48244: MovementType 2 without a path, 0
+creature 234668 entry 48244: MovementType 2 without a path, 0
+creature 234669 entry 48244: MovementType 2 without a path, 0
+creature 234670 entry 48244: MovementType 2 without a path, 0
+creature 234672 entry 48245: MovementType 2 without a path, 0
+creature 234673 entry 48245: MovementType 2 without a path, 0
+creature 234674 entry 48245: MovementType 2 without a path, 0
+creature 234675 entry 48245: MovementType 2 without a path, 0
+creature 234676 entry 48247: MovementType 2 without a path, 0
+creature 234677 entry 48247: MovementType 2 without a path, 0
+creature 234678 entry 48247: MovementType 2 without a path, 0
+creature 234679 entry 48247: MovementType 2 without a path, 0
+creature 236256 entry 48479: MovementType 2 without a path, 0
+creature 236257 entry 48479: MovementType 2 without a path, 0
+creature 236258 entry 48479: MovementType 2 without a path, 0
+creature 242303 entry 49567: MovementType 2 without a path, 0
+creature 248190 entry 50682: MovementType 2 without a path, 0
+creature 248191 entry 50682: MovementType 2 without a path, 0
+creature 248483 entry 51131: MovementType 2 without a path, 0
+creature 248853 entry 51472: MovementType 2 without a path, 0
+creature 250440 entry 52025: MovementType 2 without a path, 0
+creature 250441 entry 52025: MovementType 2 without a path, 0
+creature 250442 entry 52025: MovementType 2 without a path, 0
+creature 250443 entry 52025: MovementType 2 without a path, 0
+creature 250464 entry 52035: MovementType 2 without a path, 0
+creature 250484 entry 52038: MovementType 2 without a path, 0
+2 Neltharion spawns carry npcflag 8192: written as 0 (the template's flags apply)
+
+== spawns left out (212)
+creature 224200 entry 46075: game event spawn
+creature 224375 entry 46107: game event spawn
+creature 228577 entry 46977: game event spawn
+creature 231616 entry 47780: game event spawn
+creature 231617 entry 47780: game event spawn
+creature 235200 entry 48382: invisibility type 29, which nothing in the Highlands detects
+creature 235202 entry 48389: game event spawn
+creature 237338 entry 48683: game event spawn
+creature 237602 entry 48689: game event spawn
+creature 237604 entry 48689: game event spawn
+creature 238041 entry 48786: game event spawn
+creature 238082 entry 48795: invisibility type 12, which nothing in the Highlands detects
+creature 238083 entry 48796: invisibility type 12, which nothing in the Highlands detects
+creature 242675 entry 49684: game event spawn
+creature 242681 entry 49684: game event spawn
+creature 246882 entry 50427: game event spawn
+creature 246885 entry 50428: game event spawn
+creature 246917 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246918 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246919 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246920 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246921 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246922 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246923 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246924 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246925 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246926 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246927 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246928 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246929 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 246930 entry 50473: invisibility type 26, which nothing in the Highlands detects
+creature 247880 entry 50515: game event spawn
+creature 249002 entry 51650: game event spawn
+creature 249003 entry 51651: game event spawn
+creature 255576 entry 55218: game event spawn
+creature 255577 entry 55219: game event spawn
+gameobject 60726 entry 181300: game event spawn
+gameobject 60727 entry 181300: game event spawn
+gameobject 60728 entry 181300: game event spawn
+gameobject 60730 entry 181300: game event spawn
+gameobject 60732 entry 181300: game event spawn
+gameobject 60735 entry 181300: game event spawn
+gameobject 60736 entry 181300: game event spawn
+gameobject 60874 entry 181300: game event spawn
+gameobject 60875 entry 181300: game event spawn
+gameobject 61035 entry 181302: game event spawn
+gameobject 61120 entry 181302: game event spawn
+gameobject 61121 entry 181302: game event spawn
+gameobject 61122 entry 181302: game event spawn
+gameobject 61124 entry 181305: game event spawn
+gameobject 61165 entry 181305: game event spawn
+gameobject 61252 entry 181306: game event spawn
+gameobject 61253 entry 181306: game event spawn
+gameobject 61319 entry 181307: game event spawn
+gameobject 61332 entry 181307: game event spawn
+gameobject 62014 entry 181355: game event spawn
+gameobject 62094 entry 181355: game event spawn
+gameobject 62095 entry 181355: game event spawn
+gameobject 62096 entry 181355: game event spawn
+gameobject 62669 entry 181355: game event spawn
+gameobject 62670 entry 181355: game event spawn
+gameobject 62682 entry 181355: game event spawn
+gameobject 62684 entry 181355: game event spawn
+gameobject 62685 entry 181355: game event spawn
+gameobject 62686 entry 181355: game event spawn
+gameobject 62687 entry 181355: game event spawn
+gameobject 62688 entry 181355: game event spawn
+gameobject 62689 entry 181355: game event spawn
+gameobject 62690 entry 181355: game event spawn
+gameobject 63771 entry 181388: game event spawn
+gameobject 63777 entry 181388: game event spawn
+gameobject 63778 entry 181388: game event spawn
+gameobject 63779 entry 181388: game event spawn
+gameobject 63966 entry 181388: game event spawn
+gameobject 63967 entry 181388: game event spawn
+gameobject 64433 entry 181391: game event spawn
+gameobject 64434 entry 181391: game event spawn
+gameobject 64598 entry 181391: game event spawn
+gameobject 64604 entry 181391: game event spawn
+gameobject 64605 entry 181391: game event spawn
+gameobject 65045 entry 181392: game event spawn
+gameobject 65046 entry 181392: game event spawn
+gameobject 65239 entry 181392: game event spawn
+gameobject 65253 entry 181392: game event spawn
+gameobject 65580 entry 181393: game event spawn
+gameobject 65581 entry 181393: game event spawn
+gameobject 65586 entry 181393: game event spawn
+gameobject 65587 entry 181393: game event spawn
+gameobject 65588 entry 181393: game event spawn
+gameobject 65647 entry 181393: game event spawn
+gameobject 65648 entry 181393: game event spawn
+gameobject 65649 entry 181393: game event spawn
+gameobject 65650 entry 181393: game event spawn
+gameobject 65669 entry 181393: game event spawn
+gameobject 65670 entry 181393: game event spawn
+gameobject 65804 entry 181401: game event spawn
+gameobject 65805 entry 181401: game event spawn
+gameobject 65806 entry 181401: game event spawn
+gameobject 65807 entry 181401: game event spawn
+gameobject 65808 entry 181401: game event spawn
+gameobject 65982 entry 181401: game event spawn
+gameobject 65985 entry 181401: game event spawn
+gameobject 65986 entry 181401: game event spawn
+gameobject 65987 entry 181401: game event spawn
+gameobject 65988 entry 181401: game event spawn
+gameobject 65990 entry 181401: game event spawn
+gameobject 65993 entry 181401: game event spawn
+gameobject 65994 entry 181401: game event spawn
+gameobject 65995 entry 181401: game event spawn
+gameobject 65996 entry 181401: game event spawn
+gameobject 65997 entry 181401: game event spawn
+gameobject 65998 entry 181401: game event spawn
+gameobject 69165 entry 181605: game event spawn
+gameobject 69181 entry 181605: game event spawn
+gameobject 76756 entry 185582: game event spawn
+gameobject 76757 entry 185582: game event spawn
+gameobject 76758 entry 185582: game event spawn
+gameobject 76759 entry 185582: game event spawn
+gameobject 79876 entry 187194: game event spawn
+gameobject 79877 entry 187194: game event spawn
+gameobject 79878 entry 187194: game event spawn
+gameobject 79879 entry 187194: game event spawn
+gameobject 79880 entry 187194: game event spawn
+gameobject 79881 entry 187194: game event spawn
+gameobject 79882 entry 187194: game event spawn
+gameobject 79883 entry 187194: game event spawn
+gameobject 79884 entry 187194: game event spawn
+gameobject 79885 entry 187194: game event spawn
+gameobject 79886 entry 187194: game event spawn
+gameobject 79887 entry 187194: game event spawn
+gameobject 79888 entry 187194: game event spawn
+gameobject 79889 entry 187194: game event spawn
+gameobject 79890 entry 187194: game event spawn
+gameobject 79892 entry 187194: game event spawn
+gameobject 79893 entry 187194: game event spawn
+gameobject 80110 entry 187234: only in phase 8
+gameobject 80115 entry 187234: only in phase 8
+gameobject 80117 entry 187234: only in phase 8
+gameobject 80118 entry 187234: only in phase 8
+gameobject 80722 entry 187235: game event spawn
+gameobject 80723 entry 187235: game event spawn
+gameobject 80727 entry 187235: game event spawn
+gameobject 80728 entry 187235: game event spawn
+gameobject 80729 entry 187235: game event spawn
+gameobject 80730 entry 187235: game event spawn
+gameobject 80731 entry 187235: game event spawn
+gameobject 80732 entry 187235: game event spawn
+gameobject 80733 entry 187235: game event spawn
+gameobject 80734 entry 187235: game event spawn
+gameobject 80735 entry 187235: game event spawn
+gameobject 80741 entry 187235: game event spawn
+gameobject 82639 entry 187567: game event spawn
+gameobject 82640 entry 187567: game event spawn
+gameobject 82641 entry 187567: game event spawn
+gameobject 82642 entry 187567: game event spawn
+gameobject 83182 entry 187572: game event spawn
+gameobject 83183 entry 187572: game event spawn
+gameobject 83184 entry 187572: game event spawn
+gameobject 83185 entry 187572: game event spawn
+gameobject 83186 entry 187572: game event spawn
+gameobject 83187 entry 187572: game event spawn
+gameobject 83239 entry 187572: game event spawn
+gameobject 83240 entry 187572: game event spawn
+gameobject 83505 entry 187573: game event spawn
+gameobject 83506 entry 187573: game event spawn
+gameobject 83507 entry 187573: game event spawn
+gameobject 83508 entry 187573: game event spawn
+gameobject 83509 entry 187573: game event spawn
+gameobject 83569 entry 187573: game event spawn
+gameobject 83570 entry 187573: game event spawn
+gameobject 83571 entry 187573: game event spawn
+gameobject 83737 entry 187576: game event spawn
+gameobject 83738 entry 187576: game event spawn
+gameobject 83739 entry 187576: game event spawn
+gameobject 83740 entry 187576: game event spawn
+gameobject 83741 entry 187576: game event spawn
+gameobject 83978 entry 187576: game event spawn
+gameobject 84068 entry 187653: game event spawn
+gameobject 84249 entry 187667: game event spawn
+gameobject 84250 entry 187667: game event spawn
+gameobject 84296 entry 187667: game event spawn
+gameobject 84297 entry 187667: game event spawn
+gameobject 84298 entry 187667: game event spawn
+gameobject 84299 entry 187667: game event spawn
+gameobject 84300 entry 187667: game event spawn
+gameobject 84301 entry 187667: game event spawn
+gameobject 85062 entry 188020: game event spawn
+gameobject 85063 entry 188020: game event spawn
+gameobject 85064 entry 188020: game event spawn
+gameobject 85065 entry 188020: game event spawn
+gameobject 85066 entry 188020: game event spawn
+gameobject 85299 entry 188020: game event spawn
+gameobject 85306 entry 188020: game event spawn
+gameobject 85307 entry 188020: game event spawn
+gameobject 85403 entry 188021: game event spawn
+gameobject 85404 entry 188021: game event spawn
+gameobject 97718 entry 192034: only in phase 8
+gameobject 97719 entry 192035: only in phase 8
+gameobject 97724 entry 192036: only in phase 8
+gameobject 97729 entry 192037: only in phase 8
+gameobject 108639 entry 202737: outside the map-753 tiles
+gameobject 109000 entry 202738: outside the map-753 tiles
+gameobject 109512 entry 202741: outside the map-753 tiles
+gameobject 121822 entry 208089: game event spawn
+gameobject 121823 entry 208090: game event spawn
+gameobject 121840 entry 208128: game event spawn
+gameobject 121841 entry 208129: game event spawn
+gameobject 121842 entry 208130: game event spawn
+gameobject 121843 entry 208131: game event spawn
+gameobject 121863 entry 208150: game event spawn
+gameobject 121864 entry 208151: game event spawn
+gameobject 121865 entry 208153: game event spawn
+
+== template closure (5)
+creature 44133: named by an imported template or script (exists here)
+creature 55690: named by an imported template or script
+gameobject 2061: named by an imported template or script (exists here)
+gameobject 2066: named by an imported template or script (exists here)
+gameobject 179900: named by an imported template or script (exists here)
+
+== templates from neltharion (14)
+60477 Dunwald Ruins Digsite
+60479 Thundermar Ruins Digsite
+60481 Humboldt Conflagration Digsite
+60483 Grim Batol Digsite
+987655 Windspeaker Aeolus
+gameobject 211105 TrÃƒÂ©fondCanoniÃƒÂ¨re
+gameobject 211106 Horde_Zeppelin 
+gameobject 301005 TEMP Lirastraza Encadenada
+gameobject 301006 TEMP Sombra del arbol de obsidiana
+gameobject 301081 Citadel Gates Tower Top
+gameobject 301089 Corpse of Forgemaster Finlay
+gameobject 301094 Obsidian Tree Hollow
+gameobject 301099 Highbank Bomb Target
+gameobject 690999 Tonneaux de biere de Tonnemar
+
+== vendors (220)
+49702: item 59496 ExtendedCost 3306 not in ItemExtendedCost.dbc, left out
+49702: item 59493 ExtendedCost 3307 not in ItemExtendedCost.dbc, left out
+49702: item 59491 ExtendedCost 3305 not in ItemExtendedCost.dbc, left out
+49702: item 59480 ExtendedCost 3308 not in ItemExtendedCost.dbc, left out
+49702: item 59479 ExtendedCost 3311 not in ItemExtendedCost.dbc, left out
+49702: item 59478 ExtendedCost 3311 not in ItemExtendedCost.dbc, left out
+49702: item 59477 ExtendedCost 3392 not in ItemExtendedCost.dbc, left out
+49702: item 59489 ExtendedCost 3310 not in ItemExtendedCost.dbc, left out
+50134: item 67312 ExtendedCost 3326 not in ItemExtendedCost.dbc, left out
+50134: item 64411 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50134: recipe 64412 teaches nothing here, left out
+50134: item 52738 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50134: item 64413 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50134: item 52740 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50134: item 52739 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50134: item 52737 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50134: recipe 64414 teaches nothing here, left out
+50134: item 64415 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50134: item 52736 ExtendedCost 3017 not in ItemExtendedCost.dbc, left out
+50134: item 52733 ExtendedCost 3017 not in ItemExtendedCost.dbc, left out
+50134: item 52735 ExtendedCost 3017 not in ItemExtendedCost.dbc, left out
+50146: item 67308 ExtendedCost 3326 not in ItemExtendedCost.dbc, left out
+50146: item 64411 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50146: recipe 64412 teaches nothing here, left out
+50146: item 52738 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50146: item 64413 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50146: item 52740 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50146: item 52739 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50146: item 52737 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50146: recipe 64414 teaches nothing here, left out
+50146: item 64415 ExtendedCost 3016 not in ItemExtendedCost.dbc, left out
+50146: item 52736 ExtendedCost 3017 not in ItemExtendedCost.dbc, left out
+50146: item 52733 ExtendedCost 3017 not in ItemExtendedCost.dbc, left out
+50146: item 52735 ExtendedCost 3017 not in ItemExtendedCost.dbc, left out
+50172: item 52980 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: recipe 67080 teaches nothing here, left out
+50172: recipe 67065 teaches nothing here, left out
+50172: recipe 67054 teaches nothing here, left out
+50172: recipe 67093 teaches nothing here, left out
+50172: recipe 67066 teaches nothing here, left out
+50172: recipe 67081 teaches nothing here, left out
+50172: recipe 67092 teaches nothing here, left out
+50172: recipe 67055 teaches nothing here, left out
+50172: recipe 67076 teaches nothing here, left out
+50172: recipe 67060 teaches nothing here, left out
+50172: recipe 67046 teaches nothing here, left out
+50172: recipe 67087 teaches nothing here, left out
+50172: recipe 67048 teaches nothing here, left out
+50172: recipe 67077 teaches nothing here, left out
+50172: recipe 67089 teaches nothing here, left out
+50172: recipe 67062 teaches nothing here, left out
+50172: recipe 67064 teaches nothing here, left out
+50172: recipe 67063 teaches nothing here, left out
+50172: recipe 67049 teaches nothing here, left out
+50172: recipe 67090 teaches nothing here, left out
+50172: recipe 67053 teaches nothing here, left out
+50172: recipe 67091 teaches nothing here, left out
+50172: recipe 67079 teaches nothing here, left out
+50172: recipe 67078 teaches nothing here, left out
+50172: recipe 67044 teaches nothing here, left out
+50172: recipe 67058 teaches nothing here, left out
+50172: recipe 67042 teaches nothing here, left out
+50172: recipe 67075 teaches nothing here, left out
+50172: recipe 67056 teaches nothing here, left out
+50172: recipe 67086 teaches nothing here, left out
+50172: recipe 67085 teaches nothing here, left out
+50172: recipe 67074 teaches nothing here, left out
+50172: item 67095 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: item 67070 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: item 67084 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: item 67094 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: item 67073 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: item 67100 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: item 68193 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: item 71721 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: item 67068 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: item 67082 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: item 67072 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: item 67083 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50172: item 67096 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50375: recipe 66117 teaches nothing here, left out
+50375: recipe 66118 teaches nothing here, left out
+50375: recipe 66125 teaches nothing here, left out
+50375: recipe 66126 teaches nothing here, left out
+50375: item 66103 ExtendedCost 3312 not in ItemExtendedCost.dbc, left out
+50375: recipe 66119 teaches nothing here, left out
+50375: item 66107 ExtendedCost 3312 not in ItemExtendedCost.dbc, left out
+50375: item 66105 ExtendedCost 3312 not in ItemExtendedCost.dbc, left out
+50375: item 66109 ExtendedCost 3312 not in ItemExtendedCost.dbc, left out
+50375: recipe 66127 teaches nothing here, left out
+50375: recipe 66120 teaches nothing here, left out
+50375: item 67603 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50375: item 67606 ExtendedCost 3314 not in ItemExtendedCost.dbc, left out
+50375: item 66113 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50375: item 66106 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50375: item 66111 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50375: item 66104 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50375: item 66108 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50375: recipe 66128 teaches nothing here, left out
+50375: recipe 66121 teaches nothing here, left out
+50375: item 66115 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50375: item 66112 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50375: item 66114 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50375: item 66110 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50375: item 66116 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50375: recipe 66129 teaches nothing here, left out
+50375: recipe 66124 teaches nothing here, left out
+50375: recipe 66123 teaches nothing here, left out
+50375: recipe 66122 teaches nothing here, left out
+50375: item 66100 ExtendedCost 3314 not in ItemExtendedCost.dbc, left out
+50375: recipe 66132 teaches nothing here, left out
+50375: recipe 66131 teaches nothing here, left out
+50375: recipe 66130 teaches nothing here, left out
+50375: item 66101 ExtendedCost 3314 not in ItemExtendedCost.dbc, left out
+50381: item 52980 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: recipe 67080 teaches nothing here, left out
+50381: recipe 67065 teaches nothing here, left out
+50381: recipe 67054 teaches nothing here, left out
+50381: recipe 67093 teaches nothing here, left out
+50381: recipe 67066 teaches nothing here, left out
+50381: recipe 67081 teaches nothing here, left out
+50381: recipe 67092 teaches nothing here, left out
+50381: recipe 67055 teaches nothing here, left out
+50381: recipe 67076 teaches nothing here, left out
+50381: recipe 67060 teaches nothing here, left out
+50381: recipe 67046 teaches nothing here, left out
+50381: recipe 67087 teaches nothing here, left out
+50381: recipe 67048 teaches nothing here, left out
+50381: recipe 67077 teaches nothing here, left out
+50381: recipe 67089 teaches nothing here, left out
+50381: recipe 67062 teaches nothing here, left out
+50381: recipe 67064 teaches nothing here, left out
+50381: recipe 67063 teaches nothing here, left out
+50381: recipe 67049 teaches nothing here, left out
+50381: recipe 67090 teaches nothing here, left out
+50381: recipe 67053 teaches nothing here, left out
+50381: recipe 67091 teaches nothing here, left out
+50381: recipe 67079 teaches nothing here, left out
+50381: recipe 67078 teaches nothing here, left out
+50381: recipe 67044 teaches nothing here, left out
+50381: recipe 67058 teaches nothing here, left out
+50381: recipe 67042 teaches nothing here, left out
+50381: recipe 67075 teaches nothing here, left out
+50381: recipe 67056 teaches nothing here, left out
+50381: recipe 67086 teaches nothing here, left out
+50381: recipe 67085 teaches nothing here, left out
+50381: recipe 67074 teaches nothing here, left out
+50381: item 67095 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: item 67070 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: item 67084 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: item 67094 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: item 67073 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: item 67100 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: item 68193 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: item 71721 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: item 67068 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: item 67082 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: item 67072 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: item 67083 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50381: item 67096 ExtendedCost 3330 not in ItemExtendedCost.dbc, left out
+50382: recipe 66117 teaches nothing here, left out
+50382: recipe 66118 teaches nothing here, left out
+50382: recipe 66125 teaches nothing here, left out
+50382: recipe 66126 teaches nothing here, left out
+50382: item 66103 ExtendedCost 3312 not in ItemExtendedCost.dbc, left out
+50382: recipe 66119 teaches nothing here, left out
+50382: item 66107 ExtendedCost 3312 not in ItemExtendedCost.dbc, left out
+50382: item 66105 ExtendedCost 3312 not in ItemExtendedCost.dbc, left out
+50382: item 66109 ExtendedCost 3312 not in ItemExtendedCost.dbc, left out
+50382: recipe 66127 teaches nothing here, left out
+50382: recipe 66120 teaches nothing here, left out
+50382: item 67603 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50382: item 67606 ExtendedCost 3314 not in ItemExtendedCost.dbc, left out
+50382: item 66113 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50382: item 66106 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50382: item 66111 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50382: item 66104 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50382: item 66108 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50382: recipe 66128 teaches nothing here, left out
+50382: recipe 66121 teaches nothing here, left out
+50382: item 66115 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50382: item 66112 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50382: item 66114 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50382: item 66110 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50382: item 66116 ExtendedCost 3313 not in ItemExtendedCost.dbc, left out
+50382: recipe 66129 teaches nothing here, left out
+50382: recipe 66124 teaches nothing here, left out
+50382: recipe 66123 teaches nothing here, left out
+50382: recipe 66122 teaches nothing here, left out
+50382: item 66100 ExtendedCost 3314 not in ItemExtendedCost.dbc, left out
+50382: recipe 66132 teaches nothing here, left out
+50382: recipe 66131 teaches nothing here, left out
+50382: recipe 66130 teaches nothing here, left out
+50382: item 66101 ExtendedCost 3314 not in ItemExtendedCost.dbc, left out
+50386: item 68199 ExtendedCost 2988 not in ItemExtendedCost.dbc, left out
+50386: item 54600 ExtendedCost 2988 not in ItemExtendedCost.dbc, left out
+50386: item 54599 ExtendedCost 2988 not in ItemExtendedCost.dbc, left out
+50386: recipe 54593 teaches nothing here, left out
+50386: recipe 54594 teaches nothing here, left out
+50386: recipe 54595 teaches nothing here, left out
+50386: recipe 54596 teaches nothing here, left out
+50386: recipe 54597 teaches nothing here, left out
+50386: recipe 54598 teaches nothing here, left out
+50386: item 54604 ExtendedCost 2989 not in ItemExtendedCost.dbc, left out
+50386: item 54601 ExtendedCost 2989 not in ItemExtendedCost.dbc, left out
+50386: item 54603 ExtendedCost 2989 not in ItemExtendedCost.dbc, left out
+50386: item 54602 ExtendedCost 2989 not in ItemExtendedCost.dbc, left out
+50386: item 54605 ExtendedCost 2989 not in ItemExtendedCost.dbc, left out
+50460: item 59496 ExtendedCost 3306 not in ItemExtendedCost.dbc, left out
+50460: item 59493 ExtendedCost 3307 not in ItemExtendedCost.dbc, left out
+50460: item 59491 ExtendedCost 3305 not in ItemExtendedCost.dbc, left out
+50460: item 59480 ExtendedCost 3308 not in ItemExtendedCost.dbc, left out
+50460: item 59479 ExtendedCost 3311 not in ItemExtendedCost.dbc, left out
+50460: item 59478 ExtendedCost 3311 not in ItemExtendedCost.dbc, left out
+50460: item 59477 ExtendedCost 3392 not in ItemExtendedCost.dbc, left out
+50460: item 59489 ExtendedCost 3310 not in ItemExtendedCost.dbc, left out
+49603: item 127037 added (professions, Legion band)
+49603: item 127681 added (professions, Legion band)
+49752: item 127037 added (professions, Legion band)
+49752: item 127681 added (professions, Legion band)

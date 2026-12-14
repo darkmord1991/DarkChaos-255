@@ -20,6 +20,7 @@
 #include "ScriptMgr.h"
 #include "ScriptMgrMacros.h"
 #include "ScriptedGossip.h"
+#include <vector>
 
 bool ScriptMgr::OnGossipHello(Player* player, Creature* creature)
 {
@@ -184,10 +185,30 @@ void ScriptMgr::OnCreatureUpdate(Creature* creature, uint32 diff)
 {
     ASSERT(creature);
 
-    ExecuteScript<AllCreatureScript>([&](AllCreatureScript* script)
+    // DarkChaos: runs for every creature on every update, so the scripts are called directly, in the order
+    // ExecuteScript takes, without a std::function around each call, and from a flat copy of the registry's list
+    // instead of walking its tree. The copy is made on the first update: the registry is filled at startup and does
+    // not change while maps update (ScriptMgr::Unload runs after they stopped). Should its size ever differ from the
+    // copy, the registry itself is walked, so the scripts called are always the registry's.
+    static std::vector<AllCreatureScript*> const allCreatureScripts = []()
     {
-        script->OnAllCreatureUpdate(creature, diff);
-    });
+        std::vector<AllCreatureScript*> scripts;
+        scripts.reserve(ScriptRegistry<AllCreatureScript>::ScriptPointerList.size());
+        for (auto const& [scriptID, script] : ScriptRegistry<AllCreatureScript>::ScriptPointerList)
+            scripts.push_back(script);
+        return scripts;
+    }();
+
+    if (allCreatureScripts.size() == ScriptRegistry<AllCreatureScript>::ScriptPointerList.size())
+    {
+        for (AllCreatureScript* script : allCreatureScripts)
+            script->OnAllCreatureUpdate(creature, diff);
+    }
+    else
+    {
+        for (auto const& [scriptID, script] : ScriptRegistry<AllCreatureScript>::ScriptPointerList)
+            script->OnAllCreatureUpdate(creature, diff);
+    }
 
     if (auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(creature->GetScriptId()))
     {

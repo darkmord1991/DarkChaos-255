@@ -94,6 +94,11 @@ UPDATE `dc_tmp_item` SET `entry` = 158204, `class` = 0, `subclass` = 4, `name` =
 REPLACE INTO `item_template` SELECT * FROM `dc_tmp_item`;
 DROP TEMPORARY TABLE IF EXISTS `dc_tmp_item`;
 
+-- 6. Vendor reagents: Acacia Powder at the Inscription Trade Goods vendor (500048)
+DELETE FROM `npc_vendor` WHERE `entry` = 500048 AND `item` IN (158205);
+INSERT INTO `npc_vendor` (`entry`, `slot`, `item`, `maxcount`, `incrtime`, `ExtendedCost`, `VerifiedBuild`) VALUES
+(500048, 914, 158205, 0, 0, 0, 0);
+
 -- 6. Item.dbc and ItemDisplayInfo overlay rows (the server drops an item_template row without an
 --     Item.dbc row)
 DELETE FROM `item_dbc` WHERE `ID` IN (158201, 158202, 158204);

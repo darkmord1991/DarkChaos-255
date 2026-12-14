@@ -31,6 +31,7 @@
 #include "LFGMgr.h"
 #include "MapGrid.h"
 #include "MapInstanced.h"
+#include "MapTickStats.h"
 #include "Metric.h"
 #include "MiscPackets.h"
 #include "Object.h"
@@ -84,6 +85,9 @@ Map::Map(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _parent) :
     _corpseUpdateTimer.SetInterval(20 * MINUTE * IN_MILLISECONDS);
 
     _poolData = sPoolMgr->InitPoolsForMap(this);
+
+    if (DarkChaos::MapTickStats::IsEnabled())
+        _dcTickStats = std::make_unique<DarkChaos::MapTickStats>(id, InstanceId);
 }
 
 // Hook called after map is created AND after added to map list
@@ -274,6 +278,8 @@ bool Map::AddPlayerToMap(Player* player)
     ASSERT (player->GetMap() == this);
     player->SetMap(this);
     player->AddToWorld();
+    if (!player->GetSession()->IsBot())
+        ++_realPlayerCount;
 
     SendInitTransports(player);
     SendInitSelf(player);
@@ -444,23 +450,37 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
     // tick waits on all of them, so a slow map stalls the whole update).
     DarkChaos::ScopedUpdateProfiler _prof("Map.Update", GetId());
 
+    // DarkChaos: per-map tick summary (DC.Perf.MapSummary.*); every timer below is a no-op while it is off.
+    DarkChaos::MapTickStats* const tickStats = _dcTickStats.get();
+    DarkChaos::MapTickScope tickScope(tickStats, t_diff != 0);
+
     if (t_diff)
         _mapCollisionData.GetDynamicTree().update(t_diff);
 
     // Update world sessions and players
-    for (m_mapRefIter = m_mapRefMgr.begin(); m_mapRefIter != m_mapRefMgr.end(); ++m_mapRefIter)
     {
-        Player* player = m_mapRefIter->GetSource();
-        if (player && player->IsInWorld())
+        DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_SESSIONS);
+        for (m_mapRefIter = m_mapRefMgr.begin(); m_mapRefIter != m_mapRefMgr.end(); ++m_mapRefIter)
         {
-            // Update session
-            WorldSession* session = player->GetSession();
-            MapSessionFilter updater(session);
-            session->Update(s_diff, updater);
+            Player* player = m_mapRefIter->GetSource();
+            if (player && player->IsInWorld())
+            {
+                DarkChaos::PlayerTickTimer playerTimer(tickStats, player, true);
+                DarkChaos::TerrainOwnerScope terrainOwner(player); // reads the player up front only
 
-            // update players at tick
-            if (!t_diff)
-                player->Update(s_diff);
+                // Update session
+                WorldSession* session = player->GetSession();
+                MapSessionFilter updater(session);
+                session->Update(s_diff, updater);
+                playerTimer.SessionDone();
+
+                // update players at tick
+                if (!t_diff)
+                {
+                    DarkChaos::TerrainActivityScope terrainActivity(DarkChaos::MapTickStats::ACT_PLAYER_UPDATE);
+                    player->Update(s_diff);
+                }
+            }
         }
     }
 
@@ -468,6 +488,7 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
 
     if (!t_diff)
     {
+        DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_VISIBILITY);
         HandleDelayedVisibility();
         return;
     }
@@ -488,54 +509,77 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
     resetMarkedCells();
 
     // Update players
-    for (m_mapRefIter = m_mapRefMgr.begin(); m_mapRefIter != m_mapRefMgr.end(); ++m_mapRefIter)
     {
-        Player* player = m_mapRefIter->GetSource();
-
-        if (!player || !player->IsInWorld())
-            continue;
-
-        player->Update(s_diff);
-
-        if (_updatableObjectListRecheckTimer.Passed())
+        DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_PLAYERS);
+        for (m_mapRefIter = m_mapRefMgr.begin(); m_mapRefIter != m_mapRefMgr.end(); ++m_mapRefIter)
         {
-            MarkNearbyCellsOf(player);
+            Player* player = m_mapRefIter->GetSource();
 
-            // If player is using far sight, update viewpoint
-            if (WorldObject* viewPoint = player->GetViewpoint())
+            if (!player || !player->IsInWorld())
+                continue;
+
             {
-                if (Creature* viewCreature = viewPoint->ToCreature())
-                    MarkNearbyCellsOf(viewCreature);
-                else if (DynamicObject* viewObject = viewPoint->ToDynObject())
-                    MarkNearbyCellsOf(viewObject);
+                DarkChaos::PlayerTickTimer playerTimer(tickStats, player, false);
+                DarkChaos::TerrainOwnerScope terrainOwner(player);
+                player->Update(s_diff);
+            }
+
+            if (_updatableObjectListRecheckTimer.Passed())
+            {
+                MarkNearbyCellsOf(player);
+
+                // If player is using far sight, update viewpoint
+                if (WorldObject* viewPoint = player->GetViewpoint())
+                {
+                    if (Creature* viewCreature = viewPoint->ToCreature())
+                        MarkNearbyCellsOf(viewCreature);
+                    else if (DynamicObject* viewObject = viewPoint->ToDynObject())
+                        MarkNearbyCellsOf(viewObject);
+                }
             }
         }
     }
 
-    UpdateNonPlayerObjects(t_diff);
-
-    SendObjectUpdates();
-
-    ///- Process necessary scripts
-    if (!m_scriptSchedule.empty())
     {
-        i_scriptLock = true;
-        ScriptsProcess();
-        i_scriptLock = false;
+        DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_NON_PLAYER);
+        UpdateNonPlayerObjects(t_diff);
     }
 
-    MoveAllCreaturesInMoveList();
-    MoveAllGameObjectsInMoveList();
-    MoveAllDynamicObjectsInMoveList();
+    {
+        DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_SEND_UPDATES);
+        SendObjectUpdates();
+    }
 
-    HandleDelayedVisibility();
+    {
+        DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_MOVE_LISTS);
+
+        ///- Process necessary scripts
+        if (!m_scriptSchedule.empty())
+        {
+            i_scriptLock = true;
+            ScriptsProcess();
+            i_scriptLock = false;
+        }
+
+        MoveAllCreaturesInMoveList();
+        MoveAllGameObjectsInMoveList();
+        MoveAllDynamicObjectsInMoveList();
+    }
+
+    {
+        DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_VISIBILITY);
+        HandleDelayedVisibility();
+    }
 
     UpdatePlayersRedirectKickEvent(t_diff);
 
     UpdateWeather(t_diff);
     UpdateExpiredCorpses(t_diff);
 
-    sScriptMgr->OnMapUpdate(this, t_diff);
+    {
+        DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_MAP_HOOKS);
+        sScriptMgr->OnMapUpdate(this, t_diff);
+    }
 
     METRIC_VALUE("map_creatures", uint64(GetObjectsStore().Size<Creature>()),
         METRIC_TAG("map_id", std::to_string(GetId())),
@@ -563,7 +607,11 @@ void Map::UpdateNonPlayerObjects(uint32 const diff)
                 continue;
             }
 
-            obj->Update(diff);
+            {
+                // DarkChaos: terrain line of the per-map tick summary; reads obj up front only, no-op while off.
+                DarkChaos::TerrainOwnerScope terrainOwner(obj);
+                obj->Update(diff);
+            }
 
             if (!obj->IsUpdateNeeded())
             {
@@ -584,6 +632,7 @@ void Map::UpdateNonPlayerObjects(uint32 const diff)
             if (!obj->IsInWorld())
                 continue;
 
+            DarkChaos::TerrainOwnerScope terrainOwner(obj);
             obj->Update(diff);
         }
     }
@@ -730,6 +779,10 @@ void Map::RemovePlayerFromMap(Player* player, bool remove)
     UpdatePlayerZoneStats(player->GetZoneId(), MAP_INVALID_ZONE);
 
     player->GetThreatMgr().RemoveMeFromThreatLists(); // pussywizard: multithreading crashfix
+
+    // One thread at a time adds and removes a map's players; the check only keeps a missed add from wrapping around.
+    if (player->IsInWorld() && player->GetSession() && !player->GetSession()->IsBot() && _realPlayerCount.load())
+        --_realPlayerCount;
 
     player->RemoveFromWorld();
     SendRemoveTransports(player);
@@ -1266,7 +1319,13 @@ bool Map::GetAreaInfo(uint32 phaseMask, float x, float y, float z, uint32& flags
     VMAP::AreaAndLiquidData ddata;
 
     bool hasVmapAreaInfo = _mapCollisionData.GetStaticTree().GetAreaAndLiquidData(x, y, z, {}, vdata) && vdata.areaInfo.has_value();
-    bool hasDynamicAreaInfo = _mapCollisionData.GetDynamicTree().GetAreaAndLiquidData(x, y, z, phaseMask, {}, ddata) && ddata.areaInfo.has_value();
+    bool hasDynamicAreaInfo = false;
+    {
+        // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
+        DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_GO_AREA);
+        hasDynamicAreaInfo = _mapCollisionData.GetDynamicTree().GetAreaAndLiquidData(x, y, z, phaseMask, {}, ddata) &&
+            ddata.areaInfo.has_value();
+    }
     auto useVmap = [&] { check_z = vdata.floorZ; groupId = vdata.areaInfo->groupId; adtId = vdata.areaInfo->adtId; rootId = vdata.areaInfo->rootId; flags = vdata.areaInfo->mogpFlags; };
     auto useDyn = [&] { check_z = ddata.floorZ; groupId = ddata.areaInfo->groupId; adtId = ddata.areaInfo->adtId; rootId = ddata.areaInfo->rootId; flags = ddata.areaInfo->mogpFlags; };
     if (hasVmapAreaInfo)
@@ -1443,7 +1502,11 @@ void Map::GetFullTerrainStatusForPosition(uint32 phaseMask, float x, float y, fl
     VMAP::AreaAndLiquidData dynData;
     VMAP::AreaAndLiquidData* wmoData = nullptr;
     _mapCollisionData.GetStaticTree().GetAreaAndLiquidData(x, y, z, reqLiquidType, vmapData);
-    _mapCollisionData.GetDynamicTree().GetAreaAndLiquidData(x, y, z, phaseMask, reqLiquidType, dynData);
+    {
+        // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
+        DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_GO_AREA);
+        _mapCollisionData.GetDynamicTree().GetAreaAndLiquidData(x, y, z, phaseMask, reqLiquidType, dynData);
+    }
 
     uint32 gridAreaId = 0;
     float gridMapHeight = INVALID_HEIGHT;
@@ -1614,6 +1677,8 @@ bool Map::isInLineOfSight(float x1, float y1, float z1, float x2, float y2, floa
             ignoreFlags = VMAP::ModelIgnoreFlags::M2;
         }
 
+        // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
+        DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_GO_LOS);
         if (!_mapCollisionData.GetDynamicTree().isInLineOfSight(x1, y1, z1, x2, y2, z2, phasemask, ignoreFlags))
         {
             return false;
@@ -1627,7 +1692,11 @@ float Map::GetHeight(uint32 phasemask, float x, float y, float z, bool vmap/*=tr
 {
     float h1, h2;
     h1 = GetHeight(x, y, z, vmap, maxSearchDist);
-    h2 = _mapCollisionData.GetDynamicTree().getHeight(x, y, z, maxSearchDist, phasemask);
+    {
+        // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
+        DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_GO_HEIGHT);
+        h2 = _mapCollisionData.GetDynamicTree().getHeight(x, y, z, maxSearchDist, phasemask);
+    }
     return std::max<float>(h1, h2);
 }
 

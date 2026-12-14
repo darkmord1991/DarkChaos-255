@@ -5781,6 +5781,83 @@ FakePlayers.GuildTags.List = ""
 #
 DC.UpdateProfiler.ThresholdMs = 25
 
+#
+#    DC.Perf.MapSummary.IntervalSec
+#        Description: Per-map tick summary. Every this many seconds each map
+#                     logs three INFO lines under "dc.perf": tick mean, p95 and
+#                     max, thread CPU time as a share of wall time (well below
+#                     100% means the map thread waited on something), the share
+#                     of ticks run on fast cores (Linux, machines with fast and
+#                     slow cores only), the time split by Map::Update phase for
+#                     full and light ticks, the cost per player per tick split
+#                     into session, core update, player script hooks and
+#                     after-update hooks (where the playerbots AI runs), and
+#                     the costliest zones with their players and bots.
+#                     Costs a few clock reads per player per tick while on.
+#                     0 disables it (no per-map state is created). Read once at
+#                     startup.
+#        Default:     0
+#
+#    DC.Perf.MapSummary.MinTickMs
+#        Description: Maps whose mean tick over the interval is below this many
+#                     milliseconds are not reported (keeps idle instances quiet).
+#        Default:     5
+#
+#    DC.Perf.MapSummary.Zones
+#        Description: How many of the costliest zones each map lists. 0 lists none.
+#        Default:     5
+#
+#    DC.Perf.MapSummary.Paths
+#        Description: Adds a fourth line per map: pathfinding time per tick
+#                     (PathGenerator::BuildPolyPath), split by who asked (bot,
+#                     real player, player pet, creature in or out of combat),
+#                     by the top source/movement-type pairs and by straight
+#                     distance, with call counts and the mean cost per call.
+#                     Needs IntervalSec > 0. Costs two clock reads per path.
+#                     Read once at startup.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+#    DC.Perf.MapSummary.Terrain
+#        Description: Adds two lines per map: the time per tick of vmap queries
+#                     (line of sight, height, area/liquid, hit position, each
+#                     for the static tree and for game object models), split
+#                     by whose update ran them (bot, real player, player pet,
+#                     creature in or out of combat), by what that update was
+#                     doing (bot AI, spline movement, position data, AI notify,
+#                     spells, creature AI, ...) and, inside the playerbots AI,
+#                     by action or trigger name. Needs IntervalSec > 0. Costs
+#                     two clock reads per query. Read once at startup.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
+
+DC.Perf.MapSummary.IntervalSec = 0
+DC.Perf.MapSummary.MinTickMs = 5
+DC.Perf.MapSummary.Zones = 5
+DC.Perf.MapSummary.Paths = 0
+DC.Perf.MapSummary.Terrain = 0
+
+#
+#    DC.Perf.BotSightRange
+#        Description: Sight range in yards of a bot on a continent (not in
+#                     dungeons, raids or battlegrounds). A bot has no client, so
+#                     what it sees only feeds its own AI and keeps creatures near
+#                     it updating. Below Visibility.Distance.Continents this
+#                     shortens the bot's view, its grid activation range and the
+#                     visibility checks every move triggers around it. Real players
+#                     keep the full range, also for seeing bots: a moving bot still
+#                     tells the real players out to the continent range.
+#                     Measured on the minipc at 4,000 bots with 250 yd continents:
+#                     100 yd for everyone cut the world tick by 37%, bot activity
+#                     unchanged (2026-12-10).
+#        Default:     0 - (off: bots see as far as Visibility.Distance.Continents)
+#                     100 - (stock continent visibility)
+#        Minimum:     45 x Rate.Creature.Aggro
+#
+
+DC.Perf.BotSightRange = 0
+
 
 ###############################################################################
 # DUNGEON QOL: BATTLE RESURRECTION CHARGES, CHECKPOINT RELEASE, FINAL BOSS REVIVE,
@@ -6330,18 +6407,19 @@ DC.WellRested.IncludeQuests = 1
 DC.WellRested.IncludeBots = 0
 
 ###############################################################################
-# MAP FLIGHT LICENSES (MAPS 750 / 751)
+# MAP FLIGHT LICENSES (MAPS 750 / 751 / 752)
 #
 #  src/server/scripts/DC/Progression/dc_flight_license.cpp. Flying on map 750 (The Sundered Wilds)
 #  needs Scorched Weather Flying (spell 300610, level 120), flying on map 751 (The Fallen Kingdom)
-#  needs Plague Weather Flying (spell 300611, level 150), like Cold Weather Flying in Northrend.
+#  needs Plague Weather Flying (spell 300611, level 150), flying on map 752 (Uldum) needs
+#  Sandstorm Weather Flying (spell 300612, level 165), like Cold Weather Flying in Northrend.
 #  Every riding trainer teaches them; each also adds 50% mount and flight-form speed on its own map.
 #
 ###############################################################################
 
 #
 #    DC.FlightLicense.Enable
-#        Description: Turns the fly gate and the +50% speed bonus on maps 750/751 on or off.
+#        Description: Turns the fly gate and the +50% speed bonus on maps 750/751/752 on or off.
 #                     0 = everyone may fly there again and the licenses do nothing.
 #        Default:     1 (Enabled)
 #
@@ -6360,8 +6438,8 @@ DC.FlightLicense.AccountWide = 1
 
 #
 #    DC.FlightLicense.AutoQuest
-#        Description: At level 120 / 150 a quest (81330 / 81331) is added to the quest log that sends
-#                     the character to the Flying Instructor in the Jade Forest. Skipped once the
+#        Description: At level 120 / 150 / 165 a quest (81330 / 81331 / 81332) is added to the quest
+#                     log that sends the character to the Flying Instructor in the Jade Forest. Skipped once the
 #                     character knows the license. Checked again at every login.
 #        Default:     1 (Enabled)
 #

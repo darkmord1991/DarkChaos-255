@@ -239,6 +239,11 @@ local zone_data = { -- {width, height, zoneID}
 	-- Deepholm (map 646, 120-130 band; WorldMapArea 1215) and its Twilight Depths floor (WorldMapArea 1047)
 	Deepholm = { 5100, 3400, 219},
 	TwilightDepths1047_ = { 780, 520, 220},
+	-- Uldum (map 752, zone 16875, 160-170 band; WorldMapArea 1286/1287, map file "Uldum")
+	Uldum = { 6193.7498, 4129.1665, 221},
+	-- Twilight Highlands (map 753, zone 16876, 170-190 band; WorldMapArea 1288/1289, map file "TwilightHighlands";
+	-- the older TwilightHighlandsCata entry above is another map)
+	TwilightHighlands = { 5270.833, 3514.583, 222},
 }
 -- meta table to return 0 for all unknown zones, instances, and what not
 local emptyZoneTbl = {0,0,0}
@@ -377,6 +382,18 @@ local node_ids = {
 		[NL["Rich Kyparite Deposit"]]				= 242,
 		[NL["Trillium Vein"]]						= 243,
 		[NL["Rich Trillium Vein"]]					= 244,
+		-- DarkChaos professions 160-180 (Draenor tier; Uldum, map 752, first)
+		[NL["Blackrock Deposit"]]					= 245,
+		[NL["Rich Blackrock Deposit"]]				= 246,
+		[NL["True Iron Deposit"]]					= 247,
+		[NL["Rich True Iron Deposit"]]				= 248,
+		-- DarkChaos professions 180-200 (Legion tier; Twilight Highlands, map 753, 180-190 areas, first)
+		[NL["Leystone Deposit"]]					= 249,
+		[NL["Rich Leystone Deposit"]]			= 250,
+		[NL["Felslate Deposit"]]					= 251,
+		[NL["Rich Felslate Deposit"]]			= 252,
+		[NL["Empyrium Deposit"]]					= 253,
+		[NL["Rich Empyrium Deposit"]]			= 254,
 	},
 	["Extract Gas"] = {
 		[NL["Windy Cloud"]] 					= 301,
@@ -455,6 +472,21 @@ local node_ids = {
 		[NL["Snow Lily"]]							= 463,
 		[NL["Fool's Cap"]]							= 464,
 		[NL["Golden Lotus"]]						= 465,
+		-- DarkChaos professions 160-180 (Draenor tier; Uldum, map 752, first)
+		[NL["Frostweed"]]							= 466,
+		[NL["Fireweed"]]							= 467,
+		[NL["Gorgrond Flytrap"]]					= 468,
+		[NL["Talador Orchid"]]						= 469,
+		[NL["Starflower"]]							= 470,
+		[NL["Nagrand Arrowbloom"]]					= 471,
+		-- DarkChaos professions 180-200 (Legion tier; Twilight Highlands, map 753, 180-190 areas, first)
+		[NL["Aethril"]]							= 472,
+		[NL["Dreamleaf"]]						= 473,
+		[NL["Foxflower"]]						= 474,
+		[NL["Fjarnskaggl"]]						= 475,
+		[NL["Starlight Rose"]]					= 476,
+		[NL["Felwort"]]							= 477,
+		[NL["Astral Glory"]]						= 478,
 	},
 	["Treasure"] = {
 		[NL["Giant Clam"]] 						= 501,
@@ -664,6 +696,18 @@ local node_textures = {
 		[242] = icon_path.."Mine\\rich_kyparite.tga",
 		[243] = icon_path.."Mine\\trillium.tga",
 		[244] = icon_path.."Mine\\rich_trillium.tga",
+		-- DarkChaos: Draenor item icons, built by tools/professions/gen_gathermate_icons.py
+		[245] = icon_path.."Mine\\blackrock.tga",
+		[246] = icon_path.."Mine\\rich_blackrock.tga",
+		[247] = icon_path.."Mine\\trueiron.tga",
+		[248] = icon_path.."Mine\\rich_trueiron.tga",
+		-- DarkChaos: Legion item icons, built by tools/professions/gen_gathermate_icons.py
+		[249] = icon_path.."Mine\\leystone.tga",
+		[250] = icon_path.."Mine\\rich_leystone.tga",
+		[251] = icon_path.."Mine\\felslate.tga",
+		[252] = icon_path.."Mine\\rich_felslate.tga",
+		[253] = icon_path.."Mine\\empyrium.tga",
+		[254] = icon_path.."Mine\\rich_empyrium.tga",
 	},
 	["Extract Gas"] = {
 		[301] = icon_path.."Gas\\windy_cloud.tga",
@@ -743,6 +787,21 @@ local node_textures = {
 		[463] = icon_path.."Herb\\snow_lily.tga",
 		[464] = icon_path.."Herb\\fools_cap.tga",
 		[465] = icon_path.."Herb\\golden_lotus.tga",
+		-- DarkChaos: Draenor item icons, built by tools/professions/gen_gathermate_icons.py
+		[466] = icon_path.."Herb\\frostweed.tga",
+		[467] = icon_path.."Herb\\fireweed.tga",
+		[468] = icon_path.."Herb\\gorgrond_flytrap.tga",
+		[469] = icon_path.."Herb\\talador_orchid.tga",
+		[470] = icon_path.."Herb\\starflower.tga",
+		[471] = icon_path.."Herb\\nagrand_arrowbloom.tga",
+		-- DarkChaos: Legion item icons, built by tools/professions/gen_gathermate_icons.py
+		[472] = icon_path.."Herb\\aethril.tga",
+		[473] = icon_path.."Herb\\dreamleaf.tga",
+		[474] = icon_path.."Herb\\foxflower.tga",
+		[475] = icon_path.."Herb\\fjarnskaggl.tga",
+		[476] = icon_path.."Herb\\starlight_rose.tga",
+		[477] = icon_path.."Herb\\felwort.tga",
+		[478] = icon_path.."Herb\\astral_glory.tga",
 	},
 	["Treasure"] = {
 		[501] = icon_path.."Treasure\\clam.tga",
@@ -834,6 +893,18 @@ local node_minharvest = {
 		[242] = 650,
 		[243] = 650,
 		[244] = 675,
+		-- DarkChaos: the skill of the node's lock (Lock.dbc 2118-2120)
+		[245] = 725,
+		[246] = 740,
+		[247] = 740,
+		[248] = 750,
+		-- DarkChaos: the skill of the node's lock (Lock.dbc 2121-2123)
+		[249] = 775,
+		[250] = 800,
+		[251] = 800,
+		[252] = 825,
+		[253] = 825,
+		[254] = 825,
 	},
 	["Extract Gas"] = {
 		[301] = 305,
@@ -912,6 +983,21 @@ local node_minharvest = {
 		[463] = 625,
 		[464] = 650,
 		[465] = 650,
+		-- DarkChaos: the skill of the node's lock (Lock.dbc 2128-2130)
+		[466] = 725,
+		[467] = 725,
+		[468] = 735,
+		[469] = 735,
+		[470] = 745,
+		[471] = 745,
+		-- DarkChaos: the skill of the node's lock (Lock.dbc 2131-2135)
+		[472] = 775,
+		[473] = 790,
+		[474] = 790,
+		[475] = 800,
+		[476] = 815,
+		[477] = 825,
+		[478] = 825,
 	},
 	["Treasure"] = {
 	},

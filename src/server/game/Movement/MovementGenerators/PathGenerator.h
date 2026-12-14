@@ -73,6 +73,9 @@ class PathGenerator
         // return: true if new path was calculated, false otherwise (no change needed)
         bool CalculatePath(float destX, float destY, float destZ, bool forceDest = false);
         bool CalculatePath(float x, float y, float z, float destX, float destY, float destZ, bool forceDest);
+        // A path along the polygon corridor of an earlier path to the same destination (GetPolyCorridor), from the
+        // owner's position and without a new search. False when the owner is not on the corridor or a polygon is gone.
+        bool CalculatePathAlongCorridor(std::vector<dtPolyRef> const& corridor, float destX, float destY, float destZ);
         [[nodiscard]] bool IsInvalidDestinationZ(Unit const* target) const;
         [[nodiscard]] bool IsWalkableClimb(float const* v1, float const* v2) const;
         [[nodiscard]] bool IsWalkableClimb(float x, float y, float z, float destX, float destY, float destZ) const;
@@ -89,6 +92,9 @@ class PathGenerator
         void SetUseStraightPath(bool useStraightPath) { _useStraightPath = useStraightPath; }
         void SetPathLengthLimit(float distance) { _pointPathLimit = std::min<uint32>(uint32(distance/SMOOTH_PATH_STEP_SIZE), MAX_POINT_PATH_LENGTH); }
         void SetUseRaycast(bool useRaycast) { _useRaycast = useRaycast; }
+        // When the smoothed path fills the point limit, keep those points as a partial path (PATHFIND_INCOMPLETE |
+        // PATHFIND_SHORT) instead of replacing it with a shortcut. For a long trip walked leg by leg.
+        void SetKeepLimitedPath(bool keepLimitedPath) { _keepLimitedPath = keepLimitedPath; }
         // Adjust per-terrain Detour traversal cost on the active query
         // filter. Persists across CalculatePath calls until overwritten.
         void SetNavTerrainCost(NavTerrain terrain, float cost)
@@ -108,6 +114,10 @@ class PathGenerator
         [[nodiscard]] Movement::PointsArray const& GetPath() const { return _pathPoints; }
 
         [[nodiscard]] PathType GetPathType() const { return _type; }
+        [[nodiscard]] std::vector<dtPolyRef> GetPolyCorridor() const
+        {
+            return { _pathPolyRefs, _pathPolyRefs + _polyLength };
+        }
 
         // shortens the path until the destination is the specified distance from the target point
         void ShortenPathUntilDist(G3D::Vector3 const& point, float dist);
@@ -157,6 +167,7 @@ class PathGenerator
         bool _slopeCheck;       // when set, it skips paths with too high slopes (doesn't work with _useStraightPath)
         uint32 _pointPathLimit; // limit point path size; min(this, MAX_POINT_PATH_LENGTH)
         bool _useRaycast;       // use raycast if true for a straight line path
+        bool _keepLimitedPath;  // when set, a smoothed path cut at the point limit is kept as a partial path
 
         G3D::Vector3 _startPosition;        // {x, y, z} of current location
         G3D::Vector3 _endPosition;          // {x, y, z} of the destination

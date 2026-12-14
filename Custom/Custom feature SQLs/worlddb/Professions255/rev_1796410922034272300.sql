@@ -75,7 +75,7 @@ INSERT INTO `skilllineability_dbc` (`ID`, `SkillLine`, `Spell`, `RaceMask`, `Cla
 DELETE FROM `trainer_spell` WHERE `SpellId` = 84403;
 INSERT INTO `trainer_spell` (`TrainerId`, `SpellId`, `MoneyCost`, `ReqSkillLine`, `ReqSkillRank`, `ReqAbility1`, `ReqAbility2`, `ReqAbility3`, `ReqLevel`, `VerifiedBuild`) SELECT `TrainerId`, 84403, 20000, 202, 450, 0, 0, 0, 0, 0 FROM `trainer_spell` WHERE `SpellId` = 51305 AND `TrainerId` >= 95000; -- Handful of Obsidium Bolts
 DELETE FROM `trainer_spell` WHERE `SpellId` = 94748;
-INSERT INTO `trainer_spell` (`TrainerId`, `SpellId`, `MoneyCost`, `ReqSkillLine`, `ReqSkillRank`, `ReqAbility1`, `ReqAbility2`, `ReqAbility3`, `ReqLevel`, `VerifiedBuild`) SELECT `TrainerId`, 94748, 35000, 202, 480, 0, 0, 0, 0, 0 FROM `trainer_spell` WHERE `SpellId` = 51305 AND `TrainerId` >= 95000; -- Electrified Ether
+INSERT INTO `trainer_spell` (`TrainerId`, `SpellId`, `MoneyCost`, `ReqSkillLine`, `ReqSkillRank`, `ReqAbility1`, `ReqAbility2`, `ReqAbility3`, `ReqLevel`, `VerifiedBuild`) SELECT `TrainerId`, 94748, 32500, 202, 475, 0, 0, 0, 0, 0 FROM `trainer_spell` WHERE `SpellId` = 51305 AND `TrainerId` >= 95000; -- Electrified Ether
 DELETE FROM `trainer_spell` WHERE `SpellId` = 84416;
 INSERT INTO `trainer_spell` (`TrainerId`, `SpellId`, `MoneyCost`, `ReqSkillLine`, `ReqSkillRank`, `ReqAbility1`, `ReqAbility2`, `ReqAbility3`, `ReqLevel`, `VerifiedBuild`) SELECT `TrainerId`, 84416, 57500, 202, 525, 0, 0, 0, 0, 0 FROM `trainer_spell` WHERE `SpellId` = 51305 AND `TrainerId` >= 95000; -- Elementium Toolbox
 DELETE FROM `trainer_spell` WHERE `SpellId` = 84420;

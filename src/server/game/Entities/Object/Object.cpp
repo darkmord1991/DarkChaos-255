@@ -28,6 +28,7 @@
 #include "GridNotifiers.h"
 #include "Log.h"
 #include "MapMgr.h"
+#include "MapTickStats.h"
 #include "MiscPackets.h"
 #include "MovementPacketBuilder.h"
 #include "ObjectAccessor.h"
@@ -301,12 +302,6 @@ void Object::DestroyForPlayer(Player* target, bool onDeath) const
     return m_int32Values[index];
 }
 
-[[nodiscard]] uint32 Object::GetUInt32Value(uint16 index) const
-{
-    ASSERT(index < m_valuesCount || PrintIndexError(index, false));
-    return m_uint32Values[index];
-}
-
 [[nodiscard]] uint64 Object::GetUInt64Value(uint16 index) const
 {
     ASSERT(index + 1 < m_valuesCount || PrintIndexError(index, false));
@@ -333,10 +328,9 @@ void Object::DestroyForPlayer(Player* target, bool onDeath) const
     return *(((uint16*) &m_uint32Values[index]) + offset);
 }
 
-[[nodiscard]] ObjectGuid Object::GetGuidValue(uint16 index) const
+void Object::ValueIndexError(uint16 index) const
 {
-    ASSERT(index + 1 < m_valuesCount || PrintIndexError(index, false));
-    return *((ObjectGuid*) &(m_uint32Values[index]));
+    ASSERT(PrintIndexError(index, false));
 }
 
 void Object::BuildMovementUpdate(ByteBuffer* data, uint16 flags) const
@@ -875,16 +869,6 @@ void Object::ToggleFlag(uint16 index, uint32 flag)
     }
 }
 
-[[nodiscard]] bool Object::HasFlag(uint16 index, uint32 flag) const
-{
-    if (index >= m_valuesCount && !PrintIndexError(index, false))
-    {
-        return false;
-    }
-
-    return (m_uint32Values[index] & flag) != 0;
-}
-
 void Object::ApplyModFlag(uint16 index, uint32 flag, bool apply)
 {
     if (apply)
@@ -1185,6 +1169,9 @@ void WorldObject::SetPositionDataUpdate()
 
 void WorldObject::UpdatePositionData()
 {
+    // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
+    DarkChaos::TerrainActivityScope terrainActivity(DarkChaos::MapTickStats::ACT_POSITION_DATA);
+
     _updatePositionData = false;
 
     PositionFullTerrainStatus data;
@@ -1691,7 +1678,7 @@ float WorldObject::GetGridActivationRange() const
         {
             return DEFAULT_VISIBILITY_INSTANCE;
         }
-        return IsInWintergrasp() ? VISIBILITY_DIST_WINTERGRASP : GetMap()->GetVisibilityRange();
+        return IsInWintergrasp() ? VISIBILITY_DIST_WINTERGRASP : ToPlayer()->GetMapSightRange();
     }
     else if (ToCreature())
     {
@@ -1741,12 +1728,12 @@ float WorldObject::GetSightRange(WorldObject const* target) const
                     else if (ToPlayer()->GetCinematicMgr().IsOnCinematic())
                         return DEFAULT_VISIBILITY_INSTANCE;
                     else
-                        return GetMap()->GetVisibilityRange();
+                        return ToPlayer()->GetMapSightRange();
                 }
 
-                return IsInWintergrasp() && target->IsInWintergrasp() ? VISIBILITY_DIST_WINTERGRASP : GetMap()->GetVisibilityRange();
+                return IsInWintergrasp() && target->IsInWintergrasp() ? VISIBILITY_DIST_WINTERGRASP : ToPlayer()->GetMapSightRange();
             }
-            return IsInWintergrasp() ? VISIBILITY_DIST_WINTERGRASP : GetMap()->GetVisibilityRange();
+            return IsInWintergrasp() ? VISIBILITY_DIST_WINTERGRASP : ToPlayer()->GetMapSightRange();
         }
         else if (ToCreature())
             return ToCreature()->m_SightDistance;

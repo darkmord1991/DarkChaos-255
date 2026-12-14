@@ -19,6 +19,7 @@
 #include "DetourNavMeshQuery.h"
 #include "DisableMgr.h"
 #include "MapCollisionData.h"
+#include "MapTickStats.h"
 #include "MapTree.h"
 #include "ModelInstance.h"
 #include "VMapFactory.h"
@@ -70,6 +71,9 @@ int MapCollisionData::LoadMMapTile(uint32 tileX, uint32 tileY)
 
 bool StaticVMapCollisionData::isInLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2, VMAP::ModelIgnoreFlags ignoreFlags) const
 {
+    // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
+    DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_LOS);
+
 #if defined(ENABLE_VMAP_CHECKS)
     if (!sWorld->getBoolConfig(CONFIG_VMAP_ENABLE_LOS) || DisableMgr::IsVMAPDisabledFor(_mapId, VMAP::VMAP_DISABLE_LOS))
         return true;
@@ -88,6 +92,8 @@ bool StaticVMapCollisionData::isInLineOfSight(float x1, float y1, float z1, floa
 
 bool StaticVMapCollisionData::GetObjectHitPos(float x1, float y1, float z1, float x2, float y2, float z2, float& rx, float& ry, float& rz, float modifyDist) const
 {
+    DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_HITPOS);
+
 #if defined(ENABLE_VMAP_CHECKS)
     if (sWorld->getBoolConfig(CONFIG_VMAP_ENABLE_LOS) && !DisableMgr::IsVMAPDisabledFor(_mapId, VMAP::VMAP_DISABLE_LOS))
 #endif
@@ -115,6 +121,8 @@ bool StaticVMapCollisionData::GetObjectHitPos(float x1, float y1, float z1, floa
 
 float StaticVMapCollisionData::getHeight(float x, float y, float z, float maxSearchDist) const
 {
+    DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_HEIGHT);
+
 #if defined(ENABLE_VMAP_CHECKS)
     if (sWorld->getBoolConfig(CONFIG_VMAP_ENABLE_HEIGHT) && !DisableMgr::IsVMAPDisabledFor(_mapId, VMAP::VMAP_DISABLE_HEIGHT))
 #endif
@@ -135,6 +143,8 @@ float StaticVMapCollisionData::getHeight(float x, float y, float z, float maxSea
 
 bool StaticVMapCollisionData::GetAreaAndLiquidData(float x, float y, float z, Optional<uint8> reqLiquidType, VMAP::AreaAndLiquidData& data) const
 {
+    DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_AREA);
+
     if (_staticTree)
     {
         VMAP::LocationInfo info;
@@ -162,6 +172,8 @@ bool StaticVMapCollisionData::GetAreaAndLiquidData(float x, float y, float z, Op
 
 bool DynamicVMapCollisionData::GetObjectHitPos(uint32 phasemask, float x1, float y1, float z1, float x2, float y2, float z2, float& rx, float& ry, float& rz, float modifyDist) const
 {
+    DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_GO_HITPOS);
+
     G3D::Vector3 startPos(x1, y1, z1);
     G3D::Vector3 dstPos(x2, y2, z2);
 

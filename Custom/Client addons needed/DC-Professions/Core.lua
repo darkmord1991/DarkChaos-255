@@ -64,13 +64,13 @@ P.RANKS = {
     { cap = 750, name = "Chaos Master", level = 160, skill = 650 },
 }
 
--- The kit: what each piece does while it is in the bags (dc_profession_kit). A gathering kit works on
--- every node or corpse; a crafting kit only on recipes past Grand Master (dc_professions.cpp:
--- NewTierYellowSkill). Only the best piece of a kind counts.
+-- The kit: what each piece does while it is in the bags (dc_profession_kit). A gathering kit's tool works on
+-- every node or corpse, its accessories only on one that is not grey; a crafting kit only on recipes past Grand
+-- Master (dc_professions.cpp: ApplyKitPerks, NewTierYellowSkill). Only the best piece of a kind counts.
 P.KIT_SLOTS = {
     { label = "Tool", perk = "%d%% chance of twice the %s from a %s." },
-    { label = "First accessory", perk = "%d%% chance of a bonus %s." },
-    { label = "Second accessory", perk = "%d%% chance of the zone's signature material." },
+    { label = "First accessory", perk = "%d%% chance of a bonus %s from a %s that is not grey." },
+    { label = "Second accessory", perk = "%d%% chance of the zone's signature material from a %s that is not grey." },
 }
 
 P.CRAFT_KIT_SLOTS = {
@@ -118,9 +118,9 @@ function P:KitPerk(def, slot, tier)
     if slot == 1 then
         return string.format(perk, chance, def.yield, def.source)
     elseif slot == 2 then
-        return string.format(perk, chance, (tier == 3 and def.epicBonus) or def.bonus)
+        return string.format(perk, chance, (tier == 3 and def.epicBonus) or def.bonus, def.source)
     end
-    return string.format(perk, chance)
+    return string.format(perk, chance, def.source)
 end
 
 --[[

@@ -1111,9 +1111,15 @@ struct PendingSpellCastRequest
     bool isItem = false;
     bool cancelInProgress = false;
     uint32 ItemEntry = 0;
+    // The client's cast counter and item, echoed in SMSG_CAST_FAILED when the request is dropped (CancelSpellQueue):
+    // the client keeps a pending cast until it gets a reply.
+    uint8 castCount = 0;
+    ObjectGuid itemGuid;
 
-    PendingSpellCastRequest(uint32 spellId, uint32 category, WorldPacket&& packet, bool item = false, bool cancel = false, uint32 itemEntry = 0)
-        : spellId(spellId), category(category), requestPacket(std::move(packet)), isItem(item) , cancelInProgress(cancel), ItemEntry(itemEntry) {}
+    PendingSpellCastRequest(uint32 spellId, uint32 category, WorldPacket&& packet, bool item = false,
+        bool cancel = false, uint32 itemEntry = 0, uint8 castCount = 0, ObjectGuid itemGuid = ObjectGuid::Empty)
+        : spellId(spellId), category(category), requestPacket(std::move(packet)), isItem(item),
+          cancelInProgress(cancel), ItemEntry(itemEntry), castCount(castCount), itemGuid(itemGuid) {}
 };
 
 class Player : public Unit, public GridObject<Player>
@@ -2812,6 +2818,10 @@ public:
 
     float GetSightRange(WorldObject const* target = nullptr) const override;
     bool IsWorldObjectOutOfSightRange(WorldObject const* target) const;
+    // DarkChaos: DC.Perf.BotSightRange for a bot on a continent, else 0. GetMapSightRange is the map's visibility range
+    // with that cap applied: what this player sees and keeps active when no visibility override applies.
+    [[nodiscard]] float GetBotSightCap() const;
+    [[nodiscard]] float GetMapSightRange() const;
 
     std::string GetPlayerName();
 
@@ -2862,6 +2872,9 @@ public:
     PendingSpellCastRequest const* GetCastRequest(uint32 category) const;
     bool CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry = 0);
     void ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* castRequest, bool isCancel = false);
+    // Drops every queued request and tells the client each one failed (death, far teleport, cancel).
+    void CancelSpellQueue();
+    void CancelSpellCastRequest(PendingSpellCastRequest const& request);
     bool CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry = 0);
 
 protected:

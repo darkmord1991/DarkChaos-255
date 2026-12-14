@@ -19,8 +19,12 @@
  *   levels 1-80 are untouched.
  * - The profession kit. Kit pieces (world table dc_profession_kit) work from the bags: a tool for one more
  *   ore, herb or leather, a first accessory for a bonus item, a second accessory for the zone's signature
- *   material (dc_profession_zone_material). Only the best tier per slot counts. Nothing is equipped and no
- *   aura is applied, so selling or mailing a piece leaves nothing behind.
+ *   material (dc_profession_zone_material). Only the best tier per slot counts, and a piece counts only while
+ *   the skill reaches its RequiredSkillRank. Nothing is equipped and no aura is applied, so selling or mailing a
+ *   piece leaves nothing behind. The accessories pay only on a node or corpse that is not grey (the tool on every
+ *   one). From tier 4 (the 750-975 climb) a gathering accessory pays the material of the node's band (world table
+ *   dc_profession_band_material, by the node's required skill): the first in place of its bonus item, the second
+ *   where the zone has no signature material.
  * - The crafting kit (Alchemy, Enchanting, Jewelcrafting, Inscription; same table): on a recipe of the 80-160
  *   tier the tool may make one more of a stackable product (an enchant keeps a reagent instead), the first
  *   accessory may keep one reagent, the second may give one more skill point while the recipe is not grey.
@@ -211,6 +215,10 @@ namespace
     // The crafting kit keeps reagents up to this quality; boss materials are epic.
     constexpr uint32 KitMaxKeptReagentQuality = ITEM_QUALITY_RARE;
 
+    // From this tier on, a gathering accessory pays the band material of dc_profession_band_material (phase 8.4n).
+    // Every gathering accessory, of any tier, pays only on a node that is not grey (ApplyKitPerks).
+    constexpr uint8 KitBandTier = 4;
+
     // The characters' first crafts, on the Player (CustomData) so they end with the login. Filled by an async
     // query at login; until it answers, crafts give no first-craft XP. Read and written on the map thread.
     constexpr char const* FirstCraftKey = "dc_professions_first_crafts";
@@ -239,7 +247,8 @@ namespace
     };
 
     // On the Player (CustomData), for the gameplay test harness: the Masterworks made since login (any player),
-    // and for a test actor what the weekly boards would count plus the forced Masterwork roll (DCProfessionsTest).
+    // and for a test actor what the weekly boards would count plus the forced Masterwork and kit rolls
+    // (DCProfessionsTest).
     constexpr char const* TestStateKey = "dc_professions_test_state";
 
     struct TestState : public DataMap::Base
@@ -247,7 +256,18 @@ namespace
         uint32 masterworks = 0;
         std::array<uint32, WeeklyBoards.size()> week{};
         bool forceMasterwork = false;
+        bool forceKit = false;
     };
+
+    // A kit perk's chance roll; DCProfessionsTest::ForceKit, which only a gameplay-test actor can have, makes it
+    // succeed.
+    bool RollKit(Player const* player, float chance)
+    {
+        if (TestState const* test = player->CustomData.Get<TestState>(TestStateKey); test && test->forceKit)
+            return true;
+
+        return roll_chance_f(chance);
+    }
 
     // Set while CraftForOrder runs Player::UpdateCraftSkill for an order's product, so the craft-skill hook leaves
     // out the crafting kit and the Masterwork roll (CraftForOrder rolls that itself). Per thread: a map thread's own
@@ -261,12 +281,23 @@ namespace
         uint8 tier;
         float chance;
         uint32 bonusItem;
+        uint32 minSkill = 0; // the item's RequiredSkillRank when its RequiredSkill is this profession
+    };
+
+    // What a gathering accessory of KitBandTier and up adds on a node whose required skill is in [minSkill, maxSkill].
+    struct BandMaterial
+    {
+        uint32 minSkill;
+        uint32 maxSkill;
+        uint32 item;
+        float chance;
     };
 
     // Filled once at startup (OnBeforeWorldInitialized), before any map thread runs; read-only after.
     std::unordered_map<uint32 /*skill*/, std::vector<KitPiece>> s_kitBySkill;
     std::unordered_map<uint32 /*zone*/, uint32 /*item*/> s_zoneMaterial;
     std::unordered_set<uint32> s_zoneMaterialItems;
+    std::unordered_map<uint32 /*skill * MAX_KIT_SLOTS + slot*/, std::vector<BandMaterial>> s_bandMaterial;
     // GlyphProperties id -> the glyphs it must not be inscribed with (greater -> base and base -> greater).
     std::unordered_map<uint32, std::vector<uint32>> s_glyphLinks;
     // Base glyph -> the greater glyph that improves it (the first one, should the table ever list two), for bots.
@@ -296,6 +327,50 @@ namespace
         return session && session->IsBot() && !DC::GameplayTest::IsGameplayTestActor(player);
     }
 
+    void LoadBandMaterials()
+    {
+        s_bandMaterial.clear();
+
+        // Startup only: until the 8.4n SQL is applied the table is missing, and the query would log an SQL error.
+        if (!WorldDatabase.Query("SHOW TABLES LIKE 'dc_profession_band_material'"))
+        {
+            LOG_INFO("server.loading", ">> dc_profession_band_material is missing: tier 4 kit accessories pay no band "
+                "material");
+            return;
+        }
+
+        uint32 rows = 0;
+        if (QueryResult result = WorldDatabase.Query(
+            "SELECT `skill`, `slot`, `min_skill`, `max_skill`, `item`, `chance` FROM `dc_profession_band_material`"))
+        {
+            do
+            {
+                Field* fields = result->Fetch();
+                uint32 const skill = fields[0].Get<uint16>();
+                uint8 const slot = fields[1].Get<uint8>();
+                BandMaterial band;
+                band.minSkill = fields[2].Get<uint16>();
+                band.maxSkill = fields[3].Get<uint16>();
+                band.item = fields[4].Get<uint32>();
+                band.chance = fields[5].Get<float>();
+
+                if (!IsGatheringSkill(skill) || (slot != KIT_SLOT_BONUS && slot != KIT_SLOT_ZONE)
+                    || band.minSkill > band.maxSkill || band.chance <= 0.0f || band.chance > 100.0f
+                    || !sObjectMgr->GetItemTemplate(band.item))
+                {
+                    LOG_ERROR("sql.sql", "dc_profession_band_material: skill {} slot {} from {} (item {}) is invalid, "
+                        "skipped", skill, slot, band.minSkill, band.item);
+                    continue;
+                }
+
+                s_bandMaterial[skill * MAX_KIT_SLOTS + slot].push_back(band);
+                ++rows;
+            } while (result->NextRow());
+        }
+
+        LOG_INFO("server.loading", ">> Loaded {} profession band materials", rows);
+    }
+
     void LoadKitTables()
     {
         s_kitBySkill.clear();
@@ -318,7 +393,8 @@ namespace
                 piece.bonusItem = fields[5].Get<uint32>();
 
                 // Only the gathering accessory hands out a bonus item; a crafting one keeps a reagent instead.
-                if (piece.slot >= MAX_KIT_SLOTS || !sObjectMgr->GetItemTemplate(piece.item)
+                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(piece.item);
+                if (piece.slot >= MAX_KIT_SLOTS || !proto
                     || (piece.slot == KIT_SLOT_BONUS && IsGatheringSkill(skill)
                         && !sObjectMgr->GetItemTemplate(piece.bonusItem)))
                 {
@@ -327,6 +403,8 @@ namespace
                     continue;
                 }
 
+                // The tooltip's "Requires <profession> (<rank>)" line: below it the piece does not count.
+                piece.minSkill = proto->RequiredSkill == skill ? proto->RequiredSkillRank : 0;
                 s_kitBySkill[skill].push_back(piece);
                 ++pieces;
             } while (result->NextRow());
@@ -353,6 +431,8 @@ namespace
 
         LOG_INFO("server.loading", ">> Loaded {} profession kit pieces and {} zone materials", pieces,
             s_zoneMaterial.size());
+
+        LoadBandMaterials();
     }
 
     void LoadGlyphLinks()
@@ -475,7 +555,7 @@ namespace
 
     using KitPieces = std::array<KitPiece const*, MAX_KIT_SLOTS>;
 
-    // The best piece per slot the player carries in the bags (the bank does not count).
+    // The best piece per slot the player carries in the bags (the bank does not count) and has the skill for.
     KitPieces FindKitPieces(Player* player, uint32 skillId)
     {
         KitPieces best{};
@@ -483,38 +563,84 @@ namespace
         if (itr == s_kitBySkill.end())
             return best;
 
+        uint32 const skillValue = player->GetSkillValue(skillId);
         for (KitPiece const& piece : itr->second)
         {
             KitPiece const*& current = best[piece.slot];
             if (current && current->tier >= piece.tier)
                 continue;
 
-            if (player->HasItemCount(piece.item, 1, false))
+            if (skillValue >= piece.minSkill && player->HasItemCount(piece.item, 1, false))
                 current = &piece;
         }
 
         return best;
     }
 
-    void ApplyKitPerks(Player* player, uint32 skillId)
+    // The band row of a gathering accessory for a node of this required skill, or nullptr.
+    BandMaterial const* FindBandMaterial(uint32 skillId, uint8 slot, uint32 nodeSkill)
+    {
+        auto const itr = s_bandMaterial.find(skillId * MAX_KIT_SLOTS + slot);
+        if (itr == s_bandMaterial.end())
+            return nullptr;
+
+        for (BandMaterial const& band : itr->second)
+            if (nodeSkill >= band.minSkill && nodeSkill <= band.maxSkill)
+                return &band;
+
+        return nullptr;
+    }
+
+    // current and gray as OnPlayerUpdateGatheringSkill has them: the gatherer's skill and the node's grey level.
+    void ApplyKitPerks(Player* player, uint32 skillId, uint32 current, uint32 gray)
     {
         KitPieces const best = FindKitPieces(player, skillId);
 
-        // The tool doubles the main stack: one more item would add under 2% to a node that yields 2-7.
+        // The tool doubles the main stack: one more item would add under 2% to a node that yields 2-7. It works on
+        // every node, grey ones too: it only repeats what the node itself gave.
         if (KitPiece const* tool = best[KIT_SLOT_TOOL])
-            if (roll_chance_f(tool->chance))
+            if (RollKit(player, tool->chance))
                 if (LootStack const material = FindMainMaterial(player); material.item)
                     GiveKitItem(player, material.item, material.count);
 
-        if (KitPiece const* bonus = best[KIT_SLOT_BONUS])
-            if (roll_chance_f(bonus->chance))
-                GiveKitItem(player, bonus->bonusItem);
+        // The accessories add materials the node does not hold, so they pay nothing on a grey node, whatever their
+        // tier: else a high skill would farm trivial nodes (Copper in Elwynn) for volatiles, motes and the zone's
+        // signature material.
+        if (current >= gray)
+            return;
 
+        uint32 const nodeSkill = gray > GreyAboveRequiredSkill ? gray - GreyAboveRequiredSkill : 0;
+
+        // A band piece pays its band's material instead of the bonus item; outside every band row (older nodes) it
+        // works as the pieces below it do.
+        if (KitPiece const* bonus = best[KIT_SLOT_BONUS])
+        {
+            BandMaterial const* band = bonus->tier >= KitBandTier
+                ? FindBandMaterial(skillId, KIT_SLOT_BONUS, nodeSkill) : nullptr;
+            if (band)
+            {
+                if (RollKit(player, band->chance))
+                    GiveKitItem(player, band->item);
+            }
+            else if (RollKit(player, bonus->chance))
+                GiveKitItem(player, bonus->bonusItem);
+        }
+
+        // The zone's signature material first; a band piece falls back to the band's rare material.
         if (KitPiece const* zone = best[KIT_SLOT_ZONE])
         {
             auto const material = s_zoneMaterial.find(player->GetZoneId());
-            if (material != s_zoneMaterial.end() && roll_chance_f(zone->chance))
-                GiveKitItem(player, material->second);
+            if (material != s_zoneMaterial.end())
+            {
+                if (RollKit(player, zone->chance))
+                    GiveKitItem(player, material->second);
+            }
+            else if (zone->tier >= KitBandTier)
+            {
+                BandMaterial const* band = FindBandMaterial(skillId, KIT_SLOT_ZONE, nodeSkill);
+                if (band && RollKit(player, band->chance))
+                    GiveKitItem(player, band->item);
+            }
         }
     }
 
@@ -583,7 +709,7 @@ namespace
         if (!spellInfo)
             return;
 
-        if (KitPiece const* tool = best[KIT_SLOT_TOOL]; tool && roll_chance_f(tool->chance))
+        if (KitPiece const* tool = best[KIT_SLOT_TOOL]; tool && RollKit(player, tool->chance))
         {
             if (uint32 const product = FindStackableProduct(spellInfo))
                 GiveKitItem(player, product);
@@ -591,12 +717,12 @@ namespace
                 KeepOneReagent(player, spellInfo);
         }
 
-        if (KitPiece const* keeper = best[KIT_SLOT_BONUS]; keeper && roll_chance_f(keeper->chance))
+        if (KitPiece const* keeper = best[KIT_SLOT_BONUS]; keeper && RollKit(player, keeper->chance))
             KeepOneReagent(player, spellInfo);
 
         // UpdateSkillPro rolls 1..1000 and stops at the rank cap itself.
         if (KitPiece const* teacher = best[KIT_SLOT_ZONE]; teacher && skillValue < ability->TrivialSkillLineRankHigh
-            && roll_chance_f(teacher->chance))
+            && RollKit(player, teacher->chance))
             player->UpdateSkillPro(ability->SkillLine, 1000, 1);
     }
 
@@ -1419,6 +1545,15 @@ bool DCProfessionsTest::ForceMasterwork(Player* player, bool on)
     return true;
 }
 
+bool DCProfessionsTest::ForceKit(Player* player, bool on)
+{
+    if (!DC::GameplayTest::IsGameplayTestActor(player))
+        return false;
+
+    player->CustomData.GetDefault<TestState>(TestStateKey)->forceKit = on;
+    return true;
+}
+
 void DCProfessionsTest::Reset(Player* player)
 {
     player->CustomData.Erase(TestStateKey);
@@ -1649,7 +1784,7 @@ public:
             CountForWeek(player, WeeklyGathers);
 
         if (s_kitEnabled)
-            ApplyKitPerks(player, skillId);
+            ApplyKitPerks(player, skillId, current, gray);
     }
 };
 
@@ -1698,4 +1833,10 @@ void AddSC_dc_professions()
     // After the scripts above: the board's startup reads the recipe index theirs builds (scripts run their hooks in
     // the order they were registered).
     AddSC_dc_professions_orders();
+
+    // The spell scripts of the 750-975 profession gear (phase 8.4k).
+    AddSC_dc_professions_spells();
+
+    // The creature scripts of the summoned devices (phase 8.4m).
+    AddSC_dc_professions_devices();
 }

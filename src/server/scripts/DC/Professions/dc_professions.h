@@ -81,7 +81,11 @@ namespace DCProfessionsTest
     // While on, every Masterwork roll of this gameplay-test actor succeeds; refused (false) for anyone else.
     bool ForceMasterwork(Player* player, bool on);
 
-    // Forgets the counts above and turns ForceMasterwork off.
+    // While on, every chance roll of this gameplay-test actor's profession kit (gathering and crafting perks)
+    // succeeds; the rules that decide whether a piece counts at all are unchanged. Refused (false) for anyone else.
+    bool ForceKit(Player* player, bool on);
+
+    // Forgets the counts above and turns ForceMasterwork and ForceKit off.
     void Reset(Player* player);
 
     // The CharTitles id of the profession's title (skill 750), or 0.
@@ -119,5 +123,12 @@ namespace DCProfessionOrdersTest
 // dc_professions_orders.cpp; AddSC_dc_professions calls it after registering its own scripts, whose startup the
 // board's depends on. The script loader must not call it as well.
 void AddSC_dc_professions_orders();
+
+// dc_professions_spells.cpp (phase 8.4k gear spell scripts); AddSC_dc_professions calls it, the script loader must not.
+void AddSC_dc_professions_spells();
+
+// dc_professions_devices.cpp (phase 8.4m Failure Detection Pylon and Bullet Dispenser AIs); AddSC_dc_professions calls
+// it, the script loader must not.
+void AddSC_dc_professions_devices();
 
 #endif

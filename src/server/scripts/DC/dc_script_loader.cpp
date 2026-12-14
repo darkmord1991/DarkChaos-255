@@ -86,6 +86,55 @@ void AddSC_boss_slabhide();                     // Stonecore/boss_slabhide.cpp
 void AddSC_boss_ozruk();                        // Stonecore/boss_ozruk.cpp
 void AddSC_boss_high_priestess_azil();          // Stonecore/boss_high_priestess_azil.cpp
 
+// --- Lost City of the Tol'vir dungeon (map 755) ---
+void AddSC_instance_lost_city_of_the_tolvir();  // LostCityOfTheTolvir/instance_lost_city_of_the_tolvir.cpp
+void AddSC_lost_city_of_the_tolvir();           // LostCityOfTheTolvir/lost_city_of_the_tolvir.cpp (Augh, wind tunnels)
+void AddSC_boss_general_husam();                // LostCityOfTheTolvir/boss_general_husam.cpp
+void AddSC_boss_lockmaw_and_augh();             // LostCityOfTheTolvir/boss_lockmaw_and_augh.cpp
+void AddSC_boss_high_prophet_barim();           // LostCityOfTheTolvir/boss_high_prophet_barim.cpp
+void AddSC_boss_siamat();                       // LostCityOfTheTolvir/boss_siamat.cpp
+
+// --- Halls of Origination dungeon (map 644) ---
+void AddSC_instance_halls_of_origination();     // HallsOfOrigination/instance_halls_of_origination.cpp
+void AddSC_halls_of_origination();              // HallsOfOrigination/halls_of_origination.cpp (trash, Brann, travel)
+void AddSC_boss_temple_guardian_anhuur();       // HallsOfOrigination/boss_temple_guardian_anhuur.cpp
+void AddSC_boss_earthrager_ptah();              // HallsOfOrigination/boss_earthrager_ptah.cpp
+void AddSC_boss_anraphet();                     // HallsOfOrigination/boss_anraphet.cpp
+void AddSC_boss_isiset();                       // HallsOfOrigination/boss_isiset.cpp
+void AddSC_boss_ammunae();                      // HallsOfOrigination/boss_ammunae.cpp
+void AddSC_boss_setesh();                       // HallsOfOrigination/boss_setesh.cpp
+void AddSC_boss_rajh();                         // HallsOfOrigination/boss_rajh.cpp
+
+// --- Grim Batol dungeon (map 670) ---
+void AddSC_instance_grim_batol();               // GrimBatol/instance_grim_batol.cpp
+void AddSC_grim_batol();                        // GrimBatol/grim_batol.cpp (Twilight Beguiler, Battered Red Drake)
+void AddSC_boss_general_umbriss();              // GrimBatol/boss_general_umbriss.cpp
+void AddSC_boss_forgemaster_throngus();         // GrimBatol/boss_forgemaster_throngus.cpp
+void AddSC_boss_drahga_shadowburner();          // GrimBatol/boss_drahga_shadowburner.cpp (with Valiona)
+void AddSC_boss_erudax();                       // GrimBatol/boss_erudax.cpp
+
+// --- The Vortex Pinnacle dungeon (map 657) ---
+void AddSC_instance_vortex_pinnacle();          // VortexPinnacle/instance_vortex_pinnacle.cpp
+void AddSC_vortex_pinnacle();                   // VortexPinnacle/vortex_pinnacle.cpp (trash, slipstreams, fall catch)
+void AddSC_boss_grand_vizier_ertan();           // VortexPinnacle/boss_grand_vizier_ertan.cpp
+void AddSC_boss_altairus();                     // VortexPinnacle/boss_altairus.cpp
+void AddSC_boss_asaad();                        // VortexPinnacle/boss_asaad.cpp
+
+// --- Throne of the Four Winds raid (map 754) ---
+void AddSC_instance_throne_of_the_four_winds(); // ThroneOfTheFourWinds/instance_throne_of_the_four_winds.cpp
+void AddSC_throne_of_the_four_winds();          // ThroneOfTheFourWinds/throne_of_the_four_winds.cpp (slipstreams)
+void AddSC_boss_conclave_of_wind();             // ThroneOfTheFourWinds/boss_conclave_of_wind.cpp
+void AddSC_boss_alakir();                       // ThroneOfTheFourWinds/boss_alakir.cpp
+
+// --- The Bastion of Twilight raid (map 671) ---
+void AddSC_instance_bastion_of_twilight();      // BastionOfTwilight/instance_bastion_of_twilight.cpp
+void AddSC_bastion_of_twilight();               // BastionOfTwilight/bastion_of_twilight.cpp (trash, portals)
+void AddSC_boss_halfus_wyrmbreaker();           // BastionOfTwilight/boss_halfus_wyrmbreaker.cpp
+void AddSC_boss_theralion_and_valiona();        // BastionOfTwilight/boss_theralion_and_valiona.cpp
+void AddSC_boss_ascendant_council();            // BastionOfTwilight/boss_ascendant_council.cpp
+void AddSC_boss_chogall();                      // BastionOfTwilight/boss_chogall.cpp
+void AddSC_boss_sinestra();                     // BastionOfTwilight/boss_sinestra.cpp (heroic only)
+
 // --- Castle Nathria raid (map 2296) ---
 void AddSC_instance_castle_nathria();           // CastleNathria/instance_castle_nathria.cpp
 void AddSC_zone_castle_nathria();               // CastleNathria/zone_castle_nathria.cpp
@@ -116,6 +165,9 @@ void AddSC_dc_silverpine_sepulcher();         // Plaguelands/Silverpine/silverpi
 void AddSC_dc_silverpine_ruins();             // Plaguelands/Silverpine/silverpine_dc_ruins.cpp
 void AddSC_dc_silverpine_battlefront();       // Plaguelands/Silverpine/silverpine_dc_battlefront.cpp
 void AddSC_dc_silverpine_cities_in_dust();    // Plaguelands/Silverpine/silverpine_dc_cities_in_dust.cpp
+
+// --- Uldum downport (map 752) ---
+void AddSC_dc_uldum_quest_items();            // Uldum/zone_uldum_quest_items.cpp
 
 // --- Worldforged pickups (maps 750 / 751, ported from Ascension CoA) ---
 void AddSC_dc_worldforged_pickups();          // Worldforged/dc_worldforged_pickups.cpp
@@ -422,6 +474,55 @@ void AddDCScripts()
     DC_LOAD(AddSC_boss_ozruk);
     DC_LOAD(AddSC_boss_high_priestess_azil);
 
+    LogSection("Lost City of the Tol'vir Dungeon (map 755)");
+    DC_LOAD(AddSC_instance_lost_city_of_the_tolvir);
+    DC_LOAD(AddSC_lost_city_of_the_tolvir);
+    DC_LOAD(AddSC_boss_general_husam);
+    DC_LOAD(AddSC_boss_lockmaw_and_augh);
+    DC_LOAD(AddSC_boss_high_prophet_barim);
+    DC_LOAD(AddSC_boss_siamat);
+
+    LogSection("Halls of Origination Dungeon (map 644)");
+    DC_LOAD(AddSC_instance_halls_of_origination);
+    DC_LOAD(AddSC_halls_of_origination);
+    DC_LOAD(AddSC_boss_temple_guardian_anhuur);
+    DC_LOAD(AddSC_boss_earthrager_ptah);
+    DC_LOAD(AddSC_boss_anraphet);
+    DC_LOAD(AddSC_boss_isiset);
+    DC_LOAD(AddSC_boss_ammunae);
+    DC_LOAD(AddSC_boss_setesh);
+    DC_LOAD(AddSC_boss_rajh);
+
+    LogSection("Grim Batol Dungeon (map 670)");
+    DC_LOAD(AddSC_instance_grim_batol);
+    DC_LOAD(AddSC_grim_batol);
+    DC_LOAD(AddSC_boss_general_umbriss);
+    DC_LOAD(AddSC_boss_forgemaster_throngus);
+    DC_LOAD(AddSC_boss_drahga_shadowburner);
+    DC_LOAD(AddSC_boss_erudax);
+
+    LogSection("The Vortex Pinnacle Dungeon (map 657)");
+    DC_LOAD(AddSC_instance_vortex_pinnacle);
+    DC_LOAD(AddSC_vortex_pinnacle);
+    DC_LOAD(AddSC_boss_grand_vizier_ertan);
+    DC_LOAD(AddSC_boss_altairus);
+    DC_LOAD(AddSC_boss_asaad);
+
+    LogSection("Throne of the Four Winds Raid (map 754)");
+    DC_LOAD(AddSC_instance_throne_of_the_four_winds);
+    DC_LOAD(AddSC_throne_of_the_four_winds);
+    DC_LOAD(AddSC_boss_conclave_of_wind);
+    DC_LOAD(AddSC_boss_alakir);
+
+    LogSection("The Bastion of Twilight Raid (map 671)");
+    DC_LOAD(AddSC_instance_bastion_of_twilight);
+    DC_LOAD(AddSC_bastion_of_twilight);
+    DC_LOAD(AddSC_boss_halfus_wyrmbreaker);
+    DC_LOAD(AddSC_boss_theralion_and_valiona);
+    DC_LOAD(AddSC_boss_ascendant_council);
+    DC_LOAD(AddSC_boss_chogall);
+    DC_LOAD(AddSC_boss_sinestra);
+
     LogSection("Castle Nathria Raid (map 2296)");
     DC_LOAD(AddSC_instance_castle_nathria);
     DC_LOAD(AddSC_zone_castle_nathria);
@@ -452,6 +553,9 @@ void AddDCScripts()
     DC_LOAD(AddSC_dc_silverpine_ruins);
     DC_LOAD(AddSC_dc_silverpine_battlefront);
     DC_LOAD(AddSC_dc_silverpine_cities_in_dust);
+
+    LogSection("Uldum Downport (map 752)");
+    DC_LOAD(AddSC_dc_uldum_quest_items);
 
     LogSection("Worldforged Pickups (maps 750 / 751)");
     DC_LOAD(AddSC_dc_worldforged_pickups);

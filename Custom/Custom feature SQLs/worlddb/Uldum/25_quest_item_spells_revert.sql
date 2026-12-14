@@ -1,0 +1,33 @@
+-- Revert of 25_quest_item_spells.sql (map 752): removes its rows; AIName back to the value read on 2026-12-13 ('').
+
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 45859 AND `source_type` = 0 AND `id` IN (1);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 46283 AND `source_type` = 0 AND `id` IN (1);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 46587 AND `source_type` = 0 AND `id` IN (1);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 46886 AND `source_type` = 0 AND `id` IN (0);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 47032 AND `source_type` = 0 AND `id` IN (2);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 47220 AND `source_type` = 0 AND `id` IN (2);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 48040 AND `source_type` = 0 AND `id` IN (0, 1);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 48041 AND `source_type` = 0 AND `id` IN (0, 1);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 48043 AND `source_type` = 0 AND `id` IN (0, 1);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 49211 AND `source_type` = 0 AND `id` IN (1);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 49215 AND `source_type` = 0 AND `id` IN (1);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 49216 AND `source_type` = 0 AND `id` IN (1);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 51193 AND `source_type` = 0 AND `id` IN (0, 2);
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 51217 AND `source_type` = 0 AND `id` IN (2, 3, 4);
+UPDATE `creature_template` SET `AIName` = '' WHERE `entry` IN (47032, 48040, 48041, 48043) AND `AIName` = 'SmartAI';
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` IN (13, 17) AND `SourceEntry` = 87298;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` IN (13, 17) AND `SourceEntry` = 87368;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` IN (13, 17) AND `SourceEntry` = 87623;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` IN (13, 17) AND `SourceEntry` = 87996;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` IN (13, 17) AND `SourceEntry` = 88646;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` IN (13, 17) AND `SourceEntry` = 88882;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` IN (13, 17) AND `SourceEntry` = 89317;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` IN (13, 17) AND `SourceEntry` = 89442;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` IN (13, 17) AND `SourceEntry` = 91957;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` IN (13, 17) AND `SourceEntry` = 93753;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` IN (13, 17) AND `SourceEntry` = 94428;
+DELETE FROM `creature_template` WHERE `entry` = 46886;
+DELETE FROM `creature_template_model` WHERE `CreatureID` = 46886;
+DELETE FROM `event_scripts` WHERE `id` = 26734;
+DELETE FROM `gameobject_template` WHERE `entry` = 206683;
+DELETE FROM `spell_script_names` WHERE `spell_id` = 89314;

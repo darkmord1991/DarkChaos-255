@@ -39,6 +39,7 @@
 #include "SpawnData.h"
 #include "Timer.h"
 #include "GridTerrainData.h"
+#include <atomic>
 #include <bitset>
 #include <list>
 #include <memory>
@@ -158,6 +159,11 @@ typedef std::unordered_map<uint32 /*zoneId*/, ZoneDynamicInfo> ZoneDynamicInfoMa
 typedef std::unordered_set<Transport*> TransportsContainer;
 typedef std::unordered_set<WorldObject*> ZoneWideVisibleWorldObjectsSet;
 typedef std::unordered_map<uint32 /*ZoneId*/, ZoneWideVisibleWorldObjectsSet> ZoneWideVisibleWorldObjectsMap;
+
+namespace DarkChaos
+{
+    class MapTickStats;
+}
 
 enum EncounterCreditType : uint8
 {
@@ -346,6 +352,8 @@ public:
     void markCell(uint32 pCellId) { marked_cells.set(pCellId); }
 
     [[nodiscard]] bool HavePlayers() const { return !m_mapRefMgr.IsEmpty(); }
+    // DarkChaos: players with a client (not bots) in the world on this map.
+    [[nodiscard]] bool HasRealPlayers() const { return _realPlayerCount.load(std::memory_order_relaxed) != 0; }
     // When aliveOnly is true, counts only players that are alive and not in Spirit of Redemption form.
     [[nodiscard]] uint32 GetPlayersCountExceptGMs(bool aliveOnly = false) const;
 
@@ -410,6 +418,9 @@ public:
 
     SpawnedPoolData& GetPoolData() { return *_poolData; }
     [[nodiscard]] SpawnedPoolData const& GetPoolData() const { return *_poolData; }
+
+    // DarkChaos: per-map tick summary (DC.Perf.MapSummary.*); null while it is off.
+    [[nodiscard]] DarkChaos::MapTickStats* GetDCTickStats() const { return _dcTickStats.get(); }
 
     MapInstanced* ToMapInstanced() { if (Instanceable())  return reinterpret_cast<MapInstanced*>(this); else return nullptr;  }
     [[nodiscard]] MapInstanced const* ToMapInstanced() const { if (Instanceable())  return (MapInstanced const*)((MapInstanced*)this); else return nullptr;  }
@@ -702,10 +713,13 @@ private:
 
     std::unique_ptr<SpawnedPoolData> _poolData;
 
+    std::unique_ptr<DarkChaos::MapTickStats> _dcTickStats;
+
     std::unordered_set<uint32> _toggledSpawnGroupIds;
     uint32 _respawnCheckTimer{0};
 
     std::unordered_map<uint32, uint32> _zonePlayerCountMap;
+    std::atomic<uint32> _realPlayerCount{0};
 
     ZoneDynamicInfoMap _zoneDynamicInfo;
     IntervalTimer _weatherUpdateTimer;
