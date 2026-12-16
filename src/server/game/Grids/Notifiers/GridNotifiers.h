@@ -1050,6 +1050,10 @@ namespace Acore
             if (u->IsCreature() && u->IsVehicle())
                 return false;
 
+            // Totems only carry their own area aura, which the caller adds outside this search
+            if (u->IsTotem())
+                return false;
+
             if (_raid)
             {
                 if (!_refUnit->IsInRaidWith(u))

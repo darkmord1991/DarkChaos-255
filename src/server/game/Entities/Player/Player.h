@@ -26,6 +26,7 @@
 #include "DBCStores.h"
 #include "DatabaseEnvFwd.h"
 #include "EnumFlag.h"
+#include "GameTime.h"
 #include "GroupReference.h"
 #include "InstanceSaveMgr.h"
 #include "Item.h"
@@ -1111,6 +1112,7 @@ struct PendingSpellCastRequest
     bool isItem = false;
     bool cancelInProgress = false;
     uint32 ItemEntry = 0;
+    SystemTimePoint QueuedTime;
     // The client's cast counter and item, echoed in SMSG_CAST_FAILED when the request is dropped (CancelSpellQueue):
     // the client keeps a pending cast until it gets a reply.
     uint8 castCount = 0;
@@ -1119,7 +1121,8 @@ struct PendingSpellCastRequest
     PendingSpellCastRequest(uint32 spellId, uint32 category, WorldPacket&& packet, bool item = false,
         bool cancel = false, uint32 itemEntry = 0, uint8 castCount = 0, ObjectGuid itemGuid = ObjectGuid::Empty)
         : spellId(spellId), category(category), requestPacket(std::move(packet)), isItem(item),
-          cancelInProgress(cancel), ItemEntry(itemEntry), castCount(castCount), itemGuid(itemGuid) {}
+          cancelInProgress(cancel), ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime()),
+          castCount(castCount), itemGuid(itemGuid) {}
 };
 
 class Player : public Unit, public GridObject<Player>
@@ -2876,6 +2879,7 @@ public:
     void CancelSpellQueue();
     void CancelSpellCastRequest(PendingSpellCastRequest const& request);
     bool CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry = 0);
+    [[nodiscard]] Optional<SystemTimePoint> GetQueuedCastEarliestGcdStart() const;
 
 protected:
     Unit* SelectCharmedAIGroupTarget(float distance) const;
@@ -3283,6 +3287,7 @@ private:
     bool _expectingChangeTransport;
     uint32 _pendingFlightChangeCounter;
     Optional<bool> _pendingCanFlyResync = { };
+    Optional<SystemTimePoint> _executingCastRequestQueuedTime = { };
     uint32 _mapChangeOrderCounter;
     Optional<uint32> _rootAppliedTime;
     Optional<uint32> _rootLandingGraceStartTime;

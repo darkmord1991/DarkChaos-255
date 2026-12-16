@@ -3765,7 +3765,11 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
 
     // don't allow channeled spells / spells with cast time to be casted while moving
     // (even if they are interrupted on moving, spells with almost immediate effect get to have their effect processed before movement interrupter kicks in)
-    if ((m_spellInfo->IsChanneled() || m_casttime) && unitCaster && unitCaster->IsPlayer() && unitCaster->isMoving() && m_spellInfo->InterruptFlags & SPELL_INTERRUPT_FLAG_MOVEMENT && !IsTriggered())
+    // creatures run on server splines whenever they chase or follow, so for them only a jump, pull,
+    // knockback or leap arc counts as moving
+    if ((m_spellInfo->IsChanneled() || m_casttime) && unitCaster
+        && (unitCaster->IsPlayer() ? unitCaster->isMoving() : unitCaster->IsOnParabolicSpline())
+        && m_spellInfo->InterruptFlags & SPELL_INTERRUPT_FLAG_MOVEMENT && !IsTriggered())
     {
         // 1. Has casttime, 2. Or doesn't have flag to allow action during channel
         if (m_casttime || !m_spellInfo->IsActionAllowedChannel())
@@ -9459,9 +9463,13 @@ void Spell::TriggerGlobalCooldown()
             gcd = MAX_GCD;
     }
 
+    Optional<SystemTimePoint> earliestStart;
+    if (Player* player = unitCaster->ToPlayer(); player && !IsTriggered())
+        earliestStart = player->GetQueuedCastEarliestGcdStart();
+
     // Only players or controlled units have global cooldown
     if (unitCaster->GetCharmInfo() || unitCaster->IsPlayer())
-        unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd);
+        unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd, earliestStart);
 }
 
 void Spell::CancelGlobalCooldown()
