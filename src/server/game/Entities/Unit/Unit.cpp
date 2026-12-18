@@ -1231,7 +1231,8 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
             return 0;
 
         // prevent kill only if killed in duel and killed by opponent or opponent controlled creature
-        if (victim->ToPlayer()->duel->Opponent == attacker || victim->ToPlayer()->duel->Opponent->GetGUID() == attacker->GetOwnerGUID())
+        Player* opponent = victim->ToPlayer()->duel->Opponent;
+        if (opponent == attacker || (attacker != victim && opponent == attacker->GetCharmerOrOwnerPlayerOrPlayerItself()))
             damage = health - 1;
 
         duel_hasEnded = true;
@@ -7684,6 +7685,11 @@ Player* Unit::GetCharmerOrOwnerPlayerOrPlayerItself() const
     if (guid.IsPlayer())
         return ObjectAccessor::GetPlayer(*this, guid);
 
+    if (guid && IsControlledByPlayer())
+        if (Unit* master = GetCharmerOrOwner())
+            if (master->IsTotem())
+                return master->GetCharmerOrOwnerPlayerOrPlayerItself();
+
     return const_cast<Unit*>(this)->ToPlayer();
 }
 
@@ -7763,7 +7769,7 @@ void Unit::SetMinion(Minion* minion, bool apply)
 
         m_Controlled.insert(minion);
 
-        if (IsPlayer())
+        if (IsPlayer() || (IsTotem() && IsControlledByPlayer()))
         {
             minion->m_ControlledByPlayer = true;
             minion->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
@@ -7861,20 +7867,6 @@ void Unit::SetMinion(Minion* minion, bool apply)
         {
             if (GetPetGUID() == minion->GetGUID())
                 SetPetGUID(ObjectGuid::Empty);
-        }
-        else if (minion->IsTotem())
-        {
-            // All summoned by totem minions must disappear when it is removed.
-            if (SpellInfo const* spInfo = sSpellMgr->GetSpellInfo(minion->ToTotem()->GetSpell()))
-            {
-                for (int i = 0; i < MAX_SPELL_EFFECTS; ++i)
-                {
-                    if (spInfo->Effects[i].Effect != SPELL_EFFECT_SUMMON)
-                        continue;
-
-                    RemoveAllMinionsByEntry(spInfo->Effects[i].MiscValue);
-                }
-            }
         }
 
         if (IsPlayer())
@@ -10715,7 +10707,7 @@ bool Unit::_IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, Wo
 
     if (Player const* playerAttacker = ToPlayer())
     {
-        if (playerAttacker->HasPlayerFlag(PLAYER_FLAGS_UBER) || playerAttacker->IsSpectator())
+        if (playerAttacker->IsCommentator() || playerAttacker->IsSpectator())
             return false;
     }
     // check flags
@@ -11441,9 +11433,9 @@ void Unit::AtTargetAttacked(Unit* target, bool canInitialAggro)
     }
 
     target->EngageWithTarget(this);
-    if (Unit* targetOwner = target->GetCharmerOrOwner())
+    if (Unit* targetOwner = target->GetCharmerOrOwnerOrSelf(); targetOwner != target)
         targetOwner->EngageWithTarget(this);
-    if (Unit* myOwner = GetCharmerOrOwner())
+    if (Unit* myOwner = GetCharmerOrOwnerOrSelf(); myOwner != this)
         target->EngageWithTarget(myOwner);
 
     // Patch 3.0.8: All player spells which cause a creature to become aggressive
@@ -11481,6 +11473,10 @@ Unit* Creature::SelectVictim()
         if (!target && IsSummon())
             if (Unit* owner = ToTempSummon()->GetOwner())
             {
+                if (owner->IsTotem())
+                    if (Unit* totemOwner = owner->GetOwner())
+                        owner = totemOwner;
+
                 if (owner->IsInCombat())
                     target = owner->getAttackerForHelper();
                 if (!target)
@@ -12845,6 +12841,9 @@ Player* Unit::GetSpellModOwner() const
         {
             return player;
         }
+
+        if (owner->IsTotem())
+            return owner->GetSpellModOwner();
     }
 
     // Special handling for Eye of Kilrogg

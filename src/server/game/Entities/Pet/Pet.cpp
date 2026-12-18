@@ -1243,11 +1243,15 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                         {
                             SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float(hitLevel * 3.5f - hitLevel) * hitGrowth);
                             SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, float(hitLevel * 3.5f + hitLevel) * hitGrowth);
-                            AddAura(SPELL_PET_AVOIDANCE, this);
-                            AddAura(SPELL_HUNTER_PET_SCALING_04, this);
+                            AddAura(SPELL_SUMMON_HEAL, this);
+                            AddAura(SPELL_FIRE_ELEMENTAL_FIRE_SHIELD, this);
+                            AddAura(SPELL_DK_AVOIDANCE, this);
+                            AddAura(SPELL_ORC_RACIAL_COMMAND_SHAMAN, this);
+                            AddAura(SPELL_PET_SCALING_MASTER_03, this);
                             AddAura(SPELL_FIRE_ELEMENTAL_SCALING_01, this);
                             AddAura(SPELL_FIRE_ELEMENTAL_SCALING_02, this);
                             AddAura(SPELL_FIRE_ELEMENTAL_SCALING_03, this);
+                            AddAura(SPELL_PET_SCALING_MASTER_06, this);
                             AddAura(SPELL_FIRE_ELEMENTAL_SCALING_04, this);
                             break;
                         }
@@ -1255,11 +1259,15 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                         {
                             SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float(hitLevel * 2.0f - hitLevel) * hitGrowth);
                             SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, float(hitLevel * 2.0f + hitLevel) * hitGrowth);
-                            AddAura(SPELL_PET_AVOIDANCE, this);
-                            AddAura(SPELL_HUNTER_PET_SCALING_04, this);
+                            AddAura(SPELL_SUMMON_HEAL, this);
+                            AddAura(SPELL_EARTH_ELEMENTAL_THREAT, this);
+                            AddAura(SPELL_DK_AVOIDANCE, this);
+                            AddAura(SPELL_ORC_RACIAL_COMMAND_SHAMAN, this);
+                            AddAura(SPELL_PET_SCALING_MASTER_03, this);
                             AddAura(SPELL_EARTH_ELEMENTAL_SCALING_01, this);
                             AddAura(SPELL_EARTH_ELEMENTAL_SCALING_02, this);
                             AddAura(SPELL_EARTH_ELEMENTAL_SCALING_03, this);
+                            AddAura(SPELL_PET_SCALING_MASTER_06, this);
                             AddAura(SPELL_EARTH_ELEMENTAL_SCALING_04, this);
                             break;
                         }
@@ -1448,14 +1456,9 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                 if (aur->GetEffect(0))
                     aur->GetEffect(0)->SetAmount(-aurEff->GetSpellInfo()->Effects[EFFECT_2].CalcValue());
 
-        // only the permanent ghoul is a pet
-        if (IsPet())
-        {
-            AddAura(SPELL_DK_PET_SCALING_01, this);
-            AddAura(SPELL_DK_PET_SCALING_02, this);
-            AddAura(SPELL_DK_PET_SCALING_03, this);
-        }
-
+        AddAura(SPELL_DK_PET_SCALING_01, this);
+        AddAura(SPELL_DK_PET_SCALING_02, this);
+        AddAura(SPELL_DK_PET_SCALING_03, this);
         AddAura(SPELL_PET_SCALING_MASTER_03, this);
         AddAura(SPELL_PET_SCALING_MASTER_06, this);
     }
