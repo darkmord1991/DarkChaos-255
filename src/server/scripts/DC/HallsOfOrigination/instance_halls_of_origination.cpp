@@ -22,7 +22,9 @@
 //   * SetFarVisible                      -> SetVisibilityDistanceOverride(VisibilityDistanceType::Large)
 //   * camel spell click                  -> typed Set/RemoveNpcFlag(UNIT_NPC_FLAG_SPELLCLICK) (Cata wrote the NPC
 //                                          flag into the unit flags field)
-//   * the Vault of Lights achievement    -> dropped (Cata achievement, not in this client; 94067 is server-only)
+//   * the Vault of Lights achievement    -> Faster Than the Speed of Light (5296, criteria 63601) is credited here
+//                                          when the vault ends less than 5 min after it started (Cata's credit id
+//                                          94067, handed out without a spell: no such spell in this client)
 //   * the vault state is saved as uint32 (a uint8 streams as a character)
 //   * transit devices                    -> always spawned; go_hoo_transit_device (halls_of_origination.cpp) refuses
 //                                          to teleport until the boss that opened them in Cata is dead
@@ -84,6 +86,7 @@ ObjectData const gameObjectData[] =
     { GO_SUN_MIRROR,                    DATA_SUN_MIRROR                     },
     { GO_VAULT_OF_LIGHTS_BOSS_DOOR,     DATA_VAULT_OF_LIGHTS_BOSS_DOOR      },
     { GO_LIFT_OF_THE_MAKERS,            DATA_LIFT_OF_THE_MAKERS             },
+    { GO_LIFT_OF_THE_MAKERS_UPPER,      DATA_LIFT_OF_THE_MAKERS_UPPER       },
     { 0,                                0                                   } // END
 };
 
@@ -96,8 +99,12 @@ enum Events
     EVENT_ACTIVATE_LASER_BEAMS_3,
     EVENT_ACTIVATE_LASER_BEAMS_4,
     EVENT_OPEN_CONTROL_ROOM,
-    EVENT_FAIL_VAULTS_OF_LIGHT_ACHIEVEMENT
+    EVENT_FAIL_VAULTS_OF_LIGHT_ACHIEVEMENT,
+    EVENT_LIFT_UPPER_DESCENT
 };
+
+// Faster Than the Speed of Light (achievement 5296): a BE_SPELL_TARGET criterion, no spell carries this id
+constexpr uint32 ACHIEVEMENT_CREDIT_FASTER_THAN_THE_SPEED_OF_LIGHT = 94067;
 
 constexpr uint8 MAX_VAULT_OF_LIGHTS_WARDEN = 4;
 
@@ -124,6 +131,8 @@ public:
             LoadObjectData(creatureData, gameObjectData);
             _vaultOfLightState = NOT_STARTED;
             _vaultCreaturesSummoned = false;
+            _vaultOfLightsTooSlow = false;
+            _liftUpperDescentPending = false;
         }
 
         void OnPlayerEnter(Player* player) override
@@ -291,9 +300,12 @@ public:
                     }
                     break;
                 case DATA_VAULT_OF_LIGHTS:
+                {
+                    uint32 const previousState = _vaultOfLightState;
                     _vaultOfLightState = value;
                     if (value == IN_PROGRESS)
                     {
+                        _vaultOfLightsTooSlow = false;
                         if (GameObject* door = GetGameObject(DATA_VAULT_OF_LIGHTS_ENTRANCE_DOOR))
                             door->SetGoState(GO_STATE_ACTIVE);
                         _events.ScheduleEvent(EVENT_FAIL_VAULTS_OF_LIGHT_ACHIEVEMENT, 5min);
@@ -302,8 +314,18 @@ public:
                     {
                         _events.ScheduleEvent(EVENT_OPEN_CONTROL_ROOM, 8s);
                         _events.CancelEvent(EVENT_FAIL_VAULTS_OF_LIGHT_ACHIEVEMENT);
+                        // Only a vault that ran here: a DONE state read back from the save data credits nobody
+                        if (previousState == IN_PROGRESS && !_vaultOfLightsTooSlow)
+                            DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET,
+                                ACHIEVEMENT_CREDIT_FASTER_THAN_THE_SPEED_OF_LIGHT);
                         SaveToDB();
                     }
+                    break;
+                }
+                case DATA_LIFT_UPPER_DESCENT:
+                    // The lower car has just left the middle stop: the upper car follows after a head start
+                    _liftUpperDescentPending = true;
+                    _events.ScheduleEvent(EVENT_LIFT_UPPER_DESCENT, Milliseconds(LiftUpperDescentDelayMs));
                     break;
                 case DATA_WARDEN_1_DIED:
                 case DATA_WARDEN_2_DIED:
@@ -326,6 +348,8 @@ public:
         {
             if (data == DATA_VAULT_OF_LIGHTS)
                 return _vaultOfLightState;
+            if (data == DATA_LIFT_UPPER_DESCENT)
+                return _liftUpperDescentPending ? 1 : 0;
 
             return 0;
         }
@@ -452,7 +476,14 @@ public:
                                 anraphet->AI()->DoAction(ACTION_ANRAPHET_INTRO);
                         break;
                     case EVENT_FAIL_VAULTS_OF_LIGHT_ACHIEVEMENT:
+                        _vaultOfLightsTooSlow = true;
                         DoUpdateWorldState(WORLD_STATE_ID_FASTER_THAN_THE_SPEED_OF_LIGHT, 1);
+                        break;
+                    case EVENT_LIFT_UPPER_DESCENT:
+                        _liftUpperDescentPending = false;
+                        if (GameObject* upper = GetGameObject(DATA_LIFT_OF_THE_MAKERS_UPPER))
+                            if (upper->IsStaticTransport() && upper->GetGoState() == GO_STATE_ACTIVE)
+                                upper->SetGoState(GO_STATE_READY);
                         break;
                     default:
                         break;
@@ -521,6 +552,8 @@ public:
         GuidSet _beetleStalkerGUIDs;
         uint32 _vaultOfLightState;
         bool _vaultCreaturesSummoned;
+        bool _vaultOfLightsTooSlow;
+        bool _liftUpperDescentPending;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override

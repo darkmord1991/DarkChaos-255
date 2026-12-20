@@ -239,11 +239,22 @@ local zone_data = { -- {width, height, zoneID}
 	-- Deepholm (map 646, 120-130 band; WorldMapArea 1215) and its Twilight Depths floor (WorldMapArea 1047)
 	Deepholm = { 5100, 3400, 219},
 	TwilightDepths1047_ = { 780, 520, 220},
-	-- Uldum (map 752, zone 16875, 160-170 band; WorldMapArea 1286/1287, map file "Uldum")
+	-- Uldum (map 752, zone 16875, 160-170 band; WorldMapArea 1287, map file "Uldum"; row 1286 is the
+	-- "DCKalimdorSouth" region view of map 752, a continent-level map that is never looked up here)
 	Uldum = { 6193.7498, 4129.1665, 221},
-	-- Twilight Highlands (map 753, zone 16876, 170-190 band; WorldMapArea 1288/1289, map file "TwilightHighlands";
+	-- Twilight Highlands (map 753, zone 16876, 170-190 band; WorldMapArea 1289, map file "TwilightHighlands";
 	-- the older TwilightHighlandsCata entry above is another map)
 	TwilightHighlands = { 5270.833, 3514.583, 222},
+	-- Tanaris and Un'Goro Crater on map 752 (zones 16881/16882, parallel 160-170 route; WorldMapArea 1296/1297).
+	-- Their own names: the stock Tanaris/UngoroCrater entries above are the map-1 zones.
+	TanarisCata = { 7212.4995, 4808.333, 223},
+	UngoroCraterCata = { 3699.9998, 2466.6665, 224},
+	-- Loch Modan, Badlands, Searing Gorge, Burning Steppes on map 753 (zones 16922-16925, parallel 170-190 route;
+	-- WorldMapArea 1298-1301; row 1288 is now the "DCEasternKingdomsMid" region view of map 753, never looked up here).
+	LochModanCata = { 2758.3331, 1839.583, 225},
+	BadlandsCata = { 3070.8332, 2045.833, 226},
+	SearingGorgeCata = { 2231.2498, 1487.4995, 227},
+	BurningSteppesCata = { 3152.0832, 2099.9995, 228},
 }
 -- meta table to return 0 for all unknown zones, instances, and what not
 local emptyZoneTbl = {0,0,0}

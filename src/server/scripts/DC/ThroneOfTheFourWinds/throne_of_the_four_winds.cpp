@@ -24,7 +24,8 @@
 //     Here the click (UNIT_NPC_FLAG_SPELLCLICK, kept by a dummy npc_spellclick_spells row, 56685 in
 //     08_slipstream_spellclick.sql: without one the core strips the flag at load) is taken in BeforeSpellClick: the
 //     player is put where CataTC's throw lands (Al'Akir's combat reach + 10 yd, on the slipstream's side) with
-//     Slipstream's safe fall (87740).
+//     Slipstream's safe fall (87740). Walking under a slipstream rides it as well (instance player poll): bots never
+//     click a spellclick npc.
 
 #include "InstanceScript.h"
 #include "Player.h"
@@ -35,8 +36,6 @@
 
 namespace ThroneOfTheFourWinds
 {
-float const SlipstreamLandingExtraDistance = 10.0f;
-
 struct npc_totfw_slipstream : public ScriptedAI
 {
     npc_totfw_slipstream(Creature* creature) : ScriptedAI(creature) { }
@@ -54,13 +53,11 @@ struct npc_totfw_slipstream : public ScriptedAI
         if (!alakir || alakir->IsInCombat())
             return false;
 
-        Position const& center = alakir->GetHomePosition();
-        float const angle = center.GetAngle(me);
-        float const distance = alakir->GetCombatReach() + SlipstreamLandingExtraDistance;
+        Position const landing = GetSlipstreamLanding(alakir->GetHomePosition(), alakir->GetCombatReach(),
+            me->GetPosition());
         player->AddAura(SPELL_SLIPSTREAM_SAFE_FALL, player);
-        player->NearTeleportTo(center.GetPositionX() + distance * std::cos(angle),
-            center.GetPositionY() + distance * std::sin(angle), AlakirPlatformPos.GetPositionZ() + 1.0f,
-            angle + float(M_PI));
+        player->NearTeleportTo(landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ(),
+            landing.GetOrientation());
         return false;
     }
 };

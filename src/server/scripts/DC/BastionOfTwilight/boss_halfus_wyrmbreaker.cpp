@@ -31,6 +31,9 @@
 //     Fireball Barrage (83706 periodic -> 83719 dummy + target filter script) -> ten missiles 0.5 s apart from an
 //     EventMap. Scorching Breath (83707) kept as is.
 //   * Cyclone Winds (83612): CataTC moves the summon 7 yd in front; the spell's own front destination is used here.
+//     The Storm Rider then casts 84092 (Halfus' casting speed -500% until he evades or dies) as Neltharion does; its
+//     nearby-entry target is Halfus through the conditions row of 13_trash_spells_cata.sql. The summon's 11.4 s
+//     despawn is its SmartAI (12_trash_smartai.sql).
 //   * Dancing Flames (84106 target filter for the stalkers' cosmetic) dropped; 84106 / 83956 stay as the markers.
 //   * The Only Escape achievement world state (Dragon's Vengeance twice in 10 s) dropped (no Cata achievements).
 //   * TC Register() syntax -> AC "+= ...Fn(...)" hook macros; Trinity:: -> Acore::.
@@ -81,7 +84,8 @@ enum Spells
     SPELL_CYCLONE_WINDS         = 83612,
     SPELL_TIME_DILATION         = 83601,
     SPELL_ATROPHIC_POISON       = 83609,
-    SPELL_BIND_WILL             = 84246
+    SPELL_BIND_WILL             = 84246,
+    SPELL_CYCLONE_WINDS_HALFUS  = 84092
 };
 
 enum Events
@@ -569,6 +573,7 @@ struct npc_halfus_enslaved_dragon : public ScriptedAI
                         case NPC_STORM_RIDER_ENCOUNTER:
                             me->SetFacingToObject(halfus);
                             DoCastSelf(SPELL_CYCLONE_WINDS);
+                            DoCast(halfus, SPELL_CYCLONE_WINDS_HALFUS, true);
                             break;
                         case NPC_TIME_WARDEN_ENCOUNTER:
                             me->SetFacingToObject(protoBehemoth);

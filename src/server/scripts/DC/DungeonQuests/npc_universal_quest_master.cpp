@@ -293,6 +293,7 @@ enum UniversalQuestMasterActions
     ACTION_SHOW_IN_PROGRESS      = 2004,
     ACTION_SHOW_STATS            = 2005,
     ACTION_BACK_TO_MAIN          = 2006,
+    ACTION_LEAVE_ME_ALONE        = 2007,
     ACTION_PAGE_CHANGE           = 2100
 };
 static const uint32 GOSSIP_SENDER_QUEST_MANUAL = 5000;
@@ -493,6 +494,15 @@ public:
             DCUtils::MakeLargeGossipText("Interface\\Icons\\INV_Misc_Statue_01", "View My Statistics"),
             GOSSIP_SENDER_MAIN, ACTION_SHOW_STATS);
 
+        // Only the player it follows can send it away. A group shares its leader's follower,
+        // and a placed (non-follower) quest master has nobody to leave alone.
+        if (IsQuestMasterFollowerOf(player, creature))
+        {
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT,
+                DCUtils::MakeLargeGossipText("Interface\\Icons\\Ability_Vanish", "Leave me alone"),
+                GOSSIP_SENDER_MAIN, ACTION_LEAVE_ME_ALONE);
+        }
+
         SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, creature->GetGUID());
         return true;
     }
@@ -529,6 +539,13 @@ public:
 
             case ACTION_BACK_TO_MAIN:
                 OnGossipHello(player, creature);
+                return true;
+
+            case ACTION_LEAVE_ME_ALONE:
+                // Despawns the creature (removed at the end of the map update): nothing may
+                // touch it after this call. Refused for anyone but the player it follows.
+                CloseGossipMenuFor(player);
+                SendQuestMasterAway(player, creature);
                 return true;
 
             case ACTION_PAGE_CHANGE:

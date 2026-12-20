@@ -4049,18 +4049,6 @@ void Spell::_cast(bool skipCheck)
         // now that we've done the basic check, now run the scripts
         // should be done before the spell is actually executed
         sScriptMgr->OnPlayerSpellCast(playerCaster, this, skipCheck);
-
-        // As of 3.0.2 pets begin attacking their owner's target immediately
-        // Let any pets know we've attacked something. Check DmgClass for harmful spells only
-        // This prevents spells such as Hunter's Mark from triggering pet attack
-        // xinef: take into account SPELL_ATTR3_SUPPRESS_TARGET_PROCS
-        if ((m_targets.GetTargetMask() & TARGET_FLAG_UNIT) && GetSpellInfo()->DmgClass != SPELL_DAMAGE_CLASS_NONE &&
-            !GetSpellInfo()->HasAttribute(SPELL_ATTR3_SUPPRESS_TARGET_PROCS) && !IsFromPreDeathAura())
-            if (!playerCaster->m_Controlled.empty())
-                for (Unit::ControlSet::iterator itr = playerCaster->m_Controlled.begin(); itr != playerCaster->m_Controlled.end(); ++itr)
-                    if (Unit* pet = *itr)
-                        if (pet->IsAlive() && pet->IsCreature())
-                            pet->ToCreature()->AI()->OwnerAttacked(m_targets.GetUnitTarget());
     }
 
     SetExecutedCurrently(true);
@@ -4127,6 +4115,29 @@ void Spell::_cast(bool skipCheck)
         finish(false);
         SetExecutedCurrently(false);
         return;
+    }
+
+    if (Player* playerCaster = m_caster->ToPlayer())
+    {
+        // As of 3.0.2 pets begin attacking their owner's target immediately
+        // Let any pets know we've attacked something. Check DmgClass for harmful spells only
+        // This prevents spells such as Hunter's Mark from triggering pet attack
+        // xinef: take into account SPELL_ATTR3_SUPPRESS_TARGET_PROCS
+        // Only once the cast has passed its last check and found its targets, so a cast that fails when the cast bar
+        // completes (range, line of sight) does not send the pets. OwnerAttacked may change the controlled set, so a
+        // copy is walked. From CoA 9dc4189000.
+        Unit* attackedTarget = m_targets.GetUnitTarget();
+        if (attackedTarget && (m_targets.GetTargetMask() & TARGET_FLAG_UNIT) &&
+            GetSpellInfo()->DmgClass != SPELL_DAMAGE_CLASS_NONE &&
+            !GetSpellInfo()->HasAttribute(SPELL_ATTR3_SUPPRESS_TARGET_PROCS) && !IsFromPreDeathAura() &&
+            !playerCaster->m_Controlled.empty())
+        {
+            Unit::ControlSet const controlled = playerCaster->m_Controlled;
+            for (Unit* pet : controlled)
+                if (playerCaster->m_Controlled.count(pet) && pet->IsAlive() && pet->IsCreature())
+                    if (CreatureAI* controlledAI = pet->ToCreature()->AI())
+                        controlledAI->OwnerAttacked(attackedTarget);
+        }
     }
 
     if (modOwner)
@@ -4994,6 +5005,26 @@ void Spell::SendSpellStart()
     if (m_spellInfo->RuneCostID && m_spellInfo->PowerType == POWER_RUNE)
         castFlags |= CAST_FLAG_NO_GCD; // not needed, but Blizzard sends it
 
+    // The client draws the not-interruptible shield on a cast bar from the caster's school and mechanic immunity
+    // masks (CoA 803d0d6d64, #16411). Interrupt-cast effect immunity counts as the interrupt mechanic and silence
+    // state immunity as the silence mechanic; only mechanics 1..31 fit the 32-bit wire mask.
+    uint32 schoolImmunityMask = 0;
+    uint32 mechanicImmunityMask = 0;
+    if (unitCaster && !unitCaster->IsPlayer())
+    {
+        for (auto const& [school, spellId] : unitCaster->m_spellImmune[IMMUNITY_SCHOOL])
+            schoolImmunityMask |= (school & SPELL_SCHOOL_MASK_ALL);
+        for (auto const& [mechanic, spellId] : unitCaster->m_spellImmune[IMMUNITY_MECHANIC])
+            if (mechanic > MECHANIC_NONE && mechanic < 32)
+                mechanicImmunityMask |= uint32(1) << mechanic;
+        if (unitCaster->m_spellImmune[IMMUNITY_EFFECT].count(SPELL_EFFECT_INTERRUPT_CAST))
+            mechanicImmunityMask |= uint32(1) << MECHANIC_INTERRUPT;
+        if (unitCaster->m_spellImmune[IMMUNITY_STATE].count(SPELL_AURA_MOD_SILENCE))
+            mechanicImmunityMask |= uint32(1) << MECHANIC_SILENCE;
+        if (schoolImmunityMask || mechanicImmunityMask)
+            castFlags |= CAST_FLAG_IMMUNITY;
+    }
+
     PackedGuid realCasterGUID = m_caster->GetPackGUID();
     if (TempSummon const* tempSummon = unitCaster ? unitCaster->ToTempSummon() : nullptr)
     {
@@ -5025,6 +5056,12 @@ void Spell::SendSpellStart()
 
     if (castFlags & CAST_FLAG_PROJECTILE)
         WriteAmmoToPacket(&data);
+
+    if (castFlags & CAST_FLAG_IMMUNITY)
+    {
+        data << uint32(schoolImmunityMask);
+        data << uint32(mechanicImmunityMask);
+    }
 
     if (castFlags & CAST_FLAG_UNKNOWN_23)
     {

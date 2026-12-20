@@ -5,6 +5,8 @@
 #include "MapTickStats.h"
 #include "Config.h"
 #include "Creature.h"
+#include "CreatureGroups.h"
+#include "GameObject.h"
 #include "Log.h"
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
@@ -27,6 +29,7 @@ namespace
         uint32 Zones;
         bool Paths;
         bool Terrain;
+        bool Objects;
     };
 
     SummaryConfig const& GetSummaryConfig()
@@ -37,9 +40,86 @@ namespace
             sConfigMgr->GetOption<uint32>("DC.Perf.MapSummary.MinTickMs", 5),
             sConfigMgr->GetOption<uint32>("DC.Perf.MapSummary.Zones", 5),
             sConfigMgr->GetOption<bool>("DC.Perf.MapSummary.Paths", false),
-            sConfigMgr->GetOption<bool>("DC.Perf.MapSummary.Terrain", false)
+            sConfigMgr->GetOption<bool>("DC.Perf.MapSummary.Terrain", false),
+            sConfigMgr->GetOption<bool>("DC.Perf.MapSummary.Objects", false)
         };
         return config;
+    }
+
+    char const* const ObjectReasonNames[DarkChaos::MapTickStats::OBJ_REASON_COUNT] =
+    {
+        "player-owned", "seen", "active", "combat", "summon", "waypoint", "evade", "formation", "unseen", "go-seen",
+        "go-transport", "go-unseen", "dynamic", "unseen-wait"
+    };
+
+    bool IsSeenReason(uint8 reason)
+    {
+        return reason == DarkChaos::MapTickStats::OBJ_PLAYER_OWNED || reason == DarkChaos::MapTickStats::OBJ_SEEN ||
+            reason == DarkChaos::MapTickStats::OBJ_GO_SEEN;
+    }
+
+    // The object kind in the high half (0 creature, 1 game object, 2 dynamic object, 3 other) and the entry in the
+    // low half; a dynamic object's entry is its spell.
+    uint64 ObjectKey(WorldObject const* object)
+    {
+        uint64 kind = 3;
+        if (object->IsCreature())
+            kind = 0;
+        else if (object->IsGameObject())
+            kind = 1;
+        else if (object->IsDynamicObject())
+            kind = 2;
+
+        return (kind << 32) | object->GetEntry();
+    }
+
+    std::string ObjectKeyName(uint64 key)
+    {
+        static char const* const prefixes[4] = { "creature ", "go ", "dynamic ", "other " };
+        return Acore::StringFormat("{}{}", prefixes[(key >> 32) & 3], uint32(key & 0xFFFFFFFF));
+    }
+
+    // Why the object is in the update list, in the order of Creature::IsUpdateNeeded after the two "seen" reasons.
+    // Reads only.
+    uint8 ClassifyUpdatedObject(WorldObject const* object)
+    {
+        bool const seen = !object->GetObjectVisibilityContainer().GetVisiblePlayersMap().empty();
+
+        if (Creature const* creature = object->ToCreature())
+        {
+            if (creature->GetCharmerOrOwnerGUID().IsPlayer())
+                return DarkChaos::MapTickStats::OBJ_PLAYER_OWNED;
+            if (seen)
+                return DarkChaos::MapTickStats::OBJ_SEEN;
+            if (creature->isActiveObject())
+                return DarkChaos::MapTickStats::OBJ_ACTIVE;
+            if (creature->IsInCombat())
+                return DarkChaos::MapTickStats::OBJ_COMBAT;
+            if (creature->IsSummon())
+                return DarkChaos::MapTickStats::OBJ_SUMMON;
+
+            MotionMaster const* motionMaster = creature->GetMotionMaster();
+            if (motionMaster && motionMaster->HasMovementGeneratorType(WAYPOINT_MOTION_TYPE))
+                return DarkChaos::MapTickStats::OBJ_WAYPOINT;
+            if (creature->HasUnitState(UNIT_STATE_EVADE))
+                return DarkChaos::MapTickStats::OBJ_EVADE;
+
+            CreatureGroup const* formation = creature->GetFormation();
+            if (formation && formation->GetLeader() != creature)
+                return DarkChaos::MapTickStats::OBJ_FORMATION;
+
+            return DarkChaos::MapTickStats::OBJ_UNSEEN;
+        }
+
+        if (GameObject const* gameObject = object->ToGameObject())
+        {
+            if (seen)
+                return DarkChaos::MapTickStats::OBJ_GO_SEEN;
+            return gameObject->IsTransport() ? DarkChaos::MapTickStats::OBJ_GO_TRANSPORT
+                : DarkChaos::MapTickStats::OBJ_GO_UNSEEN;
+        }
+
+        return DarkChaos::MapTickStats::OBJ_DYNAMIC;
     }
 
     // The map whose Update runs on this thread, set for the length of its tick while the path line is on.
@@ -172,6 +252,10 @@ namespace DarkChaos
         if (_timePlayers)
             ++_timedTicks;
 
+        _timeObjects = fullTick && _timePlayers && GetSummaryConfig().Objects;
+        if (_timeObjects)
+            ++_objectTicks;
+
         _tickCpuStart = GetThreadCpuTimeNs();
         _tickStart = Clock::now();
 
@@ -240,6 +324,22 @@ namespace DarkChaos
         _sessionTime += session;
         _updateTime += update;
         zone.Time += total;
+    }
+
+    void MapTickStats::AddObject(uint8 reason, uint64 key, Clock::duration elapsed)
+    {
+        if (reason >= OBJ_REASON_COUNT)
+            return;
+
+        PathCell& byReason = _objectByReason[reason];
+        ++byReason.Calls;
+        byReason.Time += elapsed;
+
+        ObjectEntryCell& entry = _objectEntries[key];
+        ++entry.All.Calls;
+        entry.All.Time += elapsed;
+        if (!IsSeenReason(reason))
+            entry.Unseen += elapsed;
     }
 
     MapTickStats* MapTickStats::CurrentForPaths()
@@ -339,6 +439,9 @@ namespace DarkChaos
         _updateTime = Clock::duration::zero();
         _partSum = {};
         _zones.clear();
+        _objectTicks = 0;
+        _objectByReason = {};
+        _objectEntries.clear();
         _pathByMotion = {};
         _pathByDistance = {};
         _pathRaycast = {};
@@ -402,6 +505,9 @@ namespace DarkChaos
         LOG_INFO("dc.perf", "[MapSummary] map {}:{} full tick {} | light tick {}",
             _mapId, _instanceId, phaseText(1), phaseText(0));
 
+        if (config.Objects)
+            ReportObjects();
+
         if (config.Paths)
         {
             ReportPaths(ticks, meanMs);
@@ -457,6 +563,65 @@ namespace DarkChaos
         LOG_INFO("dc.perf", "[MapSummary] map {}:{} ms per player per tick: bot {}, real {}; "
             "split session {:.3f}, core update {:.3f}, player hooks {:.3f}, after-update hooks (bot AI) {:.3f}{}",
             _mapId, _instanceId, perPlayer(1), perPlayer(0), sessionMs, coreMs, hooksMs, afterMs, zones);
+    }
+
+    void MapTickStats::ReportObjects() const
+    {
+        PathCell total;
+        PathCell unseen;
+        for (uint8 reason = 0; reason < OBJ_REASON_COUNT; ++reason)
+        {
+            if (reason == OBJ_UNSEEN_WAIT)
+                continue;
+
+            total.Calls += _objectByReason[reason].Calls;
+            total.Time += _objectByReason[reason].Time;
+            if (!IsSeenReason(reason))
+            {
+                unseen.Calls += _objectByReason[reason].Calls;
+                unseen.Time += _objectByReason[reason].Time;
+            }
+        }
+
+        if (!_objectTicks || !total.Calls)
+        {
+            LOG_INFO("dc.perf", "[MapSummary] map {}:{} objects: none timed", _mapId, _instanceId);
+            return;
+        }
+
+        // per timed full tick: objects updated, their time and the mean cost of one update
+        double const ticks = _objectTicks;
+        auto cellText = [ticks](PathCell const& cell) -> std::string
+        {
+            return Acore::StringFormat("{:.0f} x {:.2f} ms ({:.1f} us)", double(cell.Calls) / ticks,
+                Ms(cell.Time) / ticks, cell.Calls ? 1000.0 * Ms(cell.Time) / double(cell.Calls) : 0.0);
+        };
+
+        std::string reasons;
+        for (uint8 reason = 0; reason < OBJ_REASON_COUNT; ++reason)
+            if (_objectByReason[reason].Calls)
+                reasons += Acore::StringFormat(" {} {};", ObjectReasonNames[reason], cellText(_objectByReason[reason]));
+
+        std::vector<std::pair<uint64, ObjectEntryCell const*>> sorted;
+        sorted.reserve(_objectEntries.size());
+        for (auto const& [key, cell] : _objectEntries)
+            sorted.emplace_back(key, &cell);
+
+        std::size_t const shown = std::min<std::size_t>(12, sorted.size());
+        std::partial_sort(sorted.begin(), sorted.begin() + shown, sorted.end(),
+            [](auto const& a, auto const& b) { return a.second->All.Time > b.second->All.Time; });
+
+        std::string top;
+        for (std::size_t i = 0; i < shown; ++i)
+        {
+            ObjectEntryCell const& cell = *sorted[i].second;
+            top += Acore::StringFormat(" {} {} (unseen {:.2f} ms);", ObjectKeyName(sorted[i].first), cellText(cell.All),
+                Ms(cell.Unseen) / ticks);
+        }
+
+        LOG_INFO("dc.perf", "[MapSummary] map {}:{} objects per full tick ({} timed): {}, of these unseen {} | "
+            "by reason:{} | top entries ({} entries):{}", _mapId, _instanceId, _objectTicks, cellText(total),
+            cellText(unseen), reasons, _objectEntries.size(), top);
     }
 
     void MapTickStats::ReportPaths(uint32 ticks, double meanTickMs) const
@@ -679,6 +844,13 @@ namespace DarkChaos
 
         LOG_INFO("dc.perf", "[MapSummary] map {}:{} terrain call sites per tick ({} sites, top {}):{}", _mapId,
             _instanceId, _terrainSites.size(), shown, text);
+    }
+
+    void ObjectUpdateTimer::Start(WorldObject const* object)
+    {
+        _reason = ClassifyUpdatedObject(object);
+        _key = ObjectKey(object);
+        _start = MapTickStats::Clock::now();
     }
 
     PathTimer::PathTimer(WorldObject const* source, float x, float y, float z, float destX, float destY, float destZ,

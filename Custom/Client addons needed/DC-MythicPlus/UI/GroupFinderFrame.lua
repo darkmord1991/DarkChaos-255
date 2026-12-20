@@ -112,8 +112,11 @@ local LFG_ICON_BY_MAP = {
     [249] = "onyxiaencounter",  [533] = "naxxramas",        [603] = "ulduarraid",
     [615] = "chamberofaspects", [616] = "malygos",          [624] = "vaultofarchavon",
     [631] = "icecrowncitadel",  [649] = "argentraid",       [724] = "chamberofaspects",
-    -- Cataclysm raids
-    [669] = "blackwingdescentraid",
+    -- Cataclysm dungeons: only those whose name does not derive to the Cata icon file (Grim Batol, Halls of
+    -- Origination and Throne of the Four Winds derive correctly).
+    [755] = "lostcityoftolvir", [725] = "thestonecore",     [657] = "thevortexpinnacle",
+    -- Cataclysm raids (Bastion of Twilight's Cata icon is named after Grim Batol)
+    [669] = "blackwingdescentraid", [671] = "grimbatolraid",
     -- DarkChaos instances. Their names ("Stratholme (DarkChaos)", "Blackfathom Deeps (Ashenvale)") do not
     -- derive to an existing key, so each is mapped: copies of a stock instance take its stock icon;
     -- crescentgrove (retail lfgicon-everbloom) and emeraldsanctum (retail lfgicon-emeralddream) ship in
@@ -159,7 +162,29 @@ function namespace.ResolveLFGIconCandidates(descriptor, isRaid, includeGeneric)
     end
     return out
 end
-local RETAIL_TEXTURE_ROOT = "Interface\\AddOns\\DC-MythicPlus\\Textures\\Retail\\"
+
+-- Cataclysm instances. 3.3.5's Map.dbc knows no expansion above 2 (a higher ExpansionID locks every account out
+-- of the map), so the ported Cata maps carry 2 and the server sends them as WotLK; the finder lists them under
+-- their own era. Retail ids; the ones not ported yet (Throne of the Tides 643, Blackrock Caverns 645,
+-- Firelands 720, Baradin Hold 757, Zul'Gurub 859, End Time 938, Well of Eternity 939, Hour of Twilight 940,
+-- Dragon Soul 967) are listed so they land here once they are.
+GF.EXPANSION_CATACLYSM = 3
+local CATACLYSM_MAPS = {
+    [643] = true, [644] = true, [645] = true, [657] = true, [669] = true, [670] = true, [671] = true,
+    [720] = true, [725] = true, [754] = true, [755] = true, [757] = true, [859] = true, [938] = true,
+    [939] = true, [940] = true, [967] = true,
+}
+
+-- Expansion the finder groups an instance under: the server's value (WotLK when missing), except for the
+-- Cataclysm maps above.
+function GF:InstanceExpansion(mapId, expansion)
+    if CATACLYSM_MAPS[tonumber(mapId) or -1] then
+        return GF.EXPANSION_CATACLYSM
+    end
+    return tonumber(expansion) or 2
+end
+
+local RETAIL_TEXTURE_ROOT ="Interface\\AddOns\\DC-MythicPlus\\Textures\\Retail\\"
 
 -- ---------------------------------------------------------------------------
 -- Retail PortraitFrame / InsetFrame chrome. The nine-slice art ships in the
@@ -1187,7 +1212,7 @@ end
 -- read (one 20px line: checkbox, name, level range); premade listings use the
 -- retail LFGListSearchEntry read (two lines, 38px).
 local EXPANSION_LABELS = {
-    [0] = "Classic", [1] = "The Burning Crusade", [2] = "Wrath of the Lich King",
+    [0] = "Classic", [1] = "The Burning Crusade", [2] = "Wrath of the Lich King", [3] = "Cataclysm",
 }
 local PICKER_ROW_HEIGHT = 20
 local LISTING_ROW_HEIGHT = 38
@@ -1914,11 +1939,11 @@ end
 -- Dropdown init: dungeons and raids are both grouped by expansion (submenus
 -- so the long lists never overflow the screen).
 local CREATE_TARGET_ERAS = {
-    [0] = "Classic", [1] = "The Burning Crusade", [2] = "Wrath of the Lich King"
+    [0] = "Classic", [1] = "The Burning Crusade", [2] = "Wrath of the Lich King", [3] = "Cataclysm",
 }
 
 local function AddCreateTargetEraHeaders(level)
-    for eraId = 0, 2 do
+    for eraId = 0, 3 do
         local info = UIDropDownMenu_CreateInfo()
         info.text = CREATE_TARGET_ERAS[eraId]
         info.value = eraId

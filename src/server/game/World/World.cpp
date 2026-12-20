@@ -120,6 +120,7 @@ float World::_maxVisibleDistanceOnContinents = DEFAULT_VISIBILITY_DISTANCE;
 float World::_maxVisibleDistanceInInstances  = DEFAULT_VISIBILITY_INSTANCE;
 float World::_maxVisibleDistanceInBGArenas   = DEFAULT_VISIBILITY_BGARENAS;
 float World::_botSightRangeOnContinents      = 0.0f;
+uint32 World::_unseenCreatureUpdateMs        = 0;
 
 Realm realm;
 
@@ -280,6 +281,17 @@ void World::LoadConfigSettings(bool reload)
     }
     else
         _botSightRangeOnContinents = 0.0f;
+
+    // DarkChaos: on a continent, an idle creature that no player sees collects its update time and gets it in one
+    // update about every this many ms (DC.Perf.UnseenCreatureUpdateMs, 0 = off). The cap keeps regen ticks.
+    constexpr uint32 MAX_UNSEEN_CREATURE_UPDATE_MS = 2000;
+    _unseenCreatureUpdateMs = sConfigMgr->GetOption<uint32>("DC.Perf.UnseenCreatureUpdateMs", 0);
+    if (_unseenCreatureUpdateMs > MAX_UNSEEN_CREATURE_UPDATE_MS)
+    {
+        LOG_ERROR("server.loading", "DC.Perf.UnseenCreatureUpdateMs can't be greater than {}",
+            MAX_UNSEEN_CREATURE_UPDATE_MS);
+        _unseenCreatureUpdateMs = MAX_UNSEEN_CREATURE_UPDATE_MS;
+    }
 
     LOG_INFO("server.loading", "Will clear `logs` table of entries older than {} seconds every {} minutes.",
         getIntConfig(CONFIG_LOGDB_CLEARTIME), getIntConfig(CONFIG_LOGDB_CLEARINTERVAL));

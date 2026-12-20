@@ -120,7 +120,15 @@ enum SCMisc
 enum SCEvents
 {
     EVENT_RESPAWN_CORBORUS = 1,
-    EVENT_RESPAWN_SLABHIDE
+    EVENT_RESPAWN_SLABHIDE,
+    EVENT_CHECK_INTRO_TRIGGERS
+};
+
+// The intro areatriggers (stonecore.cpp at_sc_*_intro). The instance also checks them server-side.
+enum SCAreaTriggers
+{
+    AREATRIGGER_SLABHIDE_INTRO  = 6070,
+    AREATRIGGER_CORBORUS_INTRO  = 6076
 };
 
 enum SCEventIndex

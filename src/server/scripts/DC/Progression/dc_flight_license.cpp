@@ -14,6 +14,15 @@
  *   on every area change, so mounting somewhere else does not get around it.
  *   The zone-adaptive mounts (spell_gen_mount) and the playerbots ask the
  *   same function, so they follow the rule too.
+ * - Without the license a real player's flying mount runs on the ground (the
+ *   Cataclysm rule; owner 2026-12-17): the gate lets the mount cast through,
+ *   and GroundFlyingMount takes the flight away again when the aura goes up
+ *   (UnitScript OnAuraApply) and whenever the client reports it may fly
+ *   (MovementHandlerScript OnPlayerMove: the core re-sends CAN_FLY after
+ *   teleports, logins and knockbacks). The player is told why once per
+ *   session and map. Learning the license mid-ride gives the flight back.
+ *   Flight forms stay refused; playerbots keep the old rule and follow such
+ *   a master on a ground mount.
  * - Speed: the license is a passive spell whose three auras add 50% to
  *   ground-mount, flying-mount and flight-form speed. The AuraScript area
  *   check keeps them applied only while the owner is on the license's map
@@ -39,7 +48,10 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "QuestDef.h"
+#include "ScriptDefines/MovementHandlerScript.h"
 #include "ScriptMgr.h"
+#include "SpellAuraEffects.h"
+#include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
@@ -62,6 +74,8 @@ namespace
 
     constexpr uint32 SPELL_SLOW_FALL = 130;
     constexpr uint32 HINT_COOLDOWN_MS = 5000;
+    // The client echoes CAN_FLY in a few more movement packets after it was taken away; do not resend for those.
+    constexpr uint32 GROUND_RESEND_MS = 500;
 
     struct FlightLicense
     {
@@ -93,6 +107,8 @@ namespace
         uint32 AccountMask = 0;
         bool AccountLoaded = false;
         uint32 LastHintMs = 0;
+        uint32 LastGroundMs = 0;
+        uint32 GroundHintMask = 0; // licenses whose "stays on the ground" line went out this session
     };
 
     FlightLicense const* FindByMap(uint32 mapId)
@@ -167,6 +183,71 @@ namespace
 
         Notify(player, Acore::StringFormat("Flying in {} needs {}. Every riding trainer teaches it from level {}.",
             license.Region, license.Name, uint32(license.Level)));
+    }
+
+    // Mount spells that can fly: MOUNTED plus mounted flight speed. Flight forms lack MOUNTED.
+    bool IsFlyingMountSpell(SpellInfo const* spellInfo)
+    {
+        return spellInfo && spellInfo->HasAura(SPELL_AURA_MOUNTED) &&
+            spellInfo->HasAura(SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED);
+    }
+
+    // True when only license-bound flying mounts let the player fly (no quest flight, no loaner mount).
+    bool HasGroundedFlight(Player const* player)
+    {
+        if (player->HasFlyAura())
+            return false;
+
+        Unit::AuraEffectList const& effects =
+            player->GetAuraEffectsByType(SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED);
+        if (effects.empty())
+            return false;
+
+        for (AuraEffect const* effect : effects)
+        {
+            SpellInfo const* spellInfo = effect->GetSpellInfo();
+            if (!IsFlyingMountSpell(spellInfo) ||
+                spellInfo->HasAttribute(SPELL_ATTR7_IGNORES_COLD_WEATHER_FLYING_REQUIREMENT))
+                return false;
+        }
+
+        return true;
+    }
+
+    // Without the license a flying mount runs on the ground: takes back the flight the mount aura, or a later
+    // re-send by the core, handed to the client. airborne: slow fall for the way down.
+    void GroundFlyingMount(Player* player, bool airborne)
+    {
+        if (!sEnabled || !IsRealPlayer(player) || !player->IsInWorld())
+            return;
+
+        FlightLicense const* license = FindByMap(player->GetMapId());
+        if (!license || player->HasSpell(license->SpellId) || !HasGroundedFlight(player))
+            return;
+
+        FlightLicenseState* state = GetState(player);
+        uint32 const now = getMSTime();
+        if (state->LastGroundMs && getMSTimeDiff(state->LastGroundMs, now) < GROUND_RESEND_MS)
+            return;
+
+        state->LastGroundMs = now;
+        player->SetCanFly(false);
+
+        if (airborne)
+        {
+            player->m_Events.AddEventAtOffset([player]()
+            {
+                if (player->IsInWorld() && player->IsAlive())
+                    player->AddAura(SPELL_SLOW_FALL, player);
+            }, 0ms);
+        }
+
+        if (state->GroundHintMask & license->Bit)
+            return;
+
+        state->GroundHintMask |= license->Bit;
+        Notify(player, Acore::StringFormat("Your flying mount stays on the ground in {} until you learn {}. "
+            "Every riding trainer teaches it from level {}.", license->Region, license->Name, uint32(license->Level)));
     }
 
     // A license another character of the account learned, granted on entering its map.
@@ -299,6 +380,10 @@ namespace
             if (bySpell && bySpell->HasAttribute(SPELL_ATTR7_IGNORES_COLD_WEATHER_FLYING_REQUIREMENT))
                 return true;
 
+            // A real player's flying mount is summoned and runs on the ground; GroundFlyingMount keeps it there.
+            if (bySpell && IsRealPlayer(player) && IsFlyingMountSpell(bySpell))
+                return true;
+
             // bySpell is null for "may this player fly here" questions (smart mount, playerbots).
             if (bySpell)
                 HandleFlightDenied(player, *license, bySpell);
@@ -310,7 +395,15 @@ namespace
         void OnPlayerLearnSpell(Player* player, uint32 spellId) override
         {
             FlightLicense const* license = FindBySpell(spellId);
-            if (!license || !sEnabled || !sAccountWide || !IsRealPlayer(player))
+            if (!license || !sEnabled || !IsRealPlayer(player))
+                return;
+
+            // Learned while riding a grounded flying mount on its map: it may take off now.
+            if (player->IsInWorld() && player->GetMapId() == license->MapId &&
+                player->HasIncreaseMountedFlightSpeedAura())
+                player->SetCanFly(true);
+
+            if (!sAccountWide)
                 return;
 
             FlightLicenseState* state = GetState(player);
@@ -367,6 +460,39 @@ namespace
         }
     };
 
+    // Runs after every effect handler of the aura, so it comes after the mount's own SetCanFly(true).
+    class DCFlightLicenseUnitScript : public UnitScript
+    {
+    public:
+        DCFlightLicenseUnitScript() : UnitScript("DCFlightLicenseUnitScript", true, { UNITHOOK_ON_AURA_APPLY }) { }
+
+        void OnAuraApply(Unit* unit, Aura* aura) override
+        {
+            if (!unit->IsPlayer() || !aura || !IsFlyingMountSpell(aura->GetSpellInfo()))
+                return;
+
+            Player* player = unit->ToPlayer();
+            GroundFlyingMount(player, player->IsFlying());
+        }
+    };
+
+    // The core hands CAN_FLY back after teleports, logins and knockbacks (anything that sees a mounted flight
+    // aura); the client confirms it in its next movement packet or ack, both of which pass through here.
+    class DCFlightLicenseMovementScript : public MovementHandlerScript
+    {
+    public:
+        DCFlightLicenseMovementScript() : MovementHandlerScript("DCFlightLicenseMovementScript",
+            { MOVEMENTHOOK_ON_PLAYER_MOVE }) { }
+
+        void OnPlayerMove(Player* player, MovementInfo movementInfo, uint32 /*opcode*/) override
+        {
+            if (!movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_FLYING))
+                return;
+
+            GroundFlyingMount(player, movementInfo.HasMovementFlag(MOVEMENTFLAG_FLYING));
+        }
+    };
+
     class DCFlightLicenseAccountScript : public AccountScript
     {
     public:
@@ -401,6 +527,8 @@ void AddSC_dc_flight_license()
 {
     new DCFlightLicenseWorldScript();
     new DCFlightLicensePlayerScript();
+    new DCFlightLicenseUnitScript();
+    new DCFlightLicenseMovementScript();
     new DCFlightLicenseAccountScript();
     RegisterSpellScript(spell_dc_flight_license);
 }

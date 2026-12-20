@@ -20,7 +20,11 @@
 //   * PhasingHandler (Cata phase 173 / phase group 391) -> phase masks: the spirit realm is mask 2 (Repentance
 //     82139 applies SPELL_AURA_PHASE misc 2 to the players), Barim and the Repentance copies are mask 3 (both
 //     realms), the Harbinger of Darkness and the Soul Fragments mask 2, the Blaze of the Heavens mask 1 with its
-//     fire trail in mask 3. The pull back also strips 82139, so nobody stays stuck in the spirit realm.
+//     fire trail in mask 3. The pull back also strips 82139, so nobody stays stuck in the spirit realm. 82139 hits
+//     pets and totems too (enemy area); LeaveSpiritRealm strips it from what each player controls as well, and
+//     its CHANGE_MAP / LEAVE_COMBAT interrupt flags end it for anyone who leaves the map or the fight.
+//   * The player clones 81961 / 82219 (Repentance copy, Soul Fragment) are client-row Cata spells
+//     (13_barim_clone_spells.sql): the player casts the clone-caster aura back at the copy, as in CataTC.
 //   * JustAppeared()                    -> IsSummonedBy(WorldObject*) (every helper is a summon)
 //   * _DespawnAtEvade()                 -> Creature::DespawnOnEvade()
 //   * RegisterSpellScriptWithArgs       -> the exclusion list is a std::vector (TC kept a dangling initializer_list)
@@ -28,6 +32,7 @@
 
 #include "Containers.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "MovementTypedefs.h"
 #include "PassiveAI.h"
@@ -146,6 +151,19 @@ enum Texts
     SAY_ANNOUNCE_MERGE_SOUL = 0
 };
 
+// Back from the spirit realm: 82139 off every player in the map and off what each one controls (pet, totems,
+// guardians), which the aura's enemy-area targets also reached.
+void LeaveSpiritRealm(Map* map)
+{
+    map->DoForAllPlayers([](Player* player)
+    {
+        player->RemoveAurasDueToSpell(SPELL_REPENTANCE_PHASE_AURA);
+        std::vector<Unit*> const controlled(player->m_Controlled.begin(), player->m_Controlled.end());
+        for (Unit* unit : controlled)
+            unit->RemoveAurasDueToSpell(SPELL_REPENTANCE_PHASE_AURA);
+    });
+}
+
 struct boss_high_prophet_barim : public BossAI
 {
     boss_high_prophet_barim(Creature* creature) : BossAI(creature, DATA_HIGH_PROPHET_BARIM),
@@ -181,7 +199,7 @@ struct boss_high_prophet_barim : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         Talk(SAY_DEATH);
         DespawnPhoenixes();
-        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_REPENTANCE_PHASE_AURA);
+        LeaveSpiritRealm(me->GetMap());
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -191,7 +209,7 @@ struct boss_high_prophet_barim : public BossAI
         summons.DespawnAll();
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_SOUL_SEVER);
-        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_REPENTANCE_PHASE_AURA);
+        LeaveSpiritRealm(me->GetMap());
         me->DespawnOnEvade(30s);
     }
 
@@ -220,7 +238,7 @@ struct boss_high_prophet_barim : public BossAI
         me->SetReactState(REACT_AGGRESSIVE);
         summons.DespawnEntry(NPC_SOUL_FRAGMENT);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_SOUL_SEVER);
-        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_REPENTANCE_PHASE_AURA);
+        LeaveSpiritRealm(me->GetMap());
 
         EntryCheckPredicate pred(NPC_REPENTANCE);
         summons.DoAction(ACTION_PULL_PLAYERS_BACK, pred);
@@ -711,8 +729,15 @@ class spell_barim_repentance_script : public SpellScript
 
     void EffectScriptEffect(SpellEffIndex /*effIndex*/)
     {
-        if (Player* playerTarget = GetHitPlayer())
-            playerTarget->CastSpell(GetCaster(), uint32(GetSpellInfo()->Effects[EFFECT_0].BasePoints), true);
+        Player* playerTarget = GetHitPlayer();
+        if (!playerTarget)
+            return;
+
+        uint32 spellId = uint32(GetSpellInfo()->Effects[EFFECT_0].BasePoints);
+        if (!sSpellMgr->GetSpellInfo(spellId))
+            return;
+
+        playerTarget->CastSpell(GetCaster(), spellId, true);
     }
 
     void Register() override

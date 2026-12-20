@@ -20,6 +20,7 @@
 #include "CellImpl.h"
 #include "Chat.h"
 #include "Containers.h"
+#include "CreatureGroups.h"
 #include "DisableMgr.h"
 #include "DynamicTree.h"
 #include "dc_update_profiler.h"
@@ -610,11 +611,17 @@ void Map::UpdateNonPlayerObjects(uint32 const diff)
                 continue;
             }
 
+            uint32 updateDiff = diff;
+            if (TakeObjectUpdateDiff(obj, diff, updateDiff))
             {
-                // DarkChaos: terrain line of the per-map tick summary; reads obj up front only, no-op while off.
+                // DarkChaos: terrain and object lines of the per-map tick summary; read obj up front only, no-op
+                // while off.
+                DarkChaos::ObjectUpdateTimer objectTimer(_dcTickStats.get(), obj);
                 DarkChaos::TerrainOwnerScope terrainOwner(obj);
-                obj->Update(diff);
+                obj->Update(updateDiff);
             }
+            else if (_dcTickStats)
+                _dcTickStats->AddWaitingObject();
 
             if (!obj->IsUpdateNeeded())
             {
@@ -635,10 +642,67 @@ void Map::UpdateNonPlayerObjects(uint32 const diff)
             if (!obj->IsInWorld())
                 continue;
 
+            uint32 updateDiff = diff;
+            if (!TakeObjectUpdateDiff(obj, diff, updateDiff))
+            {
+                if (_dcTickStats)
+                    _dcTickStats->AddWaitingObject();
+                continue;
+            }
+
+            DarkChaos::ObjectUpdateTimer objectTimer(_dcTickStats.get(), obj);
             DarkChaos::TerrainOwnerScope terrainOwner(obj);
-            obj->Update(diff);
+            obj->Update(updateDiff);
         }
     }
+}
+
+namespace
+{
+    // An idle creature that no player sees: Creature::IsUpdateNeeded keeps it in the update list only for its marked
+    // cell. Same checks as there (the most frequent exit first), plus a creature that a player owns or charms.
+    bool IsUnseenIdleCreature(Creature const* creature)
+    {
+        if (!creature->GetObjectVisibilityContainer().GetVisiblePlayersMap().empty())
+            return false;
+
+        if (creature->isActiveObject() || creature->IsInCombat() || creature->IsSummon() ||
+            creature->HasUnitState(UNIT_STATE_EVADE) || creature->GetCharmerOrOwnerGUID().IsPlayer())
+            return false;
+
+        MotionMaster const* motionMaster = creature->GetMotionMaster();
+        if (motionMaster && motionMaster->HasMovementGeneratorType(WAYPOINT_MOTION_TYPE))
+            return false;
+
+        CreatureGroup const* formation = creature->GetFormation();
+        return !formation || formation->GetLeader() == creature;
+    }
+}
+
+bool Map::TakeObjectUpdateDiff(WorldObject* obj, uint32 const diff, uint32& updateDiff)
+{
+    updateDiff = diff;
+    Creature* creature = obj->ToCreature();
+    if (!creature)
+        return true;
+
+    // On a continent, an idle creature that no player sees collects its time until it reaches its own threshold
+    // in [wait / 2, wait]: the spread keeps the waiting creatures off one tick. Any other state gets the time at once.
+    UpdatableMapObject* updatable = creature;
+    uint32 const wait = World::GetUnseenCreatureUpdateMs();
+    if (wait && !Instanceable() && IsUnseenIdleCreature(creature))
+    {
+        uint32 const threshold = wait - creature->GetSpawnId() % (wait / 2 + 1);
+        if (updatable->_mapUpdateWaitTime + diff < threshold)
+        {
+            updatable->_mapUpdateWaitTime += diff;
+            return false;
+        }
+    }
+
+    updateDiff += updatable->_mapUpdateWaitTime;
+    updatable->_mapUpdateWaitTime = 0;
+    return true;
 }
 
 void Map::AddObjectToPendingUpdateList(WorldObject* obj)
@@ -662,6 +726,8 @@ void Map::_AddObjectToUpdateList(WorldObject* obj)
 
     mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::Updating);
     mapUpdatableObject->SetMapUpdateListOffset(_updatableObjectList.size());
+    // DarkChaos: time spent off the list is not given back, so neither is a wait from before it
+    mapUpdatableObject->_mapUpdateWaitTime = 0;
     _updatableObjectList.push_back(obj);
 }
 

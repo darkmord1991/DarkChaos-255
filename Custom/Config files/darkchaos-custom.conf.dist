@@ -5831,12 +5831,27 @@ DC.UpdateProfiler.ThresholdMs = 25
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 #
+#    DC.Perf.MapSummary.Objects
+#        Description: Adds one line per map: the creatures, game objects and
+#                     dynamic objects updated per full tick and their time,
+#                     split by why each is updated (owned by a player, seen by
+#                     a player, or unseen and kept by its active flag, combat,
+#                     a summon, a waypoint path, evade, a formation, a recent
+#                     player nearby; game objects seen, transport or other),
+#                     and the costliest entries with their unseen share.
+#                     Timed on one full tick in four. Needs IntervalSec > 0.
+#                     Costs two clock reads per object on those ticks. Read
+#                     once at startup.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+#
 
 DC.Perf.MapSummary.IntervalSec = 0
 DC.Perf.MapSummary.MinTickMs = 5
 DC.Perf.MapSummary.Zones = 5
 DC.Perf.MapSummary.Paths = 0
 DC.Perf.MapSummary.Terrain = 0
+DC.Perf.MapSummary.Objects = 0
 
 #
 #    DC.Perf.BotSightRange

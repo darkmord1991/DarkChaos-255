@@ -23,6 +23,7 @@
 //     CataTC's direct vmap query.
 //   * New: the Twilight's Hammer Portals (205950 / 205951) take a heroic raid down to Sinestra's ledge once Cho'gall is
 //     DONE (the trap door Cho'gall breaks is closed again after an instance reload).
+//   * New: the Twilight Soul Blade's Blade Barrier absorb (84567), after Neltharion's spell_blade_barrier.
 //   * TC Register() syntax -> AC "+= ...Fn(...)" hook macros.
 
 #include "GameObject.h"
@@ -40,6 +41,7 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "bastion_of_twilight.h"
+#include <algorithm>
 #include <cmath>
 #include <list>
 #include <vector>
@@ -409,6 +411,33 @@ class spell_bot_flame_strike : public SpellScript
         OnEffectHitTarget += SpellEffectFn(spell_bot_flame_strike::HandleAuraCancel, EFFECT_1, SPELL_EFFECT_DUMMY);
     }
 };
+
+// 84567 - Blade Barrier (Twilight Soul Blade): a hit of up to the spell's amount (10000) is reduced to 1 damage, a
+// bigger one is not reduced at all (Neltharion's spell_blade_barrier). The shield itself never runs out.
+class spell_bot_blade_barrier : public AuraScript
+{
+    PrepareAuraScript(spell_bot_blade_barrier);
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        // unlimited absorb: Absorb decides per hit
+        amount = -1;
+    }
+
+    void Absorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        uint32 const damage = dmgInfo.GetDamage();
+        uint32 const threshold = uint32(std::max(GetSpellInfo()->Effects[EFFECT_0].CalcValue(), 0));
+        absorbAmount = (damage > 1 && damage <= threshold) ? damage - 1 : 0;
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_bot_blade_barrier::CalculateAmount, EFFECT_0,
+            SPELL_AURA_SCHOOL_ABSORB);
+        OnEffectAbsorb += AuraEffectAbsorbFn(spell_bot_blade_barrier::Absorb, EFFECT_0);
+    }
+};
 }
 
 void AddSC_bastion_of_twilight()
@@ -424,4 +453,5 @@ void AddSC_bastion_of_twilight()
     RegisterSpellScriptWithArgs(spell_bot_cancel_aura, "spell_bot_entomb", SPELL_RENDING_GALE);
     RegisterSpellScript(spell_bot_ward_of_combustion);
     RegisterSpellScript(spell_bot_flame_strike);
+    RegisterSpellScript(spell_bot_blade_barrier);
 }

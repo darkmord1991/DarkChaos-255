@@ -29,6 +29,11 @@
 //   * Valiona's flight points           -> MovePoint without a ground path (she is airborne between them)
 //   * Devouring Flames                  -> the distance reduction is capped at the full hit (CataTC could underflow)
 //   * 95207 (server-side flaming fixate) -> not in Cata's client data; the threat is added here, as in CataTC
+//   * Boarding Valiona at 30%           -> EnterVehicle (46598 Ride Vehicle Hardcoded) instead of casting 43671:
+//                                          Valiona waits 71 yd below the ledge and the ray from Drahga runs through
+//                                          the ledge, so 43671 failed with SPELL_FAILED_LINE_OF_SIGHT and the fight
+//                                          stalled; 46598 ignores line of sight. The 20% eject removes every
+//                                          control-vehicle aura, so it works for either spell.
 
 #include "GameEventMgr.h"
 #include "InstanceScript.h"
@@ -53,7 +58,6 @@ enum Spells
     SPELL_BURNING_SHADOWBOLT_DUMMY          = 75246,
     SPELL_INVOCATION_OF_FLAME_SUMMON        = 75218,
     SPELL_TWILIGHT_PROTECTION               = 76303,
-    SPELL_RIDE_VEHICLE                      = 43671,
     SPELL_WEAR_CHRISTMAS_HAT_GREEN_SELF_DND = 61401,
 
     // Invoked Flaming Spirit
@@ -247,8 +251,9 @@ struct boss_drahga_shadowburner : public BossAI
         if (point == POINT_DRAHGA_BORDER)
         {
             Talk(SAY_VALIONA_INTRO);
+            // 46598 ignores line of sight; 43671 (the sniffed spell) does not reach Valiona below the ledge
             if (Creature* valiona = instance->GetCreature(DATA_VALIONA))
-                DoCast(valiona, SPELL_RIDE_VEHICLE);
+                me->EnterVehicle(valiona);
         }
     }
 
@@ -385,7 +390,7 @@ struct npc_drahga_valiona : public ScriptedAI
             me->CastStop();
             me->SetReactState(REACT_PASSIVE);
             _events.Reset();
-            me->RemoveAurasDueToSpell(SPELL_RIDE_VEHICLE);
+            me->RemoveAurasByType(SPELL_AURA_CONTROL_VEHICLE);
             me->SetDisableGravity(true);
             me->SetHover(true);
 

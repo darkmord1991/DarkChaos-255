@@ -589,6 +589,23 @@ inline void SendDifficultyMessage(Player* player, QuestDifficulty difficulty, st
  */
 void ClearQuestMasterDisplayIdCache();
 
+/**
+ * True when `creature` is the quest master follower that `player` summoned.
+ * A group shares its leader's follower, so for every other member this is false.
+ * Defined in DungeonQuestMasterFollower.cpp.
+ */
+bool IsQuestMasterFollowerOf(Player const* player, Creature const* creature);
+
+/**
+ * "Leave me alone": despawns `creature` (the player's own follower) and stores a
+ * per-character opt-out, so the quest master no longer joins the player on
+ * dungeon entry. `.dcquest summon` clears the opt-out again.
+ * Returns false, and does nothing, when `creature` is not the player's follower.
+ * The creature is removed at the end of the map update: do not use it afterwards.
+ * Defined in DungeonQuestMasterFollower.cpp.
+ */
+bool SendQuestMasterAway(Player* player, Creature* creature);
+
 } // namespace DungeonQuestHelpers
 
 #endif // DUNGEON_QUEST_HELPERS_H

@@ -6,6 +6,8 @@
 --     item_template does not have are skipped.
 --   * Trash (19 entries, the four Vault of Lights Wardens included): cata_world. References only where this
 --     reference_loot_template has the reference; currency rows are skipped.
+--   * Left out of both: the jewelcrafting designs 52376, 52377, 52388, 52494, 52495, 52496 (they
+--     teach nothing here).
 -- Heroic trash shares the normal entry's lootid (03_).
 
 -- ---------------------------------------------------------------------------
@@ -19,6 +21,7 @@ SELECT `b`.`Entry`, `b`.`Item`, `b`.`Reference`, `b`.`Chance`, `b`.`QuestRequire
 FROM `bfa_world`.`creature_loot_template` AS `b`
 WHERE `b`.`Entry` IN (39378,39425,39428,39587,39731,39732,39788,48710,48714,48715,48776,48815,48902,49262)
   AND `b`.`Reference` = 0
+  AND `b`.`Item` NOT IN (52376, 52377, 52388, 52494, 52495, 52496)
   AND EXISTS (SELECT 1 FROM `item_template` AS `i` WHERE `i`.`entry` = `b`.`Item`);
 
 DELETE FROM `creature_loot_template` WHERE `Entry` IN (39369,39370,39373,39440,39800,39801,39802,39803,40033,40170,40310,40311,40668,40715,40787,48139,48140,48141,48143);
@@ -30,5 +33,6 @@ FROM `cata_world`.`creature_loot_template` AS `l`
 WHERE `l`.`Entry` IN (39369,39370,39373,39440,39800,39801,39802,39803,40033,40170,40310,40311,40668,40715,40787,48139,
 48140,48141,48143)
   AND `l`.`IsCurrency` = 0
+  AND `l`.`Item` NOT IN (52376, 52377, 52388, 52494, 52495, 52496)
   AND ((`l`.`Reference` <> 0 AND EXISTS (SELECT 1 FROM `reference_loot_template` AS `r` WHERE `r`.`Entry` = `l`.`Reference`))
        OR (`l`.`Reference` = 0 AND EXISTS (SELECT 1 FROM `item_template` AS `i` WHERE `i`.`entry` = `l`.`Item`)));

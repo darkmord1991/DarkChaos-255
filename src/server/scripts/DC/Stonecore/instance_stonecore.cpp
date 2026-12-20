@@ -30,6 +30,8 @@
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "ObjectMgr.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 #include "stonecore.h"
 
@@ -73,6 +75,7 @@ public:
             LoadObjectData(creatureData, nullptr);
             _initialSetupDone = false;
             _eventIndex = EVENT_INDEX_NONE;
+            _events.ScheduleEvent(EVENT_CHECK_INTRO_TRIGGERS, 1s);
         }
 
         void OnPlayerEnter(Player* /*player*/) override
@@ -253,6 +256,11 @@ public:
                     case EVENT_RESPAWN_SLABHIDE:
                         instance->SummonCreature(BOSS_SLABHIDE, SlabhideRespawnPos);
                         break;
+                    case EVENT_CHECK_INTRO_TRIGGERS:
+                        CheckIntroTriggers();
+                        if (_eventIndex < EVENT_INDEX_SLABHIDE_INTRO)
+                            _events.ScheduleEvent(EVENT_CHECK_INTRO_TRIGGERS, 1s);
+                        break;
                     default:
                         break;
                 }
@@ -272,6 +280,33 @@ public:
         }
 
     private:
+        // DC: the Corborus and Slabhide intros are areatrigger scripts (stonecore.cpp), and only a game client sends
+        // CMSG_AREATRIGGER. A party of bots has no client, so neither intro ever started and both bosses stayed
+        // NOT_SELECTABLE for it. Fire them from here as well when a living player stands in the trigger volume.
+        // Each intro starts only while the progress is below it, the same guard the areatrigger scripts use, so a
+        // client's own trigger and this check never start one twice.
+        void CheckIntroTriggers()
+        {
+            for (auto const& ref : instance->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player || !player->IsAlive() || player->IsBeingTeleported() || player->IsGameMaster())
+                    continue;
+
+                if (_eventIndex < EVENT_INDEX_CORBORUS_INTRO && IsInIntroTrigger(player, AREATRIGGER_CORBORUS_INTRO))
+                    SetData(DATA_EVENT_PROGRESS, EVENT_INDEX_CORBORUS_INTRO);
+
+                if (_eventIndex < EVENT_INDEX_SLABHIDE_INTRO && IsInIntroTrigger(player, AREATRIGGER_SLABHIDE_INTRO))
+                    SetData(DATA_EVENT_PROGRESS, EVENT_INDEX_SLABHIDE_INTRO);
+            }
+        }
+
+        static bool IsInIntroTrigger(Player const* player, uint32 triggerId)
+        {
+            // Null-safe, and false off the trigger's map.
+            return player->IsInAreaTriggerRadius(sObjectMgr->GetAreaTrigger(triggerId));
+        }
+
         // DC: the teleporters open a gossip menu (npc_sc_stonecore_teleporter, stonecore.cpp) in place of Cata's
         // spellclick, so they get no UNIT_NPC_FLAG_SPELLCLICK. The active visual shows once the first boss is dead,
         // which is when the menu first has somewhere to go.

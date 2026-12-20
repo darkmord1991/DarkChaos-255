@@ -689,6 +689,9 @@ private:
     void DeleteFromWorld(T*);
 
     void UpdateNonPlayerObjects(uint32 const diff);
+    // DarkChaos: false while an idle creature that no player sees waits for its next update, else true with the
+    // diff to update obj with (DC.Perf.UnseenCreatureUpdateMs)
+    bool TakeObjectUpdateDiff(WorldObject* obj, uint32 diff, uint32& updateDiff);
 
     void _AddObjectToUpdateList(WorldObject* obj);
     void _RemoveObjectFromUpdateList(WorldObject* obj);

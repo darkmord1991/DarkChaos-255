@@ -145,6 +145,13 @@ mmapsConfig:
           "21,38": # Nordrassil hub: 68,925 verts at the default 0.8
             maxSimplificationError: 1.6
 
+      "755": # DC Lost City of the Tol'vir. Same key order as 750: 7555234.mmtile is built with "--tile 34,52".
+        tilesOverrides:
+          "52,34": # entrance corridor: 32,920 polys at 0.8, over Detour's 32,767 per tile (a neighbour index
+            # past 0x7fff reads as a border flag), so the last ~7,000 polys got no neighbours. The generator
+            # now steps the error up by itself (TileBuilder::buildMoveMapTile); kept as the value deployed.
+            maxSimplificationError: 1.6
+
       "530": # Outland
         tilesOverrides:
           "32,30": # Dark portal

@@ -477,6 +477,20 @@ void ChaseMovementGenerator<T>::MovementInform(T* owner)
 // Sniffed: a pet catching up to its owner tops out at 2.6x the owner's current run speed.
 constexpr float FOLLOW_CATCHUP_MAX_MULTIPLIER = 2.6f;
 
+// A bot's companion pet gets a new follow path at most this often while it still walks its last one.
+constexpr int32 BOT_COMPANION_REPATH_MS = 400;
+
+// Bots move almost all the time, and a companion that follows a moving owner gets a new path on every
+// update. On maps with many bots these paths cost more than all other work of the companions.
+static bool IsBotCompanion(Unit const* owner, Unit const* target)
+{
+    if (!target->IsPlayer() || owner->GetGUID() != target->GetCritterGUID())
+        return false;
+
+    WorldSession const* session = target->ToPlayer()->GetSession();
+    return session && session->IsBot();
+}
+
 static float GetTargetSpeedInMotion(Unit* target)
 {
     if (!target->movespline->Finalized())
@@ -646,8 +660,14 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
         ; // closes "bool forceDest", that way it is more appropriate, so we can comment out crap whenever we need to
 
     bool targetIsMoving = false;
-    bool isPlayerPet = owner->IsGuardian() && target->IsPlayer();
+    // A bot's companion follows like a pet: it aims ahead of the moving bot and runs faster when it is behind.
+    bool const botCompanion = IsBotCompanion(owner, target);
+    bool const guardianLike = owner->IsGuardian() || botCompanion;
+    bool isPlayerPet = guardianLike && target->IsPlayer();
     bool isFollowingPlayer = target->IsPlayer();
+
+    if (!_botCompanionRepathTimer.Passed())
+        _botCompanionRepathTimer.Update(time_diff);
 
     if (PositionOkay(target, isPlayerPet, targetIsMoving, time_diff))
     {
@@ -667,6 +687,11 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
     }
     else
     {
+        // A bot's companion walks on along its last path for a short time, unless that path came to its end.
+        if (botCompanion && !_botCompanionRepathTimer.Passed() && owner->HasUnitState(UNIT_STATE_FOLLOW_MOVE) &&
+            !owner->movespline->Finalized())
+            return true;
+
         Position targetPosition = target->GetPosition();
         _lastTargetPosition = targetPosition;
 
@@ -743,9 +768,12 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
             init.SetWalk(target->IsWalking());
 
         if (_inheritSpeed)
-            if (Optional<float> velocity = GetVelocity(owner, target, i_path->GetActualEndPosition(), owner->IsGuardian()))
+            if (Optional<float> velocity = GetVelocity(owner, target, i_path->GetActualEndPosition(), guardianLike))
                 init.SetVelocity(*velocity);
         init.Launch();
+
+        if (botCompanion)
+            _botCompanionRepathTimer.Reset(BOT_COMPANION_REPATH_MS);
     }
 
     return true;
@@ -756,6 +784,7 @@ void FollowMovementGenerator<T>::DoInitialize(T* owner)
 {
     i_path = nullptr;
     _lastTargetPosition.reset();
+    _botCompanionRepathTimer.Reset(0);
     owner->AddUnitState(UNIT_STATE_FOLLOW);
 }
 

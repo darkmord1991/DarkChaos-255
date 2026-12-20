@@ -33,12 +33,14 @@
 //   * Storm Shield's SpellVisualKit 18812 (Cata kit) -> dropped, the spell's own visual stays
 //   * Gather Strength: also ends on a 61 s timer if the 60 s cast's SpellHit never comes; the Conclave kill is run on
 //                      the next AI update instead of inside DamageTaken
-//   * Stay Chill / Wind Bosses All Dead (achievement credits 94119 / 88835) -> dropped (no Cata achievements here)
+//   * Stay Chill / Wind Bosses All Dead (achievement credits 94119 / 88835) -> no spells here: KillConclave hands
+//     the credits to the players directly (BE_SPELL_TARGET criteria of 4851 / 5122 / 5304)
 //   * TC Register() syntax -> AC "+= ...Fn(...)" hook macros; RAID_MODE over std::array (the AC template returns a
 //     reference)
 
 #include "Containers.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -145,6 +147,11 @@ enum Data
 };
 
 uint32 const PlatformCheckIntervalMs = 500;
+uint32 const StayChillStacks = 7;
+
+// Cata's achievement credit spells, handed out without a spell (no such spells in this client)
+uint32 const AchievementCreditWindBossesAllDead = 88835;
+uint32 const AchievementCreditStayChill = 94119;
 uint32 const NoNearbyPlayerDelayMs = 3000;
 float const PlatformCheckHeight = 15.0f;
 uint8 const WindBlastSteps = 22;            // 11 s at one cone every 0.5 s
@@ -199,11 +206,39 @@ namespace ConclaveHandler
         return weakenedCouncillorCount == 2;
     }
 
+    // Stay Chill: every player in the raid carries at least 7 Wind Chill stacks
+    bool RaidHasStayChillStacks(Map* map)
+    {
+        bool anyPlayer = false;
+        for (auto const& ref : map->GetPlayers())
+        {
+            Player* player = ref.GetSource();
+            if (!player || player->IsGameMaster())
+                continue;
+
+            anyPlayer = true;
+            uint32 stacks = 0;
+            for (uint32 spellId : SpellWindChill)
+                stacks += player->GetAuraCount(spellId);
+
+            if (stacks < StayChillStacks)
+                return false;
+        }
+
+        return anyPlayer;
+    }
+
     void KillConclave(Creature* councillor)
     {
         InstanceScript* instance = councillor->GetInstanceScript();
         if (!instance)
             return;
+
+        // Before anyone dies: a councillor's JustDied takes Wind Chill off the players
+        instance->DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET,
+            AchievementCreditWindBossesAllDead);
+        if (RaidHasStayChillStacks(councillor->GetMap()))
+            instance->DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, AchievementCreditStayChill);
 
         for (uint32 data : { DATA_ANSHAL, DATA_NEZIR, DATA_ROHASH })
             if (Creature* other = instance->GetCreature(data))

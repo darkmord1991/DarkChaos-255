@@ -164,6 +164,10 @@ constexpr char const* CONFIG_FOLLOWER_ENABLE            = "DungeonQuest.Follower
 constexpr char const* CONFIG_DEBUG_ENABLE               = "DungeonQuest.Debug.Enable";
 constexpr char const* CONFIG_TOKEN_ITEM_ID              = "DungeonQuest.TokenItemId";
 
+// Per-character settings (character_settings, via Player::GetPlayerSetting)
+constexpr char const* PLAYER_SETTING_SOURCE             = "dc-dungeon-quest";
+constexpr uint32 PLAYER_SETTING_FOLLOWER_OPT_OUT        = 0;   // 1 = "Leave me alone": no automatic follower
+
 // =====================================================================
 // GAMEPLAY CONSTANTS
 // =====================================================================

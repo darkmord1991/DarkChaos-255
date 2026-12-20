@@ -2259,3 +2259,4 @@ end
 local spinRate = 360
 modelRoll = time * spinRate
 ",0,1
+"2881","Grow (1 -> 2.5)","scale = 1 + (1.5 * progress)","0","1"

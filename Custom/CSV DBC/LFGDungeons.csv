@@ -208,3 +208,7 @@ ID,Name_Lang_enUS,Name_Lang_enGB,Name_Lang_koKR,Name_Lang_frFR,Name_Lang_deDE,Na
 327,Throne of the Four Winds,,,,,,,,,,,,,,,,16712190,190,192,190,190,192,754,1,0,2,-1,THRONEOFTHEFOURWINDS,2,0,9,,,,,,,,,,,,,,,,,16712188
 315,The Bastion of Twilight,,,,,,,,,,,,,,,,16712190,190,192,190,190,192,671,0,0,2,-1,GRIMBATOLRAID,2,0,8,,,,,,,,,,,,,,,,,16712188
 316,The Bastion of Twilight,,,,,,,,,,,,,,,,16712190,190,192,190,190,192,671,1,0,2,-1,GRIMBATOLRAID,2,0,9,,,,,,,,,,,,,,,,,16712188
+313,Blackwing Descent,,,,,,,,,,,,,,,,16712190,190,192,190,190,192,669,0,0,2,-1,BLACKWINGDESCENTRAID,2,0,8,,,,,,,,,,,,,,,,,16712188
+314,Blackwing Descent,,,,,,,,,,,,,,,,16712190,190,192,190,190,192,669,1,0,2,-1,BLACKWINGDESCENTRAID,2,0,9,,,,,,,,,,,,,,,,,16712188
+303,Blackrock Caverns,,,,,,,,,,,,,,,,16712190,184,190,186,184,187,645,0,3,1,-1,BLACKROCKCAVERNS,2,0,4,,,,,,,,,,,,,,,,,16712188
+323,Blackrock Caverns,,,,,,,,,,,,,,,,16712190,188,190,190,188,190,645,1,3,1,-1,BLACKROCKCAVERNS,2,0,5,,,,,,,,,,,,,,,,,16712188

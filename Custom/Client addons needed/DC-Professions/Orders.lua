@@ -91,6 +91,7 @@ end
         result              { text, ok }: the last answer to a post, fill or cancel, or a notice
         busyAt              GetTime() of a post, fill or cancel still unanswered
         unansweredSince     GetTime() of the first list request still without an answer
+        closeGossipUntil    GetTime() until which the clerk's gossip, about to show, is closed as it opens
 ]]
 local O = {
     mode = "board", filter = FILTER_ALL, skill = 0, page = 1, search = "", offset = 0,
@@ -456,10 +457,16 @@ local function OnNotice(data)
     P:RequestRefresh()
 end
 
--- The clerk's gossip: the gossip closes, the board opens.
+-- The clerk's gossip: the board opens and the gossip closes. The server sends the open just before the gossip
+-- menu (players without this addon still read the clerk's text), so the gossip that shows within
+-- GOSSIP_CLOSE_WINDOW seconds is closed as it opens; a gossip already shown is closed here.
+local GOSSIP_CLOSE_WINDOW = 2
+
 local function OnOpen()
     if GossipFrame and GossipFrame:IsShown() and CloseGossip then
         CloseGossip()
+    else
+        O.closeGossipUntil = GetTime() + GOSSIP_CLOSE_WINDOW
     end
     O.mode = "board"
     O.listAskedAt = nil
@@ -477,6 +484,16 @@ do
         protocol:RegisterHandler(module, Opcode(protocol, "SMSG_ORDER_NOTICE"), OnNotice)
         protocol:RegisterHandler(module, Opcode(protocol, "SMSG_ORDERS_OPEN"), OnOpen)
     end
+
+    local gossip = CreateFrame("Frame")
+    gossip:RegisterEvent("GOSSIP_SHOW")
+    gossip:SetScript("OnEvent", function()
+        local untilTime = O.closeGossipUntil
+        O.closeGossipUntil = nil
+        if untilTime and GetTime() <= untilTime and CloseGossip then
+            CloseGossip()
+        end
+    end)
 end
 
 -- ============================================================================
@@ -621,7 +638,17 @@ local function DrawOrders(page)
     local orders = list and list.orders or {}
     for position, button in ipairs(page.orderButtons) do
         local order = orders[position]
+        local shown = button.item
         button.order = order
+        button.item = order and order.item
+        -- the list changed under the mouse (refresh, page, filter): the tooltip follows the row
+        if button.item ~= shown and GameTooltip:IsOwned(button) then
+            if order then
+                button:GetScript("OnEnter")(button)
+            else
+                GameTooltip:Hide()
+            end
+        end
         if not order then
             button:Hide()
         else
@@ -668,6 +695,15 @@ local function DrawOrders(page)
     end
 end
 
+-- The product at the top of a detail view; its icon and name show the item's tooltip.
+local function SetProduct(view, item)
+    view.icon:SetTexture(ItemIcon(item))
+    SetItemText(view.name, item)
+    view.iconButton.item = item
+    view.nameButton.item = item
+    view.nameButton:SetWidth(math.max(1, math.min(view.name:GetStringWidth(), DETAIL_WIDTH - 80)))
+end
+
 -- Board: the selected order.
 
 local function FillNote(order, list)
@@ -697,8 +733,7 @@ local function DrawOrderDetail(page)
     page.none:Hide()
     view:Show()
 
-    view.icon:SetTexture(ItemIcon(order.item))
-    SetItemText(view.name, order.item)
+    SetProduct(view, order.item)
     local catalog = P:GetOrderCatalog(order.skill)
     local recipe = catalog and catalog.bySpell[order.spell]
     local made = recipe and recipe.max > 1 and (recipe.min == recipe.max and recipe.min
@@ -785,7 +820,9 @@ local function DrawRecipes(page)
 
     for position, button in ipairs(page.recipeButtons) do
         local recipe = page.rows[O.offset + position]
+        local shown = button.item
         button.recipe = recipe
+        button.item = recipe and recipe.item
         if not recipe then
             button:Hide()
         else
@@ -795,6 +832,14 @@ local function DrawRecipes(page)
             button.count:SetText(sets > 0 and ("[" .. sets .. "]") or "")
             UI.ShowIf(button.selected, recipe.spell == O.spell)
             button:Show()
+        end
+        -- the list moved under the mouse (scroll, search): the tooltip follows the row
+        if button.item ~= shown and GameTooltip:IsOwned(button) then
+            if recipe then
+                button:GetScript("OnEnter")(button)
+            else
+                GameTooltip:Hide()
+            end
         end
     end
 
@@ -855,8 +900,7 @@ local function DrawRecipeDetail(page)
         view.tipBox:SetText("0")
     end
 
-    view.icon:SetTexture(ItemIcon(recipe.item))
-    SetItemText(view.name, recipe.item)
+    SetProduct(view, recipe.item)
     view.made:SetText(recipe.max > 1 and (recipe.min == recipe.max and recipe.min or (recipe.min .. "-" .. recipe.max))
         or "")
     view.profession:SetText("Crafted by " .. ProfessionName(O.newSkill))
@@ -1118,12 +1162,20 @@ local function CreateOrderRow(page, position)
     button.info:SetJustifyH("LEFT")
     UI.SetColor(button.info, UI.GREY)
 
+    -- the row shows the product's tooltip; shift-click links it, a click selects the order
+    button:SetScript("OnEnter", ShowItemTooltip)
+    button:SetScript("OnLeave", GameTooltip_Hide)
     button:SetScript("OnClick", function(self)
-        if self.order then
-            O.selected = self.order.id
-            RequestCatalog(self.order.skill)
-            Redraw()
+        if not self.order then
+            return
         end
+        if IsModifiedClick and IsModifiedClick("CHATLINK") then
+            LinkItem(self)
+            return
+        end
+        O.selected = self.order.id
+        RequestCatalog(self.order.skill)
+        Redraw()
     end)
     button:Hide()
     return button
@@ -1201,11 +1253,19 @@ local function CreateRecipeRow(page, position)
     button.count:SetPoint("RIGHT", button, "RIGHT", -4, 0)
     button.count:SetJustifyH("RIGHT")
 
+    -- the row shows the product's tooltip; shift-click links it, a click selects the recipe
+    button:SetScript("OnEnter", ShowItemTooltip)
+    button:SetScript("OnLeave", GameTooltip_Hide)
     button:SetScript("OnClick", function(self)
-        if self.recipe then
-            O.spell = self.recipe.spell
-            Redraw()
+        if not self.recipe then
+            return
         end
+        if IsModifiedClick and IsModifiedClick("CHATLINK") then
+            LinkItem(self)
+            return
+        end
+        O.spell = self.recipe.spell
+        Redraw()
     end)
     button:Hide()
     return button
@@ -1322,6 +1382,14 @@ local function CreateProduct(view)
     view.name:SetPoint("TOPLEFT", view.iconButton, "TOPRIGHT", 10, -2)
     view.name:SetSize(DETAIL_WIDTH - 80, 16)
     view.name:SetJustifyH("LEFT")
+
+    -- over the name, as wide as its text (SetProduct)
+    view.nameButton = CreateFrame("Button", nil, view)
+    view.nameButton:SetPoint("TOPLEFT", view.name, "TOPLEFT", 0, 0)
+    view.nameButton:SetHeight(16)
+    view.nameButton:SetScript("OnEnter", ShowItemTooltip)
+    view.nameButton:SetScript("OnLeave", GameTooltip_Hide)
+    view.nameButton:SetScript("OnClick", LinkItem)
 
     view.profession = view:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     view.profession:SetPoint("TOPLEFT", view.name, "BOTTOMLEFT", 0, -4)

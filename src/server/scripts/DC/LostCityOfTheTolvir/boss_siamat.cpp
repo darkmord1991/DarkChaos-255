@@ -23,12 +23,15 @@
 //   * 43388 Suicide (TC server-side)    -> Unit::KillSelf()
 //   * CastSpellExtraArgs max targets    -> CastCustomSpell(SPELLVALUE_MAX_TARGETS)
 //   * spell_siamat_lightning_charge     -> not ported: it only grants the achievement aura 93957, which does not
-//                                          exist here
+//                                          exist here. Headed South (achievement 5292) counts the servants' own
+//                                          Lightning Charge buff 91871 instead (achievement_headed_south)
 //   * _DespawnAtEvade()                 -> Creature::DespawnOnEvade()
 
+#include "AchievementCriteriaScript.h"
 #include "Containers.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -70,6 +73,7 @@ enum Spells
     SPELL_THUNDER_CRASH                     = 84521,
     SPELL_LIGHTNING_NOVA                    = 84544,
     SPELL_LIGHTNING_CHARGE                  = 91872,
+    SPELL_LIGHTNING_CHARGE_BUFF             = 91871, // what 91872 leaves on the players, 3 stacks at most
 
     // Minion of Siamat
     SPELL_DEPLETION                         = 84550,
@@ -654,6 +658,19 @@ class spell_siamat_absorb_storms : public AuraScript
             SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
     }
 };
+
+// Headed South (achievement 5292, criteria 15993): Siamat dies while the player carries 3 Lightning Charges.
+// Heroic only, by the criteria's map difficulty row.
+class achievement_headed_south : public AchievementCriteriaScript
+{
+public:
+    achievement_headed_south() : AchievementCriteriaScript("achievement_headed_south") { }
+
+    bool OnCheck(Player* source, Unit* /*target*/, uint32 /*criteriaId*/) override
+    {
+        return source && source->GetAuraCount(SPELL_LIGHTNING_CHARGE_BUFF) >= 3;
+    }
+};
 }
 
 void AddSC_boss_siamat()
@@ -669,4 +686,5 @@ void AddSC_boss_siamat()
     RegisterSpellScript(spell_siamat_wailing_winds_knockback);
     RegisterSpellScript(spell_siamat_gathered_storms);
     RegisterSpellScript(spell_siamat_absorb_storms);
+    new achievement_headed_south();
 }

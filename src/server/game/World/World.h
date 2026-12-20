@@ -227,6 +227,9 @@ public:
     static float GetMaxVisibleDistanceInBGArenas()      { return _maxVisibleDistanceInBGArenas;   }
     // DarkChaos: cap on a bot's sight and grid activation range on continents (DC.Perf.BotSightRange, 0 = off)
     static float GetBotSightRangeOnContinents()         { return _botSightRangeOnContinents;      }
+    // DarkChaos: update interval of an idle creature that no player sees on a continent
+    // (DC.Perf.UnseenCreatureUpdateMs, 0 = off)
+    static uint32 GetUnseenCreatureUpdateMs()           { return _unseenCreatureUpdateMs;         }
 
     // our: needed for arena spectator subscriptions
     uint32 GetNextWhoListUpdateDelaySecs() override;
@@ -311,6 +314,7 @@ private:
     static float _maxVisibleDistanceInInstances;
     static float _maxVisibleDistanceInBGArenas;
     static float _botSightRangeOnContinents;
+    static uint32 _unseenCreatureUpdateMs;
 
     std::string _realmName;
 

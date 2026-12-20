@@ -1,0 +1,11 @@
+-- Grim Batol (map 670): let the scripts keep the flight flags they set. Re-runnable.
+--
+-- Valiona (40320 / 48801), the Battered Red Drake (39294) and the Twilight Hatchlings (39388 / 48832) fly only by
+-- script: SetDisableGravity / SetCanFly / SetHover and fly splines (Valiona's intro, landing and flight off; the
+-- drake's bombing run; the hatchlings' cyclic loop). CataTC keeps flags a script sets. This core re-derives them in
+-- Creature::UpdateMovementFlags for a creature whose creature_template_movement does not allow flight (none of these
+-- has a row), so gravity came back while they were in the air. CREATURE_FLAG_EXTRA_NO_MOVE_FLAGS_UPDATE (0x200)
+-- leaves the flags to the scripts (boss_drahga_shadowburner.cpp, grim_batol.cpp, boss_erudax.cpp). The flag is read
+-- from the template the creature uses, so the heroic difficulty entries carry it too.
+-- Revert: 12_scripted_flight_flags_revert.sql.
+UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 512 WHERE `entry` IN (39294,39388,40320,48801,48832);

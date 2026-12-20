@@ -96,7 +96,11 @@ public:
 
     Unit* GetTarget() const { return AbstractFollower::GetTarget(); }
 
-    void unitSpeedChanged() { _lastTargetPosition.reset(); }
+    void unitSpeedChanged()
+    {
+        _lastTargetPosition.reset();
+        _botCompanionRepathTimer.Reset(0);
+    }
 
     bool PositionOkay(Unit* target, bool isPlayerPet, bool& targetIsMoving, uint32 diff);
 
@@ -109,6 +113,7 @@ private:
     std::unique_ptr<PathGenerator> i_path;
     TimeTrackerSmall i_recheckPredictedDistanceTimer;
     bool i_recheckPredictedDistance;
+    TimeTrackerSmall _botCompanionRepathTimer;  // a bot's companion keeps its follow path until this runs out
 
     Optional<Position> _lastTargetPosition;
     Optional<Position> _lastPredictedPosition;

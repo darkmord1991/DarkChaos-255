@@ -1796,7 +1796,10 @@ void WorldSession::SendTimeSync()
     data << uint32(_timeSyncNextCounter);
     SendPacket(&data);
 
-    _pendingTimeSyncRequests[_timeSyncNextCounter] = getMSTime();
+    // Only CMSG_TIME_SYNC_RESP removes an entry. A headless session (playerbots) has no client that can send it, so
+    // do not record the request there: with 5,000 bots the map grew by about 56 MB per hour and was never freed.
+    if (!_headless)
+        _pendingTimeSyncRequests[_timeSyncNextCounter] = getMSTime();
 
     // Schedule next sync in 10 sec (except for the 2 first packets, which are spaced by only 5s)
     _timeSyncTimer = _timeSyncNextCounter == 0 ? 5000 : 10000;

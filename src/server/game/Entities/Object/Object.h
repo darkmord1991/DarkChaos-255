@@ -469,7 +469,7 @@ public:
     };
 
 protected:
-    UpdatableMapObject() : _mapUpdateListOffset(0), _mapUpdateState(NotUpdating) { }
+    UpdatableMapObject() : _mapUpdateListOffset(0), _mapUpdateState(NotUpdating), _mapUpdateWaitTime(0) { }
 
 private:
     void SetMapUpdateListOffset(std::size_t const offset)
@@ -497,6 +497,8 @@ private:
 private:
     std::size_t _mapUpdateListOffset;
     UpdateState _mapUpdateState;
+    // DarkChaos: time that an idle creature no player sees waited for its next update (Map::TakeObjectUpdateDiff)
+    uint32 _mapUpdateWaitTime;
 };
 
 class WorldObject : public Object, public WorldLocation

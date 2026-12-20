@@ -37,11 +37,18 @@ static bool buildMeshAdjacency(unsigned short* polys, const int npolys,
 	// Based on code by Eric Lengyel from:
 	// http://www.terathon.com/code/edges.php
 	
+	// DarkChaos: the edge lists hold EDGE indices, and a tile can have more than 0xffff edges (npolys is
+	// capped below 0xffff, but each poly brings up to vertsPerPoly edges). With unsigned short lists the
+	// index wrapped and collided with RC_MESH_NULL_IDX, so the polys built last got no neighbours
+	// (1-poly Detour corridors on tiles of ~27k+ polys). Keep the lists 32-bit with their own sentinel.
+	// Polys past index 0x7fff hit a second limit (the 0x8000 bit of a neighbour index is the border
+	// flag); mmaps_generator keeps tiles under it in TileBuilder::buildMoveMapTile.
+	static const unsigned int RC_MESH_NULL_EDGE = 0xffffffff;
 	int maxEdgeCount = npolys*vertsPerPoly;
-	unsigned short* firstEdge = (unsigned short*)rcAlloc(sizeof(unsigned short)*(nverts + maxEdgeCount), RC_ALLOC_TEMP);
+	unsigned int* firstEdge = (unsigned int*)rcAlloc(sizeof(unsigned int)*(nverts + maxEdgeCount), RC_ALLOC_TEMP);
 	if (!firstEdge)
 		return false;
-	unsigned short* nextEdge = firstEdge + nverts;
+	unsigned int* nextEdge = firstEdge + nverts;
 	int edgeCount = 0;
 	
 	rcEdge* edges = (rcEdge*)rcAlloc(sizeof(rcEdge)*maxEdgeCount, RC_ALLOC_TEMP);
@@ -52,7 +59,7 @@ static bool buildMeshAdjacency(unsigned short* polys, const int npolys,
 	}
 	
 	for (int i = 0; i < nverts; i++)
-		firstEdge[i] = RC_MESH_NULL_IDX;
+		firstEdge[i] = RC_MESH_NULL_EDGE;
 	
 	for (int i = 0; i < npolys; ++i)
 	{
@@ -73,7 +80,7 @@ static bool buildMeshAdjacency(unsigned short* polys, const int npolys,
 				edge.polyEdge[1] = 0;
 				// Insert edge
 				nextEdge[edgeCount] = firstEdge[v0];
-				firstEdge[v0] = (unsigned short)edgeCount;
+				firstEdge[v0] = (unsigned int)edgeCount;
 				edgeCount++;
 			}
 		}
@@ -89,7 +96,7 @@ static bool buildMeshAdjacency(unsigned short* polys, const int npolys,
 			unsigned short v1 = (j+1 >= vertsPerPoly || t[j+1] == RC_MESH_NULL_IDX) ? t[0] : t[j+1];
 			if (v0 > v1)
 			{
-				for (unsigned short e = firstEdge[v1]; e != RC_MESH_NULL_IDX; e = nextEdge[e])
+				for (unsigned int e = firstEdge[v1]; e != RC_MESH_NULL_EDGE; e = nextEdge[e])
 				{
 					rcEdge& edge = edges[e];
 					if (edge.vert[1] == v0 && edge.poly[0] == edge.poly[1])

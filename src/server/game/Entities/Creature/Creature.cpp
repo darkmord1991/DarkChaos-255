@@ -751,6 +751,16 @@ void Creature::Update(uint32 diff)
             if (m_deathState != DeathState::Corpse)
                 break;
 
+            // A group roll that hands out the corpse's last item leaves it sparkling and opening empty: only
+            // DoLootRelease finishes a corpse, and it runs when a looter closes the window. The roll is counted on the
+            // world thread, so the corpse finishes itself here, on its own map. From CoA e2bcfcf98b (#6058).
+            if (HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE) && loot.isLooted() && !loot.HasLooters())
+            {
+                AllLootRemovedFromCorpse();
+                RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+                loot.clear();
+            }
+
             if (m_groupLootTimer && lootingGroupLowGUID)
             {
                 if (m_groupLootTimer <= diff)

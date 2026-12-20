@@ -28,6 +28,8 @@
 //     floors (gossip); the transit devices teleport to / from the hub themselves (82900 / 82916 are not in this
 //     Spell.dbc). Both open with the boss state that opened them in Cata.
 
+#include "AccountMgr.h"
+#include "Chat.h"
 #include "Containers.h"
 #include "CreatureGroups.h"
 #include "GameObject.h"
@@ -43,7 +45,9 @@
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "StringFormat.h"
 #include "TemporarySummon.h"
+#include "Transport.h"
 #include "WorldSession.h"
 #include "halls_of_origination.h"
 #include <array>
@@ -863,21 +867,106 @@ public:
     }
 };
 
-// 207669 - The Maker's Lift Controller, one on each of the lift's three floors. Cata moved the Lift of the Makers
-// (a type-11 transport) between them; here the controllers teleport. The upper floors open with Anraphet, as the
-// lift's glass doors did.
+// 207669 - The Maker's Lift Controller, one on each of the lift's three floors. Cata ran the Lift of the Makers
+// through three stops; a 3.3.5 transport (type 11) has a home and one stop, so the shaft has two cars: the lower
+// car 207547 (home at the bottom, stop at the middle floor) and the upper car 207548 (home at the middle floor, stop
+// at the top). The two never wait at the middle floor together: sending the lower car up also sends a waiting upper
+// car up, and the upper car comes down only after the lower car has left. A car moved that way, not the one the
+// player picked, must be empty. Without both cars as transports (SQL 17 or the TransportAnimation rows missing)
+// the controllers teleport as before. A client without the cars' TransportAnimation rows (an old patch) sees them
+// stand still, so the teleports stay offered below the lift. The upper floors open with Anraphet, as the lift's
+// glass doors did. Game masters skip the Anraphet and combat checks, see where both cars are, and always get
+// lines that send either car up or down at once, without the checks above.
 struct LiftFloor
 {
     char const* Name;
+    char const* TeleportName;
     Position Pos;
 };
 
 std::array<LiftFloor, 3> const LiftFloors =
 { {
-    { "Take the lift down to the Halls of Origination",     { -489.07f, 209.97f, 79.81f,  3.1416f } },
-    { "Take the lift to the Chamber of Life and Death",     { -489.54f, 210.40f, 330.57f, 3.1416f } },
-    { "Take the lift up to the Halls of Rajh",              { -488.89f, 209.68f, 419.38f, 3.1416f } }
+    { "Take the lift down to the Halls of Origination", "Teleport down to the Halls of Origination",
+        { -489.07f, 209.97f, 79.81f,  3.1416f } },
+    { "Take the lift to the Chamber of Life and Death", "Teleport to the Chamber of Life and Death",
+        { -489.54f, 210.40f, 330.57f, 3.1416f } },
+    { "Take the lift up to the Halls of Rajh", "Teleport up to the Halls of Rajh",
+        { -488.89f, 209.68f, 419.38f, 3.1416f } }
 } };
+
+enum LiftFloorIndex : uint8
+{
+    LIFT_FLOOR_BOTTOM = 0,
+    LIFT_FLOOR_MIDDLE = 1,
+    LIFT_FLOOR_TOP    = 2
+};
+
+enum LiftActions : uint32
+{
+    LIFT_ACTION_TELEPORT    = GOSSIP_ACTION_INFO_DEF,       // + floor index
+    LIFT_ACTION_LOWER_UP    = GOSSIP_ACTION_INFO_DEF + 10,
+    LIFT_ACTION_LOWER_DOWN  = GOSSIP_ACTION_INFO_DEF + 11,
+    LIFT_ACTION_UPPER_UP    = GOSSIP_ACTION_INFO_DEF + 12,
+    LIFT_ACTION_UPPER_DOWN  = GOSSIP_ACTION_INFO_DEF + 13,
+    LIFT_ACTION_GM_LOWER_UP     = GOSSIP_ACTION_INFO_DEF + 20,
+    LIFT_ACTION_GM_LOWER_DOWN   = GOSSIP_ACTION_INFO_DEF + 21,
+    LIFT_ACTION_GM_UPPER_UP     = GOSSIP_ACTION_INFO_DEF + 22,
+    LIFT_ACTION_GM_UPPER_DOWN   = GOSSIP_ACTION_INFO_DEF + 23
+};
+
+enum class LiftCarState : uint8
+{
+    Home,       // parked at its lower stop (GO_STATE_READY, progress 0)
+    Stop,       // parked at its upper stop (GO_STATE_ACTIVE, progress = pause time)
+    Rising,     // GO_STATE_ACTIVE, on the way to its upper stop
+    Sinking     // GO_STATE_READY, on the way home
+};
+
+enum class LiftCheck : uint8
+{
+    Ok,
+    Busy,           // a car is not where this needs it; the option is not offered
+    LowerOccupied,  // the lower car would have to leave the middle floor with someone on it
+    UpperOccupied   // the upper car would have to leave the middle floor with someone on it
+};
+
+LiftCarState GetLiftCarState(StaticTransport const* car)
+{
+    if (car->GetGoState() == GO_STATE_READY)
+        return car->GetPathProgress() == 0 ? LiftCarState::Home : LiftCarState::Sinking;
+
+    return car->GetPathProgress() == car->GetPauseTime() ? LiftCarState::Stop : LiftCarState::Rising;
+}
+
+char const* LiftCarStateName(LiftCarState state)
+{
+    switch (state)
+    {
+        case LiftCarState::Home:
+            return "home";
+        case LiftCarState::Stop:
+            return "at its stop";
+        case LiftCarState::Rising:
+            return "rising";
+        default:
+            return "sinking";
+    }
+}
+
+std::string DescribeLiftCar(char const* label, GameObject* go)
+{
+    if (!go)
+        return Acore::StringFormat("{}: not spawned in this instance", label);
+
+    StaticTransport const* car = go->ToStaticTransport();
+    if (!car)
+        return Acore::StringFormat("{} {}: type {}, not a transport", label, go->GetEntry(), uint32(go->GetGoType()));
+
+    return Acore::StringFormat("{} {}: {} (state {}, progress {} / stop {} / period {}, {} passenger(s), z {:.1f})",
+        label, go->GetEntry(), LiftCarStateName(GetLiftCarState(car)), uint32(car->GetGoState()),
+        car->GetPathProgress(), car->GetPauseTime(), car->GetPeriod(), car->GetPassengers().size(),
+        go->GetPositionZ());
+}
 
 class go_hoo_the_makers_lift_controller : public GameObjectScript
 {
@@ -890,17 +979,99 @@ public:
         if (!instance)
             return true;
 
-        if (instance->GetBossState(DATA_ANRAPHET) != DONE)
+        bool const gm = IsLiftGm(player);
+        if (!gm && instance->GetBossState(DATA_ANRAPHET) != DONE)
         {
             player->GetSession()->SendAreaTriggerMessage("The lift does not answer yet.");
             return true;
         }
 
         ClearGossipMenuFor(player);
-        for (uint32 i = 0; i < LiftFloors.size(); ++i)
-            if (std::abs(go->GetPositionZ() - LiftFloors[i].Pos.GetPositionZ()) > 20.0f) // not this floor
-                AddGossipItemFor(player, GOSSIP_ICON_TAXI, LiftFloors[i].Name, GOSSIP_SENDER_MAIN,
-                    GOSSIP_ACTION_INFO_DEF + i);
+        uint8 const floor = GetFloor(go);
+        StaticTransport* lower = nullptr;
+        StaticTransport* upper = nullptr;
+        bool const haveCars = GetLiftCars(instance, lower, upper);
+        if (gm)
+        {
+            ChatHandler handler(player->GetSession());
+            handler.SendSysMessage(DescribeLiftCar("Lower lift", instance->GetGameObject(DATA_LIFT_OF_THE_MAKERS)));
+            handler.SendSysMessage(DescribeLiftCar("Upper lift",
+                instance->GetGameObject(DATA_LIFT_OF_THE_MAKERS_UPPER)));
+            if (instance->GetBossState(DATA_ANRAPHET) != DONE)
+                handler.SendSysMessage("Anraphet is not defeated: players get no lift menu yet.");
+        }
+
+        if (!haveCars)
+        {
+            for (uint8 i = 0; i < LiftFloors.size(); ++i)
+                if (i != floor)
+                    AddGossipItemFor(player, GOSSIP_ICON_TAXI, LiftFloors[i].Name, GOSSIP_SENDER_MAIN,
+                        LIFT_ACTION_TELEPORT + i);
+
+            SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, go->GetGUID());
+            return true;
+        }
+
+        LiftCarState const lowerState = GetLiftCarState(lower);
+        LiftCarState const upperState = GetUpperCarState(instance, upper);
+        uint32 options = 0;
+        auto const offer = [&](char const* text, uint32 action)
+        {
+            if (CheckLiftAction(action, instance, lower, upper) == LiftCheck::Busy)
+                return;
+
+            AddGossipItemFor(player, GOSSIP_ICON_TAXI, text, GOSSIP_SENDER_MAIN, action);
+            ++options;
+        };
+
+        switch (floor)
+        {
+            case LIFT_FLOOR_BOTTOM:
+                if (lowerState == LiftCarState::Home)
+                    offer(LiftFloors[LIFT_FLOOR_MIDDLE].Name, LIFT_ACTION_LOWER_UP);
+                else if (lowerState == LiftCarState::Stop)
+                    offer("Call the lift down", LIFT_ACTION_LOWER_DOWN);
+                break;
+            case LIFT_FLOOR_MIDDLE:
+                if (lowerState == LiftCarState::Stop)
+                    offer(LiftFloors[LIFT_FLOOR_BOTTOM].Name, LIFT_ACTION_LOWER_DOWN);
+                else if (lowerState == LiftCarState::Home)
+                    offer("Call the lift up from the Halls of Origination", LIFT_ACTION_LOWER_UP);
+
+                if (upperState == LiftCarState::Home)
+                    offer(LiftFloors[LIFT_FLOOR_TOP].Name, LIFT_ACTION_UPPER_UP);
+                else if (upperState == LiftCarState::Stop)
+                    offer("Call the lift down from the Halls of Rajh", LIFT_ACTION_UPPER_DOWN);
+                break;
+            case LIFT_FLOOR_TOP:
+                if (upperState == LiftCarState::Stop)
+                    offer("Take the lift down to the Chamber of Life and Death", LIFT_ACTION_UPPER_DOWN);
+                else if (upperState == LiftCarState::Home)
+                    offer("Call the lift up", LIFT_ACTION_UPPER_UP);
+                break;
+            default:
+                break;
+        }
+
+        if (!options && !gm)
+            player->GetSession()->SendAreaTriggerMessage("The lift is on its way.");
+
+        if (gm)
+        {
+            AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "[GM] Lower lift: up to the middle floor",
+                GOSSIP_SENDER_MAIN, LIFT_ACTION_GM_LOWER_UP);
+            AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "[GM] Lower lift: down to the bottom", GOSSIP_SENDER_MAIN,
+                LIFT_ACTION_GM_LOWER_DOWN);
+            AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "[GM] Upper lift: up to the top", GOSSIP_SENDER_MAIN,
+                LIFT_ACTION_GM_UPPER_UP);
+            AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "[GM] Upper lift: down to the middle floor",
+                GOSSIP_SENDER_MAIN, LIFT_ACTION_GM_UPPER_DOWN);
+        }
+
+        for (uint8 i = 0; i < LiftFloors.size(); ++i)
+            if (i != floor)
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT, LiftFloors[i].TeleportName, GOSSIP_SENDER_MAIN,
+                    LIFT_ACTION_TELEPORT + i);
 
         SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, go->GetGUID());
         return true;
@@ -911,14 +1082,142 @@ public:
         CloseGossipMenuFor(player);
 
         InstanceScript* instance = go->GetInstanceScript();
-        uint32 const index = action - GOSSIP_ACTION_INFO_DEF;
-        if (!instance || index >= LiftFloors.size() || player->IsInCombat()
-            || instance->GetBossState(DATA_ANRAPHET) != DONE)
+        if (!instance)
             return true;
 
-        Position const& pos = LiftFloors[index].Pos;
-        player->NearTeleportTo(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation());
+        bool const gm = IsLiftGm(player);
+        if (!gm && (player->IsInCombat() || instance->GetBossState(DATA_ANRAPHET) != DONE))
+            return true;
+
+        uint32 const index = action - LIFT_ACTION_TELEPORT;
+        if (index < LiftFloors.size())
+        {
+            Position const& pos = LiftFloors[index].Pos;
+            player->NearTeleportTo(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation());
+            return true;
+        }
+
+        StaticTransport* lower = nullptr;
+        StaticTransport* upper = nullptr;
+        if (!GetLiftCars(instance, lower, upper))
+            return true;
+
+        if (gm && action >= LIFT_ACTION_GM_LOWER_UP && action <= LIFT_ACTION_GM_UPPER_DOWN)
+        {
+            StaticTransport* car = action <= LIFT_ACTION_GM_LOWER_DOWN ? lower : upper;
+            bool const up = action == LIFT_ACTION_GM_LOWER_UP || action == LIFT_ACTION_GM_UPPER_UP;
+            car->SetGoState(up ? GO_STATE_ACTIVE : GO_STATE_READY);
+            return true;
+        }
+
+        switch (CheckLiftAction(action, instance, lower, upper))
+        {
+            case LiftCheck::Ok:
+                break;
+            case LiftCheck::LowerOccupied:
+                player->GetSession()->SendAreaTriggerMessage("Someone is still standing on the lower lift.");
+                return true;
+            case LiftCheck::UpperOccupied:
+                player->GetSession()->SendAreaTriggerMessage("Someone is still standing on the upper lift.");
+                return true;
+            default:
+                player->GetSession()->SendAreaTriggerMessage("The lift is on its way.");
+                return true;
+        }
+
+        switch (action)
+        {
+            case LIFT_ACTION_LOWER_UP:
+                if (GetLiftCarState(upper) == LiftCarState::Home)
+                    upper->SetGoState(GO_STATE_ACTIVE);
+                lower->SetGoState(GO_STATE_ACTIVE);
+                break;
+            case LIFT_ACTION_LOWER_DOWN:
+                lower->SetGoState(GO_STATE_READY);
+                break;
+            case LIFT_ACTION_UPPER_UP:
+                upper->SetGoState(GO_STATE_ACTIVE);
+                break;
+            case LIFT_ACTION_UPPER_DOWN:
+                if (GetLiftCarState(lower) == LiftCarState::Stop)
+                {
+                    lower->SetGoState(GO_STATE_READY);
+                    instance->SetData(DATA_LIFT_UPPER_DESCENT, 1);
+                }
+                else
+                    upper->SetGoState(GO_STATE_READY);
+                break;
+            default:
+                break;
+        }
         return true;
+    }
+
+private:
+    // GM mode on, or a GM account with GM mode off
+    static bool IsLiftGm(Player* player)
+    {
+        return player->IsGameMaster() || !AccountMgr::IsPlayerAccount(player->GetSession()->GetSecurity());
+    }
+
+    static uint8 GetFloor(GameObject const* go)
+    {
+        uint8 floor = LIFT_FLOOR_BOTTOM;
+        for (uint8 i = 1; i < LiftFloors.size(); ++i)
+            if (std::abs(go->GetPositionZ() - LiftFloors[i].Pos.GetPositionZ())
+                < std::abs(go->GetPositionZ() - LiftFloors[floor].Pos.GetPositionZ()))
+                floor = i;
+        return floor;
+    }
+
+    static bool GetLiftCars(InstanceScript* instance, StaticTransport*& lower, StaticTransport*& upper)
+    {
+        GameObject* lowerGo = instance->GetGameObject(DATA_LIFT_OF_THE_MAKERS);
+        GameObject* upperGo = instance->GetGameObject(DATA_LIFT_OF_THE_MAKERS_UPPER);
+        lower = lowerGo ? lowerGo->ToStaticTransport() : nullptr;
+        upper = upperGo ? upperGo->ToStaticTransport() : nullptr;
+        return lower && upper;
+    }
+
+    // A pending delayed descent counts as sinking: the car is about to leave its stop
+    static LiftCarState GetUpperCarState(InstanceScript const* instance, StaticTransport const* upper)
+    {
+        if (instance->GetData(DATA_LIFT_UPPER_DESCENT))
+            return LiftCarState::Sinking;
+
+        return GetLiftCarState(upper);
+    }
+
+    static LiftCheck CheckLiftAction(uint32 action, InstanceScript const* instance, StaticTransport const* lower,
+        StaticTransport const* upper)
+    {
+        LiftCarState const lowerState = GetLiftCarState(lower);
+        LiftCarState const upperState = GetUpperCarState(instance, upper);
+        switch (action)
+        {
+            case LIFT_ACTION_LOWER_UP:
+                if (lowerState != LiftCarState::Home || upperState == LiftCarState::Sinking)
+                    return LiftCheck::Busy;
+                if (upperState == LiftCarState::Home && !upper->GetPassengers().empty())
+                    return LiftCheck::UpperOccupied;
+                return LiftCheck::Ok;
+            case LIFT_ACTION_LOWER_DOWN:
+                return lowerState == LiftCarState::Stop ? LiftCheck::Ok : LiftCheck::Busy;
+            case LIFT_ACTION_UPPER_UP:
+                return upperState == LiftCarState::Home ? LiftCheck::Ok : LiftCheck::Busy;
+            case LIFT_ACTION_UPPER_DOWN:
+                if (upperState != LiftCarState::Stop || lowerState == LiftCarState::Rising)
+                    return LiftCheck::Busy;
+                // a lower car that has only just left the middle floor gets the same head start as a sent-down one
+                if (lowerState == LiftCarState::Sinking
+                    && lower->GetPathProgress() < lower->GetPauseTime() + LiftUpperDescentDelayMs)
+                    return LiftCheck::Busy;
+                if (lowerState == LiftCarState::Stop && !lower->GetPassengers().empty())
+                    return LiftCheck::LowerOccupied;
+                return LiftCheck::Ok;
+            default:
+                return LiftCheck::Busy;
+        }
     }
 };
 

@@ -4542,3 +4542,6 @@
 "78016","Fireball Missile Shadow","Spells\Fireball_Missile_Shadow_High.mdx","0","1","0.01","1e+01"
 "78017","Dragon Breath Yellow (0.5)","creature\spells\dragonbreath_sinestra.mdx","1","0.5","0.01","1e+02"
 "78018","Twilight Firebolt Missile Low (HUGE)","spells\twilight_firebolt_missile_low.mdx","1","8","0.01","1e+02"
+"7495","Soul Burn Impact","spells\warlock_soul_burn_impact.mdx","0","1.5","0.1","1e+01"
+"82000","Piercing Strike Cast Hand","Spells\PiercingStrike_Cast_Hand.mdx","1","2.25","0.01","1e+02"
+"82001","TalkToMe","interface\buttons\talktome.mdx","0","2","0.1","1e+01"

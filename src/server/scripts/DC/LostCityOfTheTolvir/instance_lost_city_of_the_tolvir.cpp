@@ -29,6 +29,11 @@
 //   * Load(): weather + wind tunnels     -> done on the first player entering (the map has no grids loaded
 //                                          while the save data is read)
 //   * Trinity::Containers                -> Acore::Containers
+//   * Wind tunnels                       -> also a proximity ride run here (EVENT_CHECK_WIND_TUNNELS): Slipstream
+//                                          85016 is a Cata spline ride, so a living player who steps into a usable
+//                                          wind tunnel (4 yd 2D / 6 yd height) goes to the platform landing nearer
+//                                          that tunnel. Bots never click a spellclick vehicle, so this is also
+//                                          their way up. The click ride stays (npc_lct_wind_tunnel), with a fallback.
 
 #include "AreaBoundary.h"
 #include "Containers.h"
@@ -49,7 +54,8 @@ namespace LostCityOfTheTolvir
 {
 enum TimedEvents
 {
-    EVENT_SPAWN_AUGH = 1
+    EVENT_SPAWN_AUGH = 1,
+    EVENT_CHECK_WIND_TUNNELS
 };
 
 enum SummonGroups
@@ -66,6 +72,21 @@ enum Actions
     // Siamat
     ACTION_UNLEASHED        = 1
 };
+
+// Summon group 0's wind tunnels that stand on reachable ground (navmesh probe 2026-12-17 from Husam's court: each is
+// on the mesh with a complete path). The sixth, (-11027.7, -1427.97, 5.69), hangs over a sunken court the walkable
+// mesh does not reach (closest reachable ground 22 yd off), so it carries by click only.
+Position const WindTunnelWalkable[] =
+{
+    { -10891.5f, -1379.72f, 15.436f   },
+    { -10964.9f, -1481.17f, 6.75973f  },
+    { -10930.6f, -1302.74f, 2.20204f  },
+    { -10998.4f, -1356.15f, 10.8898f  },
+    { -10887.7f, -1447.7f,  2.24816f  }
+};
+
+float const WindTunnelUseRange = 4.0f;
+float const WindTunnelUseHeight = 6.0f;
 
 Position const AughSpawnPos =   { -11058.91f, -1625.342f, -0.1304993f, 4.782202f };
 Position const AughHomePos =    { -11062.5f, -1662.39f, 0.7606202f, 0.8028514f };
@@ -251,20 +272,17 @@ public:
 
             while (uint32 eventId = _events.ExecuteEvent())
             {
-                if (eventId != EVENT_SPAWN_AUGH)
-                    continue;
-
-                if (!_heroicAughSpawned)
+                switch (eventId)
                 {
-                    if (Creature* augh = instance->SummonCreature(BOSS_AUGH, AughSpawnPos))
-                        if (augh->IsAIEnabled)
-                            augh->AI()->DoAction(ACTION_AUGH_INTRO);
-                    _heroicAughSpawned = true;
-                }
-                else if (Creature* augh = instance->SummonCreature(BOSS_AUGH, AughHomePos))
-                {
-                    if (augh->IsAIEnabled)
-                        augh->AI()->DoAction(ACTION_AUGH_ATTACKABLE);
+                    case EVENT_SPAWN_AUGH:
+                        SpawnAugh();
+                        break;
+                    case EVENT_CHECK_WIND_TUNNELS:
+                        CheckWindTunnels();
+                        _events.Repeat(500ms);
+                        break;
+                    default:
+                        break;
                 }
             }
         }
@@ -283,6 +301,47 @@ public:
             return true;
         }
 
+        void SpawnAugh()
+        {
+            if (!_heroicAughSpawned)
+            {
+                if (Creature* augh = instance->SummonCreature(BOSS_AUGH, AughSpawnPos))
+                    if (augh->IsAIEnabled)
+                        augh->AI()->DoAction(ACTION_AUGH_INTRO);
+                _heroicAughSpawned = true;
+            }
+            else if (Creature* augh = instance->SummonCreature(BOSS_AUGH, AughHomePos))
+            {
+                if (augh->IsAIEnabled)
+                    augh->AI()->DoAction(ACTION_AUGH_ATTACKABLE);
+            }
+        }
+
+        // A living player standing in a walkable wind tunnel rides it to the nearer platform landing. Riders of a
+        // vehicle (the click ride) are left to it.
+        void CheckWindTunnels()
+        {
+            for (auto const& ref : instance->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player || !player->IsAlive() || player->IsBeingTeleported() || player->IsGameMaster() ||
+                    player->GetVehicle() || player->IsInFlight())
+                    continue;
+
+                for (Position const& tunnel : WindTunnelWalkable)
+                {
+                    if (player->GetExactDist2d(tunnel.GetPositionX(), tunnel.GetPositionY()) > WindTunnelUseRange ||
+                        std::fabs(player->GetPositionZ() - tunnel.GetPositionZ()) > WindTunnelUseHeight)
+                        continue;
+
+                    Position const& landing = GetNearestSiamatLanding(tunnel.GetPositionX(), tunnel.GetPositionY());
+                    player->NearTeleportTo(landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ(),
+                        landing.GetOrientation());
+                    break;
+                }
+            }
+        }
+
         Creature* GetRandomAddStalker()
         {
             return instance->GetCreature(Acore::Containers::SelectRandomContainerElement(_addStalkerGUIDs));
@@ -297,6 +356,7 @@ public:
             instance->SetZoneWeather(ZONE_ID_LOST_CITY, WEATHER_STATE_HEAVY_RAIN, 1.0f);
             instance->SummonCreatureGroup(SUMMON_GROUP_WIND_TUNNEL);
             _windTunnelsSummoned = true;
+            _events.ScheduleEvent(EVENT_CHECK_WIND_TUNNELS, 500ms);
         }
     };
 

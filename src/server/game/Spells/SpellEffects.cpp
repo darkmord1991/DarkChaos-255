@@ -23,6 +23,7 @@
 #include "Chat.h"
 #include "Common.h"
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "DynamicObject.h"
 #include "Formulas.h"
 #include "GameObject.h"
@@ -4208,6 +4209,52 @@ void Spell::EffectSanctuary(SpellEffIndex /*effIndex*/)
     if (!unitTarget)
         return;
 
+    UnitList targets;
+    // no VISIBILITY_COMPENSATION, distance is enough
+    Acore::AnyUnfriendlyUnitInObjectRangeCheck u_check(unitTarget, unitTarget, unitTarget->GetVisibilityRange());
+    Acore::UnitListSearcher<Acore::AnyUnfriendlyUnitInObjectRangeCheck> searcher(unitTarget, targets, u_check);
+    Cell::VisitObjects(unitTarget, searcher, unitTarget->GetVisibilityRange());
+
+    // Stop player-controlled attackers (pets, guardians) before CombatStop clears the attacker state, so a pet drops
+    // its chase, its attack and its queued forced command (Vanish against a hunter's or warlock's pet) instead of
+    // re-engaging at once. Ported from CoA 808a54cb11.
+    if (unitTarget->IsPlayer())
+    {
+        for (Unit* enemy : targets)
+        {
+            Creature* creature = enemy->ToCreature();
+            if (!creature || !creature->IsControlledByPlayer())
+                continue;
+
+            if (CharmInfo* charmInfo = creature->GetCharmInfo())
+            {
+                if (creature->GetVictim() == unitTarget || creature->GetTarget() == unitTarget->GetGUID() ||
+                    charmInfo->GetForcedTarget() == unitTarget->GetGUID())
+                {
+                    charmInfo->SetForcedSpell(0);
+                    charmInfo->SetForcedTargetGUID();
+                    if (CreatureAI* ai = creature->AI())
+                        ai->PetStopAttack();
+                }
+            }
+            else if (creature->GetVictim() == unitTarget || creature->GetTarget() == unitTarget->GetGUID())
+            {
+                creature->InterruptNonMeleeSpells(false);
+                creature->AttackStop();
+                creature->SetTarget(ObjectGuid::Empty);
+                if (!creature->IsTotem())
+                {
+                    if (Unit* owner = creature->GetCharmerOrOwner())
+                    {
+                        creature->GetMotionMaster()->Clear(false);
+                        creature->GetMotionMaster()->MoveFollow(owner, PET_FOLLOW_DIST, creature->GetFollowAngle(),
+                                                                MOTION_SLOT_ACTIVE);
+                    }
+                }
+            }
+        }
+    }
+
     unitTarget->GetThreatMgr().EvaluateSuppressed();
 
     if (unitTarget->IsPlayer() && !unitTarget->GetMap()->IsDungeon())
@@ -4221,10 +4268,6 @@ void Spell::EffectSanctuary(SpellEffIndex /*effIndex*/)
         unitTarget->GetThreatMgr().ResetAllMyThreatOnOthers();
     }
 
-    UnitList targets;
-    Acore::AnyUnfriendlyUnitInObjectRangeCheck u_check(unitTarget, unitTarget, unitTarget->GetVisibilityRange()); // no VISIBILITY_COMPENSATION, distance is enough
-    Acore::UnitListSearcher<Acore::AnyUnfriendlyUnitInObjectRangeCheck> searcher(unitTarget, targets, u_check);
-    Cell::VisitObjects(unitTarget, searcher, unitTarget->GetVisibilityRange());
     for (UnitList::iterator iter = targets.begin(); iter != targets.end(); ++iter)
     {
         if (!(*iter)->HasUnitState(UNIT_STATE_CASTING))

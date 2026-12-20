@@ -28,6 +28,7 @@
 #include "CreatureAIImpl.h"
 #include "Position.h"
 #include "Random.h"
+#include <cmath>
 
 namespace ThroneOfTheFourWinds
 {
@@ -151,6 +152,28 @@ inline Position GetRelentlessStormPosition()
         RelentlessStormTeleportReferencePos.GetPositionY() + frand(-15.0f, 15.0f),
         RelentlessStormTeleportReferencePos.GetPositionZ() + frand(-15.0f, 15.0f),
         RelentlessStormTeleportReferencePos.GetAngle(&AlakirPlatformPos) };
+}
+
+// The four slipstreams to Al'Akir (his summon group 0): each hangs 10 yd over the centre of an outer platform.
+Position const SlipstreamPositions[] =
+{
+    { -51.0972f,  576.807f, 209.706f },
+    { -287.604f,  816.51f,  209.706f },
+    { -47.9531f,  1053.3f,  209.706f },
+    { 188.823f,   813.54f,  209.706f }
+};
+
+// Where a slipstream sets a player down: CataTC's throw lands Al'Akir's combat reach + 10 yd from his home, on the
+// slipstream's side (the outer ring of his platform), facing him.
+float const SlipstreamLandingExtraDistance = 10.0f;
+
+inline Position GetSlipstreamLanding(Position const& alakirHome, float alakirCombatReach, Position const& slipstream)
+{
+    float const angle = alakirHome.GetAngle(&slipstream);
+    float const distance = alakirCombatReach + SlipstreamLandingExtraDistance;
+    return { alakirHome.GetPositionX() + distance * std::cos(angle),
+        alakirHome.GetPositionY() + distance * std::sin(angle), AlakirPlatformPos.GetPositionZ() + 1.0f,
+        angle + float(M_PI) };
 }
 
 // A Conclave councillor only fights players on his own platform (CataTC's MAX_HOME_POSITION_DISTANCE).

@@ -21,19 +21,21 @@ local raidListRequested = false
 local ERA_CLASSIC = 0
 local ERA_TBC = 1
 local ERA_WOTLK = 2
+local ERA_CATA = 3  -- client-side only: the server sends Cata maps as 2, GF:InstanceExpansion regroups them
 
 -- Era names for display
 local ERA_NAMES = {
     [ERA_CLASSIC] = "|cffFFD100Classic|r",
     [ERA_TBC] = "|cff1eff00TBC|r",
     [ERA_WOTLK] = "|cff0070ddWotLK|r",
+    [ERA_CATA] = "|cffff8000Cataclysm|r",
 }
 
 -- Default raid data with proper era and difficulty info
 -- Difficulty ranges: minDiff to maxDiff
 --   Classic: 0 = 40-man (or 20-man for ZG/AQ20)
 --   TBC: 0 = 10-man, 1 = 25-man
---   WotLK: 0 = 10N, 1 = 25N, 2 = 10H, 3 = 25H
+--   WotLK and Cataclysm: 0 = 10N, 1 = 25N, 2 = 10H, 3 = 25H
 local DEFAULT_RAIDS = {
     -- Classic Raids
     { id = 101, name = "Molten Core", mapId = 409, era = ERA_CLASSIC, bosses = 10, minDiff = 0, maxDiff = 0 },
@@ -63,6 +65,11 @@ local DEFAULT_RAIDS = {
     { id = 307, name = "Onyxia's Lair", mapId = 249, era = ERA_WOTLK, bosses = 1, minDiff = 0, maxDiff = 1 },
     { id = 308, name = "Icecrown Citadel", mapId = 631, era = ERA_WOTLK, bosses = 12, minDiff = 0, maxDiff = 3 },
     { id = 309, name = "Ruby Sanctum", mapId = 724, era = ERA_WOTLK, bosses = 1, minDiff = 0, maxDiff = 3 },
+
+    -- Cataclysm Raids
+    { id = 401, name = "Blackwing Descent", mapId = 669, era = ERA_CATA, bosses = 6, minDiff = 0, maxDiff = 3 },
+    { id = 402, name = "The Bastion of Twilight", mapId = 671, era = ERA_CATA, bosses = 5, minDiff = 0, maxDiff = 3 },
+    { id = 403, name = "Throne of the Four Winds", mapId = 754, era = ERA_CATA, bosses = 2, minDiff = 0, maxDiff = 3 },
 }
 
 -- Difficulty options based on era
@@ -81,6 +88,7 @@ local DIFFICULTY_BY_ERA = {
         { id = 3, name = "25 Heroic" },
     },
 }
+DIFFICULTY_BY_ERA[ERA_CATA] = DIFFICULTY_BY_ERA[ERA_WOTLK]
 
 -- Current selected era filter
 local selectedEra = nil  -- nil = all eras
@@ -122,11 +130,12 @@ function GF:UpdateRaidList(raidData)
     
     wipe(RAID_LIST)
     for _, r in ipairs(raidData) do
+        local mapId = r.mapId or r.map_id or 0
         table.insert(RAID_LIST, {
             id = r.id or 0,
             name = r.name or "Unknown",
-            mapId = r.mapId or r.map_id or 0,
-            era = r.era or ERA_WOTLK,
+            mapId = mapId,
+            era = GF:InstanceExpansion(mapId, r.era or ERA_WOTLK),
             bosses = r.bosses or 0,
             minDiff = r.minDiff or r.min_diff or 0,
             maxDiff = r.maxDiff or r.max_diff or 0,
@@ -134,6 +143,13 @@ function GF:UpdateRaidList(raidData)
             tierSize = tonumber(r.tierSize),
         })
     end
+    -- The server sorts by its own expansion; the Cataclysm regrouping above needs a re-sort, because the list
+    -- draws an era header each time the era changes.
+    table.sort(RAID_LIST, function(a, b)
+        if a.era ~= b.era then return a.era < b.era end
+        if a.name ~= b.name then return a.name < b.name end
+        return (tonumber(a.mapId) or 0) < (tonumber(b.mapId) or 0)
+    end)
 
     raidListLoaded = true
     GF.Print("Raid list updated: " .. #RAID_LIST .. " raids from server")

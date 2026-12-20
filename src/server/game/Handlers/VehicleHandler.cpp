@@ -161,6 +161,10 @@ void WorldSession::HandleEnterPlayerVehicle(WorldPacket& data)
         // Xinef:
         if (!_player->FindMap() || _player->FindMap()->IsBattleArena())
             return;
+        // On a full mount the newcomer's ride aura would not stack (Aura::CanStackWith) and would replace a seated
+        // passenger's, throwing that passenger off. Ported from CoA afeee78112.
+        if (!vehicle->GetAvailableSeatCount())
+            return;
 
         _player->EnterVehicle(player);
     }

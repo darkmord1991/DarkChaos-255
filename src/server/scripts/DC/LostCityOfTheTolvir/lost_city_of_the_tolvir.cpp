@@ -21,10 +21,12 @@
 //   * SetDisableGravity(apply, packet)  -> SetDisableGravity(apply)
 //   * SetExtraUnitMovementFlags         -> dropped (no-strafe / no-jump flags are cosmetic)
 //   * SlipstreamEvent (BasicEvent)      -> lambda on the passenger's event processor; the event dies with it
-//   * Slipstream 85016 is a Cata spline-path spell: on 3.3.5 it may only lift the player (open item, see
-//     worlddb/LostCityOfTheTolvir/00_SOURCES_AND_ASSETS.md).
+//   * Slipstream 85016 is a Cata spline-path spell: on 3.3.5 it may only lift the player. A rider still seated on
+//     the wind tunnel 3 s after boarding is set down on the nearer platform landing instead; walking into a tunnel
+//     rides it as well (instance_lost_city_of_the_tolvir.cpp).
 
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -156,6 +158,26 @@ struct npc_lct_wind_tunnel : public ScriptedAI
             if (Creature* windTunnel = ObjectAccessor::GetCreature(*who, windTunnelGUID))
                 windTunnel->CastSpell(who, SPELL_SLIPSTREAM);
         }, 500ms);
+
+        // The slipstream moves its rider onto a landing zone within about a second; one still on this tunnel
+        // after 3 s was not carried, so put them down on the landing the ride would have used.
+        float const tunnelX = me->GetPositionX();
+        float const tunnelY = me->GetPositionY();
+        who->m_Events.AddEventAtOffset([who, windTunnelGUID, tunnelX, tunnelY]()
+        {
+            Unit* base = who->GetVehicleBase();
+            if (!base || base->GetGUID() != windTunnelGUID)
+                return;
+
+            who->ExitVehicle();
+            who->SetDisableGravity(false);
+            if (Player* player = who->ToPlayer())
+            {
+                Position const& landing = GetNearestSiamatLanding(tunnelX, tunnelY);
+                player->NearTeleportTo(landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ(),
+                    landing.GetOrientation());
+            }
+        }, 3s);
     }
 };
 }

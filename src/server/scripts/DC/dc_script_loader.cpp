@@ -120,6 +120,15 @@ void AddSC_boss_grand_vizier_ertan();           // VortexPinnacle/boss_grand_viz
 void AddSC_boss_altairus();                     // VortexPinnacle/boss_altairus.cpp
 void AddSC_boss_asaad();                        // VortexPinnacle/boss_asaad.cpp
 
+// --- Blackrock Caverns dungeon (map 645) ---
+void AddSC_instance_blackrock_caverns();        // BlackrockCaverns/instance_blackrock_caverns.cpp
+void AddSC_blackrock_caverns();                 // BlackrockCaverns/blackrock_caverns.cpp (trash, Raz, area triggers)
+void AddSC_boss_romogg_bonecrusher();           // BlackrockCaverns/boss_romogg_bonecrusher.cpp
+void AddSC_boss_corla_herald_of_twilight();     // BlackrockCaverns/boss_corla_herald_of_twilight.cpp
+void AddSC_boss_karsh_steelbender();            // BlackrockCaverns/boss_karsh_steelbender.cpp
+void AddSC_boss_beauty();                       // BlackrockCaverns/boss_beauty.cpp
+void AddSC_boss_ascendant_lord_obsidius();      // BlackrockCaverns/boss_ascendant_lord_obsidius.cpp
+
 // --- Throne of the Four Winds raid (map 754) ---
 void AddSC_instance_throne_of_the_four_winds(); // ThroneOfTheFourWinds/instance_throne_of_the_four_winds.cpp
 void AddSC_throne_of_the_four_winds();          // ThroneOfTheFourWinds/throne_of_the_four_winds.cpp (slipstreams)
@@ -507,6 +516,15 @@ void AddDCScripts()
     DC_LOAD(AddSC_boss_grand_vizier_ertan);
     DC_LOAD(AddSC_boss_altairus);
     DC_LOAD(AddSC_boss_asaad);
+
+    LogSection("Blackrock Caverns Dungeon (map 645)");
+    DC_LOAD(AddSC_instance_blackrock_caverns);
+    DC_LOAD(AddSC_blackrock_caverns);
+    DC_LOAD(AddSC_boss_romogg_bonecrusher);
+    DC_LOAD(AddSC_boss_corla_herald_of_twilight);
+    DC_LOAD(AddSC_boss_karsh_steelbender);
+    DC_LOAD(AddSC_boss_beauty);
+    DC_LOAD(AddSC_boss_ascendant_lord_obsidius);
 
     LogSection("Throne of the Four Winds Raid (map 754)");
     DC_LOAD(AddSC_instance_throne_of_the_four_winds);

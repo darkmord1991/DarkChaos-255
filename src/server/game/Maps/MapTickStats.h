@@ -25,6 +25,13 @@
  * by what that update was doing (TerrainActivityScope, the innermost activity
  * and the one it was entered from) and, inside the playerbots AI, by call site.
  * Counted like the paths: only on the map whose Update runs on the thread.
+ *
+ * With DC.Perf.MapSummary.Objects = 1 one more line splits the time of the
+ * non-player phase (Map::UpdateNonPlayerObjects) by why each object is in the
+ * update list (seen by a player, owned by a player, or unseen and kept by
+ * combat, a summon, a waypoint path, a formation, evade, an active flag) and
+ * names the costliest creature and game object entries. Objects are timed on
+ * the full ticks that time their players (one in PLAYER_SAMPLE_TICKS).
  */
 
 #ifndef DC_MAP_TICK_STATS_H
@@ -81,6 +88,42 @@ namespace DarkChaos
 
         // Whether this tick times its players (see PLAYER_SAMPLE_TICKS).
         bool TimesPlayers() const { return _timePlayers; }
+
+        // Whether this tick times its non-player objects: a full tick that times its players, while
+        // DC.Perf.MapSummary.Objects is on.
+        bool TimesObjects() const { return _timeObjects; }
+
+        // Why an object is in the map's update list when it is updated (first match, see ClassifyUpdatedObject).
+        enum ObjectReason : uint8
+        {
+            OBJ_PLAYER_OWNED = 0, // creature charmed or owned by a player (pets, guardians, totems)
+            OBJ_SEEN,             // creature that a player has at its client
+            OBJ_ACTIVE,           // unseen creature with the active flag
+            OBJ_COMBAT,           // unseen creature in combat
+            OBJ_SUMMON,           // unseen temporary summon
+            OBJ_WAYPOINT,         // unseen creature on a waypoint path
+            OBJ_EVADE,            // unseen creature in evade
+            OBJ_FORMATION,        // unseen formation follower
+            OBJ_UNSEEN,           // unseen creature with none of the above: near a player at the last list recheck
+                                  // (every 30 s) or added since (spawn, grid load, move)
+            OBJ_GO_SEEN,          // game object that a player has at its client
+            OBJ_GO_TRANSPORT,     // unseen transport
+            OBJ_GO_UNSEEN,        // other unseen game object
+            OBJ_DYNAMIC,          // dynamic object (spell area)
+            OBJ_UNSEEN_WAIT,      // idle unseen creature that waits for its update (DC.Perf.UnseenCreatureUpdateMs):
+                                  // counted, not updated, not in the totals
+            OBJ_REASON_COUNT
+        };
+
+        // reason: ObjectReason; key: see ObjectKey in MapTickStats.cpp
+        void AddObject(uint8 reason, uint64 key, Clock::duration elapsed);
+
+        // Counts an idle unseen creature that waits for its update on a tick that times its objects.
+        void AddWaitingObject()
+        {
+            if (_timeObjects)
+                ++_objectByReason[OBJ_UNSEEN_WAIT].Calls;
+        }
 
         void AddPhase(Phase phase, Clock::duration elapsed) { _phaseSum[_kind][phase] += elapsed; }
         void AddPlayerPart(PlayerPart part, Clock::duration elapsed) { _partSum[part] += elapsed; }
@@ -180,7 +223,14 @@ namespace DarkChaos
             uint64 BotTicks = 0;
         };
 
+        struct ObjectEntryCell
+        {
+            PathCell All;
+            Clock::duration Unseen = Clock::duration::zero(); // time in the unseen reasons
+        };
+
         void Report(Clock::time_point now);
+        void ReportObjects() const;
         void ReportPaths(uint32 ticks, double meanTickMs) const;
         void ReportPathSites(uint32 ticks) const;
         void ReportTerrain(uint32 ticks, double meanTickMs) const;
@@ -193,6 +243,7 @@ namespace DarkChaos
         // current tick
         uint8 _kind = 0; // 0 light, 1 full
         bool _timePlayers = false;
+        bool _timeObjects = false;
         std::array<uint32, 2> _tickSerial{}; // per kind, so the timed ticks keep the light/full mix
         Clock::time_point _tickStart;
         uint64 _tickCpuStart = 0;
@@ -214,6 +265,10 @@ namespace DarkChaos
         Clock::duration _updateTime = Clock::duration::zero();
         std::array<Clock::duration, PART_COUNT> _partSum{};
         std::unordered_map<uint32, ZoneStats> _zones;
+
+        uint32 _objectTicks = 0; // full ticks that timed their objects
+        std::array<PathCell, OBJ_REASON_COUNT> _objectByReason{};
+        std::unordered_map<uint64, ObjectEntryCell> _objectEntries;
 
         std::array<std::array<PathCell, PATH_MOTION_COUNT>, PATH_SOURCE_COUNT> _pathByMotion{};
         std::array<std::array<PathCell, PATH_DIST_COUNT>, PATH_SOURCE_COUNT> _pathByDistance{};
@@ -319,6 +374,36 @@ namespace DarkChaos
         uint8 _distance = 0;
         bool _raycast = false;
         std::string _site;
+        MapTickStats::Clock::time_point _start;
+    };
+
+    // Times one object's Update in Map::UpdateNonPlayerObjects for the object line; does nothing when stats is null or
+    // the tick does not time its objects. The object is classified up front (reads only) and not touched afterwards.
+    class ObjectUpdateTimer
+    {
+    public:
+        ObjectUpdateTimer(MapTickStats* stats, WorldObject const* object)
+            : _stats(stats && stats->TimesObjects() ? stats : nullptr)
+        {
+            if (_stats)
+                Start(object);
+        }
+
+        ~ObjectUpdateTimer()
+        {
+            if (_stats)
+                _stats->AddObject(_reason, _key, MapTickStats::Clock::now() - _start);
+        }
+
+        ObjectUpdateTimer(ObjectUpdateTimer const&) = delete;
+        ObjectUpdateTimer& operator=(ObjectUpdateTimer const&) = delete;
+
+    private:
+        void Start(WorldObject const* object);
+
+        MapTickStats* _stats;
+        uint8 _reason = 0;
+        uint64 _key = 0;
         MapTickStats::Clock::time_point _start;
     };
 

@@ -120,6 +120,19 @@ enum LCTMisc
     PHASEMASK_LCT_BOTH                  = 3
 };
 
+// The two landings on Siamat's platform (the Wind Tunnel Landing Zones 48097 at z ~35.5; navmesh 35.6), each facing
+// Siamat. Slipstream 85016 is a Cata spline ride that 3.3.5 does not fly reliably, so the instance carries a player
+// who steps into a wind tunnel to the landing nearer that tunnel, and a tunnel's rider the ride did not move is set
+// down there too.
+Position const SiamatLandingSouth = { -10910.6f, -1432.01f, 36.0f, 2.437f };
+Position const SiamatLandingNorth = { -10940.9f, -1350.92f, 36.0f, 4.558f };
+
+inline Position const& GetNearestSiamatLanding(float x, float y)
+{
+    return SiamatLandingSouth.GetExactDist2d(x, y) <= SiamatLandingNorth.GetExactDist2d(x, y) ? SiamatLandingSouth
+        : SiamatLandingNorth;
+}
+
 template <class AI, class T>
 inline AI* GetLostCityOfTheTolvirAI(T* obj)
 {

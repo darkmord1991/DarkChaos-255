@@ -28,7 +28,8 @@
 //                                          (entrance, Altairus' landing after Ertan, Asaad's landing after Altairus).
 //   * Grounding Field prisms            -> summoned on the first update with the grid loaded (CataTC summoned them in
 //                                          the constructor, before the map can hold creatures)
-//   * Golden Orb achievement            -> not in 3.3.5; the counter and its world state stay
+//   * Golden Orb achievement            -> Extra Credit Bonus Stage (5289, criteria 13602): the fifth orb of a visit
+//                                          credits every player in the instance (heroic only, by the criteria data)
 //   * Zephyrs                           -> only summoned when their waypoint path exists
 
 #include "AreaBoundary.h"
@@ -117,6 +118,10 @@ BossBoundaryData const boundaries =
     { DATA_ALTAIRUS,           new CircleBoundary(Position(-1215.796f, 64.425f), 50.0f) },
     { DATA_ASAAD,              new CircleBoundary(Position(-622.729f, 503.509f), 45.0f) }
 };
+
+// Extra Credit Bonus Stage (achievement 5289): a BE_SPELL_TARGET criterion, no spell carries this id
+constexpr uint32 ACHIEVEMENT_CREDIT_EXTRA_CREDIT_BONUS_STAGE = 9657001;
+constexpr uint32 GOLDEN_ORBS_FOR_EXTRA_CREDIT = 5;
 
 enum Events
 {
@@ -210,6 +215,9 @@ public:
                 case DATA_COLLECTED_GOLDEN_ORB:
                     ++_collectedGoldenOrbs;
                     DoUpdateWorldState(WS_GOLDEN_ORBS_COLLECTED, _collectedGoldenOrbs);
+                    if (_collectedGoldenOrbs == GOLDEN_ORBS_FOR_EXTRA_CREDIT)
+                        DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET,
+                            ACHIEVEMENT_CREDIT_EXTRA_CREDIT_BONUS_STAGE);
                     SaveToDB();
                     break;
                 default:

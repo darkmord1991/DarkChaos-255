@@ -26,6 +26,9 @@
 //     IN_PROGRESS) every player loses the realm auras; while it runs, a player is sent back after 30 s in the realm
 //     (the Collapsing Twilight Portals are not ported).
 //   * Sinestra's loot is on her corpse (the Cache of the Broodmother 208045 is not spawned).
+//   * Achievements: Valiona and Theralion and Cho'gall are credited here when their encounter ends (BE_SPELL_TARGET
+//     criteria of 4850 / 5117 / 5120), once per kill whichever dragon falls first and however the heroic Cho'gall
+//     dies (KillSelf after his platform breaks).
 
 #include "Containers.h"
 #include "InstanceMapScript.h"
@@ -41,6 +44,10 @@
 
 namespace BastionOfTwilight
 {
+// Achievement credits for BE_SPELL_TARGET criteria: no spell carries these ids
+constexpr uint32 ACHIEVEMENT_CREDIT_VALIONA_AND_THERALION = 9671001;
+constexpr uint32 ACHIEVEMENT_CREDIT_CHOGALL = 9671002;
+
 ObjectData const creatureData[] =
 {
     { BOSS_HALFUS_WYRMBREAKER,          DATA_HALFUS_WYRMBREAKER             },
@@ -172,8 +179,19 @@ public:
 
         bool SetBossState(uint32 type, EncounterState state) override
         {
+            EncounterState const previousState = GetBossState(type);
             if (!InstanceScript::SetBossState(type, state))
                 return false;
+
+            // A fight that ran here: a DONE state read back from the save data credits nobody
+            if (state == DONE && previousState == IN_PROGRESS)
+            {
+                if (type == DATA_THERALION_AND_VALIONA)
+                    DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET,
+                        ACHIEVEMENT_CREDIT_VALIONA_AND_THERALION);
+                else if (type == DATA_CHOGALL)
+                    DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, ACHIEVEMENT_CREDIT_CHOGALL);
+            }
 
             switch (type)
             {

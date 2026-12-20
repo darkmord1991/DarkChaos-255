@@ -20,8 +20,11 @@
 //     Spell.dbc: Ptah summons 40406 / 40503 himself
 //   * _DespawnAtEvade -> FAIL + despawn with a 30 s respawn
 //   * UNIT_FLAG_IMMUNE is not used by this core; Ptah Explosion's own school immunity covers it
-//   * achievement_straw_broke_camels_back (Cata achievement criteria) is not ported
+//   * achievement_straw_broke_camels_back (achievement 5294, criteria 15989) -> the player rides one of the
+//     instance's camels (39443, Ride Vehicle 89397) or a camel mount (the DC copies 300726 / 350202-350204, or Cata's
+//     88748-88750)
 
+#include "AchievementCriteriaScript.h"
 #include "Containers.h"
 #include "InstanceScript.h"
 #include "Map.h"
@@ -35,6 +38,7 @@
 #include "SpellScript.h"
 #include "Weather.h"
 #include "halls_of_origination.h"
+#include <array>
 
 namespace HallsOfOrigination::EarthRagerPtah
 {
@@ -404,6 +408,36 @@ class spell_earthrager_ptah_consume : public SpellScript
             EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
     }
 };
+
+// Straw That Broke the Camel's Back (achievement 5294, criteria 15989): Ptah dies while the player rides a camel,
+// one of the instance's (mounted before the pull: the instance takes their spell click away while Ptah fights) or
+// his own. Heroic only, by the criteria's map difficulty row.
+std::array<uint32, 7> const CamelMountSpells = { 300726, 350202, 350203, 350204, 88748, 88749, 88750 };
+
+class achievement_straw_broke_camels_back : public AchievementCriteriaScript
+{
+public:
+    achievement_straw_broke_camels_back() : AchievementCriteriaScript("achievement_straw_broke_camels_back") { }
+
+    bool OnCheck(Player* source, Unit* /*target*/, uint32 /*criteriaId*/) override
+    {
+        if (!source)
+            return false;
+
+        if (Unit* camel = source->GetVehicleBase())
+            if (camel->GetEntry() == NPC_HOO_CAMEL)
+                return true;
+
+        if (!source->IsMounted())
+            return false;
+
+        for (uint32 spellId : CamelMountSpells)
+            if (source->HasAura(spellId))
+                return true;
+
+        return false;
+    }
+};
 }
 
 void AddSC_boss_earthrager_ptah()
@@ -416,4 +450,5 @@ void AddSC_boss_earthrager_ptah()
     RegisterSpellScript(spell_earthrager_ptah_sandstorm);
     RegisterSpellScript(spell_earthrager_ptah_explosion);
     RegisterSpellScript(spell_earthrager_ptah_consume);
+    new achievement_straw_broke_camels_back();
 }

@@ -84,7 +84,9 @@ enum HOOData
     DATA_SETESH_ADD_STALKER,
 
     // Misc
-    DATA_LIFT_OF_THE_MAKERS
+    DATA_LIFT_OF_THE_MAKERS,
+    DATA_LIFT_OF_THE_MAKERS_UPPER,
+    DATA_LIFT_UPPER_DESCENT // SetData: send the upper car down after a delay; GetData: 1 while that is pending
 };
 
 enum HOOCreatures
@@ -189,7 +191,10 @@ enum HOOGameObjects
     // The Cata teleport spells 82916 / 82900 are not in this Spell.dbc: go_hoo_transit_device teleports instead.
     GO_HOO_TRANSIT_DEVICE               = 204979,
     GO_HOO_TRANSIT_DEVICE_2             = 204972,
+    // Cata ran one lift through three stops; a 3.3.5 transport has only two, so the shaft has two cars:
+    // 207547 bottom <-> middle and the DC entry 207548 middle <-> top (TransportAnimation rows 192544-192613).
     GO_LIFT_OF_THE_MAKERS               = 207547,
+    GO_LIFT_OF_THE_MAKERS_UPPER         = 207548,
     GO_LIFT_CONTROLLER                  = 207669,
     GO_LIFT_GLASS_STAR                  = 207673,
     GO_LIFT_GLASS_STAR_2                = 207674
@@ -235,6 +240,10 @@ enum HoOWorldStates
 
 Position const AnraphetSpawnPos     = { -90.2726f, 366.339f, 89.8639f,  3.14159f  };
 Position const AnraphetRespawnPos   = { -193.656f, 366.689f, 75.91001f, 3.138207f };
+
+// Head start of the lower lift car leaving the middle floor before the upper car may come down, so the upper car's
+// long underside stays clear of the lower car's roof.
+constexpr uint32 LiftUpperDescentDelayMs = 2500;
 
 // The 82916 target: the transit hub on the lower floor, where the five outer transit devices send players.
 Position const TransitHubPos        = { -536.371f, 193.255f, 79.8388f, 6.24432f };

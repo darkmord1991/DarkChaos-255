@@ -37,12 +37,20 @@
 //   * Lightning Clouds (89639 -> 89628 -> 89565) -> every 15 s Al'Akir summons a 48190 cloud at a random player's
 //                                          altitude; the clouds and their extra visuals are summoned directly.
 //   * Slipstreams' vehicle throw (PassengerThrowEvent) -> npc_totfw_slipstream (throne_of_the_four_winds.cpp)
-//   * Heart of Wind chest (95386 -> GO 207891) -> not used, the loot is on Al'Akir's corpse
+//   * Heart of Wind chest (95386 -> GO 207891-207894) -> 95386 is not in this client: JustDied summons the chest
+//                                          for the difficulty at his home position himself (he stands on the inner
+//                                          disc of his platform, z 191, and never rises; Serenity 89750 lets everyone
+//                                          fly to it after the kill). The loot is the chest's, his corpse has none.
+//   * Four Play (achievement 5305, criteria 16011) -> achievement_four_play: he dies under Feedback
+//   * Fixate OnHit Passive (92039 -> 92041) -> CataTC has no script for 92041's script effect: here the player he
+//                                          hits casts 92040 (a 10 s taunt) back at him, as the effect's base points say
 //   * Override lights 2768 / 2810 -> not used (Cata Light ids)
 //   * TC Register() syntax -> AC "+= ...Fn(...)" hook macros; CastSpell(Position) -> CastSpell(x, y, z);
 //     Trinity::Containers -> Acore::Containers; _DespawnAtEvade() -> Creature::DespawnOnEvade(30s)
 
+#include "AchievementCriteriaScript.h"
 #include "Containers.h"
+#include "GameObject.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
@@ -112,6 +120,12 @@ enum Spells
 };
 
 std::array<uint32, 4> const SpellAcidRain       = { 88290, 101451, 101452, 101453 };
+std::array<uint32, 4> const SpellFeedbackAll    = { 87904, 101458, 101459, 101460 };
+
+// Heart of Wind, 10N / 25N / 10H / 25H (Cata's 95386 summons it; the loot is gameobject_loot_template 35876 / 36330 /
+// 35880 / 36328)
+std::array<uint32, 4> const GoHeartOfWind       = { 207891, 207892, 207893, 207894 };
+uint32 const HeartOfWindLifetime                = 7 * DAY;
 std::array<uint32, 4> const SpellAcidRainDamage = { 88301, 93279, 93280, 93281 };
 
 enum Texts
@@ -303,6 +317,7 @@ struct boss_alakir : public BossAI
         instance->DoRemoveAurasDueToSpellOnPlayers(AcidRainDamageSpell());
         instance->DoCastSpellOnPlayers(SPELL_SERENITY);
         _JustDied();
+        SummonHeartOfWind();
 
         if (Creature* worldTrigger = instance->GetCreature(DATA_WORLD_TRIGGER_INFINITE_AOI))
             worldTrigger->RemoveAllAuras();
@@ -310,6 +325,22 @@ struct boss_alakir : public BossAI
         me->SetDisableGravity(false);
         me->SetCanFly(false);
         me->GetMotionMaster()->MoveFall();
+    }
+
+    void SummonHeartOfWind()
+    {
+        Position const& home = me->GetHomePosition();
+        uint32 const chestEntry = RAID_MODE<uint32>(GoHeartOfWind[0], GoHeartOfWind[1], GoHeartOfWind[2],
+            GoHeartOfWind[3]);
+        GameObject* chest = me->SummonGameObject(chestEntry, home.GetPositionX(), home.GetPositionY(),
+            home.GetPositionZ(), home.GetOrientation(), 0.0f, 0.0f, 0.0f, 0.0f, HeartOfWindLifetime);
+        if (!chest)
+            return;
+
+        // The chest outlives the corpse, despawns once looted and is for the group that killed him
+        me->RemoveGameObject(chest, false);
+        chest->SetSpellId(1);
+        chest->SetLootRecipient(me);
     }
 
     void DoAction(int32 action) override
@@ -918,6 +949,52 @@ class spell_alakir_lightning_script : public SpellScript
             SPELL_EFFECT_SCRIPT_EFFECT);
     }
 };
+
+// 92041 - Fixate OnHit Passive: the trigger of Al'Akir's 92039 melee proc. The player he hits casts the effect's
+// base-points spell (92040, SPELL_AURA_MOD_TAUNT for 10 s) back at him, so he stays on whoever he is hitting.
+class spell_alakir_fixate_on_hit : public SpellScript
+{
+    PrepareSpellScript(spell_alakir_fixate_on_hit);
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ uint32(spellInfo->Effects[EFFECT_0].BasePoints) });
+    }
+
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (caster && target && target->IsPlayer())
+            target->CastSpell(caster, uint32(GetSpellInfo()->Effects[EFFECT_0].BasePoints), true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_alakir_fixate_on_hit::HandleScriptEffect, EFFECT_0,
+            SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// Four Play (achievement 5305, criteria 16011): Al'Akir dies while Feedback (a dead Stormling's debuff) is on him.
+// The kill credit runs before his death clears his auras.
+class achievement_four_play : public AchievementCriteriaScript
+{
+public:
+    achievement_four_play() : AchievementCriteriaScript("achievement_four_play") { }
+
+    bool OnCheck(Player* /*source*/, Unit* target, uint32 /*criteriaId*/) override
+    {
+        if (!target)
+            return false;
+
+        for (uint32 spellId : SpellFeedbackAll)
+            if (target->HasAura(spellId))
+                return true;
+
+        return false;
+    }
+};
 }
 
 void AddSC_boss_alakir()
@@ -935,4 +1012,6 @@ void AddSC_boss_alakir()
     RegisterSpellScript(spell_alakir_lightning_clouds_damage);
     RegisterSpellScript(spell_alakir_lightning_rod_damage);
     RegisterSpellScript(spell_alakir_lightning_script);
+    RegisterSpellScript(spell_alakir_fixate_on_hit);
+    new achievement_four_play();
 }

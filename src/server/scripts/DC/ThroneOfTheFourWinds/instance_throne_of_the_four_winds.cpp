@@ -29,7 +29,10 @@
 //                                          beyond 110 yd is put back at 80 yd, a player below the old platform level
 //                                          goes back up into the storm, and every player keeps Eye of the Storm
 //                                          (82724, SPELL_AURA_FLY).
-//   * Center platform GO 207737          -> not spawned and not handled (the WMO is static terrain here; see the port
+//   * Slipstreams (click, vehicle 1238)   -> the click stays (npc_totfw_slipstream); the poll also carries a player
+//                                          who walks under one (3 yd 2D) once the Conclave is down and Al'Akir is out
+//                                          of combat, to the same landing. Bots never click a spellclick npc.
+//   * Center platform GO 207737         -> not spawned and not handled (the WMO is static terrain here; see the port
 //                                          notes on MODF flag 0x1), so the platform does not shatter in phase 3.
 //   * Override lights 2768 / 2810         -> not used (Cata Light ids); only the zone weather changes.
 //   * Almost-full-strength emote         -> spoken by Nezir (text group 7) instead of the 21252 world trigger, whose
@@ -139,6 +142,10 @@ uint32 const JetStreamGraceMs = 10 * IN_MILLISECONDS;
 
 // Cata's catch-fall trigger (6281) tops out at 178.65; Al'Akir's floor is at 191.
 float const FallCatchZ = 178.0f;
+
+// A slipstream hangs 10 yd over its platform: a player within 3 yd of the spot under it rides it.
+float const SlipstreamUseRange = 3.0f;
+float const SlipstreamUseHeight = 14.0f;
 
 // Al'Akir phase 3 (CataTC RelentlessStormTargetSelector / RelentlessStormTeleportReferencePos).
 float const RelentlessStormMaxDistance = 110.0f;
@@ -466,6 +473,35 @@ public:
             }
         }
 
+        // The slipstreams' click (npc_totfw_slipstream) on foot: once the Conclave is down and while Al'Akir is out of
+        // combat, a player who walks under a slipstream lands where the click would put him. Bots never click a
+        // spellclick npc, so this is their way to Al'Akir.
+        bool CheckSlipstreams(Player* player)
+        {
+            if (GetBossState(DATA_CONCLAVE_OF_WIND) != DONE)
+                return false;
+
+            Creature* alakir = GetCreature(DATA_ALAKIR);
+            if (!alakir || alakir->IsInCombat())
+                return false;
+
+            for (Position const& slipstream : SlipstreamPositions)
+            {
+                if (player->GetExactDist2d(&slipstream) > SlipstreamUseRange ||
+                    std::fabs(player->GetPositionZ() - slipstream.GetPositionZ()) > SlipstreamUseHeight)
+                    continue;
+
+                Position const landing = GetSlipstreamLanding(alakir->GetHomePosition(), alakir->GetCombatReach(),
+                    slipstream);
+                player->AddAura(SPELL_SLIPSTREAM_SAFE_FALL, player);
+                player->NearTeleportTo(landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ(),
+                    landing.GetOrientation());
+                return true;
+            }
+
+            return false;
+        }
+
         void CheckPlayers()
         {
             for (auto const& ref : instance->GetPlayers())
@@ -507,6 +543,9 @@ public:
                 }
 
                 if (itr != _jetStreams.end() && itr->second.CooldownEnd > _timeMs)
+                    continue;
+
+                if (CheckSlipstreams(player))
                     continue;
 
                 for (JetStreamBox const& jet : JetStreams)

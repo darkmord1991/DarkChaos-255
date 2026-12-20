@@ -1,0 +1,3 @@
+-- Reverts 13_spell_dbc.sql (revert 13_trash_spells_cata.sql first: its rows cast these spells).
+DELETE FROM `spelldifficulty_dbc` WHERE `ID` IN (93362,93278,93306,93331,93325);
+DELETE FROM `spell_dbc` WHERE `ID` IN (84092,84832,84836,84853,84855,84856,84859,84838,93362,93383,93363,93278,93387,93306,93389,93340,93331,93382,93325,93386,84567,83487,84737);

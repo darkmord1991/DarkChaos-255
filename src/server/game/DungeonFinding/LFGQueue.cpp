@@ -16,7 +16,6 @@
  */
 
 #include "LFGQueue.h"
-#include "Containers.h"
 #include "DBCStores.h"
 #include "GameTime.h"
 #include "Group.h"
@@ -25,8 +24,12 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "Random.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include <iterator>
+#include <map>
+#include <vector>
 
 namespace lfg
 {
@@ -244,6 +247,41 @@ namespace lfg
         return selfCompatibility;
     }
 
+    namespace
+    {
+        // Two-stage proposal dungeon pick (CoA a844728909, #16381): uniform over the distinct (map, difficulty)
+        // buckets first, then uniform over the wings inside the bucket, so multi-wing dungeons (Scarlet Monastery,
+        // Dire Maul, Maraudon, ...) do not roll 2-4x as often as single-entry dungeons.
+        uint32 SelectProposalDungeon(LfgDungeonSet const& dungeons)
+        {
+            if (dungeons.empty())
+                return 0;
+
+            if (dungeons.size() == 1)
+                return *dungeons.begin();
+
+            std::map<uint64, std::vector<uint32>> grouped;
+            for (uint32 dungeonId : dungeons)
+            {
+                uint64 key = (uint64(1) << 63) | uint64(dungeonId); // unknown dungeon: a bucket of its own
+                if (LFGDungeonData const* dungeon = sLFGMgr->GetLFGDungeon(dungeonId))
+                    key = (uint64(dungeon->map) << 8) | uint64(uint8(dungeon->difficulty));
+
+                grouped[key].push_back(dungeonId);
+            }
+
+            auto bucketItr = grouped.begin();
+            if (grouped.size() > 1)
+                std::advance(bucketItr, urand(0, uint32(grouped.size()) - 1));
+
+            std::vector<uint32> const& wings = bucketItr->second;
+            if (wings.size() == 1)
+                return wings.front();
+
+            return wings[urand(0, uint32(wings.size()) - 1)];
+        }
+    }
+
     LfgCompatibility LFGQueue::CheckCompatibility(Lfg5Guids const& checkWith, ObjectGuid const& newGuid, uint64& foundMask, uint32& foundCount, std::set<Lfg5Guids> const& currentCompatibles)
     {
         LOG_DEBUG("lfg", "CHECK CheckCompatibility: {}, new guid: {}", checkWith.toString(), newGuid.ToString());
@@ -427,7 +465,7 @@ namespace lfg
 
         // Filter out recently completed dungeons to prevent same dungeon in a row
         LfgDungeonSet filteredDungeons = sLFGMgr->FilterCooldownDungeons(proposalDungeons, proposalRoles);
-        proposal.dungeonId = Acore::Containers::SelectRandomContainerElement(filteredDungeons);
+        proposal.dungeonId = SelectProposalDungeon(filteredDungeons);
 
         uint32 completedEncounters = 0;
         bool leader = false;

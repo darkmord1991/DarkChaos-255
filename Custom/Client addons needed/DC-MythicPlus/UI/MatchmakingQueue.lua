@@ -191,7 +191,10 @@ end
 -- Queue target picker (rows shown in the finder list)
 -- =====================================================================
 
-local EXP_TAG = { [0] = "|cffffd100[Classic]|r ", [1] = "|cff1eff00[TBC]|r ", [2] = "|cff0070dd[WotLK]|r " }
+local EXP_TAG = {
+    [0] = "|cffffd100[Classic]|r ", [1] = "|cff1eff00[TBC]|r ", [2] = "|cff0070dd[WotLK]|r ",
+    [3] = "|cffff8000[Cata]|r ",
+}
 
 local function CompositionForSize(size)
     if size >= 40 then return 3, 8, 29 end
@@ -269,6 +272,15 @@ function GF:OnQueueCatalog(data)
         dungeons = decode(data and data.dungeons),
         raids = decode(data and data.raids),
     }
+    -- Cataclysm maps arrive as WotLK (expansion 2, see GF:InstanceExpansion); the pickers sort and draw their
+    -- headers from this field.
+    for _, list in pairs(self.queueCatalog) do
+        for _, entry in ipairs(list) do
+            if type(entry) == "table" then
+                entry.expansion = self:InstanceExpansion(entry.mapId, entry.expansion)
+            end
+        end
+    end
 
     -- Refresh the picker if a finder list is currently shown.
     if self.compactMode and self.retailNavContext ~= "premade"

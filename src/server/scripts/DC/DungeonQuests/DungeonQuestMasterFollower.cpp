@@ -12,6 +12,8 @@
  * - Follows leader like a pet
  * - Despawns when leader enters combat
  * - Can be re-summoned via .dcquest summon command when out of combat
+ * - "Leave me alone" in its gossip menu sends it away for good (per character);
+ *   .dcquest summon brings it back
  */
 
 #include "ScriptMgr.h"
@@ -306,6 +308,47 @@ static Creature* GetQuestMasterFollower(Player* player)
     return ObjectAccessor::GetCreature(*player, it->second.creatureGuid);
 }
 
+// Helper: did the player tell the quest master to stay away ("Leave me alone" in its gossip)?
+// Stored per character in character_settings; `.dcquest summon` clears it.
+static bool HasQuestMasterOptOut(Player* player)
+{
+    return player->GetPlayerSetting(PLAYER_SETTING_SOURCE, PLAYER_SETTING_FOLLOWER_OPT_OUT).value != 0;
+}
+
+// Declared in DungeonQuestHelpers.h -- used by the quest master's gossip menu.
+namespace DungeonQuestHelpers
+{
+    bool IsQuestMasterFollowerOf(Player const* player, Creature const* creature)
+    {
+        if (!player || !creature)
+            return false;
+
+        // The follower is summoned with its player as the summoner (see SpawnQuestMasterFollower),
+        // so the summoner GUID is the ownership record.
+        TempSummon const* summon = creature->ToTempSummon();
+        return summon && summon->GetSummonerGUID() == player->GetGUID();
+    }
+
+    bool SendQuestMasterAway(Player* player, Creature* creature)
+    {
+        if (!IsQuestMasterFollowerOf(player, creature))
+            return false;
+
+        player->UpdatePlayerSetting(PLAYER_SETTING_SOURCE, PLAYER_SETTING_FOLLOWER_OPT_OUT, 1);
+
+        // Despawn the tracked follower (normally this very creature), then the one that was
+        // clicked in case the tracking entry was lost. UnSummon ignores a second call.
+        DespawnQuestMasterFollower(player);
+        creature->DespawnOrUnsummon(0ms);
+
+        ChatHandler(player->GetSession()).PSendSysMessage(
+            "The Quest Master will leave you alone from now on. "
+            "Type .dcquest summon inside a dungeon to call it back.");
+        LOG_DEBUG("scripts.dc", "DungeonQuestMaster: Player {} opted out of the follower", player->GetName());
+        return true;
+    }
+}
+
 // PlayerScript to handle automatic spawn/despawn
 class DungeonQuestMasterFollowerScript : public PlayerScript
 {
@@ -373,6 +416,15 @@ public:
                 DespawnQuestMasterFollower(player);
                 return;
             }
+        }
+
+        // "Leave me alone": the player sent the quest master away. It stays away until they
+        // call it back with `.dcquest summon`.
+        if (HasQuestMasterOptOut(player))
+        {
+            LOG_DEBUG("scripts.dc", "DungeonQuestMaster: Skipping spawn for player {} (opted out)",
+                      player->GetName());
+            return;
         }
 
         // Spawn follower for solo players or the group leader
@@ -556,6 +608,10 @@ public:
         // Summon (any dungeon participant can summon, not just group leader)
         if (SpawnQuestMasterFollower(player))
         {
+            // Calling it back ends "Leave me alone": it joins on dungeon entry again.
+            if (HasQuestMasterOptOut(player))
+                player->UpdatePlayerSetting(PLAYER_SETTING_SOURCE, PLAYER_SETTING_FOLLOWER_OPT_OUT, 0);
+
             handler->PSendSysMessage("Quest Master has been summoned!");
             return true;
         }
