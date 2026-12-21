@@ -1143,6 +1143,8 @@ public:
     void SetMaxHealth(uint32 val);
     inline void SetFullHealth() { SetHealth(GetMaxHealth()); }
     int32 ModifyHealth(int32 val);
+    // Health gained from spirit per 2s regen tick, by class and level
+    [[nodiscard]] float OCTRegenHPPerSpirit() const;
     void SetCreateHealth(uint32 val) { SetUInt32Value(UNIT_FIELD_BASE_HEALTH, val); }
 
     // Power methods
@@ -1675,6 +1677,7 @@ public:
 
     [[nodiscard]] uint32 GetSchoolImmunityMask() const;
     [[nodiscard]] uint32 GetDamageImmunityMask() const;
+    [[nodiscard]] uint64 GetMechanicImmunityMask() const;
 
     [[nodiscard]] bool IsImmunedToDamageOrSchool(SpellSchoolMask schoolMask) const;
     [[nodiscard]] bool IsImmunedToAuraPeriodicTick(Unit const* caster, SpellInfo const* spellInfo) const;

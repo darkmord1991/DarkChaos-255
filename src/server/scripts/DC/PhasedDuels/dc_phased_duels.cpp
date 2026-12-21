@@ -782,10 +782,10 @@ namespace DCPhasedDuels
     {
         DuelStartSnapshot snapshot;
         snapshot.eligible = eligible;
-        for (auto const& [spellId, cooldown] : player->GetSpellHistory()->GetSpellCooldowns())
+        for (auto const& [key, cooldown] : player->GetSpellHistory()->GetSpellCooldowns())
         {
             (void)cooldown;
-            snapshot.cooldownsAtStart.insert(spellId);
+            snapshot.cooldownsAtStart.insert(key.SpellId);
         }
         return snapshot;
     }
@@ -848,9 +848,10 @@ namespace DCPhasedDuels
             SpellHistory::Clock::time_point const longCooldownEnd =
                 GameTime::GetSystemTime() + std::chrono::milliseconds(maxResetMs);
             std::vector<uint32> startedDuringDuel;
-            for (auto const& [spellId, cooldown] : player->GetSpellHistory()->GetSpellCooldowns())
+            for (auto const& [key, cooldown] : player->GetSpellHistory()->GetSpellCooldowns())
             {
-                if (snapshot->cooldownsAtStart.count(spellId) || cooldown.ItemId || cooldown.OnHold
+                uint32 const spellId = key.SpellId;
+                if (snapshot->cooldownsAtStart.count(spellId) || key.ItemId || cooldown.ItemId || cooldown.OnHold
                     || cooldown.CooldownEnd >= longCooldownEnd)
                     continue;
 

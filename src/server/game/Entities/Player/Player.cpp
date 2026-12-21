@@ -44,6 +44,7 @@
 #include "Containers.h"
 #include "CreatureAI.h"
 #include "DatabaseEnv.h"
+#include "DCGtLevelIndex.h"
 #include "../../../scripts/DC/AddonExtension/dc_addon_death_markers.h"
 #include "DisableMgr.h"
 #include "Formulas.h"
@@ -226,6 +227,7 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
     SetGroupInvite(nullptr);
     m_groupUpdateMask = 0;
     m_auraRaidUpdateMask = 0;
+    ResetSentPartyAuras();
     m_bPassOnGroupLoot = false;
 
     m_GuildIdInvited = 0;
@@ -3919,7 +3921,7 @@ void Player::RemoveArenaSpellCooldowns(bool removeActivePetCooldowns)
     SpellHistory::Clock::time_point const longCooldownEnd = GameTime::GetSystemTime() + 10min;
     GetSpellHistory()->ResetCooldowns([longCooldownEnd](SpellHistory::CooldownStorageType::iterator itr) -> bool
     {
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
         if (!spellInfo)
             return false;
 
@@ -5507,49 +5509,8 @@ uint32 Player::GetShieldBlockValue() const
     return uint32(value);
 }
 
-// The GT* tables (gtOCTRegenHP, gtRegenHPPerSpt, gtRegenMPPerSpt, ...) hold one
-// contiguous block of "levels" rows per playable class, ordered by class id
-// 1..(MAX_CLASSES - 1) i.e. CLASS_WARRIOR..CLASS_DRUID. The slot for the unused
-// class id 10 (CLASS_UNK) exists but is zero-filled, so the number of class
-// blocks is (MAX_CLASSES - 1) == 11, NOT MAX_CLASSES (12).
-//
-// Derive the per-class row count from the loaded store so the index is correct
-// whether the table still holds retail 100-level data or was extended to
-// GT_MAX_LEVEL (255). Note the .dbc files never load (GT files have no id column,
-// so DBCFileLoader rejects the "df" format) - these stores are populated purely
-// from the world `gt*_dbc` tables, and GetNumRows() reflects those.
-// GetNumRows() returns maxId + 1, so dividing by the block count yields the
-// per-class level count for both 0-based and 1-based id layouts
-// (e.g. 2805/11 == 2806/11 == 255, 1100/11 == 1101/11 == 100).
-template <typename T>
-static uint32 GetGtClassLevelIndex(DBCStorage<T> const& store, uint32 pclass, uint32 level)
-{
-    constexpr uint32 GT_CLASS_BLOCKS = MAX_CLASSES - 1; // class ids 1..11
-
-    if (pclass < 1)
-        pclass = 1;
-    else if (pclass > GT_CLASS_BLOCKS)
-        pclass = GT_CLASS_BLOCKS;
-
-    uint32 rows = store.GetNumRows();
-    if (rows >= GT_CLASS_BLOCKS)
-    {
-        uint32 entriesPerClass = rows / GT_CLASS_BLOCKS;
-        if (entriesPerClass > 0)
-        {
-            uint32 clampedLevel = std::min(level, entriesPerClass);
-            uint32 index = (pclass - 1) * entriesPerClass + clampedLevel - 1;
-            if (index < rows)
-                return index;
-        }
-    }
-
-    uint32 fallbackLevel = std::min<uint32>(level, GT_MAX_LEVEL);
-    return (pclass - 1) * GT_MAX_LEVEL + fallbackLevel - 1;
-}
-
 // gtCombatRatings is laid out as GT_MAX_RATING (32) contiguous level blocks, one
-// per CombatRating, so the class-block helper above cannot be reused for it.
+// per CombatRating, so the class-block helper (DCGtLevelIndex.h) cannot be reused for it.
 static uint32 GetGtRatingLevelIndex(DBCStorage<GtCombatRatingsEntry> const& store, uint32 cr, uint32 level)
 {
     uint32 rows = store.GetNumRows();
@@ -5575,7 +5536,7 @@ float Player::GetMeleeCritFromAgility()
     uint32 pclass = getClass();
 
     GtChanceToMeleeCritBaseEntry const* critBase  = sGtChanceToMeleeCritBaseStore.LookupEntry(pclass - 1);
-    GtChanceToMeleeCritEntry     const* critRatio = sGtChanceToMeleeCritStore.LookupEntry(GetGtClassLevelIndex(sGtChanceToMeleeCritStore, pclass, level));
+    GtChanceToMeleeCritEntry     const* critRatio = sGtChanceToMeleeCritStore.LookupEntry(DarkChaos::GetGtClassLevelIndex(sGtChanceToMeleeCritStore, pclass, level));
     if (!critBase || !critRatio)
         return 0.0f;
 
@@ -5620,7 +5581,7 @@ void Player::GetDodgeFromAgility(float& diminishing, float& nondiminishing)
     uint32 pclass = getClass();
 
     // Dodge per agility is proportional to crit per agility, which is available from DBC files
-    GtChanceToMeleeCritEntry  const* dodgeRatio = sGtChanceToMeleeCritStore.LookupEntry(GetGtClassLevelIndex(sGtChanceToMeleeCritStore, pclass, level));
+    GtChanceToMeleeCritEntry  const* dodgeRatio = sGtChanceToMeleeCritStore.LookupEntry(DarkChaos::GetGtClassLevelIndex(sGtChanceToMeleeCritStore, pclass, level));
     if (!dodgeRatio || pclass > MAX_CLASSES)
         return;
 
@@ -5639,7 +5600,7 @@ float Player::GetSpellCritFromIntellect()
     uint32 pclass = getClass();
 
     GtChanceToSpellCritBaseEntry const* critBase  = sGtChanceToSpellCritBaseStore.LookupEntry(pclass - 1);
-    GtChanceToSpellCritEntry     const* critRatio = sGtChanceToSpellCritStore.LookupEntry(GetGtClassLevelIndex(sGtChanceToSpellCritStore, pclass, level));
+    GtChanceToSpellCritEntry     const* critRatio = sGtChanceToSpellCritStore.LookupEntry(DarkChaos::GetGtClassLevelIndex(sGtChanceToSpellCritStore, pclass, level));
     if (!critBase || !critRatio)
         return 0.0f;
 
@@ -5684,36 +5645,13 @@ float Player::GetExpertiseDodgeOrParryReduction(WeaponAttackType attType) const
     return 0.0f;
 }
 
-float Player::OCTRegenHPPerSpirit()
-{
-    uint32 level = GetLevel();
-    uint32 pclass = getClass();
-
-    uint32 hpRegenIndex = GetGtClassLevelIndex(sGtOCTRegenHPStore, pclass, level);
-    uint32 hpPerSpiritIndex = GetGtClassLevelIndex(sGtRegenHPPerSptStore, pclass, level);
-
-    GtOCTRegenHPEntry const* baseRatio = sGtOCTRegenHPStore.LookupEntry(hpRegenIndex);
-    GtRegenHPPerSptEntry const* moreRatio = sGtRegenHPPerSptStore.LookupEntry(hpPerSpiritIndex);
-    if (!baseRatio || !moreRatio)
-        return 0.0f;
-
-    // Formula from PaperDollFrame script
-    float spirit = GetStat(STAT_SPIRIT);
-    float baseSpirit = spirit;
-    if (baseSpirit > 50)
-        baseSpirit = 50;
-    float moreSpirit = spirit - baseSpirit;
-    float regen = (baseSpirit * baseRatio->ratio + moreSpirit * moreRatio->ratio) * 2;
-    return regen;
-}
-
 float Player::OCTRegenMPPerSpirit()
 {
     uint32 level = GetLevel();
     uint32 pclass = getClass();
 
     //    GtOCTRegenMPEntry     const* baseRatio = sGtOCTRegenMPStore.LookupEntry((pclass-1)*GT_MAX_LEVEL + level-1);
-    uint32 mpPerSpiritIndex = GetGtClassLevelIndex(sGtRegenMPPerSptStore, pclass, level);
+    uint32 mpPerSpiritIndex = DarkChaos::GetGtClassLevelIndex(sGtRegenMPPerSptStore, pclass, level);
     GtRegenMPPerSptEntry const* moreRatio = sGtRegenMPPerSptStore.LookupEntry(mpPerSpiritIndex);
     if (!moreRatio)
         return 0.0f;
@@ -12485,7 +12423,8 @@ void Player::ApplyEquipCooldown(Item* pItem)
             continue;
 
         // Don't replace longer cooldowns by equip cooldown if we have any.
-        if (spellInfo && GetSpellHistory()->HasItemCooldown(spellData.SpellId, pItem->GetEntry()) && GetSpellHistory()->GetRemainingCooldown(spellInfo) > 30 * IN_MILLISECONDS)
+        if (spellInfo && GetSpellHistory()->HasItemCooldown(spellData.SpellId, pItem->GetEntry())
+            && GetSpellHistory()->GetRemainingCooldown(spellInfo, pItem->GetEntry()) > 30 * IN_MILLISECONDS)
             continue;
 
         // xinef: dont apply eqiup cooldown for spells with this attribute
@@ -12493,7 +12432,8 @@ void Player::ApplyEquipCooldown(Item* pItem)
             continue;
 
         GetSpellHistory()->AddCooldown(spellData.SpellId, pItem->GetEntry(), 30s);
-        GetSpellHistory()->AnnounceToSpectators(spellData.SpellId, 30 * IN_MILLISECONDS);
+        GetSpellHistory()->AnnounceToSpectators(SpellHistory::SpellCooldownKey{ uint32(spellData.SpellId), 0 },
+            30 * IN_MILLISECONDS);
 
         WorldPacket data(SMSG_ITEM_COOLDOWN, 12);
         data << pItem->GetGUID();
@@ -12515,6 +12455,35 @@ void Player::ApplyEquipCooldown(Item* pItem)
         for (uint8 effect = 0; effect < MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS; ++effect)
             if (enchantment->type[effect] == ITEM_ENCHANTMENT_TYPE_EQUIP_SPELL && enchantment->spellid[effect])
                 applyProcCooldown(enchantment->spellid[effect]);
+
+        // use-spell enchantments are not listed in the item template spell list either
+        for (uint8 effect = 0; effect < MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS; ++effect)
+        {
+            if (enchantment->type[effect] != ITEM_ENCHANTMENT_TYPE_USE_SPELL || !enchantment->spellid[effect])
+                continue;
+
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(enchantment->spellid[effect]);
+            if (!spellInfo)
+                continue;
+
+            // same floor as an item template on-use spell: no cooldown for an insignificant spell cooldown
+            if (spellInfo->RecoveryTime <= 3000 && spellInfo->CategoryRecoveryTime <= 3000)
+                continue;
+
+            // never shorten a longer cooldown this item entry already has
+            if (GetSpellHistory()->HasCooldown(spellInfo->Id, pItem->GetEntry())
+                && GetSpellHistory()->GetRemainingCooldown(spellInfo, pItem->GetEntry()) > 30 * IN_MILLISECONDS)
+                continue;
+
+            GetSpellHistory()->AddCooldown(spellInfo->Id, pItem->GetEntry(), 30s, true);
+            GetSpellHistory()->AnnounceToSpectators(SpellHistory::SpellCooldownKey{ spellInfo->Id, pItem->GetEntry() },
+                30 * IN_MILLISECONDS);
+
+            WorldPacket data(SMSG_ITEM_COOLDOWN, 12);
+            data << pItem->GetGUID();
+            data << uint32(spellInfo->Id);
+            SendDirectMessage(&data);
+        }
     }
 }
 
@@ -14045,10 +14014,20 @@ void Player::RemoveFromBattlegroundOrBattlefieldRaid()
     {
         m_group.link(group, this);
         m_group.setSubGroup(GetOriginalSubGroup());
+        ResendPartyAuras();
     }
     SetOriginalGroup(nullptr);
 
     UpdateGroupVisibility();
+}
+
+void Player::ResendPartyAuras()
+{
+    ResetSentPartyAuras();
+    if (Pet* pet = GetPet())
+        pet->ResetSentPartyAuras();
+
+    SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AURAS | GROUP_UPDATE_FLAG_PET_AURAS);
 }
 
 void Player::SetOriginalGroup(Group* group, int8 subgroup)

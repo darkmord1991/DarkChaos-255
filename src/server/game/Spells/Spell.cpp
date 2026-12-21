@@ -4977,6 +4977,23 @@ void Spell::SendSpellStart()
     //LOG_DEBUG("spells.aura", "Sending SMSG_SPELL_START id={}", m_spellInfo->Id);
 
     uint32 castFlags = CAST_FLAG_HAS_TRAJECTORY;
+    uint32 schoolImmunityMask = 0;
+    uint32 mechanicImmunityMask = 0;
+    if (unitCaster && m_timer != 0)
+    {
+        schoolImmunityMask = unitCaster->GetSchoolImmunityMask();
+        // The client reads only these two bits, to draw the uninterruptible cast bar.
+        mechanicImmunityMask = uint32(unitCaster->GetMechanicImmunityMask() & ((1ULL << MECHANIC_SILENCE) | (1ULL << MECHANIC_INTERRUPT)));
+        // DC (CoA 803d0d6d64): interrupt-cast effect immunity counts as the interrupt mechanic and silence state
+        // immunity as the silence mechanic.
+        if (unitCaster->m_spellImmune[IMMUNITY_EFFECT].count(SPELL_EFFECT_INTERRUPT_CAST))
+            mechanicImmunityMask |= uint32(1) << MECHANIC_INTERRUPT;
+        if (unitCaster->m_spellImmune[IMMUNITY_STATE].count(SPELL_AURA_MOD_SILENCE))
+            mechanicImmunityMask |= uint32(1) << MECHANIC_SILENCE;
+    }
+
+    if (schoolImmunityMask || mechanicImmunityMask)
+        castFlags |= CAST_FLAG_IMMUNITY;
 
     if (((IsTriggered() && !m_spellInfo->IsAutoRepeatRangedSpell()) || m_triggeredByAuraSpell) && !m_cast_count && !(m_spellInfo->IsChanneled() || (m_spellInfo->CastTimeEntry && m_spellInfo->CastTimeEntry->CastTime > 0)))
         castFlags |= CAST_FLAG_PENDING;
@@ -5004,26 +5021,6 @@ void Spell::SendSpellStart()
 
     if (m_spellInfo->RuneCostID && m_spellInfo->PowerType == POWER_RUNE)
         castFlags |= CAST_FLAG_NO_GCD; // not needed, but Blizzard sends it
-
-    // The client draws the not-interruptible shield on a cast bar from the caster's school and mechanic immunity
-    // masks (CoA 803d0d6d64, #16411). Interrupt-cast effect immunity counts as the interrupt mechanic and silence
-    // state immunity as the silence mechanic; only mechanics 1..31 fit the 32-bit wire mask.
-    uint32 schoolImmunityMask = 0;
-    uint32 mechanicImmunityMask = 0;
-    if (unitCaster && !unitCaster->IsPlayer())
-    {
-        for (auto const& [school, spellId] : unitCaster->m_spellImmune[IMMUNITY_SCHOOL])
-            schoolImmunityMask |= (school & SPELL_SCHOOL_MASK_ALL);
-        for (auto const& [mechanic, spellId] : unitCaster->m_spellImmune[IMMUNITY_MECHANIC])
-            if (mechanic > MECHANIC_NONE && mechanic < 32)
-                mechanicImmunityMask |= uint32(1) << mechanic;
-        if (unitCaster->m_spellImmune[IMMUNITY_EFFECT].count(SPELL_EFFECT_INTERRUPT_CAST))
-            mechanicImmunityMask |= uint32(1) << MECHANIC_INTERRUPT;
-        if (unitCaster->m_spellImmune[IMMUNITY_STATE].count(SPELL_AURA_MOD_SILENCE))
-            mechanicImmunityMask |= uint32(1) << MECHANIC_SILENCE;
-        if (schoolImmunityMask || mechanicImmunityMask)
-            castFlags |= CAST_FLAG_IMMUNITY;
-    }
 
     PackedGuid realCasterGUID = m_caster->GetPackGUID();
     if (TempSummon const* tempSummon = unitCaster ? unitCaster->ToTempSummon() : nullptr)
@@ -5061,12 +5058,6 @@ void Spell::SendSpellStart()
     {
         data << uint32(schoolImmunityMask);
         data << uint32(mechanicImmunityMask);
-    }
-
-    if (castFlags & CAST_FLAG_UNKNOWN_23)
-    {
-        data << uint32(0);
-        data << uint32(0);
     }
 
     m_caster->SendMessageToSet(&data, true);
@@ -7881,8 +7872,11 @@ SpellCastResult Spell::CheckItems(uint32* param1, uint32* param2)
             case SPELL_EFFECT_CREATE_ITEM:
             case SPELL_EFFECT_CREATE_ITEM_2:
             {
-                // m_targets.GetUnitTarget() means explicit cast, otherwise we dont check for possible equip error
-                Unit* target = m_targets.GetUnitTarget() ? m_targets.GetUnitTarget() : player;
+                // A caster-targeted effect fills the caster's bags even when the spell has an explicit unit target
+                Unit* target = player;
+                if (m_targets.GetUnitTarget() && m_spellInfo->Effects[i].TargetA.GetTarget() != TARGET_UNIT_CASTER)
+                    target = m_targets.GetUnitTarget();
+
                 if (target->IsPlayer() && !IsTriggered())
                 {
                     // SPELL_EFFECT_CREATE_ITEM_2 differs from SPELL_EFFECT_CREATE_ITEM in that it picks the random item to create from a pool of potential items,
@@ -8647,6 +8641,26 @@ bool Spell::IsNextMeleeSwingSpell() const
 bool Spell::IsIgnoringCooldowns() const
 {
     return HasTriggeredCastFlag(TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD) != 0;
+}
+
+bool Spell::IsCastItemUseSpellEnchant() const
+{
+    if (!m_CastItem || !m_spellInfo)
+        return false;
+
+    for (uint8 slot = 0; slot < MAX_ENCHANTMENT_SLOT; ++slot)
+    {
+        uint32 const enchantId = m_CastItem->GetEnchantmentId(EnchantmentSlot(slot));
+        SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(enchantId);
+        if (!enchant)
+            continue;
+
+        for (uint8 effect = 0; effect < MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS; ++effect)
+            if (enchant->type[effect] == ITEM_ENCHANTMENT_TYPE_USE_SPELL && enchant->spellid[effect] == m_spellInfo->Id)
+                return true;
+    }
+
+    return false;
 }
 
 bool Spell::IsAutoActionResetSpell() const

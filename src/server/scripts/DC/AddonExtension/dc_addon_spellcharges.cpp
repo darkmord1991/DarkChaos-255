@@ -333,7 +333,8 @@ namespace
 
         SpellHistory* history = player->GetSpellHistory();
         SpellHistory::CooldownStorageType const& cooldowns = history->GetSpellCooldowns();
-        auto const itr = cooldowns.find(spellId);
+        // The spell's own cooldown: item 0 in the (spell, item) key of upstream #28387
+        auto const itr = cooldowns.find(SpellHistory::SpellCooldownKey{ spellId, 0 });
         if (itr != cooldowns.end())
         {
             // CooldownEnd is a system clock time point; an expired entry that has not been swept yet gives a
