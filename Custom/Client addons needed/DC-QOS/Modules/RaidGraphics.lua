@@ -179,7 +179,8 @@ local function CreateRow(parent, y, base, info)
             MarkChanged()
         end)
         row.keep = CreateKeepBox(parent, y, row)
-        y = y - 30
+        -- room for the label that stands above a slider in the next row
+        y = y - 38
     else
         local sliderInfo = {
             key = cvar, label = info.label, min = info.min, max = SliderMax(base, info), step = info.step,

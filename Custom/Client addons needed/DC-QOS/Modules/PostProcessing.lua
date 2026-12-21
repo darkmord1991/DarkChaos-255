@@ -54,6 +54,14 @@ local function FineDegrees(value)
     return string.format("%.2f degrees", value)
 end
 
+-- dcShadowUnitYards: 0 lets every unit cast a sun shadow, as originally
+local function EveryUnit(value)
+    if value <= 0 then
+        return "Any distance"
+    end
+    return string.format("%d yards", value)
+end
+
 local function Dither(value)
     if value <= 0 then
         return "Off"
@@ -145,14 +153,17 @@ local GRADE = {
     },
 }
 
-local PIXEL_LIGHTS_CVAR = "dcPixelLights"
+-- Sunlight on the ground per pixel, from the ground's smoothed normal (DarkChaos_SurfaceLight)
+local PIXEL_SUN_CVAR = "dcPixelSun"
 local LIGHTING_SLIDERS = {
     { key = "dcShadowSunOnly", label = "Shade keeps colour", min = 0, max = 1, step = 0.05, format = Percent },
     { key = "dcLightWrap", label = "Soft light edge", min = 0, max = 1, step = 0.05, format = Percent },
+    -- Rain and storms: the share of the clear weather's light a place keeps at least (DayNight)
+    { key = "dcStormLightFloor", label = "Light kept in storms", min = 0, max = 1, step = 0.05, format = Percent },
 }
 
--- The sky, the sun's path, the shadow maps and the added lamp lights (DayNightRender, DayNight,
--- ShadowQuery, ShadowCache, DarkChaosLampLights). Ranges are the client's clamps again.
+-- The sky, the sun's path and the shadow maps (DayNightRender, DayNight, ShadowQuery, ShadowCache).
+-- Ranges are the client's clamps again.
 local SKY = {
     key = "dcSky", label = "Glow around the sun and moon, and sunlight through thin cloud",
     sliders = {
@@ -169,7 +180,7 @@ local SUN_PATH = {
 }
 
 local DAY_NIGHT = {
-    key = "dcDayNightSmooth", label = "Day and night colours change continuously, not in half-minute steps", sliders = {},
+    key = "dcDayNightSmooth", label = "Day and night colours change smoothly, not in steps", sliders = {},
 }
 
 local GLARE_SLIDER = {
@@ -179,41 +190,40 @@ local GLARE_SLIDER = {
 local SHADOW_SUN_SLIDERS = {
     { key = "dcShadowSunHeight", label = "Shadow light", min = 1, max = 5, step = 0.1, format = SunHeight },
     { key = "dcShadowSunMin", label = "Lowest shadow sun", min = 0, max = 45, step = 1, format = Degrees },
+    { key = "dcShadowUnitYards", label = "Unit shadows within", min = 0, max = 300, step = 10, format = EveryUnit },
 }
 
 local SHADOW_CACHE = {
-    key = "dcShadowSunCache", label = "Cached shadows keep the sun direction they were drawn with (no sliding)",
+    key = "dcShadowSunCache", label = "Cached shadows keep their sun direction (no sliding)",
     sliders = {
-        { key = "dcShadowSunRefresh", label = "Redraw after the sun turns", min = 0.05, max = 5, step = 0.05, format = FineDegrees },
+        { key = "dcShadowSunRefresh", label = "Redraw per sun turn", min = 0.05, max = 5, step = 0.05, format = FineDegrees },
     },
 }
 
 local SHADOW_BOXES = {
     { key = "dcShadowTexelSnap", label = "Shadow edges hold still as the camera moves (no crawling)" },
-    { key = "dcShadowCasterFade", label = "Shadow casters fade by distance from the shadow's centre (no blinking)" },
+    { key = "dcShadowCasterFade", label = "Shadow casters fade out by distance (no blinking)" },
     { key = "dcShadowBillboard", label = "Tree leaf cards face the sun in the shadows" },
-    { key = "dcShadowBandStagger", label = "At the highest shadow qualities, redraw the far shadows every few frames while the view holds still" },
+    { key = "dcShadowBandStagger", label = "Far shadows redraw every few frames in a still view" },
+    { key = "dcShadowBand160Fine", label = "Finer shadows out to 160 yards (no coarse ring around you)" },
+    { key = "dcSunRockShadows", label = "Rocks set into slopes cast no jagged sun shadow" },
 }
 
-local LAMPS = {
-    key = "dcLampLights", label = "Night lights for lamps, lanterns, torches and braziers that have none",
-    sliders = {
-        { key = "dcLampLightsIntensity", label = "Brightness", min = 0, max = 4, step = 0.1, format = Percent },
-        { key = "dcLampLightsRange", label = "Reach", min = 2, max = 30, step = 1, format = WholeYards },
-    },
+-- The volumetric fog and the water have their own page (Modules/FogAndWater.lua), and so have the lamps,
+-- fires and other local lights (Modules/Lights.lua); these CVars tell whether this client has the page,
+-- for the pointers under the title
+local POINTERS = {
+    { cvars = { "dcVolumetricFog", "dcWater" }, text = "Volumetric fog and water have their own page: Fog & Water." },
+    { cvars = { "dcLampLights", "dcPixelLights" }, text = "Lamps, fires and other local lights have their own page: Lights." },
 }
 
-local LAMP_OBJECTS_CVAR = "dcLampLightsObjects"
-
--- The volumetric fog and the water have their own page (Modules/FogAndWater.lua); these CVars tell
--- whether this client has it, for the pointer under the title
-local FOG_AND_WATER_CVARS = { "dcVolumetricFog", "dcWater" }
-
-local EFFECTS = { SUN_RAYS, CONTACT_SHADOWS, BLOOM, GRADE, SKY, SUN_PATH, DAY_NIGHT, SHADOW_CACHE, LAMPS }
+local EFFECTS = { SUN_RAYS, CONTACT_SHADOWS, BLOOM, GRADE, SKY, SUN_PATH, DAY_NIGHT, SHADOW_CACHE }
 
 local GTAO_DEBUG_CVAR = "dcGtaoDebug"
-local CVARS = { "dcSmaa", "dcGtao", "dcGtaoRadius", "dcGtaoStrength", "dcGtaoDistance", GTAO_DEBUG_CVAR,
-    "dcUpscaler", "dcRenderScale", "dcFsrSharpness", PIXEL_LIGHTS_CVAR, GLARE_SLIDER.key, LAMP_OBJECTS_CVAR }
+-- Occlusion on the ambient light only, not on the sunlight where the sun reaches (1), or on the whole pixel (0)
+local GTAO_AMBIENT_CVAR = "dcGtaoAmbientOnly"
+local CVARS = { "dcSmaa", "dcGtao", "dcGtaoRadius", "dcGtaoStrength", "dcGtaoDistance", GTAO_DEBUG_CVAR, GTAO_AMBIENT_CVAR,
+    "dcUpscaler", "dcRenderScale", "dcFsrSharpness", PIXEL_SUN_CVAR, GLARE_SLIDER.key }
 for _, effect in ipairs(EFFECTS) do
     table.insert(CVARS, effect.key)
     for _, info in ipairs(effect.sliders) do
@@ -364,11 +374,13 @@ end
 function PostProcessing.CreateSettings(parent)
     local intro = "Effects on the rendered world, not on the interface. They apply as you move the controls, and Cancel puts the old values back."
     local y = -74
-    for _, cvar in ipairs(FOG_AND_WATER_CVARS) do
-        if Exists(cvar) then
-            intro = intro .. "\n|cffffd100Volumetric fog and water have their own page: Fog & Water.|r"
-            y = -86
-            break
+    for _, pointer in ipairs(POINTERS) do
+        for _, cvar in ipairs(pointer.cvars) do
+            if Exists(cvar) then
+                intro = intro .. "\n|cffffd100" .. pointer.text .. "|r"
+                y = y - 12
+                break
+            end
         end
     end
     addon:CreateVideoPageTitle(parent, "Post-Processing", intro)
@@ -381,7 +393,7 @@ function PostProcessing.CreateSettings(parent)
     addon:CreateVideoHeader(parent, y, "Upscaling")
     y = y - 16
     addon:CreateVideoNote(parent, y, "Draws the world smaller and scales it up, so the frame rate rises; the interface stays sharp. FSR 3.1 builds detail up over frames and also smooths edges, so it replaces SMAA and is worth using at 100%. It needs multisampling off, and with multisampling on the world stays at full size.")
-    y = y - 58
+    y = y - 68
     CreateCVarSlider(parent, 1, y, UPSCALER_SLIDER)
     y = y - 46
     CreateCVarSlider(parent, 1, y, RENDER_SCALE_SLIDER)
@@ -404,6 +416,10 @@ function PostProcessing.CreateSettings(parent)
         function(checked)
             WriteCVar(GTAO_DEBUG_CVAR, checked and 1 or 0)
         end)
+    if Exists(GTAO_AMBIENT_CVAR) then
+        y = y - 28
+        table.insert(gtaoDetails, CreateCVarCheckbox(parent, y, GTAO_AMBIENT_CVAR, "Darkens the ambient light only, not where the sun reaches"))
+    end
     y = y - 40
 
     addon:CreateVideoHeader(parent, y, "Sun and shadows")
@@ -426,10 +442,10 @@ function PostProcessing.CreateSettings(parent)
 
     addon:CreateVideoHeader(parent, y, "World lighting")
     y = y - 16
-    addon:CreateVideoNote(parent, y, "How lamps and the sun light the ground, building walls and grass. Lamps lit per pixel cast round pools of light at night. The shade sliders let sun shadows take away only the sunlight, so shaded ground keeps its colour, and soften the edge where surfaces turn away from the sun.")
-    y = y - 58
-    if Exists(PIXEL_LIGHTS_CVAR) then
-        CreateCVarCheckbox(parent, y, PIXEL_LIGHTS_CVAR, "Lamps and fires light the ground and walls per pixel")
+    addon:CreateVideoNote(parent, y, "How the sun lights the ground, building walls and grass. The shade sliders let sun shadows take away only the sunlight, so shaded ground keeps its colour, and soften the edge where surfaces turn away from the sun. The last keeps rain and storms from going too dark.")
+    y = y - 66
+    if Exists(PIXEL_SUN_CVAR) then
+        CreateCVarCheckbox(parent, y, PIXEL_SUN_CVAR, "Sunlight on the ground per pixel (no grey band below slopes)")
         y = y - 40
     end
     y = CreateSliders(parent, y, LIGHTING_SLIDERS)
@@ -448,23 +464,12 @@ function PostProcessing.CreateSettings(parent)
     if Exists(SHADOW_CACHE.key) or Exists(SHADOW_SUN_SLIDERS[1].key) then
         addon:CreateVideoHeader(parent, y, "Shadow maps")
         y = y - 16
-        addon:CreateVideoNote(parent, y, "How the sun's shadows follow the sun and the camera. The shadow light at the real sun height gives long shadows at dawn and dusk; the original raised it steeply. The boxes stop shadows sliding, crawling at their edges and blinking.")
-        y = y - 44
+        addon:CreateVideoNote(parent, y, "How the sun's shadows follow the sun and the camera. The shadow light at the real sun height gives long shadows at dawn and dusk; the original raised it steeply. The boxes stop shadows sliding, crawling at their edges and blinking. The far shadows' redraw counts at the highest shadow qualities.")
+        y = y - 68
         y = CreateSliders(parent, y, SHADOW_SUN_SLIDERS)
         y = CreateEffect(parent, y, SHADOW_CACHE)
         y = CreateCheckboxes(parent, y, SHADOW_BOXES)
         y = y - 10
-    end
-
-    if Exists(LAMPS.key) then
-        addon:CreateVideoHeader(parent, y, "Lamps at night")
-        y = y - 16
-        addon:CreateVideoNote(parent, y, "Adds the night light Blizzard left out of many lamps, lanterns, torches and braziers. Turning it on or off reaches lamps as they load, after a teleport or a reload; brightness and reach change at once.")
-        y = y - 44
-        y = CreateEffect(parent, y, LAMPS)
-        y = CreateCheckboxes(parent, y, {
-            { key = LAMP_OBJECTS_CVAR, label = "Also on game objects and other models that are not map decor" },
-        })
     end
 
     PostProcessing.VideoOptionsRefresh()

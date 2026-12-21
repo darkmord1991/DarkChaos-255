@@ -390,6 +390,19 @@ local function CreatePresetButtons(parent, y)
     end
 end
 
+-- The native client on a processor whose cores do not share one size of L3 cache (an AMD X3D with one stacked
+-- half) holds itself to the cores under the larger cache. A CVar of the client's own, read when the game starts,
+-- so unlike the settings above it is written as its box is clicked, and Cancel puts it back.
+local CACHE_CORES_CVAR = "dcCacheCores"
+local cacheCoresBox, cacheCoresSaved
+
+local function ShowCacheCores()
+    if cacheCoresBox then
+        cacheCoresSaved = GetCVar(CACHE_CORES_CVAR)
+        cacheCoresBox:SetChecked((tonumber(cacheCoresSaved) or 0) ~= 0)
+    end
+end
+
 function GraphicsPlus.CreateSettings(parent)
     local description = "Limits beyond the stock ones. Farclip, Environment Detail and Grass Distance are the same values as View Distance, Environment Detail and Ground Clutter Radius on the Effects page, which stop at the stock maximums."
     if not HasNativeGraphicsApi() then
@@ -472,6 +485,21 @@ function GraphicsPlus.CreateSettings(parent)
     y = y - 6
     addon:CreateVideoNote(parent, y, "DC-QOS Interface camera zoom factor still stacks on top of Camera Distance, so very high combinations can be extreme.")
 
+    -- GetCVar answers nil for a CVar the client does not know: the old client, an exe older than it
+    if GetCVar(CACHE_CORES_CVAR) ~= nil then
+        y = y - 44
+        addon:CreateVideoHeader(parent, y, "Processor")
+        y = y - 22
+        cacheCoresBox = addon:CreateVideoCheckbox(parent, y, CACHE_CORES_CVAR, "Run on the cores under the larger cache (AMD X3D)",
+            function(checked)
+                SetCVar(CACHE_CORES_CVAR, checked and "1" or "0")
+                VideoOptionsFrameApply:Enable()
+            end)
+        y = y - 28
+        addon:CreateVideoNote(parent, y, "On a processor with one stacked cache half the game runs up to a third faster there. It takes effect the next time the game starts, and does nothing on other processors.")
+        y = y - 8
+    end
+
     RefreshControls = function()
         for key, slider in pairs(limitSliders) do
             slider:ShowStored(pending[key])
@@ -495,6 +523,7 @@ end
 function GraphicsPlus.VideoOptionsRefresh()
     pending = addon:DeepCopy(GetSettings())
     RefreshControls()
+    ShowCacheCores()
 
     -- This runs after the Effects page's refresh. Its sliders stop at the stock limits, so
     -- that refresh left them holding the smaller value as a change, and its Okay would
@@ -540,10 +569,15 @@ function GraphicsPlus.VideoOptionsOkay()
 
     SaveAndApply(settings, wasEnabled, "video options", held)
     RefreshControls()
+    ShowCacheCores()
 end
 
--- Nothing on this page applies before Okay, and opening the window reads the settings again
+-- Nothing on this page applies before Okay, and opening the window reads the settings again; the one CVar
+-- written as its box is clicked goes back to what the page found
 function GraphicsPlus.VideoOptionsCancel()
+    if cacheCoresBox and cacheCoresSaved ~= nil then
+        SetCVar(CACHE_CORES_CVAR, cacheCoresSaved)
+    end
 end
 
 function GraphicsPlus.VideoOptionsDefault()
@@ -555,6 +589,10 @@ function GraphicsPlus.VideoOptionsDefault()
     end
 
     SaveAndApply(settings, wasEnabled, "defaults", HeldUnlessChanged(before, settings))
+    if cacheCoresBox then
+        SetCVar(CACHE_CORES_CVAR, GetCVarDefault(CACHE_CORES_CVAR))
+        ShowCacheCores()
+    end
 end
 
 addon:RegisterModule("GraphicsPlus", GraphicsPlus)

@@ -207,6 +207,7 @@ Modules\Interface.lua
 Modules\WorldMapWindow.lua
 Modules\GraphicsPlus.lua
 Modules\PostProcessing.lua
+Modules\Lights.lua
 Modules\FogAndWater.lua
 Modules\RaidGraphics.lua
 Modules\QuestRecurringLookup.lua

@@ -32,6 +32,14 @@ local function Percent(value)
     return string.format("%d%%", value * 100 + 0.5)
 end
 
+-- dcVolumetricFogHorizon: a share of the view distance, 1 no fade at all
+local function HorizonStart(value)
+    if value >= 1 then
+        return "Off"
+    end
+    return Percent(value)
+end
+
 -- Volumetric fog: a quality, like the ambient occlusion, and its details while it is on. It reads the
 -- world's depth. The ranges are the ones the client clamps to.
 local FOG_SLIDER = {
@@ -46,8 +54,13 @@ local FOG_DETAIL_SLIDERS = {
     { key = "dcVolumetricFogTemporal", label = "Smoothing over frames", min = 0, max = 0.95, step = 0.05, format = Percent },
     -- WoW Forever's fog light is authored for HDR; this takes it down where it clips to white
     { key = "dcVolumetricFogForeverBrightness", label = "Brightness", min = 0.3, max = 1.5, step = 0.05, format = Percent },
+    -- Where the far terrain starts to take the sky's fog, as a share of the view distance: the stretch from there to
+    -- the far clip fades into the haze, which hides the edge where the drawn world ends
+    { key = "dcVolumetricFogHorizon", label = "Far terrain fades from", min = 0.5, max = 1, step = 0.05, format = HorizonStart },
 }
 local FOG_SHAFTS_CVAR = "dcVolumetricFogShafts"
+-- The sunlight the fog scatters loses some of its saturation while the sun is high (1), or keeps the light tables' colour (0)
+local FOG_SUNLIT_CVAR = "dcVolumetricFogSunlit"
 -- WoW Forever's fog model (1, the default) or the earlier haze and ground mist (0); the reach is WoW Forever's own
 -- under its model, so the Reach slider only matters for the haze
 local FOG_FOREVER_CVAR = "dcVolumetricFogForever"
@@ -59,6 +72,10 @@ local LIGHT_CVAR = "dcForeverLight"
 -- is drawn as WoW Forever's PBR water where that can run
 local WATER_CVAR = "dcWater"
 local WATER_PBR_CVAR = "dcWaterPbr"
+-- WoW Forever's water only: the sun's shadows on it
+local WATER_SHADOWS_CVAR = "dcWaterShadows"
+-- Open sea past the edge of a map whose own sea runs off it; it does not wait on the water's switch
+local OCEAN_CVAR = "dcEndlessOcean"
 -- Cataclysm's lava and slime: three moving layers over a drifting noise, in place of the 3.3.5 ones
 local MAGMA_CVAR = "dcLiquidMagma"
 local WATER_SLIDERS = {
@@ -70,11 +87,16 @@ local WATER_SLIDERS = {
     { key = "dcWaterPbrBrightness", label = "Brightness", min = 0.2, max = 1.5, step = 0.05, format = Percent },
     { key = "dcWaterPbrMirror", label = "Sky mirrored far out", min = 0, max = 1, step = 0.05, format = Percent },
     { key = "dcWaterPbrShore", label = "Shore fade", min = 0.5, max = 6, step = 0.5, format = Yards },
+    -- How much it takes the colour of the sky's and the sun's light in place of its style's own tint, and how much of
+    -- the world (shores, trees, buildings) it mirrors beside the sky
+    { key = "dcWaterPbrSky", label = "Colour of the sky", min = 0, max = 1, step = 0.05, format = Percent },
+    { key = "dcWaterSceneReflections", label = "World mirrored", min = 0, max = 1, step = 0.05, format = Percent },
     -- Lamps, torches and fires nearby: their reflections in the water and their light on its foam
     { key = "dcWaterLamps", label = "Lamps and fires", min = 0, max = 2, step = 0.05, format = Percent },
 }
 
-local CVARS = { FOG_SLIDER.key, FOG_SHAFTS_CVAR, FOG_FOREVER_CVAR, LIGHT_CVAR, WATER_CVAR, WATER_PBR_CVAR, MAGMA_CVAR }
+local CVARS = { FOG_SLIDER.key, FOG_SHAFTS_CVAR, FOG_SUNLIT_CVAR, FOG_FOREVER_CVAR, LIGHT_CVAR,
+    WATER_CVAR, WATER_PBR_CVAR, WATER_SHADOWS_CVAR, OCEAN_CVAR, MAGMA_CVAR }
 for _, list in ipairs({ FOG_DETAIL_SLIDERS, WATER_SLIDERS }) do
     for _, info in ipairs(list) do
         table.insert(CVARS, info.key)
@@ -191,6 +213,10 @@ function FogAndWater.CreateSettings(parent)
             table.insert(fogDetails, CreateCVarCheckbox(parent, y + 6, FOG_SHAFTS_CVAR, "Sun shafts through the fog, where the sun's shadows fall"))
             y = y - 34
         end
+        if Exists(FOG_SUNLIT_CVAR) then
+            table.insert(fogDetails, CreateCVarCheckbox(parent, y + 6, FOG_SUNLIT_CVAR, "Paler sunlight in the fog while the sun is high"))
+            y = y - 34
+        end
         if Exists(FOG_FOREVER_CVAR) then
             table.insert(fogDetails, CreateCVarCheckbox(parent, y + 6, FOG_FOREVER_CVAR, "WoW Forever's fog where the zone has it"))
             y = y - 30
@@ -203,7 +229,7 @@ function FogAndWater.CreateSettings(parent)
     if Exists(LIGHT_CVAR) then
         addon:CreateVideoHeader(parent, y, "Zone lighting")
         y = y - 24
-        CreateCVarCheckbox(parent, y, LIGHT_CVAR, "WoW Forever's sun, ambient and sky colours in the Plaguelands map's zones")
+        CreateCVarCheckbox(parent, y, LIGHT_CVAR, "WoW Forever's sun and sky colours in the Plaguelands zones")
         y = y - 40
     end
 
@@ -221,6 +247,20 @@ function FogAndWater.CreateSettings(parent)
             addon:CreateVideoNote(parent, y + 6, "Each lake, river and sea in WoW Forever's style, with its foam and the ground seen through the water. Under water, or with multisampling on, the water above draws instead.")
             y = y - 34
         end
+        if Exists(WATER_SHADOWS_CVAR) then
+            table.insert(waterDetails, CreateCVarCheckbox(parent, y + 6, WATER_SHADOWS_CVAR, "The sun's shadows on WoW Forever's water"))
+            y = y - 30
+            addon:CreateVideoNote(parent, y + 6, "Needs a shadow quality above medium.")
+            y = y - 24
+        end
+    end
+
+    -- Its own box too: the sea past a map's edge is drawn with the water turned off as well
+    if Exists(OCEAN_CVAR) then
+        CreateCVarCheckbox(parent, y + 6, OCEAN_CVAR, "Open sea past the edge of a map")
+        y = y - 30
+        addon:CreateVideoNote(parent, y + 6, "Where a map's own sea runs off the map, it goes on to the horizon. Off: the map ends at its edge.")
+        y = y - 34
     end
 
     -- Its own box: lava and slime are not the water, and do not wait on its switch

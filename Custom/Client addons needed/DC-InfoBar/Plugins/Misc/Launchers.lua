@@ -875,6 +875,17 @@ function LaunchersPlugin:ToggleQoSMenu(anchorButton)
         })
     end
 
+    -- Between the two, as in the Video window; only the native client builds the Lights page
+    if qos and qos.videoOptionsPages and qos.videoOptionsPages.Lights then
+        table.insert(entries, 3, {
+            name = "Lights",
+            icon = "Interface\\Icons\\INV_Misc_Lantern_01",
+            onClick = function()
+                OpenQoSVideoPage("Lights")
+            end,
+        })
+    end
+
     local iconSize = tonumber(DCInfoBar:GetPluginSetting(self.id, "iconSize")) or 16
     ShowMenu(self._qosMenu, anchorButton, entries, iconSize)
 end

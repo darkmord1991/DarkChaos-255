@@ -8,7 +8,7 @@
 
 local addon = DCQOS
 
-local PAGES = { "GraphicsPlus", "PostProcessing", "FogAndWater", "RaidGraphics" }
+local PAGES = { "GraphicsPlus", "PostProcessing", "Lights", "FogAndWater", "RaidGraphics" }
 
 -- What VideoOptionsFramePanelContainer's 413 leaves beside the insets and the scroll bar
 local CONTENT_WIDTH = 378
@@ -83,8 +83,11 @@ end
 function addon:CreateVideoNote(parent, y, text)
     local note = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     note:SetPoint("TOPLEFT", COLUMNS[1], y)
-    note:SetPoint("RIGHT", parent, "RIGHT", -12, 0)
+    -- A width of its own: with its right edge from a second anchor the client keeps the string one line
+    -- high and cuts the text off with "..." where it should wrap
+    note:SetWidth(CONTENT_WIDTH - COLUMNS[1] - 12)
     note:SetJustifyH("LEFT")
+    note:SetJustifyV("TOP")
     note:SetText(text)
     return note
 end

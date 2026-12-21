@@ -1,6 +1,6 @@
 --[[
     The DC-QOS pages in the game's Video window (UI/VideoOptions.lua, Modules/GraphicsPlus.lua,
-    Modules/PostProcessing.lua, Modules/FogAndWater.lua, Modules/RaidGraphics.lua) on the strict 3.3.5a client. The window's own code is the real
+    Modules/PostProcessing.lua, Modules/Lights.lua, Modules/FogAndWater.lua, Modules/RaidGraphics.lua) on the strict 3.3.5a client. The window's own code is the real
     FrameXML (OptionsFrameTemplates, OptionsPanelTemplates, VideoOptionsFrame, VideoOptionsPanels),
     so Okay, Cancel, Apply and Defaults run as they do in game; only the XML frames are stand-ins.
     test_videooptions_old.lua runs the old client's side of this file: no Post-Processing page, no Fog & Water.
@@ -91,12 +91,58 @@ local POST_DEFAULTS = {
     dcWaterPbrShore = "2",
     dcWaterLamps = "1",
     dcLiquidMagma = "1",
+    -- the lights, shadows, fog and water CVars of 2026-12-04 to 12-21 that got their controls on 12-21: the Lights
+    -- page (Modules/Lights.lua) and additions to the other three pages. LATER_CVARS below is this list's keys.
+    dcPixelSun = "1",
+    dcStormLightFloor = "0.6",
+    dcGtaoAmbientOnly = "1",
+    dcShadowUnitYards = "80",
+    dcShadowBand160Fine = "1",
+    dcSunRockShadows = "1",
+    dcWmoLamps = "1",
+    dcLightReach = "1",
+    dcLightSoft = "1",
+    dcPixelLightsIndoor = "0.7",
+    dcPixelLightsMax = "8",
+    dcPixelLightsModels = "1",
+    dcLightPick = "1",
+    dcLampGlow = "1",
+    dcLampGlowSize = "1",
+    dcLampShadows = "1",
+    dcLampShadowsLength = "6",
+    dcLampShadowsStrength = "0.75",
+    dcLightFlicker = "1",
+    dcLightFlickerStrength = "1",
+    dcLightSway = "1",
+    dcLightFlickerDungeons = "0.5",
+    dcLightFlickerMagic = "0",
+    dcWindowLights = "1",
+    dcWindowLightsFlicker = "1",
+    dcSpellLights = "1",
+    dcSpellLightsIntensity = "1",
+    dcPlacedLights = "1",
+    dcPlacedLightsIntensity = "1",
+    dcPlacedLightsDay = "0.35",
+    dcPlacedLightsFlicker = "1",
+    dcPlacedLightsFlickerSteady = "1",
+    dcZoneLights = "1",
+    dcLightViewYards = "400",
+    dcLampKeepRange = "15",
+    dcVolumetricFogSunlit = "1",
+    dcVolumetricFogHorizon = "0.9",
+    dcWaterPbrSky = "0.6",
+    dcWaterSceneReflections = "1",
+    dcWaterShadows = "1",
+    dcEndlessOcean = "1",
+    dcCacheCores = "1",
 }
 
 -- test_videooptions_olderexe.lua: a native exe older than the addon, which lacks these CVars
 local MISSING = rawget(_G, "MISSING_CVARS") or {}
 local hasContact = not MISSING.dcContactShadows
 local hasFog = not MISSING.dcVolumetricFog and not MISSING.dcWater
+-- the CVars that got their controls on 2026-12-21 (the Lights page and the additions to the other pages)
+local hasLater = not MISSING.dcLampGlow
 
 -- The raid graphics profile (2026-11-21): raidGraphics, and a <setting>Raid CVar for each setting the client swaps
 -- in raids and battlegrounds, in GetRaidGraphicsSettings' order. The old client and an exe without it
@@ -441,7 +487,7 @@ local function Boot()
     -- The TOC also holds all of WeakAuras; the pages need these
     local ns = {}
     for _, file in ipairs({ "Core.lua", "UI/SharedShell.lua", "UI/SettingsPanel.lua", "UI/VideoOptions.lua",
-        "Modules/GraphicsPlus.lua", "Modules/PostProcessing.lua", "Modules/FogAndWater.lua",
+        "Modules/GraphicsPlus.lua", "Modules/PostProcessing.lua", "Modules/Lights.lua", "Modules/FogAndWater.lua",
         "Modules/RaidGraphics.lua" }) do
         SIM.LoadFile(SIM.ADDONS_DIR .. "DC-QOS/" .. file, "DC-QOS", ns)
     end
@@ -543,6 +589,8 @@ if OLD_CLIENT then
     ok(CLIENT.cvars.groundEffectDist == "70", "Okay leaves it alone")
     ok(Categories() == "Effects, Graphics+", "the window has: " .. Categories())
     ok(Page("PostProcessing") == nil, "no Post-Processing page")
+    ok(Page("Lights") == nil, "no Lights page")
+    ok(Control("dcCacheCores") == nil, "and no processor box on Graphics+")
     ok(Page("FogAndWater") == nil, "no Fog & Water page")
     ok(Page("RaidGraphics") == nil, "no Raid Profile page")
     for name in pairs(POST_DEFAULTS) do
@@ -556,7 +604,7 @@ if OLD_CLIENT then
 end
 
 section("the window")
-ok(Categories() == "Effects, Graphics+, Post-Processing" .. (hasFog and ", Fog & Water" or "")
+ok(Categories() == "Effects, Graphics+, Post-Processing, Lights" .. (hasFog and ", Fog & Water" or "")
     .. (hasRaid and ", Raid Profile" or ""),
     "the window has: " .. Categories())
 Open("GraphicsPlus")
@@ -647,7 +695,8 @@ SetCVar("groundEffectDist", "200")
 section("presets")
 Open("GraphicsPlus")
 ok(ClickButton(Page("GraphicsPlus"), "Ultra"), "Ultra exists")
-ok(Label("farclip") == "Farclip: 3831", Label("farclip"))
+-- Ultra stops at 2150 since 12-07: the engine draws no terrain past about 2133 yards, and 3831 drew less
+ok(Label("farclip") == "Farclip: 2150", Label("farclip"))
 ok(Label("doodadTiny") == "Tiny: 2560", Label("doodadTiny"))
 ok(Label("grassDistance") == "Grass Distance: 280", Label("grassDistance"))
 ok(Settings().farclip == 1800, "a preset waits for Okay too")
@@ -811,8 +860,7 @@ else
     ok(Control("dcContactShadows") == nil and Control("dcContactShadowsLength") == nil,
         "an exe without contact shadows gets no controls for them")
 end
-ok(Control("dcBloom"):GetChecked() and Control("dcGrade"):GetChecked() and Control("dcPixelLights"):GetChecked(),
-    "bloom, grading and per-pixel lamps are ticked")
+ok(Control("dcBloom"):GetChecked() and Control("dcGrade"):GetChecked(), "bloom and grading are ticked")
 ok(Label("dcSunRaysStrength") == "Strength: 60%", Label("dcSunRaysStrength"))
 ok(Label("dcBloomThreshold") == "From brightness: 60%", Label("dcBloomThreshold"))
 ok(Label("dcGradeExposure") == "Exposure: +0.0 stops", Label("dcGradeExposure"))
@@ -838,11 +886,13 @@ ok(Control("dcBloomStrength"):GetAlpha() == 0.5 and not Control("dcBloomStrength
 ok(Control("dcGradeContrast"):GetAlpha() == 1, "grading's sliders stay live")
 Tick(Control("dcBloom"))
 ok(CLIENT.cvars.dcBloom == "1" and Control("dcBloomStrength"):GetAlpha() == 1, "ticking brings them back")
-Tick(Control("dcPixelLights"))
-ok(CLIENT.cvars.dcPixelLights == "0", "per-pixel lamps can be turned off")
+if hasLater then
+    Tick(Control("dcPixelSun"))
+    ok(CLIENT.cvars.dcPixelSun == "0", "per-pixel sunlight can be turned off")
+end
 
 VideoOptionsFrameCancel:Click()
-ok(CLIENT.cvars.dcGradeWarmth == "0" and CLIENT.cvars.dcPixelLights == "1", "Cancel puts them back")
+ok(CLIENT.cvars.dcGradeWarmth == "0" and CLIENT.cvars.dcPixelSun == (hasLater and "1" or nil), "Cancel puts them back")
 ok(CLIENT.cvars.dcContactShadowsLength == (hasContact and "0.8" or nil), "and the contact shadows' length")
 
 depthReadable = false
@@ -859,7 +909,7 @@ ok(CLIENT.cvars.dcSunRays == "1", "the saved setting is kept")
 Close()
 depthReadable = true
 
-section("the sky, shadow map and lamp controls")
+section("the sky and shadow map controls")
 Open("PostProcessing")
 ok(Control("dcSky"):GetChecked() and Control("dcSunPath"):GetChecked() and Control("dcDayNightSmooth"):GetChecked(),
     "the sky, the sun's path and smooth day and night are ticked")
@@ -871,14 +921,10 @@ ok(Label("dcSunGlareDim") == "Sun glare darkens the world: 0%", Label("dcSunGlar
 ok(Label("dcShadowSunHeight") == "Shadow light: Real sun", Label("dcShadowSunHeight"))
 ok(Control("dcShadowSunHeight").High:GetText() == "Original", "the shadow light's scale ends at the original")
 ok(Label("dcShadowSunMin") == "Lowest shadow sun: 15 degrees", Label("dcShadowSunMin"))
-ok(Label("dcShadowSunRefresh") == "Redraw after the sun turns: 0.50 degrees", Label("dcShadowSunRefresh"))
+ok(Label("dcShadowSunRefresh") == "Redraw per sun turn: 0.50 degrees", Label("dcShadowSunRefresh"))
 ok(Control("dcShadowSunCache"):GetChecked() and Control("dcShadowTexelSnap"):GetChecked()
     and Control("dcShadowCasterFade"):GetChecked() and Control("dcShadowBillboard"):GetChecked()
     and Control("dcShadowBandStagger"):GetChecked(), "the shadow map boxes are ticked")
-ok(Control("dcLampLights"):GetChecked() and not Control("dcLampLightsObjects"):GetChecked(),
-    "lamp lights are on, on other models off")
-ok(Label("dcLampLightsIntensity") == "Brightness: 100%", Label("dcLampLightsIntensity"))
-ok(Label("dcLampLightsRange") == "Reach: 8 yards", Label("dcLampLightsRange"))
 
 Control("dcShadowSunHeight"):SetValue(2.54)
 ok(CLIENT.cvars.dcShadowSunHeight == "2.5", "dcShadowSunHeight = " .. tostring(CLIENT.cvars.dcShadowSunHeight))
@@ -889,14 +935,10 @@ ok(Control("dcSkyGlow"):GetAlpha() == 0.5 and Control("dcSkyDither"):GetAlpha() 
 Tick(Control("dcShadowSunCache"))
 ok(CLIENT.cvars.dcShadowSunCache == "0" and Control("dcShadowSunRefresh"):GetAlpha() == 0.5,
     "the cache's redraw slider follows its box")
-Tick(Control("dcLampLightsObjects"))
-ok(CLIENT.cvars.dcLampLightsObjects == "1", "lamp lights can reach other models")
-Control("dcLampLightsRange"):SetValue(12)
-ok(CLIENT.cvars.dcLampLightsRange == "12", "dcLampLightsRange = " .. tostring(CLIENT.cvars.dcLampLightsRange))
 
 VideoOptionsFrameCancel:Click()
-ok(CLIENT.cvars.dcSky == "1" and CLIENT.cvars.dcShadowSunHeight == "1" and CLIENT.cvars.dcShadowSunCache == "1"
-    and CLIENT.cvars.dcLampLightsObjects == "0" and CLIENT.cvars.dcLampLightsRange == "8", "Cancel puts them all back")
+ok(CLIENT.cvars.dcSky == "1" and CLIENT.cvars.dcShadowSunHeight == "1" and CLIENT.cvars.dcShadowSunCache == "1",
+    "Cancel puts them all back")
 
 local function PageText(moduleName, needle)
     for _, region in ipairs({ Page(moduleName).content:GetRegions() }) do
@@ -905,6 +947,190 @@ local function PageText(moduleName, needle)
             return text
         end
     end
+end
+
+section("lamps and other local lights have their own page")
+ok(Control("dcLampLights"):GetParent() == Page("Lights").content, "the lamp lights' controls are on Lights")
+ok(Control("dcPixelLights"):GetParent() == Page("Lights").content, "and the per-pixel lamps")
+ok(PageText("PostProcessing", "own page: Lights.") ~= nil, "Post-Processing points to it")
+Open("Lights")
+ok(Page("Lights"):IsVisible(), "Lights opens")
+ok(Control("dcLampLights"):GetChecked() and not Control("dcLampLightsObjects"):GetChecked(),
+    "lamp lights are on, on other models off")
+ok(Control("dcPixelLights"):GetChecked(), "per-pixel lamps are ticked")
+ok(Label("dcLampLightsIntensity") == "Brightness: 100%", Label("dcLampLightsIntensity"))
+ok(Label("dcLampLightsRange") == "Reach: 8 yards", Label("dcLampLightsRange"))
+Tick(Control("dcLampLightsObjects"))
+ok(CLIENT.cvars.dcLampLightsObjects == "1", "lamp lights can reach other models")
+Control("dcLampLightsRange"):SetValue(12)
+ok(CLIENT.cvars.dcLampLightsRange == "12", "dcLampLightsRange = " .. tostring(CLIENT.cvars.dcLampLightsRange))
+Tick(Control("dcLampLights"))
+ok(CLIENT.cvars.dcLampLights == "0" and Control("dcLampLightsRange"):GetAlpha() == 0.5
+    and not Control("dcLampLightsIntensity"):IsMouseEnabled(), "turning the lamp lights off greys out their sliders")
+ok(Control("dcLampLightsObjects"):GetAlpha() == 1, "a box of its own stays live")
+ok(VideoOptionsFrameApply:IsEnabled(), "Apply wakes up")
+VideoOptionsFrameCancel:Click()
+ok(CLIENT.cvars.dcLampLights == "1" and CLIENT.cvars.dcLampLightsObjects == "0" and CLIENT.cvars.dcLampLightsRange == "8",
+    "Cancel puts them back")
+
+if hasLater then
+    section("the lights that had no control")
+    Open("Lights")
+    ok(Control("dcWmoLamps"):GetChecked() and Control("dcLightReach"):GetChecked() and Control("dcLightSoft"):GetChecked()
+        and Control("dcPixelLightsModels"):GetChecked() and Control("dcLightPick"):GetChecked(),
+        "building lanterns, reach by kind, soft light, per-pixel models and the lamp choice are ticked")
+    ok(Label("dcPixelLightsIndoor") == "Inside buildings: 70%", Label("dcPixelLightsIndoor"))
+    ok(Control("dcPixelLightsIndoor").Low:GetText() == "Per vertex", "the indoor scale starts at the original light")
+    ok(Label("dcPixelLightsMax") == "Lamps on one surface: 8", Label("dcPixelLightsMax"))
+    ok(Label("dcLampGlow") == "Glow: 100%", Label("dcLampGlow"))
+    ok(Control("dcLampGlow").Low:GetText() == "Off", "the glow's scale starts at Off")
+    ok(Label("dcLampGlowSize") == "Glow size: 100%", Label("dcLampGlowSize"))
+    ok(Control("dcLampShadows"):GetChecked(), "lamp shadows are ticked")
+    ok(Label("dcLampShadowsLength") == "Length: 6.0 yards", Label("dcLampShadowsLength"))
+    ok(Label("dcLampShadowsStrength") == "Strength: 75%", Label("dcLampShadowsStrength"))
+    ok(Control("dcLightFlicker"):GetChecked() and not Control("dcLightFlickerMagic"):GetChecked()
+        and Control("dcWindowLightsFlicker"):GetChecked(), "flames flicker, magic lamps burn steady, windows breathe")
+    ok(Label("dcLightFlickerStrength") == "Strength: 100%", Label("dcLightFlickerStrength"))
+    ok(Label("dcLightSway") == "Wandering: 100%", Label("dcLightSway"))
+    ok(Label("dcLightFlickerDungeons") == "In dungeons and raids: 50%", Label("dcLightFlickerDungeons"))
+    ok(Label("dcWindowLights") == "Lit windows: 100%", Label("dcWindowLights"))
+    ok(Control("dcSpellLights"):GetChecked(), "spell lights are ticked")
+    ok(Label("dcSpellLightsIntensity") == "Brightness: 100%", Label("dcSpellLightsIntensity"))
+    ok(Control("dcPlacedLights"):GetChecked() and Control("dcPlacedLightsFlickerSteady"):GetChecked()
+        and Control("dcZoneLights"):GetChecked(), "placed lights, their added flicker and zone lights are ticked")
+    ok(Label("dcPlacedLightsIntensity") == "Brightness: 100%", Label("dcPlacedLightsIntensity"))
+    ok(Label("dcPlacedLightsDay") == "Left in daylight: 35%", Label("dcPlacedLightsDay"))
+    ok(Label("dcPlacedLightsFlicker") == "Flicker: 100%", Label("dcPlacedLightsFlicker"))
+    ok(Label("dcLightViewYards") == "On units and props: 400 yards", Label("dcLightViewYards"))
+    ok(Control("dcLightViewYards").Low:GetText() == "Any distance", "0 lights units at any distance")
+    ok(Label("dcLampKeepRange") == "Past the screen's edge: 15 yards", Label("dcLampKeepRange"))
+    ok(CLIENT.cvars.dcPlacedLightsDay == "0.35" and CLIENT.cvars.dcLampShadowsStrength == "0.75",
+        "opening it wrote nothing back")
+
+    section("a light's switch greys out what waits on it")
+    Tick(Control("dcPixelLights"))
+    ok(CLIENT.cvars.dcPixelLights == "0", "per-pixel lamps can be turned off")
+    ok(Control("dcPixelLightsIndoor"):GetAlpha() == 0.5 and not Control("dcPixelLightsMax"):IsMouseEnabled(),
+        "and their sliders grey out")
+    ok(Control("dcPixelLightsModels"):GetAlpha() == 1, "the models' own box stays live")
+    Tick(Control("dcPixelLights"))
+    ok(Control("dcPixelLightsIndoor"):GetAlpha() == 1, "ticking brings them back")
+    Control("dcPixelLightsIndoor"):SetValue(0)
+    ok(CLIENT.cvars.dcPixelLightsIndoor == "0" and Label("dcPixelLightsIndoor") == "Inside buildings: Per vertex",
+        Label("dcPixelLightsIndoor"))
+
+    Tick(Control("dcLightFlicker"))
+    ok(CLIENT.cvars.dcLightFlicker == "0", "the flicker can be turned off at once")
+    ok(Control("dcLightFlickerStrength"):GetAlpha() == 0.5 and Control("dcLightSway"):GetAlpha() == 0.5
+        and Control("dcLightFlickerDungeons"):GetAlpha() == 0.5, "its sliders grey out")
+    ok(Control("dcLightFlickerMagic"):GetAlpha() == 0.5 and Control("dcWindowLightsFlicker"):GetAlpha() == 0.5
+        and Control("dcPlacedLightsFlickerSteady"):GetAlpha() == 0.5, "and the three boxes that are kinds of flicker")
+    ok(Control("dcPlacedLightsFlicker"):GetAlpha() == 1, "the placed lights' own curves do not wait on it")
+    Tick(Control("dcLightFlicker"))
+    ok(Control("dcLightFlickerMagic"):GetAlpha() == 1 and Control("dcWindowLightsFlicker"):GetAlpha() == 1,
+        "ticking brings them back")
+    Tick(Control("dcLightFlickerMagic"))
+    ok(CLIENT.cvars.dcLightFlickerMagic == "1", "magic lamps can flicker too")
+
+    Control("dcWindowLights"):SetValue(0)
+    ok(CLIENT.cvars.dcWindowLights == "0" and Label("dcWindowLights") == "Lit windows: Off", Label("dcWindowLights"))
+    ok(Control("dcWindowLightsFlicker"):GetAlpha() == 0.5, "windows that are off have no flicker to set")
+    Control("dcLampGlow"):SetValue(0)
+    ok(Label("dcLampGlow") == "Glow: Off" and Control("dcLampGlowSize"):GetAlpha() == 0.5, "the glow's size waits on the glow")
+    Control("dcLampShadowsLength"):SetValue(6.5)
+    ok(CLIENT.cvars.dcLampShadowsLength == "6.5" and Label("dcLampShadowsLength") == "Length: 6.5 yards",
+        Label("dcLampShadowsLength"))
+    Tick(Control("dcLampShadows"))
+    ok(CLIENT.cvars.dcLampShadows == "0" and Control("dcLampShadowsLength"):GetAlpha() == 0.5,
+        "lamp shadows off grey out their sliders")
+    Tick(Control("dcPlacedLights"))
+    ok(Control("dcPlacedLightsDay"):GetAlpha() == 0.5 and Control("dcPlacedLightsFlickerSteady"):GetAlpha() == 0.5
+        and Control("dcZoneLights"):GetAlpha() == 1, "placed lights off grey out their details, not the zone lights")
+    Control("dcLightViewYards"):SetValue(0)
+    ok(CLIENT.cvars.dcLightViewYards == "0" and Label("dcLightViewYards") == "On units and props: Any distance",
+        Label("dcLightViewYards"))
+
+    VideoOptionsFrameCancel:Click()
+    ok(CLIENT.cvars.dcPixelLightsIndoor == "0.7" and CLIENT.cvars.dcLightFlickerMagic == "0"
+        and CLIENT.cvars.dcWindowLights == "1" and CLIENT.cvars.dcLampGlow == "1" and CLIENT.cvars.dcLampShadows == "1"
+        and CLIENT.cvars.dcLampShadowsLength == "6" and CLIENT.cvars.dcPlacedLights == "1"
+        and CLIENT.cvars.dcLightViewYards == "400", "Cancel puts them all back")
+
+    section("Okay keeps Lights")
+    Open("Lights")
+    ok(Control("dcLampGlowSize"):GetAlpha() == 1 and Control("dcWindowLightsFlicker"):GetAlpha() == 1,
+        "reopening after Cancel shows them live again")
+    Control("dcSpellLightsIntensity"):SetValue(2)
+    VideoOptionsFrameOkay:Click()
+    ok(CLIENT.cvars.dcSpellLightsIntensity == "2", "Okay keeps it")
+
+    section("Lights on a device that cannot read depth")
+    depthReadable = false
+    Open("Lights")
+    ok(Control("dcLampGlow"):GetAlpha() == 0.5 and Control("dcLampGlowSize"):GetAlpha() == 0.5,
+        "the glow greys out, its size too")
+    ok(Control("dcLampShadows"):GetAlpha() == 0.5 and Control("dcLampShadowsStrength"):GetAlpha() == 0.5,
+        "the lamp shadows and their sliders too")
+    ok(Control("dcLampLights"):GetAlpha() == 1 and Control("dcLightFlicker"):GetAlpha() == 1
+        and Control("dcSpellLights"):GetAlpha() == 1, "the lights themselves need no depth and stay live")
+    local unavailable = PageText("Lights", "Unavailable on this device")
+    ok(unavailable ~= nil and unavailable:find("multisampling", 1, true), "the note names multisampling")
+    ok(CLIENT.cvars.dcLampGlow == "1" and CLIENT.cvars.dcLampShadows == "1", "the saved settings are kept")
+    Close()
+    depthReadable = true
+    Open("Lights")
+    ok(Control("dcLampGlow"):GetAlpha() == 1 and Control("dcLampShadows"):GetAlpha() == 1, "reopening brings them back")
+    ok(PageText("Lights", "A soft glow around lamps") ~= nil, "and the note says what they do again")
+    Close()
+
+    section("the sun and shadow controls that had none")
+    Open("PostProcessing")
+    ok(Control("dcPixelSun"):GetChecked() and Control("dcGtaoAmbientOnly"):GetChecked()
+        and Control("dcShadowBand160Fine"):GetChecked() and Control("dcSunRockShadows"):GetChecked(),
+        "per-pixel sunlight, ambient-only occlusion, the finer shadow band and the slope rocks are ticked")
+    ok(Label("dcStormLightFloor") == "Light kept in storms: 60%", Label("dcStormLightFloor"))
+    ok(Label("dcShadowUnitYards") == "Unit shadows within: 80 yards", Label("dcShadowUnitYards"))
+    ok(Control("dcShadowUnitYards").Low:GetText() == "Any distance", "0 lets every unit cast a shadow")
+    ok(Control("dcGtaoAmbientOnly"):GetAlpha() == 1, "with occlusion on, its ambient-only box is live")
+    Control("dcGtao"):SetValue(0)
+    ok(Control("dcGtaoAmbientOnly"):GetAlpha() == 0.5, "and greys out with it")
+    Control("dcShadowUnitYards"):SetValue(0)
+    ok(CLIENT.cvars.dcShadowUnitYards == "0" and Label("dcShadowUnitYards") == "Unit shadows within: Any distance",
+        Label("dcShadowUnitYards"))
+    Tick(Control("dcSunRockShadows"))
+    ok(CLIENT.cvars.dcSunRockShadows == "0", "the slope rocks' rule can be turned off")
+    VideoOptionsFrameCancel:Click()
+    ok(CLIENT.cvars.dcGtao == "2" and CLIENT.cvars.dcShadowUnitYards == "80" and CLIENT.cvars.dcSunRockShadows == "1",
+        "Cancel puts them back")
+
+    section("the processor box on Graphics+")
+    Open("GraphicsPlus")
+    ok(Control("dcCacheCores"):GetChecked(), "the larger cache's cores are ticked")
+    Tick(Control("dcCacheCores"))
+    ok(CLIENT.cvars.dcCacheCores == "0", "it is the client's own CVar, written at once; the next start reads it")
+    ok(VideoOptionsFrameApply:IsEnabled(), "Apply wakes up")
+    VideoOptionsFrameCancel:Click()
+    ok(CLIENT.cvars.dcCacheCores == "1", "Cancel puts it back")
+    Open("GraphicsPlus")
+    ok(Control("dcCacheCores"):GetChecked(), "and reopening shows it ticked")
+    Tick(Control("dcCacheCores"))
+    VideoOptionsFrameOkay:Click()
+    ok(CLIENT.cvars.dcCacheCores == "0", "Okay keeps it")
+    Open("GraphicsPlus")
+    VideoOptionsFrameCancel:Click()
+    ok(CLIENT.cvars.dcCacheCores == "0", "and a later Cancel does not undo an earlier Okay")
+    SetCVar("dcCacheCores", "1")
+else
+    section("an exe older than the later lights")
+    ok(Control("dcLampGlow") == nil and Control("dcLightFlicker") == nil and Control("dcPlacedLights") == nil
+        and Control("dcPixelLightsIndoor") == nil and Control("dcLightViewYards") == nil,
+        "it gets no controls for them")
+    ok(PageText("Lights", "Flicker") == nil and PageText("Lights", "Lights placed on the map") == nil,
+        "and no heading for a section it has nothing of")
+    ok(PageText("Lights", "Lamps and fires at night") ~= nil and PageText("Lights", "Light per pixel") ~= nil,
+        "the two sections it has something of are there")
+    ok(Control("dcPixelSun") == nil and Control("dcGtaoAmbientOnly") == nil and Control("dcShadowUnitYards") == nil
+        and Control("dcCacheCores") == nil, "nor the new controls of the other pages")
 end
 
 if hasFog then
@@ -921,6 +1147,10 @@ if hasFog then
     ok(Label("dcVolumetricFogDistance") == "Reach: 400 yards", Label("dcVolumetricFogDistance"))
     ok(Label("dcVolumetricFogTemporal") == "Smoothing over frames: 85%", Label("dcVolumetricFogTemporal"))
     ok(Label("dcVolumetricFogForeverBrightness") == "Brightness: 85%", Label("dcVolumetricFogForeverBrightness"))
+    ok(Label("dcVolumetricFogHorizon") == "Far terrain fades from: 90%", Label("dcVolumetricFogHorizon"))
+    ok(Control("dcVolumetricFogHorizon").High:GetText() == "Off", "the horizon fade's scale ends at Off")
+    ok(Control("dcVolumetricFogSunlit"):GetChecked() and Control("dcVolumetricFogSunlit"):GetAlpha() == 0.5,
+        "paler sunlight in the fog is ticked, and waits on the fog")
     ok(Control("dcVolumetricFogShafts"):GetChecked(), "sun shafts are ticked")
     ok(Control("dcForeverLight"):GetChecked() and Control("dcForeverLight"):GetAlpha() == 1,
         "WoW Forever's zone lighting is ticked, and live with the fog off")
@@ -931,6 +1161,12 @@ if hasFog then
     ok(Label("dcWaterPbrMirror") == "Sky mirrored far out: 100%", Label("dcWaterPbrMirror"))
     ok(Label("dcWaterPbrShore") == "Shore fade: 2.0 yards", Label("dcWaterPbrShore"))
     ok(Label("dcWaterLamps") == "Lamps and fires: 100%", Label("dcWaterLamps"))
+    ok(Label("dcWaterPbrSky") == "Colour of the sky: 60%", Label("dcWaterPbrSky"))
+    ok(Label("dcWaterSceneReflections") == "World mirrored: 100%", Label("dcWaterSceneReflections"))
+    ok(Control("dcWaterShadows"):GetChecked() and Control("dcWaterShadows"):GetAlpha() == 0.5,
+        "the sun's shadows on the water are ticked, and wait on the water")
+    ok(Control("dcEndlessOcean"):GetChecked() and Control("dcEndlessOcean"):GetAlpha() == 1,
+        "the open sea past a map's edge is ticked, and live with the water off")
     ok(Control("dcLiquidMagma"):GetChecked() and Control("dcLiquidMagma"):GetAlpha() == 1,
         "Cataclysm's lava and slime are ticked and live")
     ok(PageText("FogAndWater", "Mist along the ground") ~= nil, "the fog's note says what it does")
@@ -946,6 +1182,11 @@ if hasFog then
     ok(Label("dcVolumetricFog") == "Quality: High", Label("dcVolumetricFog"))
     ok(Control("dcVolumetricFogDensity"):GetAlpha() == 1 and Control("dcVolumetricFogShafts"):GetAlpha() == 1,
         "turning it on wakes its details")
+    ok(Control("dcVolumetricFogHorizon"):GetAlpha() == 1 and Control("dcVolumetricFogSunlit"):GetAlpha() == 1,
+        "the horizon fade and the paler sunlight among them")
+    Control("dcVolumetricFogHorizon"):SetValue(1)
+    ok(CLIENT.cvars.dcVolumetricFogHorizon == "1" and Label("dcVolumetricFogHorizon") == "Far terrain fades from: Off",
+        Label("dcVolumetricFogHorizon"))
     Control("dcVolumetricFogMist"):SetValue(1.53)
     ok(CLIENT.cvars.dcVolumetricFogMist == "1.55", "the mist falls on the step: " .. tostring(CLIENT.cvars.dcVolumetricFogMist))
     Tick(Control("dcVolumetricFogShafts"))
@@ -968,6 +1209,11 @@ if hasFog then
     Tick(Control("dcWater"))
     ok(CLIENT.cvars.dcWater == "1", "ticking turns it on at once")
     ok(Control("dcWaterWaves"):GetAlpha() == 1 and Control("dcWaterWakes"):IsMouseEnabled(), "and wakes its sliders")
+    ok(Control("dcWaterPbrSky"):GetAlpha() == 1 and Control("dcWaterShadows"):GetAlpha() == 1, "the two new ones too")
+    Control("dcWaterPbrSky"):SetValue(0.25)
+    ok(CLIENT.cvars.dcWaterPbrSky == "0.25", "dcWaterPbrSky = " .. tostring(CLIENT.cvars.dcWaterPbrSky))
+    Tick(Control("dcEndlessOcean"))
+    ok(CLIENT.cvars.dcEndlessOcean == "0", "the open sea can be turned off")
     Control("dcWaterReflections"):SetValue(0.5)
     ok(CLIENT.cvars.dcWaterReflections == "0.5", "dcWaterReflections = " .. tostring(CLIENT.cvars.dcWaterReflections))
     ok(Control("dcWaterPbr"):GetChecked() and Control("dcWaterPbr"):GetAlpha() == 1, "WoW Forever's water is ticked and live")
@@ -982,6 +1228,8 @@ if hasFog then
     ok(CLIENT.cvars.dcVolumetricFogForever == "1", "WoW Forever's model too")
     ok(CLIENT.cvars.dcWater == "0" and CLIENT.cvars.dcWaterReflections == "1" and CLIENT.cvars.dcWaterPbr == "1",
         "the water too")
+    ok(CLIENT.cvars.dcVolumetricFogHorizon == "0.9" and CLIENT.cvars.dcWaterPbrSky == "0.6"
+        and CLIENT.cvars.dcEndlessOcean == "1", "and the horizon fade, the sky's colour and the open sea")
 
     section("Okay keeps Fog & Water")
     Open("FogAndWater")
@@ -1214,6 +1462,9 @@ if hasFog then
     ok(window:IsShown() and Page("FogAndWater"):IsVisible(), "and its Fog & Water entry on Fog & Water")
     Close()
 end
+DCQOS:OpenVideoOptionsPage("Lights")
+ok(window:IsShown() and Page("Lights"):IsVisible(), "Lights opens by name too")
+Close()
 
 noNewErrors("the pages ran")
 T.Finish()
