@@ -548,7 +548,9 @@ function Wardrobe:ShowSlotFilterMenu(anchorButton)
                     if b.selected then b.selected:Hide() end
                 end
             end
-            self:RefreshGrid()
+            self:ResetSubtypeFilterForSlot()
+            self.currentPage = 1
+            self:RefreshActiveGrid()
         end,
     })
 
@@ -565,7 +567,9 @@ function Wardrobe:ShowSlotFilterMenu(anchorButton)
                         end
                     end
                 end
-                self:RefreshGrid()
+                self:ResetSubtypeFilterForSlot()
+                self.currentPage = 1
+                self:RefreshActiveGrid()
             end,
         })
     end
@@ -991,7 +995,8 @@ function Wardrobe:CreateRightPanel(parent)
                 Wardrobe.selectedQualityFilter = btn.value
                 UIDropDownMenu_SetText(qualityDropdown, btn:GetText())
                 CloseDropDownMenus()
-                Wardrobe:RefreshGrid()
+                Wardrobe.currentPage = 1
+                Wardrobe:RefreshActiveGrid()
             end
             info.checked = (Wardrobe.selectedQualityFilter == qualInfo.id)
             if qualInfo.color then
@@ -1107,13 +1112,15 @@ function Wardrobe:CreateRightPanel(parent)
     end)
     searchBox:SetScript("OnEnterPressed", function(selfBox)
         selfBox:ClearFocus()
-        Wardrobe:RefreshGrid()
+        Wardrobe.currentPage = 1
+        Wardrobe:RefreshActiveGrid()
     end)
     searchBox:SetScript("OnEscapePressed", function(selfBox)
         selfBox:SetText("")
         selfBox:ClearFocus()
         Wardrobe.searchText = ""
-        Wardrobe:RefreshGrid()
+        Wardrobe.currentPage = 1
+        Wardrobe:RefreshActiveGrid()
     end)
     searchBox:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -1252,7 +1259,7 @@ function Wardrobe:CreateRightPanel(parent)
     end
     gridPreviewCheck:SetScript("OnClick", function(btn)
         Wardrobe.gridPreviewMode = btn:GetChecked() and true or false
-        Wardrobe:RefreshGrid()
+        Wardrobe:RefreshActiveGrid()
     end)
     gridPreviewCheck:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -2048,7 +2055,8 @@ function Wardrobe:ShowSlotContextMenu(slotDef)
     local itemId = GetInventoryItemID("player", invSlotId)
     local eqSlot = invSlotId - 1
     local state = DC.transmogState or {}
-    local hasTransmog = state[tostring(eqSlot)] and tonumber(state[tostring(eqSlot)]) ~= 0
+    -- 0 is a hidden slot: that can be reset as well.
+    local hasTransmog = state[tostring(eqSlot)] ~= nil
     
     local menu = {
         { text = slotDef.label, isTitle = true, notCheckable = true },

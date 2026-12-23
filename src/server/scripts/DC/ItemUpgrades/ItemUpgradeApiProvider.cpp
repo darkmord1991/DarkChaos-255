@@ -206,10 +206,6 @@ namespace DarkChaos
 
                     uint32 const playerGuid = player->GetGUID().GetCounter();
 
-                    // UpgradeItem resolves the player through FindPlayerWithContext,
-                    // which needs the map context primed.
-                    CachePlayerMapContext(player);
-
                     // CanUpgradeItem is the ownership and max-level gate; UpgradeItem
                     // itself does not verify the item belongs to the payer.
                     if (!mgr->CanUpgradeItem(itemGuid, playerGuid))
@@ -397,8 +393,14 @@ namespace DarkChaos
                         UI::SetHeirloomPackageEnchant(owner, heirloom, enchantId);
 
                         CharacterDatabase.Execute(
-                            "REPLACE INTO dc_heirloom_upgrades (player_guid, item_guid, item_entry, upgrade_level, "
-                            "package_id, enchant_id) VALUES ({}, {}, {}, {}, {}, {})",
+                            "INSERT INTO dc_heirloom_upgrades (player_guid, item_guid, item_entry, upgrade_level, "
+                            "package_id, enchant_id, first_upgraded_at, last_upgraded_at) "
+                            "VALUES ({}, {}, {}, {}, {}, {}, UNIX_TIMESTAMP(), UNIX_TIMESTAMP()) "
+                            "ON DUPLICATE KEY UPDATE player_guid = VALUES(player_guid), "
+                            "item_entry = VALUES(item_entry), upgrade_level = VALUES(upgrade_level), "
+                            "package_id = VALUES(package_id), enchant_id = VALUES(enchant_id), "
+                            "first_upgraded_at = IF(first_upgraded_at = 0, VALUES(first_upgraded_at), "
+                            "first_upgraded_at), last_upgraded_at = VALUES(last_upgraded_at)",
                             owner->GetGUID().GetCounter(), itemGuid, heirloom->GetEntry(), targetLevel, packageId,
                             enchantId);
 
@@ -407,12 +409,14 @@ namespace DarkChaos
                             s_AppliedHeirloomStates[itemGuid] = { targetLevel, static_cast<uint32>(packageId) };
                         }
 
-                        CharacterDatabase.Execute(
-                            "INSERT INTO dc_heirloom_upgrade_log (player_guid, item_guid, item_entry, from_level, "
-                            "to_level, from_package, to_package, enchant_id, token_cost, essence_cost) "
-                            "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
-                            owner->GetGUID().GetCounter(), itemGuid, heirloom->GetEntry(), currentLevel, targetLevel,
-                            currentPackage, packageId, enchantId, tokensNeeded, essenceNeeded);
+                        // Like dc_item_upgrade_log: only real players are logged, and this is the bots' path.
+                        if (!owner->GetSession()->IsBot())
+                            CharacterDatabase.Execute(
+                                "INSERT INTO dc_heirloom_upgrade_log (player_guid, item_guid, item_entry, from_level, "
+                                "to_level, from_package, to_package, enchant_id, token_cost, essence_cost, "
+                                "`timestamp`) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, UNIX_TIMESTAMP())",
+                                owner->GetGUID().GetCounter(), itemGuid, heirloom->GetEntry(), currentLevel,
+                                targetLevel, currentPackage, packageId, enchantId, tokensNeeded, essenceNeeded);
 
                         LOG_DEBUG("scripts.dc",
                             "ItemUpgrade: heirloom {} of player {} -> level {} package {} (enchant {})",

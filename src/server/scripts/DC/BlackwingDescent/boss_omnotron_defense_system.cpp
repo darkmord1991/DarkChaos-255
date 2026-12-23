@@ -131,6 +131,7 @@ enum Events
     EVENT_LINK_GOLEM_HEALTH = 1,
     EVENT_POWER_UP_FIRST_GOLEM,
     EVENT_TALK_ACTIVATED_GOLEM,
+    EVENT_RESET_GOLEMS,
 
     // Omnotron Defense System
 
@@ -337,6 +338,9 @@ struct boss_omnotron_defense_system : public BossAI
                 DoAction(ACTION_GOLEM_ACTIVATED);
                 break;
             case ACTION_STOP_ENCOUNTER:
+                if (instance->GetBossState(DATA_OMNOTRON_DEFENSE_SYSTEM) == DONE)
+                    break;
+
                 for (ObjectGuid guid : _golemGuidVector)
                 {
                     if (Creature* golem = ObjectAccessor::GetCreature(*me, guid))
@@ -351,6 +355,10 @@ struct boss_omnotron_defense_system : public BossAI
                 instance->SetBossState(DATA_OMNOTRON_DEFENSE_SYSTEM, FAIL);
                 RemoveDebuffsFromRaid();
                 summons.DespawnAll();
+
+                // This controller never fights, so it never evades either: bring the golems back here.
+                events.Reset();
+                events.ScheduleEvent(EVENT_RESET_GOLEMS, 30s);
                 break;
             case ACTION_FINISH_ENCOUNTER:
                 if (instance->GetBossState(DATA_OMNOTRON_DEFENSE_SYSTEM) != DONE)
@@ -395,6 +403,9 @@ struct boss_omnotron_defense_system : public BossAI
                     if (GolemInfo const* info = GetGolemInfo(_activatedGolemEntry))
                         Talk(info->ActivateTextId);
                     break;
+                case EVENT_RESET_GOLEMS:
+                    Reset();
+                    break;
                 default:
                     break;
             }
@@ -409,6 +420,12 @@ private:
     // Selects the ObjectGuid for the next Golem
     void SelectNextGolemGUID()
     {
+        if (_golemGuidVector.empty())
+        {
+            _nextGolemGUID.Clear();
+            return;
+        }
+
         _nextGolemGUID = _golemGuidVector.front();
         _golemGuidVector.erase(_golemGuidVector.begin());
         _golemGuidVector.push_back(_nextGolemGUID);

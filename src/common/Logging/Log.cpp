@@ -22,14 +22,32 @@
 #include "Errors.h"
 #include "IoContext.h"
 #include "LogMessage.h"
+#include "LogObserver.h"
 #include "LogOperation.h"
 #include "Logger.h"
 #include "Strand.h"
 #include "StringConvert.h"
 #include "Timer.h"
 #include "Tokenize.h"
+#include <atomic>
 #include <chrono>
 #include <memory>
+
+namespace
+{
+    // DarkChaos: see LogObserver.h. Unset (null) outside a gameplay test run.
+    std::atomic<Acore::Logging::ObserverFn> sLogObserver{nullptr};
+}
+
+void Acore::Logging::SetObserver(ObserverFn observer)
+{
+    sLogObserver.store(observer, std::memory_order_release);
+}
+
+Acore::Logging::ObserverFn Acore::Logging::GetObserver()
+{
+    return sLogObserver.load(std::memory_order_acquire);
+}
 
 Log::Log() : AppenderId(0), highestLogLevel(LOG_LEVEL_FATAL)
 {
@@ -233,6 +251,10 @@ void Log::RegisterAppender(uint8 index, AppenderCreatorFn appenderCreateFn)
 
 void Log::_outMessage(std::string const& filter, LogLevel level, std::string_view message)
 {
+    // DarkChaos: the caller already passed ShouldLog, so the observer sees what the appenders get.
+    if (Acore::Logging::ObserverFn const observer = sLogObserver.load(std::memory_order_acquire))
+        observer(level, filter, message);
+
     write(std::make_unique<LogMessage>(level, filter, message));
 }
 

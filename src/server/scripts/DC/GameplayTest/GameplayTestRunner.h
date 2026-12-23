@@ -26,15 +26,19 @@
 #include "AsyncCallbackProcessor.h"
 #include "DatabaseEnvFwd.h"
 #include "GameplayTestJson.h"
+#include "LogCommon.h"
 #include "ObjectGuid.h"
 #include "QueryCallback.h"
+#include <atomic>
 #include <chrono>
 #include <ctime>
 #include <deque>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class Creature;
@@ -52,6 +56,9 @@ namespace DC::GameplayTest
     bool FindSpawnLevelOverride(Creature const* creature, uint8& level);
 
     constexpr char const* LOG_CATEGORY = "scripts.dc.test";
+    // What a scenario's `log` steps write to. Unlike LOG_CATEGORY it is captured with the server's lines, so a
+    // scenario's markers show between them in the report.
+    constexpr char const* LOG_MARK_CATEGORY = "scripts.dc.test.mark";
 
     // Player::SetPhaseLayer id owned by the harness. DC systems use ids 1-5
     // (DC/CrossSystem/PhaseLayers.h); 100 stays clear of that range.
@@ -74,9 +81,73 @@ namespace DC::GameplayTest
         uint32 maxSpawns = 50;
         bool allowCreateCharacters = true;
         bool allowDestructive = false;
+        bool logCapture = true;
+        uint32 logReportLines = 200;
 
         // Read on every command: sConfigMgr lookups are cheap and commands are rare.
         static Config Load();
+    };
+
+    // "fatal", "error", "warn", "info" or "debug" to the core's LogLevel number (1-5), and back.
+    bool ParseLogLevel(std::string const& name, uint8& level);
+    char const* LogLevelName(uint8 level);
+
+    // The severity a run of this scenario captures ("log_capture", default "error"): a LogLevel number, or 0
+    // when the scenario or DC.GameplayTest.LogCapture turns the capture off. The scenario must be valid.
+    uint8 ScenarioLogLevel(JsonValue const& scenario, Config const& config);
+
+    // Where a captured line fell in the run: one of these, or the index of the step that was current.
+    constexpr int32 LOG_STAGE_SETUP = -1;
+    constexpr int32 LOG_STAGE_CLEANUP = -2;
+
+    struct CapturedLine
+    {
+        uint64 ms = 0;                          // since run start
+        int32 stage = LOG_STAGE_SETUP;
+        uint8 level = 0;                        // LogLevel
+        std::string category;
+        std::string text;
+    };
+
+    // The server's own log lines during a run (core hook: common/Logging/LogObserver.h). The observer runs on
+    // whichever thread logs, so everything here that it touches is atomic or under _lock; Begin, End and SetStage
+    // are called from the world thread only. The harness's own lines (LOG_CATEGORY) are left out: the report has
+    // them as steps already. A scenario's `log` markers (LOG_MARK_CATEGORY) are kept.
+    class LogCapture
+    {
+    public:
+        struct Tally
+        {
+            uint32 matched = 0;
+            uint32 dropped = 0;                 // lines past the limit: seen, counted, not kept
+        };
+
+        static LogCapture& Instance();
+
+        // level: the least severe LogLevel kept. Begin forgets what an earlier run captured.
+        void Begin(uint8 level, std::chrono::steady_clock::time_point origin);
+        // Stops capturing; the lines stay readable until the next Begin.
+        void End();
+        void SetStage(int32 stage) { _stage.store(stage, std::memory_order_relaxed); }
+
+        // Kept lines of this severity or worse. category: that category or one below it ("sql" covers
+        // "sql.sql"). text and mention: substrings. Empty filters match everything.
+        [[nodiscard]] Tally Count(uint8 severity, std::string_view category, std::string_view text,
+            std::string_view mention) const;
+        [[nodiscard]] std::vector<CapturedLine> Lines() const;
+
+    private:
+        LogCapture() = default;
+
+        static void Observe(LogLevel level, std::string const& type, std::string_view text);
+
+        mutable std::mutex _lock;
+        std::vector<CapturedLine> _lines;       // under _lock
+        uint32 _dropped = 0;                    // under _lock
+        bool _active = false;                   // under _lock
+        std::chrono::steady_clock::time_point _origin; // under _lock
+        std::atomic<uint8> _level{0};           // 0: nothing is captured
+        std::atomic<int32> _stage{LOG_STAGE_SETUP};
     };
 
     struct Value
@@ -240,6 +311,35 @@ namespace DC::GameplayTest
         uint64 nextAttemptMs = 0;
     };
 
+    constexpr uint32 MAX_FIGHT_BOSS_IDS = 64;   // InstanceScript boss ids the fight step looks at
+    constexpr uint32 FIGHT_STAGE_MS = 15000;    // default length of a health step
+    constexpr uint32 FIGHT_FIND_MS = 3000;      // for the grid around a fresh arrival
+    constexpr uint32 FIGHT_SAMPLE_MS = 500;     // auras and attackers of the actor
+    constexpr uint32 FIGHT_CLOSED_MS = 30000;   // extra time while nothing can be attacked
+    constexpr uint32 FIGHT_IDLE_MS = 5000;      // nobody in combat for this long: the fight is over
+    constexpr uint32 FIGHT_END_MS = 4000;       // after the last blow
+
+    // What the fight step saw so far.
+    struct FightState
+    {
+        std::vector<ObjectGuid> targets;
+        std::map<ObjectGuid, uint32> lastCast;
+        std::map<uint32, uint32> casts;         // spell -> times seen
+        std::map<uint32, uint32> auras;         // spell on the actor -> samples
+        std::map<uint32, uint32> attackers;     // creature entry -> samples
+        uint64 damage = 0;
+        uint64 stageStartMs = 0;
+        uint64 nextSampleMs = 0;
+        uint64 idleSinceMs = 0;
+        uint32 largestTick = 0;
+        uint32 deaths = 0;
+        uint32 evades = 0;
+        uint32 refused = 0;                     // health steps a script did not let through
+        uint32 closed = 0;                      // targets that could not be attacked at the start
+        std::size_t stage = 0;
+        bool evading = false;
+    };
+
     struct CleanupPolicy
     {
         bool removeItems = true;
@@ -294,6 +394,13 @@ namespace DC::GameplayTest
         uint64 cleanupStageMs = 0;
         std::string reportPath;
         bool phaseWarned = false;
+        bool worldPhase = false;        // world_phase: the actors are in the world's phase for now
+        FightState fight;
+
+        uint8 logLevel = 0;             // LogLevel the run captures, 0: capture off
+        JsonValue logReport;            // the report's "log" object, built once the capture ended
+        uint32 logLines = 0;
+        uint32 logActorLines = 0;       // captured lines that name one of the run's characters
 
         QueryCallbackProcessor queries;
 
@@ -312,6 +419,9 @@ namespace DC::GameplayTest
         uint32 errors = 0;
         uint32 skipped = 0;
         uint64 durationMs = 0;
+        bool logCaptured = false;
+        uint32 logLines = 0;
+        uint32 logActorLines = 0;
         std::vector<std::string> stepLines;
     };
 
@@ -366,6 +476,7 @@ namespace DC::GameplayTest
         void LogoutActors(Run& run);
         void RestoreDisplacedItem(Run& run, ActorState const& actor, Player* player, uint8 slot, ObjectGuid itemGuid);
         void Finish(Run& run);
+        void CollectLog(Run& run);
         void WriteReport(Run& run);
         void Fail(Run& run, std::string const& error);
         void CleanupNote(Run& run, std::string const& what, bool ok, std::string const& detail = {});
@@ -384,9 +495,14 @@ namespace DC::GameplayTest
         // Steps and metrics (GameplayTestSteps.cpp)
         Outcome ExecuteStep(Run& run, JsonValue const& step, StepRecord& record);
         MetricResult EvaluateMetric(Run& run, JsonValue const& spec);
+        MetricResult LogCountMetric(Run& run, JsonValue const& spec);
         Outcome EvaluateAssertion(Run& run, JsonValue const& spec, StepRecord& record, bool lastChance);
 
         Outcome StepTeleport(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepWorldPhase(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepSetDifficulty(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepClearInstances(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepFight(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepSetLevel(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepLearn(Run& run, JsonValue const& step, StepRecord& record, bool learn);
         Outcome StepSetSkill(Run& run, JsonValue const& step, StepRecord& record);

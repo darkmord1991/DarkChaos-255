@@ -1472,37 +1472,6 @@ namespace DCAddon
     }
 }
 
-// ============================================================================
-// PROTOCOL METRICS - Real-time statistics for monitoring
-// ============================================================================
-
-struct ProtocolMetrics
-{
-    std::atomic<uint64_t> messagesReceived{0};
-    std::atomic<uint64_t> messagesSent{0};
-    std::atomic<uint64_t> cacheHits{0};
-    std::atomic<uint64_t> cacheMisses{0};
-    std::atomic<uint64_t> rateLimitDrops{0};
-    std::atomic<uint64_t> parseErrors{0};
-    std::atomic<uint64_t> handlerErrors{0};
-
-    void Reset()
-    {
-        messagesReceived = 0;
-        messagesSent = 0;
-        cacheHits = 0;
-        cacheMisses = 0;
-        rateLimitDrops = 0;
-        parseErrors = 0;
-        handlerErrors = 0;
-    }
-};
-
-static ProtocolMetrics g_ProtocolMetrics;
-
-// Accessor for external monitoring
-ProtocolMetrics const& GetProtocolMetrics() { return g_ProtocolMetrics; }
-
 namespace DCAddon
 {
     // ========================================================================
@@ -1666,7 +1635,6 @@ namespace DCAddon
         WorldPacket data;
         ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, LANG_ADDON, player, player, fullMsg);
         player->SendDirectMessage(&data);
-        g_ProtocolMetrics.messagesSent++;
     }
 
 }  // namespace DCAddon
@@ -2405,12 +2373,13 @@ static void FlushStats(uint32 guid = 0)
                 trans->Append("INSERT INTO dc_addon_protocol_stats "
                     "(guid, module, transport, total_requests, total_responses, total_timeouts, total_errors, avg_response_time_ms, max_response_time_ms, first_request, last_request) "
                     "VALUES ({}, '{}', '{}', {}, {}, {}, {}, {}, {}, FROM_UNIXTIME({}), FROM_UNIXTIME({})) "
+                    // MySQL assigns left to right, so the average has to come before the count it is weighted by.
                     "ON DUPLICATE KEY UPDATE "
+                    "avg_response_time_ms = (avg_response_time_ms * total_responses + {}) / GREATEST(1, total_responses + {}), "
                     "total_requests = total_requests + {}, "
                     "total_responses = total_responses + {}, "
                     "total_timeouts = total_timeouts + {}, "
                     "total_errors = total_errors + {}, "
-                    "avg_response_time_ms = (avg_response_time_ms * total_responses + {}) / GREATEST(1, total_responses + {}), "
                     "max_response_time_ms = GREATEST(max_response_time_ms, {}), "
                     "first_request = COALESCE(first_request, FROM_UNIXTIME({})), "
                     "last_request = FROM_UNIXTIME({})",
@@ -2420,9 +2389,9 @@ static void FlushStats(uint32 guid = 0)
                     (stats.totalResponses > 0 ? stats.sumResponseTime / stats.totalResponses : 0),
                     stats.maxResponseTime, stats.firstRequest,
                     stats.lastRequest,
+                    stats.sumResponseTime, stats.totalResponses,
                     stats.totalRequests, stats.totalResponses,
                     stats.totalTimeouts, stats.totalErrors,
-                    stats.sumResponseTime, stats.totalResponses,
                     stats.maxResponseTime,
                     stats.firstRequest,
                     stats.lastRequest
@@ -3082,10 +3051,7 @@ static bool CheckRateLimit(Player* player)
 
     // Check if muted (exponential backoff in effect)
     if (tracker.isMuted && now < tracker.muteExpireTime)
-    {
-        g_ProtocolMetrics.rateLimitDrops++;
         return false;
-    }
     else if (tracker.isMuted)
     {
         tracker.isMuted = false;
@@ -3106,7 +3072,6 @@ static bool CheckRateLimit(Player* player)
         // Increment violation count for exponential backoff
         tracker.violationCount++;
         tracker.lastViolationTime = now;
-        g_ProtocolMetrics.rateLimitDrops++;
 
         // Calculate mute duration with exponential backoff: 30s * 2^(violations-1), max 30 min
         uint32 baseMuteSeconds = 30;
@@ -3158,7 +3123,6 @@ static bool CheckUiCriticalRateLimit(Player* player)
             UI_CRITICAL_REQUESTS_PER_SECOND, getMSTime()))
         return true;
 
-    g_ProtocolMetrics.rateLimitDrops++;
     return false;
 }
 
@@ -3184,7 +3148,6 @@ static bool ConsumeAddonFrameBudget(Player* player)
     if (s_MessageTrackers[accountId].frameBucket.TryConsume(burst, perSecond, getMSTime()))
         return true;
 
-    g_ProtocolMetrics.rateLimitDrops++;
     return false;
 }
 
@@ -3259,7 +3222,6 @@ namespace DCAddon
             }
         }
 
-        g_ProtocolMetrics.rateLimitDrops++;
         if (dropsToReport)
             LOG_WARN("module.dc", "[RateLimit] Dropped {} native request(s) from account {} ({}): more than {} "
                 "per second (latest opcode 0x{:X})", dropsToReport, accountId, session->GetPlayerName(),
@@ -3487,76 +3449,12 @@ static void HandleCoreHandshake(Player* player, DCAddon::ParsedMessage const& ms
         DCAddon::World::SendWorldContentSnapshotFloored(player);
 }
 
-static void HandleCoreVersionCheck(Player* player, DCAddon::ParsedMessage const& msg)
-{
-    std::string clientVersion = msg.GetString(0);
-
-    // Simple version comparison (could be made more sophisticated)
-    bool compatible = (clientVersion == s_AddonConfig.ProtocolVersion);
-
-    DCAddon::Message resultMsg(DCAddon::Module::CORE, DCAddon::Opcode::Core::SMSG_VERSION_RESULT);
-    if (msg.HasRequestId())
-        resultMsg.SetRequestId(msg.GetRequestId());
-    resultMsg.Add(compatible)
-        .Add(s_AddonConfig.ProtocolVersion)
-        .Add(compatible ? "OK" : "Version mismatch - please update addon")
-        .Send(player);
-}
-
 static void HandleCoreFeatureQuery(Player* player, DCAddon::ParsedMessage const& msg)
 {
     DCAddon::Message featureMsg = BuildFeatureListMessage();
     if (msg.HasRequestId())
         featureMsg.SetRequestId(msg.GetRequestId());
     featureMsg.Send(player);
-}
-
-// ============================================================================
-// BATCH MESSAGE HANDLER
-// ============================================================================
-
-static void HandleBatch(Player* player, DCAddon::ParsedMessage const& msg)
-{
-    // Parse batch message into individual sub-messages
-    auto entries = DCAddon::Batch::ParseBatch(msg);
-
-    if (entries.empty())
-    {
-        if (s_AddonConfig.EnableDebugLog)
-            LOG_DEBUG("dc.addon", "Empty or invalid batch message from {}", player->GetName());
-        return;
-    }
-
-    if (s_AddonConfig.EnableDebugLog)
-        LOG_DEBUG("dc.addon", "Processing batch of {} messages from {}",
-                  entries.size(), player->GetName());
-
-    // Route each sub-message through the normal handler
-    for (auto const& entry : entries)
-    {
-        // Reconstruct the message string: MODULE|OPCODE|data1|data2|...
-        std::string subMsg = entry.module + DCAddon::DELIMITER + std::to_string(entry.opcode);
-        for (auto const& d : entry.data)
-        {
-            subMsg += DCAddon::DELIMITER;
-            subMsg += d;
-        }
-
-        // Route through MessageRouter (excluding BATCH to prevent recursion)
-        if (entry.module != DCAddon::Batch::MODULE)
-        {
-            // Apply rate limiting per logical sub-message to avoid bypass via batching.
-            if (!CheckAddonRequestRateLimit(player, subMsg))
-            {
-                if (uint32 const drops = CountAddonDrop(player, AddonDropKind::Message))
-                    LOG_WARN("module.dc", "[RateLimit] Dropped {} message(s) from {}, latest a batch sub-message: "
-                        "module={}, opcode=0x{:02X}", drops, player->GetName(), entry.module, ExtractOpcode(subMsg));
-                continue;
-            }
-
-            DCAddon::MessageRouter::Instance().Route(player, subMsg);
-        }
-    }
 }
 
 // ============================================================================
@@ -3716,11 +3614,11 @@ public:
             EventType::PlayerLevelUp,
             EventType::PlayerDeath,
             EventType::PlayerPrestige,
-            EventType::CreatureKill,
+            // CreatureKill, QuestComplete and DungeonEnter are left out: no addon reads them, and they would
+            // send a message for every kill and quest.
             EventType::BossKill,
             EventType::WorldBossKill,
             EventType::PlayerKill,
-            EventType::DungeonEnter,
             EventType::DungeonLeave,
             EventType::DungeonComplete,
             EventType::DungeonFailed,
@@ -3730,7 +3628,6 @@ public:
             EventType::MythicPlusFail,
             EventType::MythicPlusAbandon,
             EventType::KeystoneUpgrade,
-            EventType::QuestComplete,
             EventType::DailyQuestComplete,
             EventType::WeeklyQuestComplete,
             EventType::TokensAwarded,
@@ -3781,11 +3678,7 @@ static void RegisterCoreHandlers()
     using namespace DCAddon;
 
     DC_REGISTER_HANDLER(Module::CORE, Opcode::Core::CMSG_HANDSHAKE, HandleCoreHandshake);
-    DC_REGISTER_HANDLER(Module::CORE, Opcode::Core::CMSG_VERSION_CHECK, HandleCoreVersionCheck);
     DC_REGISTER_HANDLER(Module::CORE, Opcode::Core::CMSG_FEATURE_QUERY, HandleCoreFeatureQuery);
-
-    // Register BATCH handler - opcode 0x00 means "process batch"
-    DC_REGISTER_HANDLER(Batch::MODULE, 0x00, HandleBatch);
 }
 
 // ============================================================================
@@ -3843,6 +3736,10 @@ public:
 
     void OnPlayerLogout(Player* player) override
     {
+        // A bot never sends or receives addon messages, so none of the maps below hold it.
+        if (DCAddon::IsBotRecipient(player))
+            return;
+
         // Clean up any pending chunked messages for this player
         uint32 accountId = player->GetSession()->GetAccountId();
 
@@ -3886,6 +3783,7 @@ public:
         {
             std::lock_guard<std::mutex> lock(s_PendingRequestsMutex);
             s_PendingRequests.erase(accountId);
+            s_CompletedRequestTimings.erase(accountId);
         }
 
         ClearTransportObservations(player);
@@ -3955,7 +3853,6 @@ public:
         }
         catch (...)
         {
-            g_ProtocolMetrics.parseErrors++;
             if (s_AddonConfig.EnableProtocolLogging)
             {
                 LogProtocolErrorEvent(player, payload, "chunk_parse", "Malformed chunk header");
@@ -3966,7 +3863,6 @@ public:
         // Validate chunk parameters
         if (totalChunks == 0 || chunkIndex >= totalChunks)
         {
-            g_ProtocolMetrics.parseErrors++;
             if (s_AddonConfig.EnableProtocolLogging)
             {
                 LogProtocolErrorEvent(player, payload, "chunk_bounds", "Invalid chunk index/total");
@@ -3977,7 +3873,6 @@ public:
         // Security limit: prevent memory exhaustion via excessive chunk count
         if (totalChunks > s_AddonConfig.MaxChunksPerMessage)
         {
-            g_ProtocolMetrics.parseErrors++;
             if (uint32 const rejects = CountAddonDrop(player, AddonDropKind::ChunkReject))
                 LOG_WARN("module.dc", "[DC-CHUNK] player={}, REJECTED {} chunk frame(s), latest: totalChunks={} "
                     "exceeds limit {}", player->GetName(), rejects, totalChunks, s_AddonConfig.MaxChunksPerMessage);
@@ -4029,7 +3924,6 @@ public:
                 // a chunk count). The global ceiling is MaxPendingChunks * 10.
                 if (s_ChunkedMessages.size() >= s_AddonConfig.MaxPendingChunks * 10)
                 {
-                    g_ProtocolMetrics.parseErrors++;
                     if (uint32 const rejects = CountAddonDrop(player, AddonDropKind::ChunkReject))
                         LOG_WARN("module.dc", "[DC-CHUNK] player={}, REJECTED {} chunk frame(s), latest: global "
                             "pending chunks limit reached ({})", player->GetName(), rejects, s_ChunkedMessages.size());
@@ -4088,7 +3982,6 @@ public:
 
         // Skip the "DC\t" prefix
         std::string rawPayload = msg.substr(3);  // Everything after "DC\t"
-        g_ProtocolMetrics.messagesReceived++;
 
         // Every frame, chunk or not, pays the frame budget before it is parsed or logged
         if (!ConsumeAddonFrameBudget(player))
@@ -4133,7 +4026,6 @@ public:
         // Security limit: reject oversized payloads to prevent JSON parsing attacks
         if (payload.length() > s_AddonConfig.MaxJsonPayloadSize)
         {
-            g_ProtocolMetrics.parseErrors++;
             LOG_WARN("module.dc", "[DC-SECURITY] player={}, REJECTED: payload size {} exceeds limit {}",
                 player->GetName(), payload.length(), s_AddonConfig.MaxJsonPayloadSize);
 
@@ -4178,8 +4070,6 @@ public:
         DCAddon::ParsedMessage parsed(payload);
         if (!parsed.IsValid())
         {
-            g_ProtocolMetrics.parseErrors++;
-
             if (s_AddonConfig.EnableProtocolLogging)
             {
                 LogProtocolErrorEvent(player, payload, "bad_format", "Malformed addon message");
@@ -4245,7 +4135,6 @@ public:
         catch (...)
         {
             handlerException = true;
-            g_ProtocolMetrics.handlerErrors++;
 
             LOG_ERROR(
                 "module.dc",
@@ -4435,7 +4324,18 @@ namespace DCAddon
                 continue;
             }
 
-            bool const finished = query.callback.InvokeIfReady();
+            // One faulty continuation must not take the others of this tick with it.
+            bool finished = true;
+            try
+            {
+                finished = query.callback.InvokeIfReady();
+            }
+            catch (std::exception const& ex)
+            {
+                LOG_ERROR("module.dc", "[AddonQueries] Continuation from {}:{} threw: {}",
+                    query.site.file_name(), query.site.line(), ex.what());
+            }
+
             int64 const us = std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now() - start).count();
 

@@ -19,6 +19,7 @@
 #define SCRIPT_OBJECT_UNIT_SCRIPT_H_
 
 #include "ScriptObject.h"
+#include "SpellAuraDefines.h"
 #include <vector>
 
 enum UnitHook
@@ -49,6 +50,7 @@ enum UnitHook
     UNITHOOK_ON_MELEE_ATTACK_OUTCOME,
     UNITHOOK_ON_SPELL_HIT_OUTCOME,
     UNITHOOK_DEAL_DAMAGE,
+    UNITHOOK_SCALE_SPELL_DAMAGE,
     UNITHOOK_END
 };
 
@@ -77,6 +79,14 @@ public:
 
     // Called when Spell Damage is being Dealt
     virtual void ModifySpellDamageTaken(Unit* /*target*/, Unit* /*attacker*/, int32& /*damage*/, SpellInfo const* /*spellInfo*/) { }
+
+    // DarkChaos: called right after ModifySpellDamageTaken and ModifyPeriodicDamageAurasTick, for a direct hit, a
+    // damage over time or leech tick and a damage shield, before armor and absorbs. For difficulty multipliers: the
+    // two hooks above keep seeing the unscaled amount, and armor, absorbs and the combat log work with the scaled
+    // one. auraType is SPELL_AURA_NONE for a direct hit, attackType is the weapon a direct hit used.
+    virtual void ScaleSpellDamage(Unit* /*target*/, Unit* /*attacker*/, uint32& /*damage*/,
+                                  SpellInfo const* /*spellInfo*/, AuraType /*auraType*/,
+                                  WeaponAttackType /*attackType*/) { }
 
     // Called when Heal is Recieved
     virtual void ModifyHealReceived(Unit* /*target*/, Unit* /*healer*/, uint32& /*heal*/, SpellInfo const* /*spellInfo*/) { }

@@ -117,8 +117,6 @@ local function BuildInfoText()
     table.insert(lines, "- |cFFFFFFFF/hlbgq leave|r: leave queue")
     table.insert(lines, "- |cFFFFFFFF/hlbgq status|r: request queue status")
     table.insert(lines, "- |cFFFFFFFF/hlbg devmode on|off|r: toggle debug mode")
-    table.insert(lines,
-        "- |cFFFFFFFF/hlbg season <n>|r: set season filter (0 = all/current)")
     table.insert(lines, "")
 
     table.insert(lines, "|cFFFFD700Server Chat Fallback|r")

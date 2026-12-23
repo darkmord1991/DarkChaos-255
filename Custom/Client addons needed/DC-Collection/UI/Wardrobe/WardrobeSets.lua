@@ -58,19 +58,39 @@ function Wardrobe:ShowSetContextMenu(set)
     EasyMenu(menu, dropdown, "cursor", 0, 0, "MENU")
 end
 
+-- The Items and Sets tabs share the filter bar and the grid buttons: redraw the one that is open.
+function Wardrobe:RefreshActiveGrid()
+    if self.currentTab == "sets" then
+        self:RefreshSetsGrid()
+    else
+        self:RefreshGrid()
+    end
+end
+
 function Wardrobe:RefreshSetsGrid()
     if not self.frame then return end
 
     for _, btn in ipairs(self.frame.gridButtons) do
         btn:Hide()
+        -- Leftovers of the Items tab on the shared buttons.
+        if btn.previewModel then btn.previewModel:Hide() end
+        if btn.previewSelect then btn.previewSelect:Hide() end
+        if btn.wishOverlay then btn.wishOverlay:Hide() end
+        if btn.favoriteMark then btn.favoriteMark:Hide() end
+        if btn.selected then btn.selected:Hide() end
+        if btn.icon and btn.icon.Show then btn.icon:Show() end
     end
+
+    local search = string.lower(self.searchText or "")
 
     local sets = DC.definitions and (DC.definitions.itemsets or DC.definitions.itemSets or DC.definitions.sets) or {}
     local list = {}
     for id, set in pairs(sets) do
         if type(set) == "table" then
             set.id = set.id or id
-            table.insert(list, set)
+            if search == "" or string.find(string.lower(tostring(set.name or "")), search, 1, true) then
+                table.insert(list, set)
+            end
         end
     end
     table.sort(list, function(a, b) return (a.name or "") < (b.name or "") end)
@@ -114,6 +134,7 @@ function Wardrobe:RefreshSetsGrid()
         end
     end
 
+    self.currentPage = math.min(self.currentPage or 1, math.max(1, math.ceil(#list / self.ITEMS_PER_PAGE)))
     local startIdx = (self.currentPage - 1) * self.ITEMS_PER_PAGE + 1
 
     for i, btn in ipairs(self.frame.gridButtons) do

@@ -26,8 +26,10 @@ namespace CrossSystem
 {
 namespace Rewards
 {
+    // scaleByContent: false for an amount that already carries its own difficulty, such as a dungeon quest's.
+    // The map the player stands on, its difficulty and a running keystone then add no second multiplier.
     inline bool AwardTokens(Player* player, uint32 amount, SystemId sourceSystem, EventType triggerEvent,
-                            std::string const& sourceName, uint32 sourceId = 0)
+                            std::string const& sourceName, uint32 sourceId = 0, bool scaleByContent = true)
     {
         if (!player || amount == 0)
             return false;
@@ -47,6 +49,13 @@ namespace Rewards
                 ctx.sourceId = sourceId;
                 ctx.sourceName = sourceName;
                 ctx.seasonId = DarkChaos::GetActiveSeasonId();
+            }
+
+            if (!scaleByContent)
+            {
+                ctx.contentType = ContentType::None;
+                ctx.difficulty = ContentDifficulty::None;
+                ctx.keystoneLevel = 0;
             }
 
             auto result = distributor->DistributeTokens(player, ctx, amount);

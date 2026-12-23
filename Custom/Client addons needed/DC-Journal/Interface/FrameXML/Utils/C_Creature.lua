@@ -19,23 +19,42 @@ function C_CreatureMixin:GetCreatureDisplayId(creatureEntry)
     return row[E_CREATURE_CACHE.DISPLAY_ID]
 end
 
-function C_CreatureMixin:SetCreatureModel(model, creatureEntry)
-    if not model or not creatureEntry then
-        return
-    end
-
-    local displayId = self:GetCreatureDisplayId(creatureEntry) or creatureEntry
-    if displayId <= 0 then
-        return
-    end
-
+-- Puts a creature on a model frame. SetCreature wants a creature_template entry and shows nothing (or, for
+-- a display id, another creature) unless the client has that entry cached; the client DLL's
+-- SetCreatureDisplay takes the display id itself. Returns true when a model was asked for.
+function C_CreatureMixin:ShowDisplay(model, displayId, creatureEntry)
     if model.ClearModel then
         pcall(model.ClearModel, model)
     end
 
-    if model.SetCreature then
-        model:SetCreature(displayId)
+    displayId, creatureEntry = tonumber(displayId) or 0, tonumber(creatureEntry) or 0
+    if displayId > 0 then
+        if type(SetCreatureDisplay) == "function" then
+            local ok, shown = pcall(SetCreatureDisplay, model, displayId)
+            if ok and (shown == true or shown == 1) then
+                return true
+            end
+        end
+        if type(model.SetDisplayInfo) == "function" and pcall(model.SetDisplayInfo, model, displayId) then
+            return true
+        end
     end
+    if creatureEntry > 0 and type(model.SetCreature) == "function" then
+        return (pcall(model.SetCreature, model, creatureEntry))
+    end
+    return false
+end
+
+function C_CreatureMixin:SetCreatureModel(model, creatureEntry, displayId)
+    if not model or not (creatureEntry or displayId) then
+        return
+    end
+
+    displayId = tonumber(displayId) or 0
+    if displayId <= 0 then
+        displayId = self:GetCreatureDisplayId(creatureEntry)
+    end
+    self:ShowDisplay(model, displayId, creatureEntry)
 
     if model.SetRotation then
         model:SetRotation(model.rotation or model.defaultRotation or MODELFRAME_DEFAULT_ROTATION or 0.61)
@@ -54,8 +73,8 @@ function EJ_GetCreatureDisplayId(creatureEntry)
     end
 end
 
-function EJ_SetCreatureModel(model, creatureEntry)
+function EJ_SetCreatureModel(model, creatureEntry, displayId)
     if C_Creature then
-        C_Creature:SetCreatureModel(model, creatureEntry)
+        C_Creature:SetCreatureModel(model, creatureEntry, displayId)
     end
 end

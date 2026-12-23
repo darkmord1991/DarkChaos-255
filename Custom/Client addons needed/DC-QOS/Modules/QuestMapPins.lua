@@ -42,6 +42,9 @@ local state = {
     eventFrame = nil,
     availableByMap = nil,
     worldMapRefreshListener = nil,
+    completedQuests = {},     -- quest id -> true, as the server last answered
+    completedStale = true,    -- a quest was handed in since that answer
+    completedQueriedAt = nil,
 }
 
 local function GetSettings()
@@ -140,13 +143,31 @@ local function GetActiveQuestLookup()
     return lookup
 end
 
-local function IsQuestCompleted(questId)
-    if type(IsQuestFlaggedCompleted) ~= "function" then
-        return false
+-- The client only knows the finished quests after asking the server for them
+-- (QUEST_QUERY_COMPLETE). Asked when the map is open, on the first look and
+-- after a quest was handed in.
+local COMPLETED_QUERY_INTERVAL_SECONDS = 10
+
+local function QueryCompletedQuests()
+    if not state.completedStale or type(QueryQuestsCompleted) ~= "function" then
+        return
     end
 
-    local ok, complete = pcall(IsQuestFlaggedCompleted, questId)
-    return ok and complete == true
+    local now = GetTime()
+    if state.completedQueriedAt and now - state.completedQueriedAt < COMPLETED_QUERY_INTERVAL_SECONDS then
+        return
+    end
+    state.completedQueriedAt = now
+    QueryQuestsCompleted()
+end
+
+local function OnCompletedQuests()
+    state.completedStale = false
+    state.completedQuests = GetQuestsCompleted({})
+end
+
+local function IsQuestCompleted(questId)
+    return state.completedQuests[questId] == true
 end
 
 local function IsTrivialQuest(level)
@@ -353,6 +374,7 @@ local function GetVisibleMarkers(currentMapId)
     end
 
     if settings.showAvailable then
+        QueryCompletedQuests()
         local availableByMap = EnsureAvailableIndex()
         local starts = availableByMap[currentMapId] or nil
         if starts then
@@ -891,6 +913,12 @@ local function InstallHooks()
         end)
     end
 
+    if type(GetQuestReward) == "function" then
+        hooksecurefunc("GetQuestReward", function()
+            state.completedStale = true
+        end)
+    end
+
     state.hooksInstalled = true
 end
 
@@ -986,9 +1014,14 @@ function QuestMapPins.OnEnable()
 
     if not state.eventFrame then
         state.eventFrame = CreateFrame("Frame")
-        state.eventFrame:SetScript("OnEvent", function()
-            QueueRefresh(0)
-            QueueRefresh(0.05)
+        state.eventFrame:SetScript("OnEvent", function(_, event)
+            if event == "QUEST_QUERY_COMPLETE" then
+                OnCompletedQuests()
+            end
+            -- Opening the map refreshes the pins, so a closed map needs nothing.
+            if WorldMapFrame and WorldMapFrame:IsShown() then
+                QueueRefresh(0.05)
+            end
         end)
     end
 
@@ -996,6 +1029,7 @@ function QuestMapPins.OnEnable()
     state.eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
     state.eventFrame:RegisterEvent("QUEST_LOG_UPDATE")
     state.eventFrame:RegisterEvent("QUEST_WATCH_UPDATE")
+    state.eventFrame:RegisterEvent("QUEST_QUERY_COMPLETE")
     state.eventFrame:RegisterEvent("SUPER_TRACKING_CHANGED")
 
     QueueRefresh(0)

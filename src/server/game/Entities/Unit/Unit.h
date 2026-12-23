@@ -1396,6 +1396,8 @@ public:
     // aura apply/remove helpers - you should better not use these
     Aura* _TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8 effMask, Unit* caster, int32* baseAmount = nullptr, Item* castItem = nullptr, ObjectGuid casterGUID = ObjectGuid::Empty, bool periodicReset = false);
     void _AddAura(UnitAura* aura, Unit* caster);
+    // Only Aura::_WakeUp calls this: the idle aura needs a look on every tick again
+    void _WakeUpOwnedAura(Aura* aura);
     AuraApplication* _CreateAuraApplication(Aura* aura, uint8 effMask);
     void _ApplyAuraEffect(Aura* aura, uint8 effIndex);
     void _ApplyAura(AuraApplication* aurApp, uint8 effMask);
@@ -1584,6 +1586,8 @@ public:
     }
     void SetVisibleAura(uint8 slot, AuraApplication* aur) { m_visibleAuras[slot] = aur; UpdateAuraForGroup(slot);}
     void RemoveVisibleAura(uint8 slot) { m_visibleAuras.erase(slot); UpdateAuraForGroup(slot);}
+    // Only AuraApplication::SetNeedClientUpdate calls this: _UpdateSpells then looks for the auras to send
+    void SetVisibleAurasNeedClientUpdate() { m_visibleAurasNeedClientUpdate = true; }
 
     void ModifyAuraState(AuraStateType flag, bool apply);
     uint32 BuildAuraStateUpdateForTarget(Unit* target) const;
@@ -2219,6 +2223,9 @@ protected:
     AuraApplicationMap m_appliedAuras;
     AuraList m_removedAuras;
     std::vector<Aura*> m_auraUpdateSnapshot; // _UpdateSpells scratch buffer
+    std::vector<uint8> m_idleOwnedAuras;     // same order as m_ownedAuras, 1 = skipped between two full passes
+    int32 m_auraFullPassTimer = 0;           // time until _UpdateSpells looks at the idle auras too
+    bool m_visibleAurasNeedClientUpdate = false; // a visible aura has its client update flag set
     uint32 m_removedAurasCount;
 
     AuraEffectList m_modAuras[TOTAL_AURAS];

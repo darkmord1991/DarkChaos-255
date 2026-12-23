@@ -277,9 +277,7 @@ local function BuildLauncherList()
                 end
 
                 -- Fallbacks
-                if _G.SlashCmdList and type(_G.SlashCmdList["HLBGSHOWUI"]) == "function" then
-                    _G.SlashCmdList["HLBGSHOWUI"]("")
-                elseif _G.SlashCmdList and type(_G.SlashCmdList["HLBGSHOW"]) == "function" then
+                if _G.SlashCmdList and type(_G.SlashCmdList["HLBGSHOW"]) == "function" then
                     _G.SlashCmdList["HLBGSHOW"]("")
                 else
                     RunSlashCommand("/hlbgshow")
@@ -836,20 +834,6 @@ function LaunchersPlugin:ToggleQoSMenu(anchorButton)
                     _G.WeakAuras.OpenOptions()
                 else
                     RunSlashCommand("/wa")
-                end
-            end,
-        },
-        {
-            name = "Talent Manager",
-            icon = "Interface\\Icons\\Ability_Marksmanship",
-            onClick = function()
-                local qos = rawget(_G, "DCQOS")
-                local tm = qos and qos.GetModule and qos:GetModule("TalentManager")
-                if tm and tm.Toggle then
-                    tm:Toggle()
-                else
-                    -- Fallback: open DC-QoS settings if module isn't available yet.
-                    RunSlashCommand("/dcqos")
                 end
             end,
         },

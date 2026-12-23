@@ -27,6 +27,9 @@
 #include "SpellMgr.h"
 #include "Bag.h"
 #include "CryptoHash.h"
+#include "StringConvert.h"
+#include "Util.h"
+#include <optional>
 #include <vector>
 #include <charconv>
 #include <string>
@@ -1201,34 +1204,75 @@ namespace DCCollection
         return rawValue;
     }
 
-    std::string NormalizeSavedOutfitItemsJson(std::string const& items)
+    // An outfit's items as a flat object of slot name -> number, rebuilt from what was parsed. The text goes
+    // into other players' messages unquoted, so nothing of the original may pass through. Empty when it is no
+    // such object. toDisplayIds turns item entries into the display ids the wardrobe stores today.
+    std::optional<std::string> ParseOutfitItems(std::string const& items, bool toDisplayIds)
     {
+        constexpr std::size_t MAX_SLOT_KEY_CHARS = 32;
+
         if (items.empty())
             return "{}";
 
-        DCAddon::JsonValue parsed = DCAddon::JsonParser::Parse(items);
+        DCAddon::JsonValue const parsed = DCAddon::JsonParser::Parse(items);
+        // Lua encodes an empty table as an array.
+        if (parsed.IsArray() && parsed.AsArray().empty())
+            return "{}";
         if (!parsed.IsObject())
-            return items;
+            return std::nullopt;
 
-        std::vector<std::pair<std::string, uint32>> updates;
+        DCAddon::JsonValue rebuilt;
+        rebuilt.SetObject();
         for (auto const& [slotKey, value] : parsed.AsObject())
         {
-            if (!value.IsNumber())
+            if (!value.IsNumber() || slotKey.empty() || slotKey.size() > MAX_SLOT_KEY_CHARS ||
+                !std::all_of(slotKey.begin(), slotKey.end(), [](unsigned char c) { return std::isalnum(c) != 0; }))
                 continue;
 
-            uint32 rawValue = value.AsUInt32();
-            uint32 normalizedValue = NormalizeSavedOutfitSlotValue(rawValue);
-            if (normalizedValue != rawValue)
-                updates.emplace_back(slotKey, normalizedValue);
+            uint32 const rawValue = value.AsUInt32();
+            rebuilt.Set(slotKey, toDisplayIds ? NormalizeSavedOutfitSlotValue(rawValue) : rawValue);
         }
 
-        if (updates.empty())
-            return items;
+        return rebuilt.Encode();
+    }
 
-        for (auto const& [slotKey, normalizedValue] : updates)
-            parsed.Set(slotKey, normalizedValue);
+    // Replies that read back a write wait for it: the database has several workers, so a read queued behind
+    // Execute() can still run first and answer with the old rows.
+    static void WriteThenReply(Player* player, std::string const& sql, std::function<void(Player*)> reply)
+    {
+        DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(sql)
+            .WithCallback([playerGuid = player->GetGUID(), reply = std::move(reply)](QueryResult)
+        {
+            if (Player* target = ObjectAccessor::FindPlayer(playerGuid))
+                reply(target);
+        }));
+    }
 
-        return parsed.Encode();
+    static void ReplyAfterTransmogWrite(ObjectGuid playerGuid)
+    {
+        // Again, now that the rows are written: a gear change in between may have cached the old ones.
+        InvalidateCharacterTransmogCache(playerGuid.GetCounter());
+
+        if (Player* target = ObjectAccessor::FindPlayer(playerGuid))
+            SendTransmogState(target);
+    }
+
+    static void SaveTransmog(Player* player, std::string const& sql)
+    {
+        ObjectGuid const playerGuid = player->GetGUID();
+        InvalidateCharacterTransmogCache(playerGuid.GetCounter());
+
+        DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(sql)
+            .WithCallback([playerGuid](QueryResult) { ReplyAfterTransmogWrite(playerGuid); }));
+    }
+
+    static void SaveTransmog(Player* player, CharacterDatabaseTransaction trans)
+    {
+        ObjectGuid const playerGuid = player->GetGUID();
+        InvalidateCharacterTransmogCache(playerGuid.GetCounter());
+
+        player->GetSession()->AddTransactionCallback(CharacterDatabase.AsyncCommitTransaction(trans))
+            .AfterComplete([playerGuid](bool /*success*/) { ReplyAfterTransmogWrite(playerGuid); });
     }
 
     void HandleSetTransmogMessage(Player* player, DCAddon::ParsedMessage const& msg)
@@ -1237,7 +1281,9 @@ namespace DCCollection
          if (!DCAddon::IsJsonMessage(msg)) return;
 
          DCAddon::JsonValue json = DCAddon::GetJsonData(msg);
-         uint8 slot = static_cast<uint8>(json["slot"].AsUInt32());
+         // Range-checked before it is narrowed: 256 is not the head slot.
+         uint32 const requestedSlot = json["slot"].AsUInt32();
+         uint8 slot = requestedSlot < EQUIPMENT_SLOT_END ? static_cast<uint8>(requestedSlot) : EQUIPMENT_SLOT_END;
          bool clear = json.HasKey("clear") ? json["clear"].AsBool() : false;
          // Client sends appearanceId as a displayId.
          // Some older clients/outfit payloads may send an item entry instead;
@@ -1267,8 +1313,9 @@ namespace DCCollection
              return;
          }
 
+         // An empty slot can hold a saved look, so clearing needs no item.
          Item* equippedItem = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-         if (!equippedItem)
+         if (!equippedItem && !clear)
          {
              LOG_DEBUG("module.dc", "[DCWardrobe] SetTransmog: player={}, slot={} NO_ITEM_EQUIPPED",
                  player->GetName(), static_cast<uint32>(slot));
@@ -1281,22 +1328,19 @@ namespace DCCollection
 
          if (clear)
          {
-             CharacterDatabase.Execute("DELETE FROM dc_character_transmog WHERE guid = {} AND slot = {}", guid, static_cast<uint32>(slot));
-             InvalidateCharacterTransmogCache(guid);
+             SaveTransmog(player, Acore::StringFormat(
+                 "DELETE FROM dc_character_transmog WHERE guid = {} AND slot = {}", guid, static_cast<uint32>(slot)));
              WardrobeVisuals::ClearSlot(player, slot);
-             SendTransmogState(player);
              return;
          }
 
          // Handle hide slot (displayId = 0)
          if (displayId == 0)
          {
-             CharacterDatabase.Execute(
+             SaveTransmog(player, Acore::StringFormat(
                  "REPLACE INTO dc_character_transmog (guid, slot, fake_entry, real_entry) VALUES ({}, {}, 0, {})",
-                 guid, static_cast<uint32>(slot), equippedItem->GetEntry());
-             InvalidateCharacterTransmogCache(guid);
+                 guid, static_cast<uint32>(slot), equippedItem->GetEntry()));
              WardrobeVisuals::SetSlot(player, slot, 0);
-             SendTransmogState(player);
              return;
          }
 
@@ -1349,16 +1393,13 @@ namespace DCCollection
          }
 
          uint32 fakeEntry = appearance->canonicalItemId;
-         CharacterDatabase.Execute(
+         SaveTransmog(player, Acore::StringFormat(
              "REPLACE INTO dc_character_transmog (guid, slot, fake_entry, real_entry) VALUES ({}, {}, {}, {})",
-             guid, static_cast<uint32>(slot), fakeEntry, equippedItem->GetEntry());
-
-         InvalidateCharacterTransmogCache(guid);
+             guid, static_cast<uint32>(slot), fakeEntry, equippedItem->GetEntry()));
 
          WardrobeVisuals::SetSlot(player, slot, fakeEntry);
          LOG_INFO("module.dc", "[DCWardrobe] SetTransmog: player={}, slot={} displayId={} APPLIED fakeEntry={}",
              player->GetName(), static_cast<uint32>(slot), displayId, fakeEntry);
-         SendTransmogState(player);
          DarkChaos::CrossSystem::EventBus::instance()->PublishFeatureUsed(player,
              DarkChaos::CrossSystem::FeatureKind::Transmog);
     }
@@ -1540,7 +1581,8 @@ namespace DCCollection
             return;
 
         DCAddon::JsonValue json = DCAddon::GetJsonData(msg);
-        uint8 const slot = static_cast<uint8>(json["slot"].AsUInt32());
+        uint32 const requestedSlot = json["slot"].AsUInt32();
+        uint8 const slot = requestedSlot < EQUIPMENT_SLOT_END ? static_cast<uint8>(requestedSlot) : EQUIPMENT_SLOT_END;
         bool const clear = json.HasKey("clear") ? json["clear"].AsBool() : false;
         uint32 const enchantId = json.HasKey("enchantId") ? json["enchantId"].AsUInt32() : 0;
 
@@ -1573,11 +1615,10 @@ namespace DCCollection
 
         if (clear || enchantId == 0)
         {
-            CharacterDatabase.Execute("DELETE FROM dc_character_enchant_visual WHERE guid = {} AND slot = {}",
-                guid, static_cast<uint32>(slot));
-
             WardrobeVisuals::ClearEnchant(player, slot);
-            SendEnchantVisuals(player);
+            WriteThenReply(player, Acore::StringFormat(
+                "DELETE FROM dc_character_enchant_visual WHERE guid = {} AND slot = {}",
+                guid, static_cast<uint32>(slot)), SendEnchantVisuals);
             return;
         }
 
@@ -1607,16 +1648,14 @@ namespace DCCollection
             return;
         }
 
-        CharacterDatabase.Execute(
-            "REPLACE INTO dc_character_enchant_visual (guid, slot, enchant_id) VALUES ({}, {}, {})",
-            guid, static_cast<uint32>(slot), enchantId);
-
         WardrobeVisuals::SetEnchant(player, slot, enchantId);
 
         LOG_INFO("module.dc", "[DCWardrobe] SetEnchantVisual: player={}, slot={} enchantId={}",
             player->GetName(), static_cast<uint32>(slot), enchantId);
 
-        SendEnchantVisuals(player);
+        WriteThenReply(player, Acore::StringFormat(
+            "REPLACE INTO dc_character_enchant_visual (guid, slot, enchant_id) VALUES ({}, {}, {})",
+            guid, static_cast<uint32>(slot), enchantId), SendEnchantVisuals);
     }
 
     /** Repopulates the resident enchant cache on login, mirroring the transmog login path. */
@@ -1779,6 +1818,15 @@ namespace DCCollection
 
                 requested++;
 
+                // Before the item check: an empty slot can hold a saved look, and it must not refuse a "clear all".
+                bool const clear = entry.HasKey("clear") ? entry["clear"].AsBool() : false;
+                if (clear)
+                {
+                    plan.push_back({ equipmentSlot, PlannedAction::Clear, 0, 0 });
+                    perSlot.Set(std::to_string(equipmentSlot), DCAddon::JsonValue("cleared"));
+                    continue;
+                }
+
                 Item* equippedItem = player->GetItemByPos(INVENTORY_SLOT_BAG_0, equipmentSlot);
                 if (!equippedItem)
                 {
@@ -1787,15 +1835,7 @@ namespace DCCollection
                     continue;
                 }
 
-                bool const clear = entry.HasKey("clear") ? entry["clear"].AsBool() : false;
                 uint32 displayId = entry.HasKey("appearanceId") ? entry["appearanceId"].AsUInt32() : 0;
-
-                if (clear)
-                {
-                    plan.push_back({ equipmentSlot, PlannedAction::Clear, 0, equippedItem->GetEntry() });
-                    perSlot.Set(std::to_string(equipmentSlot), DCAddon::JsonValue("cleared"));
-                    continue;
-                }
 
                 // Hide slot (displayId = 0)
                 if (displayId == 0)
@@ -1908,11 +1948,8 @@ namespace DCCollection
                             break;
                     }
                 }
-                CharacterDatabase.CommitTransaction(trans);
-
-                // As the single-slot path does: the slot hooks would otherwise keep
-                // dressing a gear swap from the rows cached before this batch.
-                InvalidateCharacterTransmogCache(guid);
+                // Sends the new state once the rows are written.
+                SaveTransmog(player, trans);
 
                 for (auto const& planned : plan)
                 {
@@ -1998,7 +2035,8 @@ namespace DCCollection
                     player->GetName(), applied, requested, atomic, mismatched);
             }
 
-            SendTransmogState(player);
+            if (plan.empty())
+                SendTransmogState(player);
             return;
         }
 
@@ -2037,8 +2075,9 @@ namespace DCCollection
         auto trans = CharacterDatabase.BeginTransaction();
         for (auto const& kv : preview.AsObject())
         {
-             uint32 visualSlot = std::stoul(kv.first);
-             uint8 equipmentSlot = VisualSlotToEquipmentSlot(visualSlot);
+             Optional<uint32> const visualSlot = Acore::StringTo<uint32>(kv.first);
+             if (!visualSlot) continue;
+             uint8 equipmentSlot = VisualSlotToEquipmentSlot(*visualSlot);
              if (equipmentSlot >= EQUIPMENT_SLOT_END) continue;
              if (handledSlots[equipmentSlot]) continue;
              handledSlots[equipmentSlot] = true;
@@ -2073,11 +2112,7 @@ namespace DCCollection
              }
         }
 
-        CharacterDatabase.CommitTransaction(trans);
-
-            // Ensure subsequent slot update hooks don't read stale rows.
-            InvalidateCharacterTransmogCache(guid);
-        SendTransmogState(player);
+        SaveTransmog(player, trans);
     }
 
     std::vector<uint32> GetCollectedAppearancesForSlot(Player* player, uint32 visualSlot, std::string const& searchFilter = "")
@@ -2092,6 +2127,7 @@ namespace DCCollection
         uint8 equipmentSlot = VisualSlotToEquipmentSlot(visualSlot);
         Item* equippedItem = (equipmentSlot < EQUIPMENT_SLOT_END) ? player->GetItemByPos(INVENTORY_SLOT_BAG_0, equipmentSlot) : nullptr;
 
+        bool const skipCompatCheck = sConfigMgr->GetOption<bool>(TRANSMOG_SKIP_COMPAT_CHECK, false);
         bool hasSearch = !searchFilter.empty();
         bool searchIsDigitsOnly = hasSearch && IsDigitsOnly(searchFilter);
         uint32 searchNumeric = 0;
@@ -2138,7 +2174,6 @@ namespace DCCollection
                 if (!invTypeMatch)
                     continue;
 
-                bool skipCompatCheck = sConfigMgr->GetOption<bool>(TRANSMOG_SKIP_COMPAT_CHECK, false);
                 if (!skipCompatCheck && equippedItem && !IsAppearanceCompatible(equipmentSlot, equippedItem->GetTemplate(), def))
                     continue;
 
@@ -2386,7 +2421,8 @@ namespace DCCollection
                     // Rows published before name/tags were sanitized on receipt.
                     obj.Set("name", DCAddon::Utils::SanitizePlayerText(f[1].Get<std::string>()));
                     obj.Set("author", f[2].Get<std::string>());
-                    obj.Set("items", f[3].Get<std::string>());
+                    // Rows published before the items were checked on receipt.
+                    obj.Set("items", ParseOutfitItems(f[3].Get<std::string>(), false).value_or("{}"));
                     obj.Set("upvotes", f[4].Get<uint32>());
                     obj.Set("downvotes", f[5].Get<uint32>());
                     obj.Set("downloads", f[6].Get<uint32>());
@@ -2424,7 +2460,7 @@ namespace DCCollection
         DCAddon::JsonValue json = DCAddon::GetJsonData(msg);
         // Name and tags are shown to every player browsing the community tab: no UI escape codes.
         std::string name = DCAddon::Utils::SanitizePlayerText(json["name"].AsString());
-        std::string items = json["items"].AsString();
+        std::string items = json["items"].IsString() ? json["items"].AsString() : json["items"].Encode();
         std::string tags = "";
         if (json.HasKey("tags")) tags = DCAddon::Utils::SanitizePlayerText(json["tags"].AsString());
 
@@ -2440,6 +2476,19 @@ namespace DCCollection
             return;
         }
 
+        std::optional<std::string> const parsedItems = ParseOutfitItems(items, false);
+        if (!parsedItems)
+        {
+            DCAddon::JsonMessage res(MODULE, DCAddon::Opcode::Collection::SMSG_COMMUNITY_PUBLISH_RESULT);
+            res.Set("success", false);
+            res.Set("error", "Outfit items are not valid");
+            SendCommunityPayload(player,
+                DCAddon::Opcode::Collection::SMSG_COMMUNITY_PUBLISH_RESULT,
+                ExtractJsonPayload(res));
+            return;
+        }
+
+        items = *parsedItems;
         uint32 accountId = GetAccountId(player);
 
         CharacterDatabase.EscapeString(name);
@@ -2614,7 +2663,7 @@ namespace DCCollection
         uint32 id = json["id"].AsUInt32();
         // Same rule as HandleCommunityPublish: name and tags reach every viewer.
         std::string name = DCAddon::Utils::SanitizePlayerText(json["name"].AsString());
-        std::string items = json["items"].AsString();
+        std::string items = json["items"].IsString() ? json["items"].AsString() : json["items"].Encode();
         std::string tags = "";
         if (json.HasKey("tags")) tags = DCAddon::Utils::SanitizePlayerText(json["tags"].AsString());
 
@@ -2630,6 +2679,19 @@ namespace DCCollection
             return;
         }
 
+        std::optional<std::string> const parsedItems = ParseOutfitItems(items, false);
+        if (!parsedItems)
+        {
+            DCAddon::JsonMessage res(MODULE, DCAddon::Opcode::Collection::SMSG_COMMUNITY_UPDATE_RESULT);
+            res.Set("success", false);
+            res.Set("error", "Outfit items are not valid");
+            SendCommunityPayload(player,
+                DCAddon::Opcode::Collection::SMSG_COMMUNITY_UPDATE_RESULT,
+                ExtractJsonPayload(res));
+            return;
+        }
+
+        items = *parsedItems;
         uint32 playerGuidLow = player->GetGUID().GetCounter();
         uint32 accountId = GetAccountId(player);
 
@@ -2839,11 +2901,16 @@ namespace DCCollection
             DCAddon::JsonValue slots;
             slots.SetObject();
 
-            if (result)
+            Player* target = ObjectAccessor::FindPlayer(ObjectGuid(targetGuid));
+            if (result && target)
             {
                 do
                 {
                     Field* f = result->Fetch();
+                    // A look saved for a slot that is empty now is not on display.
+                    if (!target->GetItemByPos(INVENTORY_SLOT_BAG_0, static_cast<uint8>(f[0].Get<uint32>())))
+                        continue;
+
                     // Format: "slot": itemId
                     slots.Set(std::to_string(f[0].Get<uint32>()), f[1].Get<uint32>());
                 } while (result->NextRow());
@@ -3164,6 +3231,51 @@ namespace DCCollection
 
     void HandleGetSavedOutfits(Player* player, DCAddon::ParsedMessage const& msg); // Forward declaration
 
+    // outfit_id is a TINYINT, so the ids of deleted outfits are used again.
+    struct OutfitIds
+    {
+        static constexpr uint32 MAX_ID = 255;
+
+        uint32 count = 0;
+        uint32 freeId = 1;
+    };
+
+    static std::string BuildOutfitIdsQuery(uint32 accountId)
+    {
+        return Acore::StringFormat(
+            "SELECT outfit_id FROM dc_account_outfits WHERE account_id = {} ORDER BY outfit_id", accountId);
+    }
+
+    static OutfitIds ReadOutfitIds(QueryResult const& result)
+    {
+        OutfitIds ids;
+        if (!result)
+            return ids;
+
+        do
+        {
+            ++ids.count;
+            if (result->Fetch()[0].Get<uint32>() == ids.freeId)
+                ++ids.freeId;
+        } while (result->NextRow());
+
+        return ids;
+    }
+
+    // Tells the player and returns true when the account cannot hold another outfit.
+    static bool RefuseAtOutfitLimit(Player* player, OutfitIds const& ids)
+    {
+        uint32 const maxOutfits = std::min(
+            sConfigMgr->GetOption<uint32>("DCCollection.Outfits.MaxPerAccount", 50), OutfitIds::MAX_ID);
+        if (ids.count < maxOutfits && ids.freeId <= OutfitIds::MAX_ID)
+            return false;
+
+        DCAddon::JsonMessage res(DCAddon::Module::COLLECTION, DCAddon::Opcode::Collection::SMSG_ERROR);
+        res.Set("error", "Outfit limit reached (" + std::to_string(maxOutfits) + ")");
+        res.Send(player);
+        return true;
+    }
+
     void HandleSaveOutfit(Player* player, DCAddon::ParsedMessage const& msg)
     {
         if (!player || !DCAddon::IsJsonMessage(msg))
@@ -3195,7 +3307,16 @@ namespace DCCollection
             return;
         }
 
-        items = NormalizeSavedOutfitItemsJson(items);
+        std::optional<std::string> const parsedItems = ParseOutfitItems(items, true);
+        if (!parsedItems)
+        {
+            DCAddon::JsonMessage res(DCAddon::Module::COLLECTION, DCAddon::Opcode::Collection::SMSG_ERROR);
+            res.Set("error", "Outfit items are not valid");
+            res.Send(player);
+            return;
+        }
+
+        items = *parsedItems;
         uint32 accountId = player->GetSession()->GetAccountId();
 
         LOG_INFO("module.dc", "[DCWardrobe] HandleSaveOutfit: player={}, accountId={}, clientId={}, name='{}', itemsLen={}",
@@ -3212,51 +3333,31 @@ namespace DCCollection
         // If clientId is 0, generate new ID. Otherwise update existing.
         if (clientId == 0)
         {
-            uint32 maxOutfits = sConfigMgr->GetOption<uint32>("DCCollection.Outfits.MaxPerAccount", 50);
-
             // One async round-trip fetches both the outfit count (limit check)
             // and the next free outfit id.
-            std::string statsQuery =
-                "SELECT COUNT(*), COALESCE(MAX(outfit_id), 0) + 1 FROM dc_account_outfits WHERE account_id = "
-                + std::to_string(accountId);
-
             ObjectGuid playerGuid = player->GetGUID();
-            DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(statsQuery)
-                .WithCallback([playerGuid, accountId, maxOutfits, name, icon, items, msg](QueryResult statsResult)
+            DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(BuildOutfitIdsQuery(accountId))
+                .WithCallback([playerGuid, accountId, name, icon, items, msg](QueryResult idsResult)
             {
                 Player* player = ObjectAccessor::FindPlayer(playerGuid);
                 if (!player || !player->GetSession())
                     return;
 
-                uint32 currentCount = 0;
-                uint32 newId = 1;
-                if (statsResult)
+                OutfitIds const ids = ReadOutfitIds(idsResult);
+                if (RefuseAtOutfitLimit(player, ids))
                 {
-                    Field* fields = statsResult->Fetch();
-                    currentCount = fields[0].Get<uint32>();
-                    newId = fields[1].Get<uint32>();
-                }
-
-                LOG_INFO("module.dc", "[DCWardrobe] SaveOutfit: account {} has {} outfits (max {})", accountId, currentCount, maxOutfits);
-
-                if (currentCount >= maxOutfits)
-                {
-                    LOG_INFO("module.dc", "[DCWardrobe] SaveOutfit: limit reached for account {}", accountId);
-                    DCAddon::JsonMessage res(DCAddon::Module::COLLECTION, DCAddon::Opcode::Collection::SMSG_ERROR);
-                    res.Set("error", "Outfit limit reached (" + std::to_string(maxOutfits) + ")");
-                    res.Send(player);
+                    LOG_INFO("module.dc", "[DCWardrobe] SaveOutfit: limit reached for account {} ({} outfits)",
+                        accountId, ids.count);
                     return;
                 }
 
+                uint32 const newId = ids.freeId;
                 LOG_INFO("module.dc", "[DCWardrobe] SaveOutfit: inserting new outfit id={} for account {}", newId, accountId);
 
                 std::string insertSql = "INSERT INTO dc_account_outfits (account_id, outfit_id, name, icon, items) VALUES (" +
                     std::to_string(accountId) + ", " + std::to_string(newId) + ", '" + name + "', '" + icon + "', '" + items + "')";
 
-                CharacterDatabase.Execute(insertSql);
-
-                LOG_INFO("module.dc", "[DCWardrobe] SaveOutfit: insert complete, refreshing outfits for player");
-                HandleGetSavedOutfits(player, msg);
+                WriteThenReply(player, insertSql, [msg](Player* target) { HandleGetSavedOutfits(target, msg); });
             }));
         }
         else
@@ -3267,8 +3368,7 @@ namespace DCCollection
             std::string updateSql = "UPDATE dc_account_outfits SET name='" + name + "', icon='" + icon + "', items='" + items +
                 "' WHERE account_id=" + std::to_string(accountId) + " AND outfit_id=" + std::to_string(clientId);
 
-            CharacterDatabase.Execute(updateSql);
-            HandleGetSavedOutfits(player, msg);
+            WriteThenReply(player, updateSql, [msg](Player* target) { HandleGetSavedOutfits(target, msg); });
         }
     }
 
@@ -3435,7 +3535,7 @@ namespace DCCollection
                         return res;
                     };
 
-                    items = NormalizeSavedOutfitItemsJson(items);
+                    items = ParseOutfitItems(items, true).value_or("{}");
 
                     if (!first)
                         ss << ",";
@@ -3483,29 +3583,23 @@ namespace DCCollection
         // Each step resolves the player by GUID: map 0 (Eastern Kingdoms) is a valid map,
         // and the player may change map between steps. Callbacks run on the world thread.
 
-        // 1. Check Count
-        std::string countQuery = "SELECT COUNT(*) FROM dc_account_outfits WHERE account_id = " + std::to_string(accountId);
-
-        DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(countQuery)
-            .WithCallback([playerGuid, accountId, communityId, msg](QueryResult countResult) {
+        // 1. Check the limit and find a free id
+        DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(BuildOutfitIdsQuery(accountId))
+            .WithCallback([playerGuid, accountId, communityId, msg](QueryResult idsResult) {
                 Player* player = ObjectAccessor::FindPlayer(playerGuid);
                 if (!player) return;
 
-                uint32 maxOutfits = sConfigMgr->GetOption<uint32>("DCCollection.Outfits.MaxPerAccount", 50);
-
-                if (countResult && countResult->Fetch()[0].Get<uint32>() >= maxOutfits)
-                {
-                    DCAddon::JsonMessage res(DCAddon::Module::COLLECTION, DCAddon::Opcode::Collection::SMSG_ERROR);
-                    res.Set("error", "Outfit limit reached (" + std::to_string(maxOutfits) + ")");
-                    res.Send(player);
+                OutfitIds const ids = ReadOutfitIds(idsResult);
+                if (RefuseAtOutfitLimit(player, ids))
                     return;
-                }
+
+                uint32 const newId = ids.freeId;
 
                 // 2. Fetch community outfit
                 std::string commQuery = "SELECT name, author_name, items_string FROM dc_collection_community_outfits WHERE id = " + std::to_string(communityId);
 
                 DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(commQuery)
-                    .WithCallback([playerGuid, accountId, communityId, msg](QueryResult commResult) {
+                    .WithCallback([playerGuid, accountId, communityId, newId, msg](QueryResult commResult) {
                         Player* player = ObjectAccessor::FindPlayer(playerGuid);
                         if (!player) return;
 
@@ -3519,39 +3613,27 @@ namespace DCCollection
 
                         Field* f = commResult->Fetch();
                         std::string name = DCAddon::Utils::SanitizePlayerText(f[0].Get<std::string>());
+                        // A community name may be twice as long as an own outfit's.
+                        utf8truncate(name, OUTFIT_NAME_MAX_CHARS);
                         std::string author = f[1].Get<std::string>();
-                        std::string items = f[2].Get<std::string>();
+                        std::string items = ParseOutfitItems(f[2].Get<std::string>(), true).value_or("{}");
 
                         CharacterDatabase.EscapeString(name);
                         CharacterDatabase.EscapeString(author);
                         CharacterDatabase.EscapeString(items);
 
-                        // 3. Get ID
-                        std::string maxQuery = "SELECT COALESCE(MAX(outfit_id), 0) + 1 FROM dc_account_outfits WHERE account_id = " + std::to_string(accountId);
+                        // 3. Insert
+                        std::string insertSql = "INSERT INTO dc_account_outfits (account_id, outfit_id, name, icon, items, source_community_id, source_author) VALUES (" +
+                            std::to_string(accountId) + ", " + std::to_string(newId) + ", '" + name + "', 'Interface/Icons/INV_Chest_Cloth_17', '" + items + "', " + std::to_string(communityId) + ", '" + author + "')";
 
-                         DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(maxQuery)
-                            .WithCallback([playerGuid, accountId, communityId, name, author, items, msg](QueryResult maxResult) {
-                                Player* player = ObjectAccessor::FindPlayer(playerGuid);
-                                if (!player) return;
+                        WriteThenReply(player, insertSql, [communityId, msg](Player* target)
+                        {
+                            // 4. Update Downloads
+                            CharacterDatabase.Execute("UPDATE dc_collection_community_outfits "
+                                "SET downloads = downloads + 1 WHERE id = {}", communityId);
 
-                                uint32 newId = maxResult ? maxResult->Fetch()[0].Get<uint32>() : 1;
-
-                                // 4. Insert
-                                std::string insertSql = "INSERT INTO dc_account_outfits (account_id, outfit_id, name, icon, items, source_community_id, source_author) VALUES (" +
-                                    std::to_string(accountId) + ", " + std::to_string(newId) + ", '" + name + "', 'Interface/Icons/INV_Chest_Cloth_17', '" + items + "', " + std::to_string(communityId) + ", '" + author + "')";
-
-                                DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(insertSql)
-                                    .WithCallback([playerGuid, communityId, msg](QueryResult) {
-                                        Player* player = ObjectAccessor::FindPlayer(playerGuid);
-                                        if (!player) return;
-
-                                        // 5. Update Downloads
-                                        std::string updateDownSql = "UPDATE dc_collection_community_outfits SET downloads = downloads + 1 WHERE id = " + std::to_string(communityId);
-                                        CharacterDatabase.Execute(updateDownSql.c_str());
-
-                                        HandleGetSavedOutfits(player, msg);
-                                    }));
-                            }));
+                            HandleGetSavedOutfits(target, msg);
+                        });
                     }));
             }));
     }
@@ -3573,14 +3655,9 @@ namespace DCCollection
 
         void OnPlayerDelete(ObjectGuid guid, uint32 /*accountId*/) override
         {
-            // Clean up character-specific transmog data when character is deleted.
-
-            uint32 lowGuid = guid.GetCounter();
-            CharacterDatabase.Execute("DELETE FROM dc_character_transmog WHERE guid = {}", lowGuid);
-            CharacterDatabase.Execute("DELETE FROM dc_character_enchant_visual WHERE guid = {}", lowGuid);
-            InvalidateCharacterTransmogCache(lowGuid);
+            // The rows go with the character (CrossSystemScripts.cpp, DeletedCharacterRows).
+            InvalidateCharacterTransmogCache(guid.GetCounter());
             WardrobeVisuals::Erase(guid);
-            LOG_DEBUG("module.dc", "[DCWardrobe] Cleaned up transmog data for deleted character (GUID {})", lowGuid);
         }
     };
 

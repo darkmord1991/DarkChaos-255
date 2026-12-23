@@ -2,10 +2,9 @@
 * Phase 4A: Item Upgrade Mechanics Implementation
 *
 * This file implements the core item upgrade mechanics:
-* - Cost calculations with escalation
 * - Stat scaling based on tier and level
 * - Item level calculations
-* - UI formatting for displays
+* - Startup: removes upgrade rows of items that no longer exist, then loads the upgrade data
 *
 * Date: November 4, 2025
 */
@@ -13,17 +12,18 @@
 #include "ItemUpgradeMechanics.h"
 #include "ItemUpgradeManager.h"
 #include "DC/CrossSystem/SeasonResolver.h"
-#include "DC/CrossSystem/CrossSystemCommon.h"
+#include "DC/CrossSystem/CrossSystemDbSchema.h"
 #include "ScriptMgr.h"
 #include "Item.h"
 #include "Player.h"
 #include "DatabaseEnv.h"
 #include "WorldSession.h"
 #include "StringFormat.h"
-#include "Config.h"
-#include "DC/Seasons/SeasonalSystem.h"
+#include "Log.h"
+#include "Timer.h"
 #include <algorithm>
 #include <cmath>
+#include <sstream>
 
 namespace
 {
@@ -52,86 +52,6 @@ namespace
 
 using namespace DarkChaos::ItemUpgrade;
 
-// ========== UpgradeCostCalculator Implementation ==========
-
-uint32 UpgradeCostCalculator::GetEssenceCost(uint8 tier_id, uint8 current_level)
-{
-    // Artifact (Tier 5) items use essence currency for upgrades
-    // Implementation enabled: Essence costs calculated based on tier and level
-
-    uint8 maxLevel = ResolveMaxUpgradeLevel(tier_id);
-    if (current_level >= maxLevel)
-        return 0; // Already maxed
-
-    // Base costs per tier
-    static const float tier_costs[] = {
-        10.0f,    // Tier 1: Common (not used - tokens only)
-        25.0f,    // Tier 2: Uncommon (not used - tokens only)
-        75.0f,    // Tier 3: Heirloom (HEIRLOOM - essence only)
-        100.0f,   // Tier 4: Epic (not used - tokens only)
-        200.0f    // Tier 5: Legendary (ARTIFACT - essence only)
-    };
-
-    if (tier_id < 1 || tier_id > 5)
-        return 0;
-
-    float base_cost = tier_costs[tier_id - 1];
-    float escalated_cost = base_cost * std::pow(1.1f, static_cast<float>(current_level));
-
-    return static_cast<uint32>(std::ceil(escalated_cost));
-}
-
-uint32 UpgradeCostCalculator::GetTokenCost(uint8 tier_id, uint8 current_level)
-{
-    uint8 maxLevel = ResolveMaxUpgradeLevel(tier_id);
-    if (current_level >= maxLevel)
-        return 0; // Already maxed
-
-    // Token costs are roughly 50% of essence costs
-    static const float tier_costs[] = {
-        5.0f,     // Tier 1: Common
-        10.0f,    // Tier 2: Uncommon
-        0.0f,     // Tier 3: Heirloom (essence only, no tokens)
-        25.0f,    // Tier 4: Epic
-        50.0f     // Tier 5: Legendary
-    };
-
-    if (tier_id < 1 || tier_id > 5)
-        return 0;
-
-    float base_cost = tier_costs[tier_id - 1];
-    float escalated_cost = base_cost * std::pow(1.1f, static_cast<float>(current_level));
-
-    return static_cast<uint32>(std::ceil(escalated_cost));
-}
-
-void UpgradeCostCalculator::GetCumulativeCost(uint8 tier_id, uint8 target_level,
-                                              uint32& out_essence, uint32& out_tokens)
-{
-    out_tokens = 0;
-    out_essence = 0;
-
-    uint8 maxLevel = ResolveMaxUpgradeLevel(tier_id);
-    if (target_level > maxLevel)
-        target_level = maxLevel;
-
-    // Sum costs from level 0 to target_level - 1
-    for (uint8 level = 0; level < target_level; ++level)
-    {
-        out_essence += GetEssenceCost(tier_id, level);
-        out_tokens += GetTokenCost(tier_id, level);
-    }
-}
-
-void UpgradeCostCalculator::GetRefundCost(uint8 tier_id, uint8 current_level,
-                                          uint32& out_essence, uint32& out_tokens)
-{
-    // Calculate cumulative invested cost up to current_level and return 50%
-    GetCumulativeCost(tier_id, current_level, out_essence, out_tokens);
-    out_essence = out_essence / 2;
-    out_tokens = out_tokens / 2;
-}
-
 // ========== StatScalingCalculator Implementation ==========
 
 float StatScalingCalculator::GetFinalMultiplier(uint8 upgrade_level, uint8 tier_id)
@@ -155,16 +75,6 @@ float StatScalingCalculator::GetFinalMultiplier(uint8 upgrade_level, uint8 tier_
         static_cast<float>(maxLevel);
     return STAT_MULTIPLIER_BASE +
         progress * (maxMultiplier - STAT_MULTIPLIER_BASE);
-}
-
-std::string StatScalingCalculator::GetStatBonusDisplay(uint8 upgrade_level, uint8 tier_id)
-{
-    float multiplier = GetFinalMultiplier(upgrade_level, tier_id);
-    float bonus_percent = (multiplier - 1.0f) * 100.0f;
-
-    std::ostringstream oss;
-    oss << "|cff00ff00+" << static_cast<int>(std::round(bonus_percent)) << "%|r";
-    return oss.str();
 }
 
 // ========== ItemLevelCalculator Implementation ==========
@@ -212,109 +122,33 @@ std::string ItemLevelCalculator::GetItemLevelDisplay(uint16 base_ilvl, uint16 cu
     return oss.str();
 }
 
-// ========== UI Helper Implementation ==========
-
-namespace DarkChaos { namespace ItemUpgrade { namespace UI {
-
-std::string CreateUpgradeDisplay(ItemUpgradeState const& state, uint8 tier_id)
-{
-    std::ostringstream ss;
-
-    uint8 maxLevel = ResolveMaxUpgradeLevel(tier_id);
-
-    float current_mult = StatScalingCalculator::GetFinalMultiplier(state.upgrade_level, tier_id);
-    uint16 upgraded_ilvl = ItemLevelCalculator::GetUpgradedItemLevel(
-        state.base_item_level, state.upgrade_level, tier_id);
-
-    ss << "|cff00ff00Upgrade Level: " << static_cast<int>(state.upgrade_level) << "/" << static_cast<int>(maxLevel) << "|r\n";
-    ss << "|cffffffff Item Level: " << state.base_item_level << " -> " << upgraded_ilvl << "|r\n";
-    ss << "|cffffff00Stat Bonus: " << std::fixed << std::setprecision(1)
-       << (current_mult - 1.0f) * 100 << "%|r\n";
-    ss << "|cffccccccInvested: " << state.tokens_invested << " Tokens, "
-       << state.essence_invested << " Essence|r\n";
-
-    return ss.str();
-}
-
-}}} // namespace DarkChaos::ItemUpgrade::UI
-
-// ========== ItemUpgradeState Database Persistence ==========
-
-bool ItemUpgradeState::LoadFromDatabase(uint32 item_guid)
-{
-    QueryResult result = CharacterDatabase.Query(
-        "SELECT item_guid, player_guid, base_item_name, tier_id, upgrade_level, tokens_invested, essence_invested, "
-        "stat_multiplier, first_upgraded_at, last_upgraded_at, season "
-        "FROM {} WHERE item_guid = {}", ITEM_UPGRADES_TABLE, item_guid);
-
-    if (!result)
-        return false;
-
-    Field* fields = result->Fetch();
-    this->item_guid = fields[0].Get<uint32>();
-    this->player_guid = fields[1].Get<uint32>();
-    this->base_item_name = fields[2].Get<std::string>();
-    this->tier_id = fields[3].Get<uint8>();
-    this->upgrade_level = fields[4].Get<uint8>();
-    this->tokens_invested = fields[5].Get<uint32>();
-    this->essence_invested = fields[6].Get<uint32>();
-    this->stat_multiplier = fields[7].Get<float>();
-    this->first_upgraded_at = fields[8].Get<time_t>();
-    this->last_upgraded_at = fields[9].Get<time_t>();
-    this->season = fields[10].Get<uint32>();
-    this->has_persisted_state = true;
-
-    return true;
-}
-
-bool ItemUpgradeState::SaveToDatabase() const
-{
-    std::string baseName = base_item_name;
-    CharacterDatabase.EscapeString(baseName);
-    baseName = DCUtils::EscapeFmtBraces(baseName);
-
-    // Use INSERT ... ON DUPLICATE KEY UPDATE for upsert
-    CharacterDatabase.Execute(
-        "INSERT INTO {} (item_guid, player_guid, base_item_name, tier_id, upgrade_level, essence_invested, tokens_invested, "
-        "stat_multiplier, first_upgraded_at, last_upgraded_at, season) "
-        "VALUES ({}, {}, '{}', {}, {}, {}, {}, {}, {}, {}, {}) "
-        "ON DUPLICATE KEY UPDATE "
-        "base_item_name = VALUES(base_item_name), "
-        "upgrade_level = VALUES(upgrade_level), "
-        "essence_invested = VALUES(essence_invested), "
-        "tokens_invested = VALUES(tokens_invested), "
-        "stat_multiplier = VALUES(stat_multiplier), "
-        "last_upgraded_at = VALUES(last_upgraded_at)",
-        ITEM_UPGRADES_TABLE,
-        item_guid, player_guid, baseName, static_cast<uint32>(tier_id), static_cast<uint32>(upgrade_level), essence_invested, tokens_invested,
-        stat_multiplier, static_cast<uint32>(first_upgraded_at), static_cast<uint32>(last_upgraded_at), season);
-
-    has_persisted_state = true;
-
-    return true;
-}
-
-// Local helper functions (used by mechanics implementations)
-[[maybe_unused]] static Item* Mechanics_GetItemByGuid(uint32 /*player_guid*/, uint32 /*item_guid*/)
-{
-    // Placeholder - mechanics layer does not access inventory directly
-    return nullptr;
-}
-
-[[maybe_unused]] static uint8 Mechanics_GetItemTierByIlvl(uint16 item_level)
-{
-    if (item_level < 213)
-        return TIER_LEVELING;
-    else if (item_level <= 226)
-        return TIER_HEROIC;
-    else
-        return TIER_HEIRLOOM;  // Heirlooms or high-level items
-}
-
 // (Do not define a global GetUpgradeManager here; use DarkChaos::ItemUpgrade::GetUpgradeManager())
 
 namespace
 {
+    // Rows keyed by the item's guid. Nothing deletes them when the item is destroyed, and item guids are given
+    // out again: the generator starts at the highest guid left in item_instance. After a crash a new item could
+    // therefore meet the row of a lost one and start out upgraded.
+    //
+    // Only safe before players log in: an upgrade row is written at once, a new item with the character's next
+    // save, so while the server runs a row without an item_instance row may belong to a real item. For the same
+    // reason it blocks instead of being queued.
+    void DeleteRowsOfMissingItems()
+    {
+        static constexpr char const* ItemTables[] =
+        {
+            ITEM_UPGRADES_TABLE,
+            "dc_heirloom_upgrades",
+            "dc_item_random_enchant_rerolls"
+        };
+
+        for (char const* table : ItemTables)
+            if (DC::DbSchema::CharacterTableExists(table))
+                CharacterDatabase.DirectExecute(
+                    "DELETE u FROM `{}` u LEFT JOIN item_instance i ON i.guid = u.item_guid WHERE i.guid IS NULL",
+                    table);
+    }
+
     class ItemUpgradeInitWorldScript : public WorldScript
     {
     public:
@@ -322,6 +156,11 @@ namespace
 
         void OnStartup() override
         {
+            uint32 const cleanupStart = getMSTime();
+            DeleteRowsOfMissingItems();
+            LOG_INFO("scripts.dc", "ItemUpgrade: removed upgrade rows of missing items in {} ms",
+                GetMSTimeDiffToNow(cleanupStart));
+
             uint32 season = DarkChaos::ItemUpgrade::GetCurrentSeasonId();
             if (UpgradeManager* mgr = DarkChaos::ItemUpgrade::GetUpgradeManager())
                 mgr->LoadUpgradeData(season);

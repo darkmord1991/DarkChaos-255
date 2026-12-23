@@ -370,20 +370,6 @@ DCWelcome.RegisteredAddons = {
                         tab:GetScript("OnClick")(tab)
                     end
                 end
-                -- Prime data via DCAddonProtocol
-                local season = (HLBG._getSeason and HLBG._getSeason()) or 0
-                if type(HLBG.RequestHistoryUI) == 'function' then
-                    HLBG.RequestHistoryUI(1, 20, season, 'id', 'DESC')
-                elseif type(HLBG.RequestHistory) == 'function' then
-                    HLBG.RequestHistory()
-                end
-                if type(HLBG.RequestStats) == 'function' then
-                    if season and season > 0 then
-                        HLBG.RequestStats(season)
-                    else
-                        HLBG.RequestStats()
-                    end
-                end
             elseif SlashCmdList["HLBGSHOW"] then
                 SlashCmdList["HLBGSHOW"]("")
             else

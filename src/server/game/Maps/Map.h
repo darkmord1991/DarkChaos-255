@@ -33,6 +33,7 @@
 #include "MapRefMgr.h"
 #include "ObjectDefines.h"
 #include "ObjectGuid.h"
+#include "ObjectUpdatePass.h"
 #include "PathGenerator.h"
 #include "Position.h"
 #include "SharedDefines.h"
@@ -694,6 +695,10 @@ private:
     // DarkChaos: false while an idle creature that no player sees waits for its next update, else true with the
     // diff to update obj with (DC.Perf.UnseenCreatureUpdateMs)
     bool TakeObjectUpdateDiff(WorldObject* obj, uint32 diff, uint32& updateDiff);
+    // DarkChaos: used instead of UpdateNonPlayerObjects on a map that spreads its object updates, on every tick
+    // (DC.Perf.SpreadObjectUpdates)
+    void UpdateObjectPart(uint32 diff, bool fullTick);
+    void UpdateObjectInPass(WorldObject* obj);
 
     void _AddObjectToUpdateList(WorldObject* obj);
     void _RemoveObjectFromUpdateList(WorldObject* obj);
@@ -764,6 +769,8 @@ private:
     UpdatableObjectList _updatableObjectList;
     PendingAddUpdatableObjectList _pendingAddUpdatableObjectList;
     IntervalTimer _updatableObjectListRecheckTimer;
+    bool _spreadObjectUpdates = false;
+    DarkChaos::ObjectUpdatePass _objectUpdatePass;
     ZoneWideVisibleWorldObjectsMap _zoneWideVisibleWorldObjectsMap;
 
     TimeTrackerSmall _redirectKickTimer;
@@ -837,14 +844,9 @@ private:
 template<class T, class CONTAINER>
 inline void Map::Visit(Cell const& cell, TypeContainerVisitor<T, CONTAINER>& visitor)
 {
-    uint32 const grid_x = cell.GridX();
-    uint32 const grid_y = cell.GridY();
-
     // If grid is not loaded, nothing to visit.
-    if (!IsGridLoaded(GridCoord(grid_x, grid_y)))
-        return;
-
-    GetMapGrid(grid_x, grid_y)->VisitCell(cell.CellX(), cell.CellY(), visitor);
+    if (MapGridType* grid = _mapGridManager.GetLoadedGrid(cell.GridX(), cell.GridY()))
+        grid->VisitCell(cell.CellX(), cell.CellY(), visitor);
 }
 
 #endif

@@ -241,7 +241,7 @@ bool ChallengeModes::challengeEnabledForPlayer(ChallengeModeSettings setting, Pl
     if (!challengeEnabled(setting))
         return false;
 
-    if (player->GetPlayerSetting("mod-challenge-modes", setting).value == 1)
+    if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, setting).value == 1)
     {
         uint32 disableLevel = getDisableLevel(setting);
         if (disableLevel > 0 && player->GetLevel() >= disableLevel)
@@ -468,7 +468,7 @@ public:
         for (auto const& [setting, config] : g_ChallengeSettingConfigs)
         {
             (void)config;
-            if (player->GetPlayerSetting("mod-challenge-modes", setting).value == 1)
+            if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, setting).value == 1)
                 return true;
         }
 

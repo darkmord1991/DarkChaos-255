@@ -330,8 +330,9 @@ local catalogPages = nil
 local function OnCatalog(data)
     -- The first page starts a fresh book, so an interrupted transfer cannot leave one half old.
     if data.page == 1 or not catalogPages or catalogPages.revision ~= data.rev then
-        catalogPages = { revision = data.rev, categories = {}, tasks = {} }
+        catalogPages = { revision = data.rev, categories = {}, tasks = {}, received = 0 }
     end
+    catalogPages.received = catalogPages.received + 1
 
     for _, raw in ipairs(data.c or {}) do
         catalogPages.categories[#catalogPages.categories + 1] = ReadCategory(raw)
@@ -342,10 +343,14 @@ local function OnCatalog(data)
     end
 
     if data.page >= data.pages then
-        Path:UseCatalog(catalogPages.revision, catalogPages.categories, catalogPages.tasks)
+        local book = catalogPages
         catalogPages = nil
-        SaveCatalog()
-        Path:NotifyChanged()
+        -- A book with a page missing is not kept: it would be saved as complete under the new revision.
+        if book.received == data.pages then
+            Path:UseCatalog(book.revision, book.categories, book.tasks)
+            SaveCatalog()
+            Path:NotifyChanged()
+        end
     end
 end
 

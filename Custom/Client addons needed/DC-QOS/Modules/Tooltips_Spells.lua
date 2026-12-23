@@ -74,6 +74,8 @@ local lastSpellEnrichmentSendAt = 0
 local lastSpellEnrichmentPruneAt = 0
 local lastSpellEnrichCachePruneAt = 0
 local nativeClientSpellRowsCache = {}
+local nativeClientSpellRowsCount = 0
+local NATIVE_CLIENT_SPELL_ROWS_MAX = 500
 
 local function PruneSpellEnrichmentCache(now)
     if not addon.tooltipCache or type(addon.tooltipCache.spellEnrichment) ~= "table" then
@@ -981,6 +983,14 @@ local function GetNativeClientSpellTooltipRows(tooltip, spellId, contextHash)
                 return cached.rows
             end
             return nil
+        end
+    end
+
+    if not cached then
+        nativeClientSpellRowsCount = nativeClientSpellRowsCount + 1
+        if nativeClientSpellRowsCount > NATIVE_CLIENT_SPELL_ROWS_MAX then
+            wipe(nativeClientSpellRowsCache)
+            nativeClientSpellRowsCount = 1
         end
     end
 
@@ -2003,6 +2013,8 @@ local function EnhanceSpellTooltip(tooltip, spellId)
     end
 end
 
+local ResolveSpellIdFromTooltipName -- defined further down
+
 local function ResolveAuraTooltipSpellId(tooltip)
     if not tooltip then
         return nil
@@ -2305,7 +2317,7 @@ local function FindCurrentRankSpellIdByName(spellName)
     return nil, nil
 end
 
-local function ResolveSpellIdFromTooltipName(tooltip, fallbackName)
+ResolveSpellIdFromTooltipName = function(tooltip, fallbackName)
     local spellName = fallbackName
 
     if (not spellName or spellName == "") and tooltip and type(tooltip.GetName) == "function" then
@@ -3342,9 +3354,9 @@ local function SetFallbackCompanionTooltip(button)
         end
     end
 
-    local spellName, spellRank = type(GetSpellInfo) == "function" and GetSpellInfo(spellId) or nil, nil
+    local spellName, spellRank
     if type(GetSpellInfo) == "function" then
-        _, spellRank = GetSpellInfo(spellId)
+        spellName, spellRank = GetSpellInfo(spellId)
     end
 
     if spellName and spellName ~= "" then
@@ -3382,7 +3394,7 @@ local function SafeShapeshiftButtonOnEnter(self)
     return SetFallbackShapeshiftTooltip(button)
 end
 
-function SafeSpellButtonOnEnter(self)
+local function SafeSpellButtonOnEnter(self)
     EnsureGameTooltipActionMethods()
 
     local button = self
@@ -3465,15 +3477,20 @@ function TT.HookSpellTooltips()
         end)
     end
 
+    -- The stock client creates the buff buttons one after the other as they are
+    -- needed, so each call goes on where the last one stopped.
+    local nextAuraButton = 1
     local function installAuraBarOnEnterHooks()
-        local maxButtons = tonumber(BUFF_MAX_DISPLAY) or 32
-        for i = 1, maxButtons do
-            local button = _G["BuffButton" .. i]
-            if button and not button._dcqosAuraTooltipHooked
-                and type(button.HookScript) == "function" then
+        while true do
+            local button = _G["BuffButton" .. nextAuraButton]
+            if not button then
+                return
+            end
+            if not button._dcqosAuraTooltipHooked and type(button.HookScript) == "function" then
                 button:HookScript("OnEnter", trackAuraBarButtonTooltip)
                 button._dcqosAuraTooltipHooked = true
             end
+            nextAuraButton = nextAuraButton + 1
         end
     end
 

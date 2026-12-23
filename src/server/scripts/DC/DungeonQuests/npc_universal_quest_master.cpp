@@ -842,7 +842,8 @@ private:
 class UniversalQuestMasterWorldScript : public WorldScript
 {
 public:
-    UniversalQuestMasterWorldScript() : WorldScript("UniversalQuestMasterWorldScript") { }
+    UniversalQuestMasterWorldScript()
+        : WorldScript("UniversalQuestMasterWorldScript", { WORLDHOOK_ON_STARTUP }) { }
 
     void OnStartup() override
     {

@@ -308,6 +308,8 @@ namespace Matchmaking
         // Lifecycle hooks for groups this queue formed (called from scripts).
         void OnGroupMemberRemoved(Group* group, ObjectGuid guid, RemoveMethod method);
         void OnGroupDisband(Group* group);
+        // A roster change ends the queue of the party (or of a solo player who joined one).
+        void OnGroupChanged(Group* group, ObjectGuid changed);
         void OnPlayerMapChanged(Player* player);
         void OnEncounterComplete(Map* map, uint32 lfgDungeonId);
 
@@ -377,6 +379,12 @@ namespace Matchmaking
         void CheckBootTimeouts();
         // Drains _pendingBotEvictions. Must run outside any group hook: see the comment on that member.
         void ProcessPendingBotEvictions();
+        // Drains _groupChanges, for the same reason.
+        void ProcessGroupChanges();
+        // Both: caller holds _mutex.
+        std::vector<ObjectGuid> RemoveWithParty(uint32 guidLow);
+        uint32 FindProposalOf(uint32 guidLow) const;
+        void NotifyRemoved(std::vector<ObjectGuid> const& guids, char const* reason) const;
         // Resolve a finished vote. (caller must NOT hold _mutex)
         void ResolveBoot(ObjectGuid groupGuid, bool passed, char const* reason);
         void RecordWait(uint8 category, uint8 role, uint32 waitedSec);
@@ -384,6 +392,7 @@ namespace Matchmaking
         QueueEntry* FindEntry(uint32 guidLow);
         void RemoveEntry(uint32 guidLow);
         void BroadcastStatus(uint8 category);
+        void SendProposal(Player* player, MatchProposal const& proposal, uint32 timeoutSec) const;
         void SendProposalUpdate(MatchProposal const& proposal);
 
         std::vector<QueueEntry> _queue;
@@ -401,6 +410,10 @@ namespace Matchmaking
             uint32 botLow = 0;
         };
         std::vector<PendingBotEviction> _pendingBotEvictions;
+        // Queued players (guidLow) whose group changed since the last Update().
+        std::set<uint32> _groupChanges;
+        // Players (guidLow) TeleportAndForm is moving from an old group into a new one right now.
+        std::set<uint32> _regrouping;
         uint32 _bootTimerMs = 0;
         // [category][role-index 0=tank 1=healer 2=dps]
         WaitStats _waitStats[3][3];
@@ -426,7 +439,7 @@ namespace Matchmaking
         uint32 _botLevelSlack        = 5;   // bot level band around the queued players
 
         // Stock Dungeon Finder lifecycle rules, each switchable.
-        bool _applyRandomCooldown    = true;   // 71328 on random-queue match, 150s on decline
+        bool _applyRandomCooldown    = true;   // 71328 on random-queue match, 150s on decline or timeout
         bool _applyLuckOfTheDraw     = true;   // 72221 while inside the formed group's dungeon
         bool _rewardOnCompletion     = true;   // pay the daily reward on the final boss, not on pop
         uint8 _deserterMinGroupSize  = 3;      // stock: no deserter once the group is already broken

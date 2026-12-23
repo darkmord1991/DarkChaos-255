@@ -155,7 +155,9 @@ function TransmogBorders:UpdateCharacterBorders()
     
     for slotID, border in pairs(charBorders) do
         if border then
+            -- A look saved for an empty slot is not on display.
             local hasTransmog = (tonumber(transmogState[tostring(slotID)]) or 0) > 0
+                and GetInventoryItemTexture("player", slotID + 1) ~= nil
             if hasTransmog then
                 border:Show()
             else

@@ -548,9 +548,10 @@ function DC:LoadCache()
     end
     
     -- Load currency
-    if DCCollectionDB.currencyCache then
-        self.currency.tokens = DCCollectionDB.currencyCache.tokens or 0
-        self.currency.emblems = DCCollectionDB.currencyCache.emblems or 0
+    local currencyCache = DCCollectionCharDB and DCCollectionCharDB.currencyCache
+    if type(currencyCache) == "table" then
+        self.currency.tokens = currencyCache.tokens or 0
+        self.currency.emblems = currencyCache.emblems or 0
 
         local central = rawget(_G, "DCAddonProtocol")
         if central and type(central.SetServerCurrencyBalance) == "function" then
@@ -831,7 +832,9 @@ function DC:SaveCache()
     DCCollectionDB.collectionCache = self.collections
     
     -- Save currency
-    DCCollectionDB.currencyCache = {
+    -- (per character: the balance is not shared by the account)
+    DCCollectionCharDB = DCCollectionCharDB or {}
+    DCCollectionCharDB.currencyCache = {
         tokens = self.currency.tokens,
         emblems = self.currency.emblems,
     }
@@ -867,7 +870,9 @@ end
 function DC:ClearCache()
     DCCollectionDB.definitionCache = nil
     DCCollectionDB.collectionCache = nil
-    DCCollectionDB.currencyCache = nil
+    if DCCollectionCharDB then
+        DCCollectionCharDB.currencyCache = nil
+    end
     DCCollectionDB.statsCache = nil
     DCCollectionDB.wishlistCache = nil
     DCCollectionDB.shopItemsCache = nil

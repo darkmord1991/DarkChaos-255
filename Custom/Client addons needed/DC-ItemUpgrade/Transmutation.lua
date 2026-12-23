@@ -297,16 +297,15 @@ function DarkChaos_Transmutation_ParseResult(data)
     local success = data.success;
     local message = data.message or "";
     
+    -- After an exchange the server sends the new rates and balances by itself.
     if success then
         PlaySound("LootWindowCoinSound");
         UIErrorsFrame:AddMessage(message, 0.0, 1.0, 0.0, 1.0, UIERRORS_HOLD_TIME);
     else
         PlaySound("igQuestFailed");
         UIErrorsFrame:AddMessage(message, 1.0, 0.0, 0.0, 1.0, UIERRORS_HOLD_TIME);
+        DarkChaos_Transmutation_RequestInfo();
     end
-    
-    -- Refresh info
-    DarkChaos_Transmutation_RequestInfo();
 end
 
 -- ============================================================================
@@ -447,6 +446,9 @@ function DarkChaos_Transmutation_DoExchange()
 end
 
 function DarkChaos_Transmutation_Show()
-    DarkChaos_TransmutationFrame:Show();
-    DarkChaos_Transmutation_RequestInfo();
+    if DarkChaos_TransmutationFrame:IsShown() then
+        DarkChaos_Transmutation_RequestInfo();
+    else
+        DarkChaos_TransmutationFrame:Show(); -- OnShow asks for the rates
+    end
 end

@@ -25,6 +25,10 @@ end
 -- Sunken Temple floors as extra levels (DefaultDungeonFloor = -1); FrameXML reads
 -- DUNGEON_FLOOR_<MAPFILE><n>, n = 0 for the island terrain itself, 1-4 for the island temple
 -- and 5-7 for the Temple of Atal'Hakkar dungeon copy underneath it.
+-- Stormstout Brewery (map 961, WorldMapArea 1304 "StormstoutBrewery", DungeonMap 780-783) has
+-- four floors; its names are MoP's (retail GlobalStrings).
+-- Shado-Pan Monastery (map 959, WorldMapArea 1405 "ShadoPanMonastery", DungeonMap 884-886): the terrain and
+-- three floors; the names are those of its rooms in WMOAreaTable.
 -- Without these the dropdown falls back to "Level 1".."Level 8".
 local DUNGEON_FLOOR_NAMES = {
     DUNGEON_FLOOR_ISLESOFGIANTS0 = "Isle of Giants",
@@ -35,6 +39,60 @@ local DUNGEON_FLOOR_NAMES = {
     DUNGEON_FLOOR_ISLESOFGIANTS5 = "Atal'Hakkar: Upper Ring",
     DUNGEON_FLOOR_ISLESOFGIANTS6 = "Atal'Hakkar: Middle Ring",
     DUNGEON_FLOOR_ISLESOFGIANTS7 = "Atal'Hakkar: Lower Ring",
+    DUNGEON_FLOOR_STORMSTOUTBREWERY1 = "Grain Cellar",
+    DUNGEON_FLOOR_STORMSTOUTBREWERY2 = "Stormstout Brewhall",
+    DUNGEON_FLOOR_STORMSTOUTBREWERY3 = "The Great Wheel",
+    DUNGEON_FLOOR_STORMSTOUTBREWERY4 = "The Tasting Room",
+    DUNGEON_FLOOR_SHADOPANMONASTERY0 = "Shado-Pan Monastery",
+    DUNGEON_FLOOR_SHADOPANMONASTERY1 = "Cloudstrike Dojo",
+    DUNGEON_FLOOR_SHADOPANMONASTERY2 = "Snowdrift Dojo",
+    DUNGEON_FLOOR_SHADOPANMONASTERY3 = "Sealed Chambers",
+    DUNGEON_FLOOR_SIEGEOFNIUZAOTEMPLE0 = "Siege of Niuzao Temple",
+    DUNGEON_FLOOR_SIEGEOFNIUZAOTEMPLE1 = "Hollowed Out Tree",
+    DUNGEON_FLOOR_SIEGEOFNIUZAOTEMPLE2 = "Upper Tree Ring",
+    DUNGEON_FLOOR_GATEOFTHESETTINGSUN0 = "Gate of the Setting Sun",
+    DUNGEON_FLOOR_GATEOFTHESETTINGSUN1 = "Gate Watch Tower",
+    DUNGEON_FLOOR_MOGUSHANPALACE1 = "The Crimson Assembly Hall",
+    DUNGEON_FLOOR_MOGUSHANPALACE2 = "Vaults of Kings Past",
+    DUNGEON_FLOOR_MOGUSHANPALACE3 = "Throne of Ancient Conquerors",
+    DUNGEON_FLOOR_SCARLETHALLS1 = "Training Grounds",
+    DUNGEON_FLOOR_SCARLETHALLS2 = "Athenaeum",
+    DUNGEON_FLOOR_SCARLETMONASTERYCATHEDRALGY1 = "Forlorn Cloister",
+    DUNGEON_FLOOR_SCARLETMONASTERYCATHEDRALGY2 = "Crusader's Chapel",
+    DUNGEON_FLOOR_NEWSCHOLOMANCE1 = "The Reliquary",
+    DUNGEON_FLOOR_NEWSCHOLOMANCE2 = "Chamber of Summoning",
+    DUNGEON_FLOOR_NEWSCHOLOMANCE3 = "The Upper Study",
+    DUNGEON_FLOOR_NEWSCHOLOMANCE4 = "Headmaster's Study",
+    DUNGEON_FLOOR_MOGUSHANVAULTS1 = "Dais of Conquerors",
+    DUNGEON_FLOOR_MOGUSHANVAULTS2 = "The Repository",
+    DUNGEON_FLOOR_MOGUSHANVAULTS3 = "Forge of the Endless",
+    DUNGEON_FLOOR_HEARTOFFEAR1 = "Oratorium of the Voice",
+    DUNGEON_FLOOR_HEARTOFFEAR2 = "Heart of Fear",
+    DUNGEON_FLOOR_ISLEOFTHETHUNDERKING0 = "Isle of Thunder",
+    DUNGEON_FLOOR_ISLEOFTHETHUNDERKING1 = "Lightning Vein Mine",
+    DUNGEON_FLOOR_ISLEOFTHETHUNDERKING2 = "The Swollen Vault",
+    DUNGEON_FLOOR_THUNDERKINGRAID1 = "Overgrown Statuary",
+    DUNGEON_FLOOR_THUNDERKINGRAID2 = "Royal Amphitheater",
+    DUNGEON_FLOOR_THUNDERKINGRAID3 = "Forgotten Depths",
+    DUNGEON_FLOOR_THUNDERKINGRAID4 = "Roost of Ji-Kun",
+    DUNGEON_FLOOR_THUNDERKINGRAID5 = "Halls of Flesh-Shaping",
+    DUNGEON_FLOOR_THUNDERKINGRAID6 = "Hall of Kings",
+    DUNGEON_FLOOR_THUNDERKINGRAID7 = "Pinnacle of Storms",
+    DUNGEON_FLOOR_THUNDERKINGRAID8 = "Hidden Cell",
+    DUNGEON_FLOOR_ORGRIMMARRAID1 = "Pools of Power",
+    DUNGEON_FLOOR_ORGRIMMARRAID2 = "Vault of Y'Shaarj",
+    DUNGEON_FLOOR_ORGRIMMARRAID3 = "Gates of Orgrimmar",
+    DUNGEON_FLOOR_ORGRIMMARRAID4 = "Valley of Strength",
+    DUNGEON_FLOOR_ORGRIMMARRAID5 = "Cleft of Shadow",
+    DUNGEON_FLOOR_ORGRIMMARRAID6 = "The Descent",
+    DUNGEON_FLOOR_ORGRIMMARRAID7 = "Kor'kron Barracks",
+    DUNGEON_FLOOR_ORGRIMMARRAID8 = "The Menagerie",
+    DUNGEON_FLOOR_ORGRIMMARRAID9 = "The Siegeworks",
+    DUNGEON_FLOOR_ORGRIMMARRAID10 = "Chamber of the Paragons",
+    DUNGEON_FLOOR_ORGRIMMARRAID11 = "The Inner Sanctum",
+    DUNGEON_FLOOR_ORGRIMMARRAID12 = "Terrace of Endless Spring",
+    DUNGEON_FLOOR_ORGRIMMARRAID13 = "Temple of the Jade Serpent",
+    DUNGEON_FLOOR_ORGRIMMARRAID14 = "Temple of the Red Crane",
 }
 for key, text in pairs(DUNGEON_FLOOR_NAMES) do
     if rawget(_G, key) == nil then

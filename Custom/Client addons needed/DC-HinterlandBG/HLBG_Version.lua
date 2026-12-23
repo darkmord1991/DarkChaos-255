@@ -74,8 +74,7 @@ if not HLBG.PrintVersion then
         print(line)
     end
 end
-if not HLBG._versionPrinted then
-    HLBG._versionPrinted = true
-    HLBG.After(2, function() if HLBG.PrintVersion then HLBG.PrintVersion() end end)
-end
-
+-- Shown at login in developer mode only.
+HLBG.After(2, function()
+    if DCHLBGDB and DCHLBGDB.devMode then HLBG.PrintVersion() end
+end)

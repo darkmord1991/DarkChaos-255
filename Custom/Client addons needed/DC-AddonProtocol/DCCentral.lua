@@ -115,14 +115,13 @@ local function InstallDCCentral(DC)
         local tokens = hasServerSnapshot and (tonumber(cache.tokens) or 0) or GetSafeItemCount(self.TOKEN_ITEM_ID)
         local emblems = hasServerSnapshot and (tonumber(cache.emblems) or 0) or GetSafeItemCount(self.ESSENCE_ITEM_ID)
 
+        -- Without a server snapshot these are bag counts. They are not stored: they
+        -- would look like the server's answer and stay at the first count.
         if not hasServerSnapshot then
-            self:SetServerCurrencyBalance(tokens, emblems)
-            cache = self.ServerCurrencyBalance
-            byItemId = cache.byItemId or {}
-        else
-            byItemId[self.TOKEN_ITEM_ID] = tokens
-            byItemId[self.ESSENCE_ITEM_ID] = emblems
+            byItemId = {}
         end
+        byItemId[self.TOKEN_ITEM_ID] = tokens
+        byItemId[self.ESSENCE_ITEM_ID] = emblems
 
         return {
             tokens = tokens,

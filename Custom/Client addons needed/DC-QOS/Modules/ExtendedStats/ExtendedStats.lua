@@ -137,7 +137,7 @@ local function BestSpellCrit()
     end
 
     local best
-    for school = 1, 7 do
+    for school = 2, 7 do
         local v = SafeNumber(GetSpellCritChance(school))
         if v and (not best or v > best) then
             best = v
@@ -152,7 +152,7 @@ local function BestSpellPower()
     end
 
     local best
-    for school = 1, 7 do
+    for school = 2, 7 do
         local v = SafeNumber(GetSpellBonusDamage(school))
         if v and (not best or v > best) then
             best = v
@@ -232,12 +232,13 @@ local function GetSpellMissChance(bossLevel)
 end
 
 local SPELL_SCHOOLS = {
-    {name = "Arcane", id = 1},
-    {name = "Fire", id = 2},
-    {name = "Frost", id = 4},
-    {name = "Nature", id = 3},
-    {name = "Shadow", id = 5},
-    {name = "Holy", id = 6},
+    -- 1 is physical
+    {name = "Arcane", id = 7},
+    {name = "Fire", id = 3},
+    {name = "Frost", id = 5},
+    {name = "Nature", id = 4},
+    {name = "Shadow", id = 6},
+    {name = "Holy", id = 2},
 }
 
 local function GetSpellDamageForSchool(schoolId)
@@ -1474,7 +1475,7 @@ function ExtendedStats.CreateSettings(parent)
     hideUnavailable.Text:SetText("Hide unavailable/empty stats")
     hideUnavailable:SetChecked(settings.hideUnavailable ~= false)
     hideUnavailable:SetScript("OnClick", function(self)
-        settings.hideUnavailable = self:GetChecked()
+        addon:SetSetting("extendedStats.hideUnavailable", self:GetChecked())
         if ExtendedStats._frame and ExtendedStats._frame.UpdateStats then
             ExtendedStats._frame:UpdateStats()
         end

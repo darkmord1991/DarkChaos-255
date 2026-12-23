@@ -59,7 +59,7 @@ local function clamp(n, minV, maxV)
     return n
 end
 
--- Seconds -> "mm:ss" (or "h:mm:ss"); used for timers and best run durations.
+-- Seconds -> "mm:ss" (or "h:mm:ss"); used for the dungeon timer.
 local function formatClock(seconds)
     seconds = math.floor(tonumber(seconds) or 0)
     if seconds <= 0 then return "--" end
@@ -235,24 +235,16 @@ local function ensureFrame()
 
         -- Dungeon name (text column: from icon right edge to card right edge).
         b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        b.text:SetPoint("TOPLEFT", 108, -10)
-        b.text:SetPoint("TOPRIGHT", -8, -10)
+        b.text:SetPoint("TOPLEFT", 108, -34)
+        b.text:SetPoint("TOPRIGHT", -8, -34)
         b.text:SetJustifyH("LEFT")
         b.text:SetText("-")
         b.text:SetTextColor(1, 0.82, 0, 1)
 
-        -- Stats row: timer / best / rating stacked below the name.
+        -- Dungeon time limit below the name.
         b.timer = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.timer:SetPoint("TOPLEFT", b.text, "BOTTOMLEFT", 0, -8)
         b.timer:SetText("")
-
-        b.best = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.best:SetPoint("TOPLEFT", b.timer, "BOTTOMLEFT", 0, -4)
-        b.best:SetText("")
-
-        b.rating = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.rating:SetPoint("TOPLEFT", b.best, "BOTTOMLEFT", 0, -4)
-        b.rating:SetText("")
 
         -- Thin separator at card bottom.
         b.infoStrip = b:CreateTexture(nil, "ARTWORK", nil, 1)
@@ -369,28 +361,9 @@ local function rebuildGrid()
             b.text:SetText(label)
             b.mapId = d.mapId
 
-            -- Timer (dungeon time limit), best key level, and Mythic+ rating.
             local timeLimit = tonumber(d.timeLimit or d.timeLimitSec or d.timer)
             b.timer:SetText(timeLimit and timeLimit > 0
                 and ("Timer: " .. formatClock(timeLimit)) or "Timer: --")
-
-            local bestLevel = tonumber(d.bestLevel or d.best or d.keyLevel)
-            local bestTime = tonumber(d.bestTime or d.bestDurationSec)
-            if bestLevel and bestLevel > 0 then
-                if bestTime and bestTime > 0 then
-                    b.best:SetText(string.format("Best: +%d (%s)", bestLevel,
-                        formatClock(bestTime)))
-                else
-                    b.best:SetText(string.format("Best: +%d", bestLevel))
-                end
-            else
-                b.best:SetText("Best: --")
-            end
-
-            -- Rating system is not implemented server-side yet.
-            local rating = tonumber(d.rating or d.scorePerDungeon)
-            b.rating:SetText(rating and rating > 0
-                and ("Rating: " .. rating) or "Rating: N/A")
 
             -- Use the dungeon image as the button background if available.
             local iconPaths = iconPathForDungeonDescriptor(d)
@@ -422,7 +395,8 @@ local function rebuildGrid()
                 b.bg:Hide()
             end
 
-            b:Enable()
+            -- The server only takes a choice made at the portal itself.
+            setButtonEnabled(b, not state.preview)
             b:Show()
         else
             b.mapId = nil
@@ -443,9 +417,9 @@ end
 function UI:Preview(payload)
     payload = type(payload) == "table" and payload or {}
 
+    state.preview = true
     state.seasonId = tonumber(payload.seasonId) or 0
     state.difficulty = tonumber(payload.difficulty) or 3
-    state.rating = tonumber(payload.rating or payload.overallRating)
     state.dungeons = {}
 
     for _, dungeon in ipairs(payload.dungeons or {}) do
@@ -459,7 +433,7 @@ function UI:Preview(payload)
 
     state.page = tonumber(payload.page) or 1
 
-    ensureFrame()
+    ensureFrame().result:SetText("Use the Mythic+ portal to travel to a dungeon.")
     UI:Show()
 end
 
@@ -469,10 +443,7 @@ end
 
 function UI:Refresh()
     if not frame or not frame:IsShown() then return end
-    local overall = tonumber(state.rating or state.overallRating)
-    frame.sub:SetText(string.format("Season: %s  |  Mythic+ Rating: %s",
-        tostring(state.seasonId or 0),
-        (overall and overall > 0) and tostring(overall) or "N/A"))
+    frame.sub:SetText(string.format("Season: %s", tostring(state.seasonId or 0)))
     rebuildGrid()
 end
 
@@ -490,8 +461,8 @@ local function RegisterProtocolHandlers()
     DC:RegisterHandler(MPLUS, 0x90, function(payload)
         if type(payload) ~= "table" then return end
 
+        state.preview = false
         state.seasonId = payload.seasonId or 0
-        state.rating = tonumber(payload.rating or payload.overallRating)
         state.dungeons = {}
 
         for _, dungeon in ipairs(payload.dungeons or {}) do
@@ -505,7 +476,7 @@ local function RegisterProtocolHandlers()
 
         state.page = 1
 
-        ensureFrame()
+        ensureFrame().result:SetText("")
         UI:Show()
     end)
 

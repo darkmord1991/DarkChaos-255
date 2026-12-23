@@ -197,7 +197,7 @@ namespace
     // once it is ready and eligible offers are sent again.
     void EvaluateZoneOffers(Player* player, uint32 zoneId, uint32 areaId, bool resend = false)
     {
-        if (!IsEnabled() || !player || !player->IsInWorld())
+        if (!player || !player->IsInWorld() || DCAddon::IsBotRecipient(player) || !IsEnabled())
             return;
 
         auto it = s_autoOffersByZone.find(zoneId);
@@ -224,6 +224,22 @@ namespace
                 continue; // already offered this session
 
             SendQuestOffer(player, quest);
+        }
+    }
+
+    // The "ready to turn in" popup is a push at the moment of completion. A quest finished before a relog or a
+    // /reload gets it again here.
+    void ResendCompleteReady(Player* player)
+    {
+        for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        {
+            uint32 const questId = player->GetQuestSlotQuestId(slot);
+            if (!questId || player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE)
+                continue;
+
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+            if (IsRemoteCompletable(quest))
+                SendQuestCompleteReady(player, quest);
         }
     }
 }
@@ -258,8 +274,15 @@ namespace DCAddon
 
         if (player->GetQuestStatus(questId) != QUEST_STATUS_NONE)
             return;
-        if (!player->CanTakeQuest(quest, true) || !player->CanAddQuest(quest, true))
+        if (!player->CanTakeQuest(quest, true))
             return;
+
+        // The client closes the popup on the click. Offer it again when only room was missing.
+        if (!player->CanAddQuest(quest, true))
+        {
+            SendQuestOffer(player, quest);
+            return;
+        }
 
         player->AddQuestAndCheckCompletion(quest, nullptr);
     }
@@ -294,8 +317,12 @@ namespace DCAddon
         else
             choice = 0;
 
+        // The client closes the popup on the click; full bags must not cost the player the turn-in.
         if (!player->CanRewardQuest(quest, choice, true))
+        {
+            SendQuestCompleteReady(player, quest);
             return;
+        }
 
         player->RewardQuest(quest, choice, player, true);
     }
@@ -310,6 +337,7 @@ namespace DCAddon
             return;
 
         EvaluateZoneOffers(player, player->GetZoneId(), player->GetAreaId(), /*resend*/ true);
+        ResendCompleteReady(player);
     }
 
     void RegisterQuestFlowHandlers()
@@ -331,7 +359,7 @@ namespace DCAddon
 class DCQuestFlowWorldScript : public WorldScript
 {
 public:
-    DCQuestFlowWorldScript() : WorldScript("DCQuestFlowWorldScript") { }
+    DCQuestFlowWorldScript() : WorldScript("DCQuestFlowWorldScript", { WORLDHOOK_ON_STARTUP }) { }
 
     void OnStartup() override
     {
@@ -348,7 +376,7 @@ class DCQuestFlowPlayerScript : public PlayerScript
 public:
     DCQuestFlowPlayerScript() : PlayerScript("DCQuestFlowPlayerScript",
     {
-        PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOGOUT, PLAYERHOOK_ON_PLAYER_COMPLETE_QUEST, PLAYERHOOK_ON_UPDATE_ZONE
+        PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOGOUT, PLAYERHOOK_ON_BEFORE_QUEST_COMPLETE, PLAYERHOOK_ON_UPDATE_ZONE
     }) { }
 
     void OnPlayerUpdateZone(Player* player, uint32 newZone, uint32 newArea) override
@@ -369,14 +397,19 @@ public:
         ClearOfferedSession(player);
     }
 
-    void OnPlayerCompleteQuest(Player* player, Quest const* quest) override
+    // Player::CompleteQuest: the objectives are done and the quest can be turned in. (OnPlayerCompleteQuest
+    // runs after the reward, when there is nothing left to turn in.)
+    bool OnPlayerBeforeQuestComplete(Player* player, uint32 questId) override
     {
-        if (!IsEnabled() || !player || !quest)
-            return;
-        if (!IsRemoteCompletable(quest))
-            return;
+        if (!player || DCAddon::IsBotRecipient(player) || !IsEnabled())
+            return true;
 
-        SendQuestCompleteReady(player, quest);
+        // Tracking quests reward themselves on completion.
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+        if (IsRemoteCompletable(quest) && !quest->HasFlag(QUEST_FLAGS_TRACKING))
+            SendQuestCompleteReady(player, quest);
+
+        return true;
     }
 };
 

@@ -81,6 +81,8 @@ namespace Acore
 
     struct CreatureRelocationNotifier
     {
+        static constexpr bool PLAYERS_ONLY = true; // see PlayersOnlyVisitor
+
         Creature& i_creature;
         CreatureRelocationNotifier(Creature& c) : i_creature(c) {}
         template<class T> void Visit(GridRefMgr<T>&) {}
@@ -91,6 +93,8 @@ namespace Acore
     // map's range, that it moved; its own relocation notifier only reached the players within the cap.
     struct BotRelocationRealPlayerNotifier
     {
+        static constexpr bool PLAYERS_ONLY = true; // see PlayersOnlyVisitor
+
         Player& i_bot;
         explicit BotRelocationRealPlayerNotifier(Player& bot) : i_bot(bot) {}
         template<class T> void Visit(GridRefMgr<T>&) {}
@@ -541,6 +545,8 @@ namespace Acore
     template<class Check>
     struct PlayerSearcher
     {
+        static constexpr bool PLAYERS_ONLY = true; // see PlayersOnlyVisitor
+
         uint32 i_phaseMask;
         Player*& i_object;
         Check& i_check;
@@ -556,6 +562,8 @@ namespace Acore
     template<class Check>
     struct PlayerListSearcher : ContainerInserter<Player*>
     {
+        static constexpr bool PLAYERS_ONLY = true; // see PlayersOnlyVisitor
+
         uint32 i_phaseMask;
         Check& i_check;
 
@@ -588,6 +596,8 @@ namespace Acore
     template<class Check>
     struct PlayerLastSearcher
     {
+        static constexpr bool PLAYERS_ONLY = true; // see PlayersOnlyVisitor
+
         uint32 i_phaseMask;
         Player*& i_object;
         Check& i_check;
@@ -604,6 +614,8 @@ namespace Acore
     template<class Do>
     struct PlayerWorker
     {
+        static constexpr bool PLAYERS_ONLY = true; // see PlayersOnlyVisitor
+
         uint32 i_phaseMask;
         Do& i_do;
 
@@ -623,6 +635,8 @@ namespace Acore
     template<class Do>
     struct PlayerDistWorker
     {
+        static constexpr bool PLAYERS_ONLY = true; // see PlayersOnlyVisitor
+
         WorldObject const* i_searcher;
         float i_dist;
         Do& i_do;

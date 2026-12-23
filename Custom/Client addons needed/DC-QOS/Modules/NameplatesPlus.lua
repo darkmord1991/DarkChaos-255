@@ -40,11 +40,6 @@ local NameplatesPlus = {
         nameplatesPlus = {
             enabled = true,
             styleVersion = NAMEPLATE_STYLE_VERSION,
-            -- Profile System
-            currentProfile = "Default",
-            profiles = {
-                ["Default"] = {},  -- Will be populated on first load
-            },
             -- Class Colors
             classColors = true,
             friendlyClassColors = true,
@@ -120,7 +115,7 @@ local NameplatesPlus = {
             textureMode = "Flat", -- "Blizzard" or "Flat"
             
             -- Advanced Threat
-            threatMode = "Auto", -- "Auto", "Tank", "DPS"
+            threatMode = "Auto", -- "Auto", or "Manual" to use tankMode
             showThreatValues = true, -- diff
             showThreatPercentage = true,
             
@@ -166,11 +161,8 @@ local updateFrame = nil
 local playerGUID = nil
 local npcRoleCache = {} -- Name -> Role (Vendor, Innkeeper, etc)
 local classificationCache = {} -- "name|level" -> elite/rare/rareelite/worldboss
-local groupGUIDCache = {} -- GUID -> unitID for group members (threat tracking)
 local unitMatchToFrame = {}
 local guidMatchToFrame = {}
-local auraCache = {} -- GUID -> {auras table, timestamp} for aura throttling
-local AURA_CACHE_DURATION = 0.2 -- Cache auras for 200ms to reduce scanning
 local DEBUFF_REFRESH_INTERVAL = 0.25
 local RANGE_REFRESH_INTERVAL = 0.20
 -- Rarely-changing plate visuals (elite icon, classification border, level
@@ -189,11 +181,12 @@ local LEVEL_TEXT_Y_OFFSET = 1
 local CASTBAR_Y_GAP = -3
 local CASTBAR_BASE_HEIGHT = DEFAULT_CAST_BAR_HEIGHT
 local NAMEPLATE_CASTBAR_CVAR = "ShowVKeyCastbar"
-local originalNameplateCastBarCVar = nil
 local TARGET_BORDER_PADDING = 0
 local MOUSEOVER_BORDER_PADDING = 1
 local MOUSEOVER_BORDER_COLOR = { r = 1.00, g = 1.00, b = 1.00, a = 0.32 }
 local TARGET_BORDER_ALPHA_MULTIPLIER = 0.82
+-- Plater anchors its indicator row to the health bar's left edge at x = -2.
+local CLASSIFICATION_ICON_GAP = -2
 local FACTION_ICON_X_OFFSET = -5
 local FACTION_ICON_Y_OFFSET = 3
 local NPC_ICON_X_OFFSET = -6
@@ -325,25 +318,30 @@ local function MigrateNameplateStyleSettings(settings)
         settings.nonTargetAlpha = 0.95
     end
 
+    -- Kept in the saved settings by earlier versions
+    settings._dcAuraFilterCache = nil
+
     settings.styleVersion = NAMEPLATE_STYLE_VERSION
 end
 
-local function UpdateDefaultNameplateCastBarCVar(settings)
-    if SafeGetCVar(NAMEPLATE_CASTBAR_CVAR) == nil then
+-- The stock cast bar is off while ours is shown. The client saves this CVar, so
+-- the player's own value stays in the settings until it is put back.
+local function UpdateDefaultNameplateCastBarCVar(settings, active)
+    local current = SafeGetCVar(NAMEPLATE_CASTBAR_CVAR)
+    if current == nil or not settings then
         return
     end
 
-    local current = SafeGetCVar(NAMEPLATE_CASTBAR_CVAR)
-    if originalNameplateCastBarCVar == nil then
-        originalNameplateCastBarCVar = current
-    end
-
-    if settings and settings.showCastBar then
+    if active and settings.showCastBar then
+        if settings.stockCastBarCVar == nil then
+            settings.stockCastBarCVar = current ~= "0" and current or "1"
+        end
         if current ~= "0" then
             SafeSetCVar(NAMEPLATE_CASTBAR_CVAR, "0")
         end
-    elseif originalNameplateCastBarCVar ~= nil and current ~= originalNameplateCastBarCVar then
-        SafeSetCVar(NAMEPLATE_CASTBAR_CVAR, originalNameplateCastBarCVar)
+    elseif settings.stockCastBarCVar ~= nil then
+        SafeSetCVar(NAMEPLATE_CASTBAR_CVAR, settings.stockCastBarCVar)
+        settings.stockCastBarCVar = nil
     end
 end
 
@@ -392,7 +390,7 @@ local function ApplyNameplateCVars(settings)
 
     ApplyNameplateRange(settings)
     SafeSetCVar("nameplateShowEnemies", "1")
-    UpdateDefaultNameplateCastBarCVar(settings)
+    UpdateDefaultNameplateCastBarCVar(settings, true)
 
     if SafeGetCVar("nameplateShowEnemyMinions") ~= nil then
         SafeSetCVar("nameplateShowEnemyMinions", "1")
@@ -593,8 +591,11 @@ UpdateDebuffFrameAnchor = function(frame)
         anchor = frame.dcCastBarOverlay
     end
 
-    frame.dcDebuffFrame:ClearAllPoints()
-    frame.dcDebuffFrame:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+    if frame.dcDebuffFrame.dcAnchor ~= anchor then
+        frame.dcDebuffFrame.dcAnchor = anchor
+        frame.dcDebuffFrame:ClearAllPoints()
+        frame.dcDebuffFrame:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+    end
 end
 
 -- Tip Scanning for NPC detection
@@ -603,10 +604,12 @@ tipScanner:SetOwner(WorldFrame, "ANCHOR_NONE")
 
 local function GetNPCRole(unit)
     if not unit then return nil end
+    -- A guild name can contain "Vendor", and nothing hostile sells anything
+    if UnitIsPlayer(unit) or UnitCanAttack("player", unit) then return nil end
     local name = UnitName(unit)
     if not name then return nil end
     
-    if npcRoleCache[name] then return npcRoleCache[name] end
+    if npcRoleCache[name] ~= nil then return npcRoleCache[name] or nil end
     
     -- Scan tooltip
     tipScanner:ClearLines()
@@ -640,6 +643,7 @@ local function GetNPCRole(unit)
         end
     end
     
+    npcRoleCache[name] = false
     return nil
 end
 
@@ -716,8 +720,6 @@ local CLASSIFICATION_BORDER_COLORS = {
     rareelite = { r = 0.85, g = 0.89, b = 0.97, a = 0.95 },
 }
 local CLASSIFICATION_BORDER_THICKNESS = 2
--- Plater anchors its indicator row to the health bar's left edge at x = -2.
-local CLASSIFICATION_ICON_GAP = -2
 local BOSS_LEVEL_TEXTURE = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
 local BOSS_LEVEL_ICON_SIZE = 14
 local NEUTRAL_LEVEL_TEXT_COLOR = { r = 1.00, g = 0.82, b = 0.00 }
@@ -757,53 +759,21 @@ local THREAT_COLORS = {
     },
 }
 
--- GROUP MEMBER GUID CACHING FIX: Cache group member GUIDs for threat tracking
-local function UpdateGroupGUIDs()
-    -- Clear old cache
-    for k in pairs(groupGUIDCache) do
-        groupGUIDCache[k] = nil
-    end
-    
-    -- Cache player
-    local pGUID = UnitGUID("player")
-    if pGUID then
-        groupGUIDCache[pGUID] = "player"
-    end
-    
-    -- Cache party
-    for i = 1, 4 do
-        local unitId = "party" .. i
-        local guid = UnitGUID(unitId)
-        if guid then
-            groupGUIDCache[guid] = unitId
-        end
-    end
-    
-    -- Cache raid
-    for i = 1, 40 do
-        local unitId = "raid" .. i
-        local guid = UnitGUID(unitId)
-        if guid then
-            groupGUIDCache[guid] = unitId
-        end
-    end
-end
-
 -- Automatic Threat Mode Detection
-local function GetAutomaticThreatMode()
+local function DetectThreatMode()
     -- Check Stance/Form
     local form = GetShapeshiftForm()
     local _, class = UnitClass("player")
     
     if class == "WARRIOR" and form == 2 then return "tank" end -- Defensive Stance
     if class == "DRUID" and form == 1 then return "tank" end -- Bear Form
-    if class == "DEATHKNIGHT" and GetShapeshiftForm() == 1 then return "tank" end -- Blood Presence (simplified check)
+    if class == "DEATHKNIGHT" and form == 2 then return "tank" end -- Frost Presence
     if class == "PALADIN" then
         local buffIndex = 1
         while true do
-            local buffName = UnitBuff("player", buffIndex)
+            local buffName, _, _, _, _, _, _, _, _, _, buffSpellId = UnitBuff("player", buffIndex)
             if not buffName then break end
-            if buffName == "Righteous Fury" then
+            if buffSpellId == 25780 then -- Righteous Fury
                 return "tank"
             end
             buffIndex = buffIndex + 1
@@ -811,6 +781,16 @@ local function GetAutomaticThreatMode()
     end
     
     return "dps"
+end
+
+-- Asked twice per plate; the answer is the same for all plates of a frame.
+local threatModeTime, threatMode = nil, nil
+local function GetAutomaticThreatMode()
+    local now = GetTime()
+    if threatModeTime ~= now then
+        threatModeTime, threatMode = now, DetectThreatMode()
+    end
+    return threatMode
 end
 
 -- ============================================================
@@ -1082,14 +1062,13 @@ local function MarkAllFramesDirty()
     end
 end
 
-local function InvalidateAuraCacheForUnit(unit)
-    if not unit or not UnitExists(unit) then
-        return
-    end
-
-    local guid = UnitGUID(unit)
-    if guid then
-        auraCache[guid] = nil
+-- A plate with a native unit token needs no name matching, so mouse and target
+-- changes elsewhere do not concern it.
+local function MarkUnmatchedFramesDirty()
+    for frame in pairs(hookedPlates) do
+        if not frame.namePlateUnitToken then
+            MarkFrameDirty(frame)
+        end
     end
 end
 
@@ -1372,8 +1351,14 @@ local function CreateFullEdgeBorder(parent)
     return border
 end
 
+-- Runs for every visible plate twenty times a second, so an unchanged border is
+-- left alone.
 local function ConfigureFullEdgeBorder(parent, thickness, r, g, b, a)
     local border = CreateFullEdgeBorder(parent)
+    if border.thickness == thickness and border.r == r and border.g == g and border.b == b and border.a == a then
+        return
+    end
+    border.thickness, border.r, border.g, border.b, border.a = thickness, r, g, b, a
 
     border.left:ClearAllPoints()
     border.left:SetTexture(r, g, b, a)
@@ -1417,8 +1402,11 @@ local function EnsureBarBackdrop(statusBar)
         statusBar.background = background
     end
 
-    background:ClearAllPoints()
-    background:SetAllPoints(statusBar)
+    if background.dcAnchor ~= statusBar then
+        background.dcAnchor = statusBar
+        background:ClearAllPoints()
+        background:SetAllPoints(statusBar)
+    end
     return background
 end
 
@@ -1436,7 +1424,10 @@ local function ApplyCustomBarStyle(statusBar, settings, backdropColor, borderCol
 
     local background = EnsureBarBackdrop(statusBar)
     local bgColor = backdropColor or HEALTH_BAR_BACKDROP_COLOR
-    background:SetVertexColor(bgColor.r, bgColor.g, bgColor.b, bgColor.a)
+    if background.dcColor ~= bgColor then
+        background.dcColor = bgColor
+        background:SetVertexColor(bgColor.r, bgColor.g, bgColor.b, bgColor.a)
+    end
 
     local edgeColor = borderColor or HEALTH_BAR_BORDER_COLOR
     if edgeColor.a and edgeColor.a > 0 then
@@ -2120,20 +2111,19 @@ local function BuildAuraListLookup(list)
     return lookup
 end
 
-local function InvalidateAuraFilterCache(settings)
-    if settings then
-        settings._dcAuraFilterCache = nil
-    end
+local auraFilterCache = nil
+
+local function InvalidateAuraFilterCache()
+    auraFilterCache = nil
 end
 
 local function GetAuraFilterCache(settings)
-    local cache = settings and settings._dcAuraFilterCache
-    if cache then
-        return cache
+    if auraFilterCache then
+        return auraFilterCache
     end
 
     local auraFilter = settings and settings.auraFilter or {}
-    cache = {
+    local cache = {
         enabled = auraFilter.enabled,
         minDuration = auraFilter.minDuration or 0,
         maxDuration = auraFilter.maxDuration or 0,
@@ -2143,10 +2133,7 @@ local function GetAuraFilterCache(settings)
     }
     cache.hasWhitelist = next(cache.whitelistLookup) ~= nil
 
-    if settings then
-        settings._dcAuraFilterCache = cache
-    end
-
+    auraFilterCache = cache
     return cache
 end
 
@@ -2829,13 +2816,69 @@ local function UpdateCastBar(frame, castBar, unit, settings)
     UpdateDebuffFrameAnchor(frame)
 end
 
-local function UpdateDebuffs(frame, unit, settings)
-    if not settings.showDebuffs then
-        if frame.dcDebuffFrame then frame.dcDebuffFrame:Hide() end
-        return
+local DEBUFF_PRIORITY_WORDS = {
+    { 500, { "Stun", "Fear", "Polymorph", "Cyclone", "Hex", "Sap", "Blind", "Banish", "Shackle" } },
+    { 300, { "Root", "Freeze", "Slow" } },
+    { 400, { "Silence", "Interrupt" } },
+}
+local debuffNamePriority = {} -- aura name -> priority from its name, or false
+
+local function GetDebuffNamePriority(auraName)
+    local known = debuffNamePriority[auraName]
+    if known == nil then
+        known = false
+        for _, group in ipairs(DEBUFF_PRIORITY_WORDS) do
+            for _, word in ipairs(group[2]) do
+                if not known and auraName:find(word, 1, true) then
+                    known = group[1]
+                end
+            end
+        end
+        debuffNamePriority[auraName] = known
     end
-    
-    if not unit or not UnitExists(unit) then
+    return known
+end
+
+-- Sort priority of an aura, or nil when the filters hide it.
+local function GetDebuffPriority(settings, filter, auraName, duration, caster)
+    if settings.onlyPlayerDebuffs and caster ~= "player" then
+        return nil
+    end
+    if not filter.enabled then
+        return 0
+    end
+    if filter.blacklistLookup[auraName] then
+        return nil
+    end
+    -- A non-empty whitelist shows nothing else
+    if filter.hasWhitelist and not filter.whitelistLookup[auraName] then
+        return nil
+    end
+    if duration and ((filter.minDuration > 0 and duration < filter.minDuration)
+        or (filter.maxDuration > 0 and duration > filter.maxDuration)) then
+        return nil
+    end
+
+    -- The player's own list first, then crowd control, then long effects
+    local priorityIndex = filter.priorityLookup[auraName]
+    if priorityIndex and priorityIndex ~= 1000 then
+        return 1000 - priorityIndex
+    end
+    return GetDebuffNamePriority(auraName) or (duration and duration > 10 and 100 or 50)
+end
+
+local function SortDebuffs(a, b)
+    if a.priority ~= b.priority then
+        return a.priority > b.priority
+    end
+    return a.index < b.index
+end
+
+local debuffPool = {} -- entries reused by every scan
+local debuffList = {}
+
+local function UpdateDebuffs(frame, unit, settings)
+    if not settings.showDebuffs or not unit or not UnitExists(unit) then
         if frame.dcDebuffFrame then frame.dcDebuffFrame:Hide() end
         return
     end
@@ -2843,164 +2886,43 @@ local function UpdateDebuffs(frame, unit, settings)
     local debuffFrame = frame.dcDebuffFrame or CreateDebuffFrame(frame, frame.dcHealthBar)
     if not debuffFrame then return end
     
-    -- AURA CACHING OPTIMIZATION: Check cache first to reduce UnitDebuff calls
-    local guid = UnitGUID(unit)
-    local currentTime = GetTime()
-    local cachedData = guid and auraCache[guid]
-    
-    if cachedData and (currentTime - cachedData.timestamp) < AURA_CACHE_DURATION then
-        -- Use cached aura data
-        local auras = cachedData.auras
-        local debuffIndex = 1
-        for i, aura in ipairs(auras) do
-            if debuffIndex > settings.maxDebuffs then break end
-            
-            local iconFrame = debuffFrame.icons[debuffIndex]
-            if iconFrame then
-                iconFrame.texture:SetTexture(aura.icon)
-                
-                if aura.count and aura.count > 1 then
-                    iconFrame.count:SetText(aura.count)
-                    iconFrame.count:Show()
-                else
-                    iconFrame.count:Hide()
-                end
-                
-                if aura.duration and aura.duration > 0 and aura.expirationTime then
-                    iconFrame.cooldown:SetCooldown(aura.expirationTime - aura.duration, aura.duration)
-                    iconFrame.cooldown:Show()
-                else
-                    iconFrame.cooldown:Hide()
-                end
-                
-                iconFrame:Show()
-                debuffIndex = debuffIndex + 1
-            end
-        end
-        
-        -- Hide unused icons
-        for i = debuffIndex, settings.maxDebuffs do
-            if debuffFrame.icons[i] then
-                debuffFrame.icons[i]:Hide()
-            end
-        end
-        
-        debuffFrame:Show()
-        return
-    end
-    
-    -- Cache miss or expired - scan auras
-    local filterCache = GetAuraFilterCache(settings)
-    local filterEnabled = filterCache.enabled
-    
-    -- Helper: Check if aura passes filters
-    local function ShouldShowAura(auraName, duration, caster)
-        -- Check caster filter first
-        if settings.onlyPlayerDebuffs and caster ~= "player" then
-            return false, 0
-        end
-        
-        if not filterEnabled then
-            return true, 0
-        end
-        
-        -- Check blacklist
-        if filterCache.blacklistLookup[auraName] then
-            return false, 0
-        end
-        
-        -- Check whitelist (if not empty, only show whitelisted)
-        if filterCache.hasWhitelist and not filterCache.whitelistLookup[auraName] then
-            return false, 0
-        end
-
-        -- Check duration filters
-        if filterCache.minDuration > 0 then
-            if duration and duration < filterCache.minDuration then
-                return false, 0
-            end
-        end
-        
-        if filterCache.maxDuration > 0 then
-            if duration and duration > filterCache.maxDuration then
-                return false, 0
-            end
-        end
-        
-        -- ENHANCED PRIORITY SYSTEM: CC effects get highest priority
-        local priority = 0
-        
-        -- Check user-defined priority list first
-        local priorityIndex = filterCache.priorityLookup[auraName]
-        if priorityIndex then
-            priority = 1000 - priorityIndex  -- User priority gets very high value
-        end
-        
-        -- If not in user priority, check CC/important debuff types
-        if priority == 0 then
-            -- Stuns, Fears, Polymorphs = highest priority
-            if auraName:match("Stun") or auraName:match("Fear") or auraName:match("Polymorph") or
-               auraName:match("Cyclone") or auraName:match("Hex") or auraName:match("Sap") or
-               auraName:match("Blind") or auraName:match("Banish") or auraName:match("Shackle") then
-                priority = 500
-            -- Roots, Slows = medium priority
-            elseif auraName:match("Root") or auraName:match("Freeze") or auraName:match("Slow") then
-                priority = 300
-            -- Silences, Interrupts = medium-high priority
-            elseif auraName:match("Silence") or auraName:match("Interrupt") then
-                priority = 400
-            -- DoTs = low priority
-            elseif duration and duration > 10 then
-                priority = 100
-            else
-                priority = 50
-            end
-        end
-        
-        return true, priority
-    end
-    
-    -- Collect and sort auras
-    local auras = {}
+    local filter = GetAuraFilterCache(settings)
+    local count = 0
     local index = 1
-    
     while true do
-        local name, _, icon, count, debuffType, duration, expirationTime, caster = UnitDebuff(unit, index)
+        local name, _, icon, stacks, _, duration, expirationTime, caster = UnitDebuff(unit, index)
         if not name then break end
         
-        local shouldShow, priority = ShouldShowAura(name, duration, caster)
-        if shouldShow then
-            table.insert(auras, {
-                name = name,
-                icon = icon,
-                count = count,
-                duration = duration,
-                expirationTime = expirationTime,
-                priority = priority,
-            })
+        local priority = GetDebuffPriority(settings, filter, name, duration, caster)
+        if priority then
+            count = count + 1
+            local entry = debuffPool[count]
+            if not entry then
+                entry = {}
+                debuffPool[count] = entry
+            end
+            entry.index = index
+            entry.icon = icon
+            entry.count = stacks
+            entry.duration = duration
+            entry.expirationTime = expirationTime
+            entry.priority = priority
+            debuffList[count] = entry
         end
         
         index = index + 1
     end
-    
-    -- Sort by priority (highest first)
-    table.sort(auras, function(a, b) return a.priority > b.priority end)
-    
-    -- AURA CACHING: Store sorted results for performance
-    if guid then
-        auraCache[guid] = {
-            auras = auras,
-            timestamp = currentTime
-        }
+    for i = #debuffList, count + 1, -1 do
+        debuffList[i] = nil
+    end
+    if count > 1 then
+        table.sort(debuffList, SortDebuffs)
     end
     
-    -- Display auras
-    local debuffIndex = 1
-    for i, aura in ipairs(auras) do
-        if debuffIndex > settings.maxDebuffs then break end
-        
-        local iconFrame = debuffFrame.icons[debuffIndex]
-        if iconFrame then
+    for i = 1, settings.maxDebuffs do
+        local iconFrame = debuffFrame.icons[i]
+        local aura = debuffList[i]
+        if iconFrame and aura then
             iconFrame.texture:SetTexture(aura.icon)
             
             if aura.count and aura.count > 1 then
@@ -3018,14 +2940,8 @@ local function UpdateDebuffs(frame, unit, settings)
             end
             
             iconFrame:Show()
-            debuffIndex = debuffIndex + 1
-        end
-    end
-    
-    -- Hide unused icons
-    for i = debuffIndex, settings.maxDebuffs do
-        if debuffFrame.icons[i] then
-            debuffFrame.icons[i]:Hide()
+        elseif iconFrame then
+            iconFrame:Hide()
         end
     end
     
@@ -3068,17 +2984,16 @@ local function UpdateTargetHighlight(frame, unit, settings)
 
     if settings.targetArrows and frame.dcHealthBar then
         local leftArrow, rightArrow = CreateTargetArrows(frame, frame.dcHealthBar)
-        leftArrow:ClearAllPoints()
-        if frame.dcClassificationShown and frame.dcClassificationLeftmost then
-            -- The icons now occupy the bar's left edge, so step the "<<"
-            -- arrow out past them instead of drawing on top.
-            leftArrow:SetPoint("RIGHT", frame.dcClassificationLeftmost, "LEFT", -2, 0)
-        else
-            leftArrow:SetPoint("RIGHT", frame.dcHealthBar, "LEFT", TARGET_ARROW_LEFT_OFFSET, 0)
-        end
-        rightArrow:ClearAllPoints()
-        rightArrow:SetPoint("LEFT", frame.dcHealthBar, "RIGHT", TARGET_ARROW_RIGHT_OFFSET, 0)
         if isTarget then
+            -- The classification icons occupy the bar's left edge, so step the
+            -- "<<" arrow out past them instead of drawing on top.
+            local icons = frame.dcClassificationShown and frame.dcClassificationLeftmost or nil
+            local anchor = icons or frame.dcHealthBar
+            if leftArrow.dcAnchor ~= anchor then
+                leftArrow.dcAnchor = anchor
+                leftArrow:ClearAllPoints()
+                leftArrow:SetPoint("RIGHT", anchor, "LEFT", icons and -2 or TARGET_ARROW_LEFT_OFFSET, 0)
+            end
             leftArrow:SetTextColor(c.r, c.g, c.b, c.a * 0.7)
             rightArrow:SetTextColor(c.r, c.g, c.b, c.a * 0.7)
             leftArrow:Show()
@@ -3420,11 +3335,14 @@ local function OnUpdate(self, elapsed)
                     frame.dcSlowDirty = true
                 end
 
-                if unit and (frame.dcRangeDirty or currentTime >= (frame.dcNextRangeRefresh or 0)) then
-                    frame.dcEstimatedRange = GetEstimatedRange(unit)
-                    frame.dcRangeDirty = nil
-                    frame.dcNextRangeRefresh = currentTime + RANGE_REFRESH_INTERVAL
-                elseif not unit then
+                -- Only the out-of-range fade reads the range
+                if unit and settings.fadeOutOfRange then
+                    if frame.dcRangeDirty or currentTime >= (frame.dcNextRangeRefresh or 0) then
+                        frame.dcEstimatedRange = GetEstimatedRange(unit)
+                        frame.dcRangeDirty = nil
+                        frame.dcNextRangeRefresh = currentTime + RANGE_REFRESH_INTERVAL
+                    end
+                else
                     frame.dcEstimatedRange = nil
                     frame.dcNextRangeRefresh = nil
                 end
@@ -3501,12 +3419,18 @@ function NameplatesPlus.OnInitialize()
         playerGUID = UnitGUID("player")
     end
     
+    local settings = addon.settings.nameplatesPlus
+    if not settings or not settings.enabled then
+        UpdateDefaultNameplateCastBarCVar(settings, false)
+        return
+    end
+
     -- Force nameplate scale CVar to 1 to prevent "jumping"
     if SafeGetCVar("nameplateSelectedScale") ~= nil then
         SafeSetCVar("nameplateSelectedScale", "1")
     end
 
-    ApplyNameplateCVars(addon.settings.nameplatesPlus)
+    ApplyNameplateCVars(settings)
 end
 
 function NameplatesPlus.OnEnable()
@@ -3547,32 +3471,26 @@ function NameplatesPlus.OnEnable()
                 OnNamePlateEvent(event, arg1)
             elseif event == "PARTY_MEMBERS_CHANGED" or event == "RAID_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
                 ApplyNameplateCVars(settings)
-                UpdateGroupGUIDs()
                 RefreshAllTrackedUnitMatches()
                 MarkAllFramesDirty()
             elseif event == "PLAYER_TARGET_CHANGED" then
-                InvalidateAuraCacheForUnit("target")
                 RefreshTrackedUnitMatch("target")
                 MarkAllFramesDirty()
             elseif event == "PLAYER_FOCUS_CHANGED" then
-                InvalidateAuraCacheForUnit("focus")
                 RefreshTrackedUnitMatch("focus")
                 MarkAllFramesDirty()
             elseif event == "UPDATE_MOUSEOVER_UNIT" then
-                InvalidateAuraCacheForUnit("mouseover")
                 RefreshTrackedUnitMatch("mouseover")
-                MarkAllFramesDirty()
+                MarkUnmatchedFramesDirty()
             elseif event == "UNIT_TARGET" then
                 local unit = arg1
                 if unit and (unit:match("^party%d+$") or unit:match("^raid%d+$")) then
-                    InvalidateAuraCacheForUnit(unit .. "target")
                     RefreshGroupTargetMatch(unit .. "target")
-                    MarkAllFramesDirty()
+                    MarkUnmatchedFramesDirty()
                 end
             elseif event == "UNIT_AURA" then
                 local unit = arg1
                 if unit then
-                    InvalidateAuraCacheForUnit(unit)
                     MarkMatchedUnitDebuffsDirty(unit)
                 end
             end
@@ -3580,9 +3498,6 @@ function NameplatesPlus.OnEnable()
     end
     updateFrame:Show()
     
-    -- Initial group GUID cache
-    UpdateGroupGUIDs()
-
     -- Plates already shown (a /reload, or the module switched on later)
     if HasNativeNamePlates() and type(C_NamePlate.GetNamePlates) == "function" then
         for _, frame in ipairs(C_NamePlate.GetNamePlates() or {}) do
@@ -3600,17 +3515,22 @@ function NameplatesPlus.OnEnable()
         
         if msg == "tank" then
             addon:SetSetting("nameplatesPlus.tankMode", true)
+            addon:SetSetting("nameplatesPlus.threatMode", "Manual")
             addon:Print("Threat mode: TANK (green = you have aggro)", true)
         elseif msg == "dps" or msg == "healer" then
             addon:SetSetting("nameplatesPlus.tankMode", false)
+            addon:SetSetting("nameplatesPlus.threatMode", "Manual")
             addon:Print("Threat mode: DPS/HEALER (green = safe)", true)
+        elseif msg == "auto" then
+            addon:SetSetting("nameplatesPlus.threatMode", "Auto")
+            addon:Print("Threat mode: AUTO (follows your stance, form or presence)", true)
         elseif msg:match("^blacklist ") then
             local auraName = msg:match("^blacklist (.+)")
             if auraName then
                 local filter = settings.auraFilter or {}
                 filter.blacklist = filter.blacklist or {}
                 table.insert(filter.blacklist, auraName)
-                InvalidateAuraFilterCache(settings)
+                InvalidateAuraFilterCache()
                 addon:Print("Added to blacklist: " .. auraName, true)
             end
         elseif msg:match("^whitelist ") then
@@ -3619,7 +3539,7 @@ function NameplatesPlus.OnEnable()
                 local filter = settings.auraFilter or {}
                 filter.whitelist = filter.whitelist or {}
                 table.insert(filter.whitelist, auraName)
-                InvalidateAuraFilterCache(settings)
+                InvalidateAuraFilterCache()
                 addon:Print("Added to whitelist: " .. auraName, true)
             end
         elseif msg == "debug" then
@@ -3660,6 +3580,7 @@ function NameplatesPlus.OnEnable()
             addon:Print("NameplatesPlus Commands:", true)
             print("  |cffffd700/dcnp tank|r - Tank threat mode")
             print("  |cffffd700/dcnp dps|r - DPS/Healer threat mode")
+            print("  |cffffd700/dcnp auto|r - Threat mode follows your stance, form or presence")
             print("  |cffffd700/dcnp blacklist <aura>|r - Hide aura")
             print("  |cffffd700/dcnp whitelist <aura>|r - Priority aura")
             print("  |cffffd700/dcnp debug|r - Dump nameplate frame structure")
@@ -3672,13 +3593,8 @@ end
 function NameplatesPlus.OnDisable()
     addon:Debug("NameplatesPlus module disabling")
 
-    UpdateDefaultNameplateCastBarCVar(nil)
+    UpdateDefaultNameplateCastBarCVar(addon.settings.nameplatesPlus, false)
     
-    -- Clear aura cache
-    for k in pairs(auraCache) do
-        auraCache[k] = nil
-    end
-
     for k in pairs(unitMatchToFrame) do
         unitMatchToFrame[k] = nil
     end
@@ -3772,7 +3688,7 @@ function NameplatesPlus.CreateSettings(parent)
     desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
     desc:SetWidth(450)
     desc:SetJustifyH("LEFT")
-    desc:SetText("Enhanced nameplates with threat, cast bars, and debuffs. Use |cffffd700/dcnp tank|r or |cffffd700/dcnp dps|r to switch threat mode.")
+    desc:SetText("Enhanced nameplates with threat, cast bars, and debuffs. Use |cffffd700/dcnp tank|r, |cffffd700/dcnp dps|r or |cffffd700/dcnp auto|r to switch threat mode.")
     
     local yOffset = -70
     
@@ -3813,6 +3729,7 @@ function NameplatesPlus.CreateSettings(parent)
     tankModeCb:SetChecked(settings.tankMode)
     tankModeCb:SetScript("OnClick", function(self)
         addon:SetSetting("nameplatesPlus.tankMode", self:GetChecked())
+        addon:SetSetting("nameplatesPlus.threatMode", "Manual")
     end)
     yOffset = yOffset - 35
     

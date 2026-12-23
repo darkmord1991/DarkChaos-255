@@ -8,13 +8,11 @@
 #include "CrossSystemManager.h"
 #include "Creature.h"
 #include "DatabaseEnv.h"
-#include "GameTime.h"
 #include "Log.h"
 #include "Map.h"
 #include "MapMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
-#include "Timer.h"
 #include "World.h"
 #include "CrossSystemWorldBossMgr.h"
 
@@ -66,10 +64,6 @@ namespace CrossSystem
 
         LOG_INFO("dc.crosssystem", "Shutting down Cross-System Integration...");
 
-        // Save any dirty sessions
-        if (sessionManager_)
-            sessionManager_->SaveDirtySessions();
-
         initialized_ = false;
     }
 
@@ -83,11 +77,7 @@ namespace CrossSystem
             return;
 
         // Create session
-        auto* session = sessionManager_->CreateSession(player);
-        if (session)
-        {
-            session->RefreshProgression(player);
-        }
+        sessionManager_->CreateSession(player);
 
         // Publish event
         eventBus_->PublishSimple(EventType::PlayerLogin, player->GetGUID(),
@@ -122,24 +112,12 @@ namespace CrossSystem
             eventBus_->PublishSimple(EventType::PlayerLevelUp, player->GetGUID(),
                                     player->GetMapId(), player->GetInstanceId());
         }
-
-        // Update session
-        if (auto* session = sessionManager_->GetSession(player))
-        {
-            session->RefreshProgression(player);
-        }
     }
 
     void CrossSystemManager::OnPlayerDeath(Player* player, Player* /*killer*/)
     {
         if (!globalEnabled_ || !player)
             return;
-
-        // Update session
-        if (auto* session = sessionManager_->GetSession(player))
-        {
-            session->IncrementDeaths();
-        }
 
         eventBus_->PublishSimple(EventType::PlayerDeath, player->GetGUID(),
                                 player->GetMapId(), player->GetInstanceId());
@@ -217,30 +195,6 @@ namespace CrossSystem
                                 map->GetId(), map->GetInstanceId());
     }
 
-    void CrossSystemManager::OnPlayerLeaveMap(Player* player, Map* map)
-    {
-        if (!globalEnabled_ || !player || !map)
-            return;
-
-        eventBus_->PublishSimple(EventType::DungeonLeave, player->GetGUID(),
-                                map->GetId(), map->GetInstanceId());
-
-        if (auto* session = sessionManager_->GetSession(player))
-        {
-            session->ClearActiveContent();
-        }
-    }
-
-    void CrossSystemManager::OnPlayerEnterDungeon(Player* /*player*/, Map* /*map*/, Difficulty /*difficulty*/)
-    {
-        // More specific dungeon handling is done in OnPlayerEnterMap
-    }
-
-    void CrossSystemManager::OnPlayerLeaveDungeon(Player* /*player*/, Map* /*map*/)
-    {
-        // Handled by OnPlayerLeaveMap
-    }
-
     // =========================================================================
     // Combat Hooks
     // =========================================================================
@@ -252,9 +206,6 @@ namespace CrossSystem
 
         auto* session = sessionManager_->GetSession(player);
         uint8 keystoneLevel = session ? session->GetActiveContent().keystoneLevel : 0;
-
-        if (session)
-            session->IncrementTrashKills(1);
 
         eventBus_->PublishCreatureKill(player, creature, false, keystoneLevel,
                                        player->GetGroup() ? player->GetGroup()->GetMembersCount() : 1);
@@ -268,18 +219,13 @@ namespace CrossSystem
         auto* session = sessionManager_->GetSession(player);
         uint8 keystoneLevel = session ? session->GetActiveContent().keystoneLevel : 0;
 
-        if (session)
-        {
-            session->IncrementBossKills();
-        }
-
         eventBus_->PublishCreatureKill(player, boss, true, keystoneLevel,
                                        player->GetGroup() ? player->GetGroup()->GetMembersCount() : 1);
 
-        // Also publish specific boss event
-        EventType eventType = isRaidBoss ? EventType::WorldBossKill : EventType::BossKill;
-        eventBus_->PublishSimple(eventType, player->GetGUID(),
-                                player->GetMapId(), player->GetInstanceId());
+        // The line above already published BossKill.
+        if (isRaidBoss)
+            eventBus_->PublishSimple(EventType::WorldBossKill, player->GetGUID(),
+                                    player->GetMapId(), player->GetInstanceId());
     }
 
     // =========================================================================
@@ -292,27 +238,6 @@ namespace CrossSystem
             return;
 
         eventBus_->PublishQuestComplete(player, questId, false, false);
-
-        if (auto* session = sessionManager_->GetSession(player))
-        {
-            session->IncrementSessionStat("quests");
-        }
-    }
-
-    void CrossSystemManager::OnDailyQuestComplete(Player* player, uint32 questId)
-    {
-        if (!globalEnabled_ || !player)
-            return;
-
-        eventBus_->PublishQuestComplete(player, questId, true, false);
-    }
-
-    void CrossSystemManager::OnWeeklyQuestComplete(Player* player, uint32 questId)
-    {
-        if (!globalEnabled_ || !player)
-            return;
-
-        eventBus_->PublishQuestComplete(player, questId, false, true);
     }
 
     // =========================================================================
@@ -326,85 +251,16 @@ namespace CrossSystem
 
         // Item entry would need to be looked up
         eventBus_->PublishItemUpgrade(player, itemGuid, 0, fromLevel, toLevel, 0, 0, 0);
-
-        if (auto* session = sessionManager_->GetSession(player))
-        {
-            session->IncrementSessionStat("items_upgraded");
-        }
     }
 
     // =========================================================================
     // Periodic Update
     // =========================================================================
 
-    void CrossSystemManager::Update(uint32 diff)
-    {
-        if (!globalEnabled_ || !initialized_)
-            return;
-
-        saveTimer_ += diff;
-
-        // Save dirty sessions every 5 minutes
-        if (saveTimer_ >= 5 * 60 * 1000)
-        {
-            sessionManager_->SaveDirtySessions();
-            sessionManager_->CleanupExpiredRewards();
-            saveTimer_ = 0;
-        }
-    }
-
     void CrossSystemManager::OnWorldUpdate(uint32 diff)
     {
-        Update(diff);
-
         // Tick WorldBossMgr so addon timers/countdowns remain accurate.
         sWorldBossMgr->Update(diff);
-    }
-
-    // =========================================================================
-    // Weekly/Seasonal
-    // =========================================================================
-
-    void CrossSystemManager::OnWeeklyReset()
-    {
-        if (!globalEnabled_)
-            return;
-
-        LOG_INFO("dc.crosssystem", "Processing weekly reset...");
-
-        // Publish to all listening systems
-        EventData event;
-        event.type = EventType::WeeklyResetOccurred;
-        event.timestamp = GameTime::GetGameTime().count();
-        eventBus_->Publish(event);
-    }
-
-    void CrossSystemManager::OnSeasonStart(uint32 seasonId)
-    {
-        if (!globalEnabled_)
-            return;
-
-        LOG_INFO("dc.crosssystem", "Season {} started", seasonId);
-
-        EventData event;
-        event.type = EventType::SeasonStart;
-        event.timestamp = GameTime::GetGameTime().count();
-        event.mapId = seasonId;  // Repurposing mapId for seasonId
-        eventBus_->Publish(event);
-    }
-
-    void CrossSystemManager::OnSeasonEnd(uint32 seasonId)
-    {
-        if (!globalEnabled_)
-            return;
-
-        LOG_INFO("dc.crosssystem", "Season {} ended", seasonId);
-
-        EventData event;
-        event.type = EventType::SeasonEnd;
-        event.timestamp = GameTime::GetGameTime().count();
-        event.mapId = seasonId;
-        eventBus_->Publish(event);
     }
 
     // =========================================================================
@@ -413,10 +269,7 @@ namespace CrossSystem
 
     void CrossSystemManager::LoadConfiguration()
     {
-        // Load from dc_cross_system_config table (to be created)
-        LOG_DEBUG("dc.crosssystem", "Loading cross-system configuration...");
-
-        globalEnabled_ = true;  // Default enabled
+        globalEnabled_ = true;
     }
 
 } // namespace CrossSystem

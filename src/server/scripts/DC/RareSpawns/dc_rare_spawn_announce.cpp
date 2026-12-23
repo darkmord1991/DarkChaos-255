@@ -510,7 +510,8 @@ namespace
     class RareSpawnAnnounceCreatureScript : public AllCreatureScript
     {
     public:
-        RareSpawnAnnounceCreatureScript() : AllCreatureScript("RareSpawnAnnounceCreatureScript") { }
+        RareSpawnAnnounceCreatureScript() : AllCreatureScript("RareSpawnAnnounceCreatureScript",
+            { ALLCREATUREHOOK_ON_CREATURE_ADD_WORLD }) { }
 
         void OnCreatureAddWorld(Creature* creature) override
         {
@@ -522,6 +523,7 @@ namespace
 
             uint32 const entry = creature->GetEntry();
             time_t const now = GameTime::GetGameTime().count();
+            bool announce = true;
 
             {
                 std::lock_guard<std::mutex> guard(sStateMutex);
@@ -535,19 +537,22 @@ namespace
 
                 auto last = sLastAnnounce.find(entry);
                 if (last != sLastAnnounce.end() && now - last->second < static_cast<time_t>(sConfig.cooldownSecs))
-                    return;
-
-                sLastAnnounce[entry] = now;
+                    announce = false; // no chat line, but the map pin still has to come back to life
+                else
+                    sLastAnnounce[entry] = now;
             }
 
-            Enqueue(creature, "respawn", true, true);
+            Enqueue(creature, "respawn", true, announce);
         }
     };
 
     class RareSpawnAnnounceWorldScript : public WorldScript
     {
     public:
-        RareSpawnAnnounceWorldScript() : WorldScript("RareSpawnAnnounceWorldScript") { }
+        RareSpawnAnnounceWorldScript() : WorldScript("RareSpawnAnnounceWorldScript",
+        {
+            WORLDHOOK_ON_AFTER_CONFIG_LOAD, WORLDHOOK_ON_STARTUP, WORLDHOOK_ON_UPDATE
+        }) { }
 
         void OnAfterConfigLoad(bool /*reload*/) override
         {

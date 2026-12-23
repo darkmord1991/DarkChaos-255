@@ -315,21 +315,15 @@ local EXTRA_WIDTH_AOE = 68
 LB.DefaultSettings = {
     -- General settings
     showOnLogin = false,
-    autoRefreshInterval = 60,  -- seconds, 0 to disable
     defaultCategory = "mplus",
-    defaultSubCategory = "mplus_key",
     entriesPerPage = 25,
     highlightSelf = true,
     showClassColors = true,
-    showFactionIcons = true,
     frameScale = 1.0,
     soundOnRefresh = true,
     
     -- Communication settings
-    useJSONProtocol = true,
     cacheLifetime = 30,  -- seconds
-    autoRetry = true,
-    maxRetries = 3,
     verboseLogging = false,
     
     -- Testing/Debug settings
@@ -375,8 +369,6 @@ LB.Cache = {
 -- =====================================================================
 
 local CACHE_TTL_SEASONS = 3600       -- 1 hour (seasons rarely change)
-local CACHE_TTL_DUNGEONS = 86400     -- 24 hours (dungeons only change on season reset)
-local CACHE_TTL_CATEGORIES = 86400   -- 24 hours (categories are static)
 
 -- =====================================================================
 -- UI FRAMES
@@ -400,9 +392,11 @@ function LB:InitializeSettings()
     DCLeaderboardsDB.cache = DCLeaderboardsDB.cache or {}
     DCLeaderboardsDB.cache.seasons = DCLeaderboardsDB.cache.seasons or {}
     DCLeaderboardsDB.cache.seasonsTime = DCLeaderboardsDB.cache.seasonsTime or 0
-    DCLeaderboardsDB.cache.dungeons = DCLeaderboardsDB.cache.dungeons or {}
-    DCLeaderboardsDB.cache.dungeonsTime = DCLeaderboardsDB.cache.dungeonsTime or 0
-    DCLeaderboardsDB.cache.dungeonsSeasonId = DCLeaderboardsDB.cache.dungeonsSeasonId or 0
+    -- The dungeon list belongs to one season; earlier versions kept it here and
+    -- went on showing last season's dungeons.
+    DCLeaderboardsDB.cache.dungeons = nil
+    DCLeaderboardsDB.cache.dungeonsTime = nil
+    DCLeaderboardsDB.cache.dungeonsSeasonId = nil
     
     -- Restore cached seasons if still fresh
     local now = time()
@@ -411,11 +405,6 @@ function LB:InitializeSettings()
         for _, s in ipairs(DCLeaderboardsDB.cache.seasons) do
             table.insert(LB.AvailableSeasons, s)
         end
-    end
-    
-    -- Restore cached dungeons if still fresh
-    if #DCLeaderboardsDB.cache.dungeons > 0 and (now - DCLeaderboardsDB.cache.dungeonsTime) < CACHE_TTL_DUNGEONS then
-        LB.MythicPlusDungeons = DCLeaderboardsDB.cache.dungeons
     end
 end
 
@@ -675,15 +664,6 @@ function LB:RequestLeaderboard(category, subcategory, page, limit)
     limit = limit or (self:GetSetting("entriesPerPage") or 25)
     local seasonId = self:GetSetting("selectedSeasonId") or 0
     
-    -- Stage 2 native envelope correlation token. Echoed by the server
-    -- through SMSG_DC_NATIVE_ENVELOPE.context so the envelope poller can
-    -- match cached responses to the originating request.
-    self._nativeTokenCounter = (self._nativeTokenCounter or 0) + 1
-    local requestToken = string.format("lbrd-%d-%d",
-        math.floor((GetTime() or 0) * 1000), self._nativeTokenCounter)
-    self._pendingNativeTokens = self._pendingNativeTokens or {}
-    self._pendingNativeTokens.leaderboard = requestToken
-
     local view = self:GetViewFlags()
     local request = {
         category = category,
@@ -691,7 +671,6 @@ function LB:RequestLeaderboard(category, subcategory, page, limit)
         page = page,
         limit = limit,
         seasonId = seasonId,
-        requestToken = requestToken,
         includeBots = view.includeBots,
         perAccount = view.perAccount,
     }
@@ -741,33 +720,11 @@ function LB:RequestMyRank(category, subcategory)
     return true
 end
 
-function LB:RequestCategories()
-    if not DC then return false end
-    DC:Request(self.MODULE, self.Opcode.CMSG_GET_CATEGORIES, {})
-    return true
-end
-
 -- v1.3.0: Request M+ dungeons for current season
 function LB:RequestMythicPlusDungeons()
-    local seasonId = self:GetSetting("selectedSeasonId") or 0
-    
-    -- Check cache first
-    local now = time()
-    if DCLeaderboardsDB and DCLeaderboardsDB.cache and DCLeaderboardsDB.cache.dungeonsTime then
-       local cachedSeasonId = DCLeaderboardsDB.cache.dungeonsSeasonId or 0
-       if (now - DCLeaderboardsDB.cache.dungeonsTime) < CACHE_TTL_DUNGEONS and cachedSeasonId == seasonId then
-           if #DCLeaderboardsDB.cache.dungeons > 0 then
-               LB.MythicPlusDungeons = DCLeaderboardsDB.cache.dungeons
-               Print("Using cached M+ dungeons list")
-               if LB.Frames.dungeonDropdown and LB.currentCategory == "mplus" then
-                    LB:UpdateDungeonDropdownItems()
-               end
-               return true
-           end
-       end
-    end
-
     if not DC then return false end
+
+    local seasonId = self:GetSetting("selectedSeasonId") or 0
     
     DC:Request(self.MODULE, self.Opcode.CMSG_GET_MPLUS_DUNGEONS, {
         seasonId = seasonId,
@@ -889,139 +846,6 @@ function LB:RegisterHandlers()
     return true
 end
 
--- =====================================================================
--- NATIVE ENVELOPE BRIDGE (SMSG_DC_NATIVE_ENVELOPE) — Stage 2
--- =====================================================================
--- Server-side `dc_addon_leaderboards.cpp` additionally publishes the
--- SMSG_LEADERBOARD_DATA payload through the generic native envelope cache
--- on module "LBRD", feature "leaderboard". Mirroring the HLBG adapter
--- pattern, we poll the cache and route fresh envelopes back through
--- LB:OnLeaderboardData with token-echo correlation.
-local NATIVE_ENV_MODULE_ID   = LB.MODULE
-local NATIVE_ENV_POLL_INTERV = 0.25
-local NATIVE_ENV_FEATURE_LB  = "leaderboard"
-
-local function LB_GetEnvelopeJsonDecoder()
-    if DC and type(DC.DecodeJSON) == "function" then
-        return function(payload) return DC:DecodeJSON(payload) end
-    end
-    return nil
-end
-
-local function LB_DispatchNativeEnvelope(self, feature, payload, context)
-    if type(payload) ~= "string" or payload == "" then
-        return false
-    end
-
-    local decoder = LB_GetEnvelopeJsonDecoder()
-    if not decoder then
-        return false
-    end
-
-    local ok, decoded = pcall(decoder, payload)
-    if not ok or type(decoded) ~= "table" then
-        return false
-    end
-
-    local echoedToken = nil
-    if type(context) == "string" and context ~= "" then
-        echoedToken = context
-    elseif type(decoded.requestToken) == "string" then
-        echoedToken = decoded.requestToken
-    end
-
-    self._lastNativeRequestToken = echoedToken
-
-    local pending = self._pendingNativeTokens
-        and self._pendingNativeTokens[feature]
-    if pending and echoedToken and pending ~= echoedToken then
-        -- Stale envelope; ignore.
-        return false
-    end
-
-    if feature == NATIVE_ENV_FEATURE_LB then
-        self:OnLeaderboardData(decoded)
-    else
-        return false
-    end
-
-    if pending and self._pendingNativeTokens then
-        self._pendingNativeTokens[feature] = nil
-    end
-    return true
-end
-
-function LB:PollNativeEnvelopes()
-    local getter = rawget(_G, "GetLastDCNativeEnvelope")
-    if type(getter) ~= "function" then
-        return
-    end
-
-    self._nativeEnvelopeRevisions = self._nativeEnvelopeRevisions or {}
-
-    local features = { NATIVE_ENV_FEATURE_LB }
-    for _, feature in ipairs(features) do
-        local ok, moduleId, cachedFeature, _action, revision, payload, context =
-            pcall(getter, NATIVE_ENV_MODULE_ID, feature)
-        if ok and moduleId
-            and tostring(moduleId) == NATIVE_ENV_MODULE_ID then
-            local featureKey = tostring(cachedFeature or feature)
-            local rev = tonumber(revision) or 0
-            if rev > 0
-                and rev ~= self._nativeEnvelopeRevisions[featureKey] then
-                self._nativeEnvelopeRevisions[featureKey] = rev
-                LB_DispatchNativeEnvelope(self, featureKey, payload, context)
-            end
-        end
-    end
-end
-
-function LB:EnsureNativeEnvelopePoller()
-    if self._nativeEnvelopeFrame then
-        return
-    end
-
-    local frame = CreateFrame("Frame")
-    frame:Hide()
-    frame:SetScript("OnUpdate", function(_, elapsed)
-        LB._nativeEnvelopePollElapsed =
-            (LB._nativeEnvelopePollElapsed or 0) + (elapsed or 0)
-        if LB._nativeEnvelopePollElapsed < NATIVE_ENV_POLL_INTERV then
-            return
-        end
-        LB._nativeEnvelopePollElapsed = 0
-        LB:PollNativeEnvelopes()
-    end)
-    -- Left hidden; started only while the leaderboard window is open (see
-    -- LB:Show/LB:Hide). No need to poll the native envelope queue 4x/sec forever.
-    self._nativeEnvelopeFrame = frame
-
-    -- A DLL that pushes DC_NATIVE_DATA signals each envelope; while this poller
-    -- runs, the envelope is taken at once instead of on the next tick.
-    local protocol = rawget(_G, "DCAddonProtocol")
-    if protocol and type(protocol.OnNativeData) == "function" then
-        protocol:OnNativeData("ENVELOPE", function()
-            if frame:IsShown() then
-                LB:PollNativeEnvelopes()
-            end
-        end)
-    end
-end
-
-function LB:StartNativeEnvelopePoller()
-    self:EnsureNativeEnvelopePoller()
-    if self._nativeEnvelopeFrame then
-        self._nativeEnvelopePollElapsed = NATIVE_ENV_POLL_INTERV  -- poll on next tick
-        self._nativeEnvelopeFrame:Show()
-    end
-end
-
-function LB:StopNativeEnvelopePoller()
-    if self._nativeEnvelopeFrame then
-        self._nativeEnvelopeFrame:Hide()
-    end
-end
-
 -- Handler for test results
 function LB:OnTestResults(data)
     if type(data) ~= "table" then
@@ -1101,14 +925,7 @@ function LB:OnMythicPlusDungeons(data)
         end
     end
     
-    -- Persist to SavedVariables
-    if DCLeaderboardsDB and DCLeaderboardsDB.cache then
-        DCLeaderboardsDB.cache.dungeons = LB.MythicPlusDungeons
-        DCLeaderboardsDB.cache.dungeonsTime = time()
-        DCLeaderboardsDB.cache.dungeonsSeasonId = data.seasonId or 0
-    end
-    
-    Print("Received " .. #LB.MythicPlusDungeons .. " M+ dungeons for season " .. (data.seasonId or "?") .. " (cached)")
+    Print("Received " .. #LB.MythicPlusDungeons .. " M+ dungeons for season " .. (data.seasonId or "?"))
     
     -- Update dungeon dropdown if it exists
     if LB.Frames.dungeonDropdown and LB.currentCategory == "mplus" then
@@ -1302,7 +1119,9 @@ function LB:OnMyRankData(data)
 end
 
 function LB:OnError(message)
-    Print("Error: " .. (message or "Unknown error"))
+    -- Print() only writes with debug messages on; without this line the board
+    -- stays at "Loading..." and nobody knows why.
+    DEFAULT_CHAT_FRAME:AddMessage("|cff00ff96[DC-Leaderboards]|r " .. tostring(message or "Unknown error"))
 end
 
 -- =====================================================================
@@ -1905,69 +1724,61 @@ function LB:ToggleDungeonDropdown()
     end
 end
 
+-- Fills one of the two menus with { id, name } entries. The item buttons are
+-- kept on the menu and reused, frames are never freed.
+function LB:FillDropdown(dropdown, entries, selectedId, itemWidth, itemHeight, onSelect)
+    dropdown.items = dropdown.items or {}
+
+    for index, entry in ipairs(entries) do
+        local item = dropdown.items[index]
+        if not item then
+            item = CreateFrame("Button", nil, dropdown)
+            item:SetSize(itemWidth, itemHeight)
+            item:SetPoint("TOPLEFT", 5, -5 - (index - 1) * itemHeight)
+            item.text = item:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            item.text:SetPoint("LEFT", 5, 0)
+            item:SetScript("OnEnter", function(button)
+                button.text:SetText("|cffffff00" .. button.name .. "|r")
+            end)
+            item:SetScript("OnLeave", function(button)
+                button.text:SetText(button.normalText)
+            end)
+            dropdown.items[index] = item
+        end
+
+        item.name = tostring(entry.name)
+        item.normalText = entry.id == selectedId and ("|cff00ff00> " .. item.name .. "|r")
+            or ("|cffffffff" .. item.name .. "|r")
+        item.text:SetText(item.normalText)
+        item:SetScript("OnClick", function()
+            dropdown:Hide()
+            onSelect(entry)
+        end)
+        item:Show()
+    end
+    for index = #entries + 1, #dropdown.items do
+        dropdown.items[index]:Hide()
+    end
+
+    dropdown:SetHeight(#entries * itemHeight + 15)
+end
+
 function LB:UpdateDungeonDropdownItems()
     local dropdown = self.Frames.dungeonDropdown
     if not dropdown then return end
     
-    -- Clear existing items
-    for _, child in pairs({dropdown:GetChildren()}) do
-        child:Hide()
-        child:SetParent(nil)
-    end
-    
-    -- Build dungeon list with "All Dungeons" at top
+    -- Build dungeon list with "All Dungeons" at top (a season features 16)
     local dungeons = {
-        { mapId = 0, name = "All Dungeons" },
+        { id = 0, name = "All Dungeons" },
     }
-    
-    for _, d in ipairs(self.MythicPlusDungeons or {}) do
-        table.insert(dungeons, d)
+    for index, dungeon in ipairs(self.MythicPlusDungeons or {}) do
+        if index > 20 then break end
+        table.insert(dungeons, { id = dungeon.mapId, name = dungeon.name })
     end
-    
-    local yOffset = -5
-    local itemHeight = 18
-    local maxVisible = 20  -- Limit height (a season features 16 dungeons)
-    
-    for i, dungeon in ipairs(dungeons) do
-        if i > maxVisible + 1 then break end  -- +1 for "All Dungeons"
-        
-        local item = CreateFrame("Button", nil, dropdown)
-        item:SetSize(160, itemHeight)
-        item:SetPoint("TOPLEFT", 5, yOffset)
-        
-        local itemText = item:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        itemText:SetPoint("LEFT", 5, 0)
-        
-        -- Highlight current selection
-        local selectedId = self.SelectedDungeonMapId or 0
-        if dungeon.mapId == selectedId then
-            itemText:SetText("|cff00ff00> " .. dungeon.name .. "|r")
-        else
-            itemText:SetText("|cffffffff" .. dungeon.name .. "|r")
-        end
-        
-        item:SetScript("OnClick", function()
-            self:SelectDungeon(dungeon.mapId, dungeon.name)
-            dropdown:Hide()
-        end)
-        
-        item:SetScript("OnEnter", function(self)
-            itemText:SetText("|cffffff00" .. dungeon.name .. "|r")
-        end)
-        
-        item:SetScript("OnLeave", function(self)
-            if dungeon.mapId == selectedId then
-                itemText:SetText("|cff00ff00> " .. dungeon.name .. "|r")
-            else
-                itemText:SetText("|cffffffff" .. dungeon.name .. "|r")
-            end
-        end)
-        
-        yOffset = yOffset - itemHeight
-    end
-    
-    -- Resize dropdown to fit items
-    dropdown:SetHeight(math.abs(yOffset) + 10)
+
+    self:FillDropdown(dropdown, dungeons, self.SelectedDungeonMapId or 0, 160, 18, function(dungeon)
+        self:SelectDungeon(dungeon.id, dungeon.name)
+    end)
 end
 
 function LB:SelectDungeon(mapId, dungeonName)
@@ -2046,60 +1857,12 @@ function LB:UpdateSeasonDropdownItems()
     local dropdown = self.Frames.seasonDropdown
     if not dropdown then return end
     
-    -- Clear existing items
-    for _, child in pairs({dropdown:GetChildren()}) do
-        if child ~= dropdown:GetBackdrop() then
-            child:Hide()
-            child:SetParent(nil)
-        end
-    end
-    
-    -- Build season list
     local seasons = self.AvailableSeasons or {
         { id = 0, name = "Current (Auto)" }
     }
-    
-    local yOffset = -5
-    local itemHeight = 20
-    
-    for _, season in ipairs(seasons) do
-        local item = CreateFrame("Button", nil, dropdown)
-        item:SetSize(130, itemHeight)
-        item:SetPoint("TOPLEFT", 5, yOffset)
-        
-        local itemText = item:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        itemText:SetPoint("LEFT", 5, 0)
-        
-        -- Highlight current selection
-        local selectedId = self:GetSetting("selectedSeasonId") or 0
-        if season.id == selectedId then
-            itemText:SetText("|cff00ff00> " .. season.name .. "|r")
-        else
-            itemText:SetText("|cffffffff" .. season.name .. "|r")
-        end
-        
-        item:SetScript("OnClick", function()
-            self:SelectSeason(season.id, season.name)
-            dropdown:Hide()
-        end)
-        
-        item:SetScript("OnEnter", function(self)
-            itemText:SetText("|cffffff00" .. season.name .. "|r")
-        end)
-        
-        item:SetScript("OnLeave", function(self)
-            if season.id == selectedId then
-                itemText:SetText("|cff00ff00> " .. season.name .. "|r")
-            else
-                itemText:SetText("|cffffffff" .. season.name .. "|r")
-            end
-        end)
-        
-        yOffset = yOffset - itemHeight
-    end
-    
-    -- Resize dropdown to fit items
-    dropdown:SetHeight(math.abs(yOffset) + 10)
+    self:FillDropdown(dropdown, seasons, self:GetSetting("selectedSeasonId") or 0, 130, 20, function(season)
+        self:SelectSeason(season.id, season.name)
+    end)
 end
 
 function LB:SelectSeason(seasonId, seasonName)
@@ -2119,9 +1882,17 @@ function LB:SelectSeason(seasonId, seasonName)
     -- Refresh leaderboard with new season. The server keeps its boards per
     -- season, so this needs no server-side flush.
     self:ClearCache()
+    LB.MythicPlusDungeons = {}
+    if not (self.Frames.main and self.Frames.main:IsShown()) then
+        return -- Show() asks for the board
+    end
     if self.currentCategory == "statistics" then
         self:UpdateStatisticsDisplay()
+    elseif (self.SelectedDungeonMapId or 0) ~= 0 then
+        -- The dungeon may not be one of the other season's
+        self:SelectDungeon(0, "All Dungeons")
     else
+        self:UpdateDungeonSelectorVisibility()
         self:ReloadCurrentView()
     end
 end
@@ -2134,10 +1905,10 @@ function LB:UpdateSubCategoryTabs()
     local subTabFrame = self.Frames.subTabs
     if not subTabFrame then return end
     
-    -- Clear existing tabs
-    for _, child in pairs({subTabFrame:GetChildren()}) do
-        child:Hide()
-        child:SetParent(nil)
+    -- The tab buttons are reused, frames are never freed
+    subTabFrame.tabs = subTabFrame.tabs or {}
+    for _, tab in ipairs(subTabFrame.tabs) do
+        tab:Hide()
     end
     
     -- Get current category
@@ -2164,36 +1935,37 @@ function LB:UpdateSubCategoryTabs()
     btnWidth = math.max(80, math.min(120, btnWidth))
     
     for i, subcat in ipairs(category.subcats) do
-        local btn = CreateFrame("Button", nil, subTabFrame)
+        local btn = subTabFrame.tabs[i]
+        if not btn then
+            btn = CreateFrame("Button", nil, subTabFrame)
+            subTabFrame.tabs[i] = btn
+
+            btn.bg = btn:CreateTexture(nil, "BACKGROUND")
+            btn.bg:SetAllPoints()
+            btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            btn.text:SetPoint("CENTER")
+
+            btn:SetScript("OnClick", function(tab)
+                LB:SelectSubCategory(tab.subcategoryId)
+            end)
+            btn:SetScript("OnEnter", function(tab)
+                tab.bg:SetTexture(0.4, 0.4, 0.4, 0.8)
+            end)
+            btn:SetScript("OnLeave", function(tab)
+                if LB.currentSubCategory == tab.subcategoryId then
+                    tab.bg:SetTexture(0.3, 0.5, 0.3, 0.8)
+                else
+                    tab.bg:SetTexture(0.2, 0.2, 0.2, 0.8)
+                end
+            end)
+        end
+        btn.subcategoryId = subcat.id
         btn:SetSize(btnWidth, 25)
+        btn:ClearAllPoints()
         btn:SetPoint("LEFT", xOffset, 0)
-        
-        -- Button background
-        local btnBg = btn:CreateTexture(nil, "BACKGROUND")
-        btnBg:SetAllPoints()
-        btnBg:SetTexture(0.2, 0.2, 0.2, 0.8)
-        btn.bg = btnBg
-        
-        -- Text
-        local text = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        text:SetPoint("CENTER")
-        text:SetText(subcat.name)
-        
-        btn:SetScript("OnClick", function()
-            self:SelectSubCategory(subcat.id)
-        end)
-        
-        btn:SetScript("OnEnter", function(self)
-            self.bg:SetTexture(0.4, 0.4, 0.4, 0.8)
-        end)
-        
-        btn:SetScript("OnLeave", function(self)
-            if LB.currentSubCategory == subcat.id then
-                self.bg:SetTexture(0.3, 0.5, 0.3, 0.8)
-            else
-                self.bg:SetTexture(0.2, 0.2, 0.2, 0.8)
-            end
-        end)
+        btn.bg:SetTexture(0.2, 0.2, 0.2, 0.8)
+        btn.text:SetText(subcat.name)
+        btn:Show()
         
         self.subCategoryButtons[subcat.id] = btn
         xOffset = xOffset + btnWidth + 5
@@ -2741,7 +2513,7 @@ function LB:CreateSettingsPanel()
         _G[name .. "Text"]:SetText(label)
         cb:SetChecked(LB:GetSetting(setting))
         cb:SetScript("OnClick", function(self)
-            LB:SetSetting(setting, self:GetChecked())
+            LB:SetSetting(setting, self:GetChecked() and true or false)
         end)
         return cb, yOffset - 26
     end
@@ -2849,10 +2621,8 @@ function LB:CreateCommunicationPanel()
     UIDropDownMenu_SetWidth(seasonDropdown, 180)
     
     local function SeasonDropdown_OnClick(self)
-        local seasonId = self.value
-        LB:SetSetting("selectedSeasonId", seasonId)
         UIDropDownMenu_SetText(seasonDropdown, self:GetText())
-        Print("Season set to: " .. self:GetText())
+        LB:SelectSeason(self.value, self:GetText())
     end
     
     local function SeasonDropdown_Initialize(self, level)
@@ -2881,6 +2651,7 @@ function LB:CreateCommunicationPanel()
     refreshSeasonsBtn:SetPoint("LEFT", seasonDropdown, "RIGHT", 10, 2)
     refreshSeasonsBtn:SetText("Refresh List")
     refreshSeasonsBtn:SetScript("OnClick", function()
+        DCLeaderboardsDB.cache.seasonsTime = 0
         LB:RequestSeasons()
     end)
     
@@ -2898,7 +2669,7 @@ function LB:CreateCommunicationPanel()
     _G["DCLB_VerboseText"]:SetText("Verbose logging (debug)")
     verboseCheck:SetChecked(LB:GetSetting("verboseLogging"))
     verboseCheck:SetScript("OnClick", function(self)
-        LB:SetSetting("verboseLogging", self:GetChecked())
+        LB:SetSetting("verboseLogging", self:GetChecked() and true or false)
     end)
     yPos = yPos - 26
     
@@ -3092,14 +2863,12 @@ function LB:Show(categoryId, subcategoryId)
     end
 
     frame:Show()
-    self:StartNativeEnvelopePoller()
 end
 
 function LB:Hide()
     if self.Frames.main then
         self.Frames.main:Hide()
     end
-    self:StopNativeEnvelopePoller()
 end
 
 function LB:Toggle()
@@ -3187,9 +2956,7 @@ SlashCmdList["DCLEADERBOARDS"] = function(msg)
         -- Set season for testing: /lb setseason 2
         local seasonId = tonumber(cmd:match("^setseason%s+(%d+)"))
         if seasonId then
-            LB:SetSetting("selectedSeasonId", seasonId)
-            Print("Selected season ID: " .. seasonId .. " (0 = current)")
-            Print("Refresh leaderboards to see data for this season")
+            LB:SelectSeason(seasonId)
         end
     elseif cmd == "debug" or cmd == "verbose" then
         -- Toggle verbose logging
@@ -3240,7 +3007,6 @@ local function Initialize()
     
     if DC then
         LB:RegisterHandlers()
-        LB:EnsureNativeEnvelopePoller()
         
         -- Add module to DC if not exists
         if not DC.Module.LEADERBOARD then

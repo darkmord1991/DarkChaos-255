@@ -74,14 +74,18 @@ end
 
 function LocationPlugin:ReadStockMapPosition()
     local mapShown = WorldMapFrame and WorldMapFrame:IsShown()
-    if self._mapDirty and not mapShown then
+    if self._mapDirty and not mapShown and GetTime() >= (self._mapRetryAt or 0) then
         SetMapToCurrentZone()
         self._mapDirty = false
     end
     local x, y = GetPlayerMapPosition("player")
     if (not x or x == 0) and (not y or y == 0) then
-        -- Player isn't on the map currently selected: re-sync next time the map is closed.
-        self._mapDirty = true
+        -- Not on the selected map. Many instances have no map at all, so this
+        -- is only tried again after a while, or at the next zone change.
+        if not self._mapDirty then
+            self._mapDirty = true
+            self._mapRetryAt = GetTime() + 10
+        end
         return nil
     end
     return x, y
@@ -181,6 +185,7 @@ function LocationPlugin:OnActivate()
             return
         end
         LocationPlugin._mapDirty = true
+        LocationPlugin._mapRetryAt = nil
         LocationPlugin._elapsed = 999
     end)
     self._eventFrame = f
@@ -191,6 +196,7 @@ function LocationPlugin:OnActivate()
         self._mapHooked = true
         WorldMapFrame:HookScript("OnHide", function()
             LocationPlugin._mapDirty = true
+            LocationPlugin._mapRetryAt = nil
         end)
     end
 end

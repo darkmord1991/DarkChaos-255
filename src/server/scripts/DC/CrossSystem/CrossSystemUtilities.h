@@ -3,11 +3,9 @@
  * ==============================================
  *
  * Currency Management:
- * The CurrencyUtils namespace provides centralized functions for synchronizing
- * physical currency items (tokens/essence) with database records. This ensures
- * the DB remains the single source of truth while keeping the character currency
- * window up-to-date. All systems should use these utilities instead of
- * implementing their own sync logic.
+ * The CurrencyUtils namespace adds and removes the physical currency items
+ * (tokens/essence) and sends the client its new balances. The items in the bags
+ * ARE the currency; no database copy is kept.
  *
  * LAYERING: this header sits ABOVE the leaf layer -- it depends on Player and on
  * the ItemUpgrades subsystem, so including it creates an edge to ItemUpgrades.
@@ -47,26 +45,6 @@ namespace CrossSystem
 {
 namespace CurrencyUtils
 {
-    /**
-     * Synchronize currency - AzerothCore Standard
-     *
-     * With the simplified item-based currency system, this function is now a no-op.
-     * Inventory items ARE the currency - no database sync needed.
-     *
-     * Kept for API compatibility with existing callers.
-     */
-    inline bool SyncInventoryToDB(
-        uint32 /*playerGuid*/,
-        uint32 /*season*/ = 1,
-        Player* /*player*/ = nullptr,
-        DarkChaos::ItemUpgrade::CurrencyType /*specificCurrency*/ = DarkChaos::ItemUpgrade::CURRENCY_UPGRADE_TOKEN,
-        uint32 /*dbAmount*/ = 0,
-        bool /*syncBoth*/ = true)
-    {
-        // AzerothCore Standard: No DB sync needed - inventory items ARE the currency
-        return true;
-    }
-
     /**
      * Add currency - AzerothCore Standard
      *

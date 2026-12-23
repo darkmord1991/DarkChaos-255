@@ -215,7 +215,12 @@ void ScriptMgr::OnGameObjectUpdate(GameObject* go, uint32 diff)
         script->OnGameObjectUpdate(go, diff);
     });
 
-    if (auto tempScript = ScriptRegistry<GameObjectScript>::GetScriptById(go->GetScriptId()))
+    // DarkChaos: runs for every object on every update. Id 0 is no script, so it needs no search in the script map.
+    uint32 const scriptId = go->GetScriptId();
+    if (!scriptId)
+        return;
+
+    if (auto tempScript = ScriptRegistry<GameObjectScript>::GetScriptById(scriptId))
     {
         tempScript->OnUpdate(go, diff);
     }

@@ -21,8 +21,15 @@
 #include "GridCell.h"
 #include "GridReference.h"
 #include <memory>
+#include <type_traits>
 
 class GridTerrainData;
+class Player;
+
+// DarkChaos: a visitor that sets PLAYERS_ONLY to true does nothing for any other object, so cells without a player are
+// skipped for it.
+template<class T>
+concept PlayersOnlyVisitor = requires { requires T::PLAYERS_ONLY; };
 
 template
 <
@@ -35,7 +42,7 @@ public:
     typedef GridCell<GRID_OBJECT_TYPES, FAR_VISIBLE_OBJECT_TYPES> GridCellType;
 
     MapGrid(uint16 const x, uint16 const y)
-        : _x(x), _y(y), _objectDataLoaded(false), _terrainData(nullptr) { }
+        : _x(x), _y(y), _objectDataLoaded(false), _playerCells(0), _farVisibleCells(0), _terrainData(nullptr) { }
 
     // Unique identifier for grid
     uint32 GetId() const { return _y * MAX_NUMBER_OF_GRIDS + _x; }
@@ -49,6 +56,8 @@ public:
     template<class SPECIFIC_OBJECT> void AddGridObject(uint16 const x, uint16 const y, SPECIFIC_OBJECT* obj)
     {
         GetOrCreateCell(x, y).AddGridObject(obj);
+        if constexpr (std::is_same_v<SPECIFIC_OBJECT, Player>)
+            _playerCells |= GetCellBit(x, y);
     }
 
     template<class SPECIFIC_OBJECT> void RemoveGridObject(uint16 const x, uint16 const y, SPECIFIC_OBJECT* obj)
@@ -59,11 +68,15 @@ public:
     template<class SPECIFIC_OBJECT> void AddFarVisibleObject(uint16 const x, uint16 const y, SPECIFIC_OBJECT* obj)
     {
         GetOrCreateCell(x, y).AddFarVisibleObject(obj);
+        _farVisibleCells |= GetCellBit(x, y);
     }
 
     template<class SPECIFIC_OBJECT> void RemoveFarVisibleObject(uint16 const x, uint16 const y, SPECIFIC_OBJECT* obj)
     {
-        GetOrCreateCell(x, y).RemoveFarVisibleObject(obj);
+        GridCellType& cell = GetOrCreateCell(x, y);
+        cell.RemoveFarVisibleObject(obj);
+        if (!cell.HasFarVisibleObjects())
+            _farVisibleCells &= ~GetCellBit(x, y);
     }
 
     // Visit all cells
@@ -86,9 +99,32 @@ public:
     template<class T, class TT>
     void VisitCell(uint16 const x, uint16 const y, TypeContainerVisitor<T, TT>& visitor)
     {
+        // DarkChaos: most cells hold neither a player nor a far visible object. The two masks answer that without
+        // reading the cell. An object enters a cell only through the Add functions above, which set the bit.
+        constexpr bool visitsFarVisible = std::is_same_v<TT, TypeVectorContainer<FAR_VISIBLE_OBJECT_TYPES>>;
+        constexpr bool visitsPlayersOnly = !visitsFarVisible && PlayersOnlyVisitor<T>;
+        if constexpr (visitsFarVisible)
+            if (!(_farVisibleCells & GetCellBit(x, y)))
+                return;
+
+        if constexpr (visitsPlayersOnly)
+            if (!(_playerCells & GetCellBit(x, y)))
+                return;
+
         GridCellType* gridCell = GetCell(x, y);
         if (!gridCell)
             return;
+
+        // A player leaves through GridObject::RemoveFromGrid, which does not know the grid: the bit is cleared here,
+        // when the cell is found empty.
+        if constexpr (visitsPlayersOnly)
+        {
+            if (!gridCell->template HasGridObjects<Player>())
+            {
+                _playerCells &= ~GetCellBit(x, y);
+                return;
+            }
+        }
 
         gridCell->Visit(visitor);
     }
@@ -141,10 +177,19 @@ private:
         return _cells[x][y].get();
     }
 
+    static uint64 GetCellBit(uint16 const x, uint16 const y)
+    {
+        static_assert(MAX_NUMBER_OF_CELLS * MAX_NUMBER_OF_CELLS <= 64, "one bit per cell");
+        ASSERT(x < MAX_NUMBER_OF_CELLS && y < MAX_NUMBER_OF_CELLS);
+        return uint64(1) << (x * MAX_NUMBER_OF_CELLS + y);
+    }
+
     uint16 _x;
     uint16 _y;
 
     bool _objectDataLoaded;
+    uint64 _playerCells;     // cells that may hold a player; never misses one that does
+    uint64 _farVisibleCells; // cells that hold a far visible object
     std::array<std::array<std::unique_ptr<GridCellType>, MAX_NUMBER_OF_CELLS>, MAX_NUMBER_OF_CELLS> _cells; // N * N array
     GridReference<MapGrid<GRID_OBJECT_TYPES, FAR_VISIBLE_OBJECT_TYPES>> _gridReference;
 

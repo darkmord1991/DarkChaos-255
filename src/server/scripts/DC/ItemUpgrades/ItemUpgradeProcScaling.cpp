@@ -39,11 +39,11 @@
 #include <unordered_set>
 #include <vector>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <memory>
 #include <mutex>
-#include <shared_mutex>
 #include <sstream>
 #include <iomanip>
 
@@ -63,13 +63,15 @@ namespace ItemUpgrade
         using SpellItemMap = std::unordered_map<uint32, std::vector<uint32>>;
 
     private:
-        // Published as an immutable snapshot behind a shared_ptr. The combat hooks
-        // read it from map-update worker threads while a season rollover can
-        // republish it from the world thread; readers copy the shared_ptr under a
-        // shared lock and then work off their own reference, so a republish can
-        // never pull the map out from under an in-flight lookup.
-        static std::shared_mutex _mapMutex;
-        static std::shared_ptr<SpellItemMap const> _publishedMap;
+        // Published as an immutable snapshot behind an atomic pointer. The combat hooks
+        // read it from map-update worker threads for every hit, tick and heal of a
+        // player, while a season rollover can republish it from the world thread.
+        // Every published map stays in _snapshots, so a republish never pulls the map
+        // out from under an in-flight lookup, and readers share no lock or reference
+        // count (as MythicDifficultyScaling does).
+        static std::atomic<SpellItemMap const*> _publishedMap;
+        static std::mutex _publishMutex;
+        static std::vector<std::unique_ptr<SpellItemMap const>> _snapshots;
 
         static bool AddSpellAssociation(SpellItemMap& map, uint32 spellId, uint32 itemId)
         {
@@ -174,7 +176,7 @@ namespace ItemUpgrade
         {
             LOG_INFO("scripts.dc", "ItemUpgrade: Building Proc Spell Registry...");
 
-            auto map = std::make_shared<SpellItemMap>();
+            auto map = std::make_unique<SpellItemMap>();
             uint32 count = 0;
             uint32 indexedItems = 0;
             uint32 candidates = 0;
@@ -234,22 +236,24 @@ namespace ItemUpgrade
                 indexedItems, candidates, count, spellCount);
         }
 
-        static std::shared_ptr<SpellItemMap const> GetSnapshot()
+        static SpellItemMap const* GetSnapshot()
         {
-            std::shared_lock<std::shared_mutex> lock(_mapMutex);
-            return _publishedMap;
+            return _publishedMap.load(std::memory_order_acquire);
         }
 
     private:
-        static void Publish(std::shared_ptr<SpellItemMap>&& map)
+        static void Publish(std::unique_ptr<SpellItemMap>&& map)
         {
-            std::unique_lock<std::shared_mutex> lock(_mapMutex);
-            _publishedMap = std::move(map);
+            std::lock_guard<std::mutex> lock(_publishMutex);
+            SpellItemMap const* published = map.get();
+            _snapshots.push_back(std::move(map));
+            _publishedMap.store(published, std::memory_order_release);
         }
     };
 
-    std::shared_mutex ProcSpellRegistry::_mapMutex;
-    std::shared_ptr<ProcSpellRegistry::SpellItemMap const> ProcSpellRegistry::_publishedMap;
+    std::atomic<ProcSpellRegistry::SpellItemMap const*> ProcSpellRegistry::_publishedMap{ nullptr };
+    std::mutex ProcSpellRegistry::_publishMutex;
+    std::vector<std::unique_ptr<ProcSpellRegistry::SpellItemMap const>> ProcSpellRegistry::_snapshots;
 
     void RebuildProcSpellRegistry()
     {
@@ -262,10 +266,7 @@ namespace ItemUpgrade
 
     static Item* FindSourceItem(Player* player, uint32 spellId)
     {
-        // The snapshot is kept alive for the whole lookup by this local
-        // shared_ptr, so a concurrent republish cannot invalidate potentialItems.
-        std::shared_ptr<ProcSpellRegistry::SpellItemMap const> snapshot =
-            ProcSpellRegistry::GetSnapshot();
+        ProcSpellRegistry::SpellItemMap const* snapshot = ProcSpellRegistry::GetSnapshot();
         if (!snapshot)
             return nullptr;
 
@@ -450,8 +451,7 @@ namespace ItemUpgrade
         if (!itemEntry || !spellId)
             return false;
 
-        std::shared_ptr<ProcSpellRegistry::SpellItemMap const> snapshot =
-            ProcSpellRegistry::GetSnapshot();
+        ProcSpellRegistry::SpellItemMap const* snapshot = ProcSpellRegistry::GetSnapshot();
         if (!snapshot)
             return false;
 
@@ -701,6 +701,10 @@ namespace ItemUpgrade
             // Batch-warm the full equipped set (with negative entries) so the
             // combat hooks' cache-only lookups are servable before first combat.
             PrefetchEquippedItemStates(player);
+
+            // The rest only feeds a chat line, which a bot does not read.
+            if (player->GetSession()->IsBot())
+                return;
 
             // Defer the informational hint until the prefetch has landed so
             // the scan below is served entirely from cache.

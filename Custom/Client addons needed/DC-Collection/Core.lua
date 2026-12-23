@@ -409,183 +409,6 @@ DC.mountSpeedBonus = 0
 -- Per-character applied transmog (slot -> appearanceId/displayId)
 DC.transmogState = {}
 
--- Track last applied outfit so we can re-apply it after login if needed.
--- Stored as equipment slot (0-based) -> appearanceId (displayId).
-function DC:StoreLastAppliedOutfit(slotsByEquipSlot, name, source)
-    if type(slotsByEquipSlot) ~= "table" then
-        return
-    end
-
-    DCCollectionCharDB = DCCollectionCharDB or {}
-    DCCollectionCharDB.lastAppliedOutfit = {
-        name = tostring(name or ""),
-        source = tostring(source or ""),
-        slots = slotsByEquipSlot,
-        savedAt = time(),
-    }
-end
-
-function DC:_LoginOutfitStateMatches(savedSlots, currentState)
-    if type(savedSlots) ~= "table" then
-        return true
-    end
-
-    local state = currentState or self.transmogState or {}
-    for slotStr, savedVal in pairs(savedSlots) do
-        local slotKey = tostring(slotStr)
-        local saved = tonumber(savedVal) or 0
-        local current = tonumber(state[slotKey]) or 0
-        if current ~= saved then
-            return false
-        end
-    end
-    return true
-end
-
-function DC:MaybeApplyLastOutfitOnLogin(currentState)
-    if not self._pendingLoginOutfitApply or self._loginOutfitApplied then
-        return
-    end
-
-    local now = (GetTime and GetTime()) or time()
-    if self._loginOutfitApplyExpiresAt and now > self._loginOutfitApplyExpiresAt then
-        self._pendingLoginOutfitApply = nil
-        return
-    end
-
-    if not (self.IsProtocolReady and self:IsProtocolReady()) then
-        return
-    end
-
-    local saved = DCCollectionCharDB and DCCollectionCharDB.lastAppliedOutfit
-    if not (saved and type(saved.slots) == "table") then
-        self._pendingLoginOutfitApply = nil
-        return
-    end
-
-    local filteredSlots = {}
-    for slotStr, appearanceId in pairs(saved.slots) do
-        local equipSlot = tonumber(slotStr)
-        if equipSlot ~= nil then
-            local invSlotId = equipSlot + 1
-            if GetInventoryItemID("player", invSlotId) then
-                local n = tonumber(appearanceId) or 0
-                if n <= 0 then
-                    filteredSlots[tostring(equipSlot)] = n
-                else
-                    local isCompatible = true
-                    if self.Wardrobe and
-                        type(self.Wardrobe.IsOutfitAppearanceCompatibleWithEquipped) == "function" then
-                        isCompatible = self.Wardrobe:IsOutfitAppearanceCompatibleWithEquipped(invSlotId, equipSlot, n)
-                    end
-
-                    if isCompatible then
-                        filteredSlots[tostring(equipSlot)] = n
-                    end
-                end
-            end
-        end
-    end
-
-    saved.slots = filteredSlots
-    DCCollectionCharDB.lastAppliedOutfit = saved
-
-    if self:_LoginOutfitStateMatches(filteredSlots, currentState) then
-        self._pendingLoginOutfitApply = nil
-        self._loginOutfitApplied = true
-        return
-    end
-
-    local entries
-    local canBatch = type(self.ApplyTransmogBatchByEquipmentSlot) == "function"
-    if canBatch then
-        entries = {}
-    end
-
-    for slotStr, appearanceId in pairs(filteredSlots) do
-        local equipSlot = tonumber(slotStr)
-        if equipSlot ~= nil then
-            local invSlotId = equipSlot + 1
-            if GetInventoryItemID("player", invSlotId) then
-                local n = tonumber(appearanceId) or 0
-                if canBatch then
-                    if n <= 0 then
-                        table.insert(entries, { slot = equipSlot, clear = true })
-                    else
-                        table.insert(entries, { slot = equipSlot, appearanceId = n, clear = false })
-                    end
-                else
-                    if n <= 0 then
-                        if self.RequestClearTransmogByEquipmentSlot then
-                            self:RequestClearTransmogByEquipmentSlot(equipSlot)
-                        end
-                    else
-                        if self.RequestSetTransmogByEquipmentSlot then
-                            self:RequestSetTransmogByEquipmentSlot(equipSlot, n)
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    if canBatch and entries and #entries > 0 then
-        -- HandleError drops the slots the server refuses from the saved outfit, else they fail at every login.
-        self._loginOutfitApplySentAt = now
-        self:ApplyTransmogBatchByEquipmentSlot(entries)
-    end
-
-    self._loginOutfitApplied = true
-    self._pendingLoginOutfitApply = nil
-end
-
--- Refusals that will repeat on every login: the appearance is unknown, locked or does not fit the equipped item.
-local LOGIN_OUTFIT_DROP_REASONS = {
-    no_compatible_variant = true,
-    not_unlocked = true,
-    invalid_slot = true,
-}
-
--- Called with the per-slot reasons of a refused or partial batch. Returns how many slots left the saved outfit, or
--- nil when the reply does not belong to the login re-apply (it is answered within seconds).
-function DC:PruneLastOutfitAfterLoginApply(perSlot)
-    local sentAt = self._loginOutfitApplySentAt
-    self._loginOutfitApplySentAt = nil
-    if not sentAt or type(perSlot) ~= "table" then
-        return nil
-    end
-
-    local now = (GetTime and GetTime()) or time()
-    if now - sentAt > 15 then
-        return nil
-    end
-
-    local saved = DCCollectionCharDB and DCCollectionCharDB.lastAppliedOutfit
-    local slots = saved and saved.slots
-    if type(slots) ~= "table" then
-        return 0
-    end
-
-    local dropped = 0
-    for slotKey, reason in pairs(perSlot) do
-        if type(reason) == "table" then
-            reason = reason.reason or reason.status
-        end
-        if LOGIN_OUTFIT_DROP_REASONS[tostring(reason)] then
-            local key = tostring(slotKey)
-            local numericKey = tonumber(slotKey)
-            if slots[key] ~= nil or (numericKey and slots[numericKey] ~= nil) then
-                slots[key] = nil
-                if numericKey then
-                    slots[numericKey] = nil
-                end
-                dropped = dropped + 1
-            end
-        end
-    end
-    return dropped
-end
-
 -- ============================================================================
 -- STATE MANAGEMENT
 -- ============================================================================
@@ -1310,8 +1133,14 @@ end
 
 function DC:OpenTab(tabName)
     self:Show()
-    if self.MainFrame and self.MainFrame.SelectTab then
-        self.MainFrame:SelectTab(tabName)
+    if not self.MainFrame then
+        return
+    end
+    -- The wishlist is a window of its own, and looks moved to the Wardrobe tab.
+    if tabName == "wishlist" then
+        self:ShowWishlist()
+    elseif type(self.SelectTab) == "function" then
+        self:SelectTab(tabName == "transmog" and "wardrobe" or tabName)
     end
 end
 
@@ -1740,12 +1569,7 @@ SlashCmdList["DCCOLLECTION"] = function(msg)
     elseif cmd == "pets" then
         DC:OpenTab("pets")
     elseif cmd == "toys" then
-        -- DC:OpenTab looks for SelectTab on the frame, which has none, so on its
-        -- own it only opens the window; select the tab directly.
-        DC:Show()
-        if DC.MainFrame and type(DC.SelectTab) == "function" then
-            DC:SelectTab("toys")
-        end
+        DC:OpenTab("toys")
     elseif cmd == "heirlooms" then
         DC:OpenTab("heirlooms")
     elseif cmd == "transmog" then
@@ -2177,11 +2001,11 @@ function events:ADDON_LOADED(addonName)
 end
 
 function events:PLAYER_LOGIN()
-    -- Allow a one-time attempt to re-apply the last outfit after login.
-    DC._pendingLoginOutfitApply = true
-    DC._loginOutfitApplied = nil
-    local now = (GetTime and GetTime()) or time()
-    DC._loginOutfitApplyExpiresAt = now + 30
+    -- The server keeps every slot's look, so a login changes nothing. Older versions stored the last outfit here and
+    -- applied it again, which undid looks changed since then.
+    if DCCollectionCharDB then
+        DCCollectionCharDB.lastAppliedOutfit = nil
+    end
 
     -- Apply mount speed bonus on login
     DC:ApplyMountSpeedBonus()
@@ -2432,7 +2256,7 @@ function DC:RequestInitialData(skipHandshake, forceRefresh)
         end
 
         -- Only request lightweight data that is not already covered by fresh cache.
-        if type(DCCollectionDB) == "table" and type(DCCollectionDB.currencyCache) == "table" then
+        if type(DCCollectionCharDB) == "table" and type(DCCollectionCharDB.currencyCache) == "table" then
             if type(self._syncProgress) == "table" then
                 self:CompleteSyncProgressStep("currency", "currency")
             end
@@ -2737,6 +2561,16 @@ function SetItemRef(link, text, button, chatFrame)
         elseif string.sub(link, 1, 8) == "dc:mount" or string.sub(link, 1, 6) == "dc:pet" then
             if type(DC.HandleCollectionLinkClick) == "function" then
                 DC:HandleCollectionLinkClick(link, button)
+            end
+            return
+        elseif string.sub(link, 1, 11) == "dc:journal:" then
+            -- Adventure journal (DC-Journal): shift-click quotes the link, a click opens the page.
+            if type(IsModifiedClick) == "function" and IsModifiedClick("CHATLINK") then
+                if type(ChatEdit_InsertLink) == "function" then
+                    ChatEdit_InsertLink(text)
+                end
+            elseif type(EncounterJournal_OpenJournalLink) == "function" then
+                EncounterJournal_OpenJournalLink(link)
             end
             return
         elseif string.sub(link, 1, 11) == "dc:wishlist" then

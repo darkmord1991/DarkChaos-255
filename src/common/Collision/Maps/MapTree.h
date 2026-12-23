@@ -20,10 +20,12 @@
 
 #include "BoundingIntervalHierarchy.h"
 #include "Define.h"
+#include <memory>
 #include <unordered_map>
 
 namespace VMAP
 {
+    class BuildingSquares;
     class ModelInstance;
     class GroupModel;
     class VMapMgr2;
@@ -61,6 +63,9 @@ namespace VMAP
         // empty tiles have no tile file, hence map with bool instead of just a set (consistency check)
         loadedTileMap iLoadedTiles;
         std::string iBasePath;
+
+        // DarkChaos: the buildings per square of the map, for GetLocationInfo. Null on a map without tiles.
+        std::unique_ptr<BuildingSquares> _buildingSquares;
 
     private:
         bool GetIntersectionTime(G3D::Ray const& pRay, float& pMaxDist, bool StopAtFirstHit, ModelIgnoreFlags ignoreFlags) const;

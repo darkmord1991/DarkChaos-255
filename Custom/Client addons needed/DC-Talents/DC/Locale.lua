@@ -22,6 +22,7 @@ ns.L = {
 	GLYPHS_LOADOUT_MATCH = "Loadout %s: glyphs match",
 	GLYPHS_NO_LOADOUT = "Select a loadout to compare its glyphs.",
 	GLYPHS_DIFFER_NOTICE = "%d glyph(s) differ from loadout %s - open the Glyphs tab to apply them.",
+	GLYPH_CLOSE_WINDOWS = "Close the vendor, bank, mail, trade or auction window first.",
 	GLYPH_MISSING = "Missing in your bags: %s",
 	GLYPH_UNKNOWN = "Glyph spell %d is not known to this client.",
 

@@ -260,6 +260,8 @@ void CreatureAI::EnterEvadeMode(EvadeReason why)
             me->GetMotionMaster()->MoveTargetedHome();
         }
     }
+    else // a passenger has no way home that would end the evade state: it would never fight again
+        me->ClearUnitState(UNIT_STATE_EVADE);
 
     Reset();
     if (me->IsVehicle()) // use the same sequence of addtoworld, aireset may remove all summons!

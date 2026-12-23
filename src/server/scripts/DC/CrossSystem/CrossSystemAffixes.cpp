@@ -117,22 +117,6 @@ char const* GetName(SystemId systemId, uint32 affixId)
     return "Unknown Affix";
 }
 
-char const* GetLegacyName(SystemId systemId, uint32 affixId)
-{
-    if (affixId == 0)
-        return "None";
-
-    if (AffixDefinition const* definition = GetDefinition(systemId, affixId))
-    {
-        if (definition->legacyName && definition->legacyName[0])
-            return definition->legacyName;
-
-        return definition->name;
-    }
-
-    return "Unknown Affix";
-}
-
 char const* GetDescription(SystemId systemId, uint32 affixId)
 {
     if (affixId == 0)

@@ -26,7 +26,6 @@
 #include "DC/CrossSystem/CrossSystemWorldBossMgr.h"
 #include "DC/GiantIsles/dc_giant_isles_invasion.h"
 
-#include "dc_addon_world_bosses.h"
 #include "dc_addon_death_markers.h"
 #include "DC/Hotspot/HotspotMgr.h"
 #include "DC/Hotspot/HotspotJson.h"

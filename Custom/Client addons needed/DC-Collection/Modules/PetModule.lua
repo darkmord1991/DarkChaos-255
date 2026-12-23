@@ -183,13 +183,16 @@ function PetModule:_ResolveSpellIdForDef(def)
     end
 
     -- Cache the result on the definition to avoid repeated lookups during filtering.
-    if def._dcResolvedSpellId ~= nil then
+    if def._dcResolvedSpellId then
         return _num(def._dcResolvedSpellId)
     end
 
     local _, spellId = GetItemSpell(itemId)
     spellId = _num(spellId)
-    def._dcResolvedSpellId = spellId or false
+    -- nil also means "item not cached yet": remember only an answer about a cached item.
+    if spellId or (type(GetItemInfo) == "function" and GetItemInfo(itemId)) then
+        def._dcResolvedSpellId = spellId or false
+    end
 
     if spellId then
         def.spellId = def.spellId or spellId
@@ -503,13 +506,9 @@ end
 -- FAVORITES
 -- ============================================================================
 
-function PetModule:ToggleFavorite(spellId)
-    -- Server schemas vary: collections often key pets by spellId even when definitions are keyed by itemId.
-    -- Accept either petId or spellId here; prefer definition spellId when available.
-    local petId = spellId
-    local def = self:GetPetDefinition(petId)
-    local key = (def and (_num(def.spellId or def.spell_id))) or _num(petId) or petId
-    DC:RequestToggleFavorite("pets", key)
+-- petId is the collection key (the teaching item): the server looks favourites up by it, not by the spell.
+function PetModule:ToggleFavorite(petId)
+    DC:RequestToggleFavorite("pets", _num(petId) or petId)
 end
 
 function PetModule:GetFavorites()

@@ -485,10 +485,9 @@ namespace
             if (!lowGuid)
                 return;
 
-            CharacterDatabase.Execute("DELETE FROM `{}` WHERE `friend_guid` = {}", TABLE_NAME, lowGuid);
-
             // Drop the deleted character from any pool still cached in memory,
-            // otherwise an online account would write it straight back.
+            // otherwise an online account would write it straight back. The rows
+            // go with the character (CrossSystemScripts.cpp, DeletedCharacterRows).
             gPools.ForEachPool([lowGuid](uint32 /*accountId*/, FriendMap& pool)
             {
                 pool.erase(lowGuid);

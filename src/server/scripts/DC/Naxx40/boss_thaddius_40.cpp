@@ -617,11 +617,14 @@ class spell_thaddius_pos_neg_charge : public SpellScript
         if (!target)
             return;
 
+        // The same charge does no harm.
         if (target->HasAura(GetTriggeringSpell()->Id) || !target->IsPlayer())
         {
             SetHitDamage(0);
+            return;
         }
-        else if (target->GetInstanceScript())
+
+        if (target->GetInstanceScript())
         {
             target->GetInstanceScript()->SetData(DATA_CHARGES_CROSSED, 0);
         }

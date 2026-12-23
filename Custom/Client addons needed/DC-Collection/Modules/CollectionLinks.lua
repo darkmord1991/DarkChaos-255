@@ -398,6 +398,11 @@ local function FocusLinkTarget(collType, id, altId, altField, name)
         return false
     end
 
+    -- The list below is the one of the open tab, so the link's tab has to be open first.
+    if DC.activeTab ~= collType and DC.MainFrame and type(DC.SelectTab) == "function" then
+        DC:SelectTab(collType)
+    end
+
     if not IsLinkTargetVisible(collType, id, altId, altField) then
         RelaxFilters()
         if not IsLinkTargetVisible(collType, id, altId, altField) then

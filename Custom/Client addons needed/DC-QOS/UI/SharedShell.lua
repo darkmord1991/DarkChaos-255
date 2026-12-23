@@ -103,7 +103,6 @@ local DEFAULT_KEYWORDS = {
     SocialEnhancements = { "social", "friends", "guild", "who", "auto invite" },
     Mail = { "mail", "collect all", "mailbox" },
     Profiles = { "profiles", "export", "import", "settings profile" },
-    TalentManager = { "talents", "templates", "glyphs", "inspect", "builds" },
     ExtendedStats = { "stats", "character", "ratings", "avoidance" },
     WeakAuras = { "weakauras", "auras", "options" },
 }

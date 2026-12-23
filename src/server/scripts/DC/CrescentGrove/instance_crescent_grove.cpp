@@ -69,8 +69,11 @@ public:
                     return;
             }
 
+            // SetBossState saves too; the kills before it have to survive a reset of the instance as well.
             if (_engryssDown && _eldersDown >= 2)
                 SetBossState(DATA_ENGRYSS, DONE);
+            else
+                SaveToDB();
         }
 
         void ReadSaveDataMore(std::istringstream& data) override

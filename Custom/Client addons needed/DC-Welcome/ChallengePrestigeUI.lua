@@ -1491,7 +1491,12 @@ function UI:RenderPrestigeConfirm(child)
 	self.confirmInput:SetParent(child)
 	self.confirmInput:ClearAllPoints()
 	self.confirmInput:SetPoint("TOPLEFT", (CHILD_WIDTH - 160) / 2, y)
-	self.confirmInput:SetText("")
+	-- A refresh of the open page (a progress reply, for example) keeps what the
+	-- player has typed so far.
+	if not self._confirmPageShown then
+		self._confirmPageShown = true
+		self.confirmInput:SetText("")
+	end
 	self.confirmInput:Show()
 	self.confirmInput:SetFocus()
 	y = y - 34
@@ -1518,8 +1523,11 @@ function UI:Refresh()
 	local child = self.frame.content.child
 	self:ClearScrollChild(child)
 
-	if self.confirmInput and self.confirmationStep ~= 1 then
-		self.confirmInput:Hide()
+	if self.confirmationStep ~= 1 then
+		self._confirmPageShown = nil
+		if self.confirmInput then
+			self.confirmInput:Hide()
+		end
 	end
 
 	local options = GetGossipOptionsList()
@@ -1588,9 +1596,11 @@ end
 
 function UI:Open()
 	self:EnsureFrame()
+	-- Every gossip page comes through here
+	local wasShown = self.frame:IsShown()
 	self.frame:Show()
 	HideGossipFrameInput()
-	if DCWelcome and DCWelcome.RequestProgressData then
+	if not wasShown and DCWelcome and DCWelcome.RequestProgressData then
 		DCWelcome:RequestProgressData()
 	end
 	self:Refresh()

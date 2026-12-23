@@ -60,7 +60,7 @@ namespace QuestNav
 
     // ------------------------------------------------------------------------
     // item -> creature entries reverse index over creature_loot_template.
-    // Built once on first use (world thread), immutable afterwards - the loot
+    // Built once at startup (WarmIndexes), immutable afterwards - the loot
     // table is static world data. Reference-loot indirection is deliberately
     // not followed: quest items sit in the creature's own loot rows.
     // ------------------------------------------------------------------------
@@ -69,7 +69,7 @@ namespace QuestNav
         static std::unordered_map<uint32, std::vector<uint32>> const index = []()
         {
             std::unordered_map<uint32, std::vector<uint32>> map;
-            QueryResult result = WorldDatabase.Query("SELECT Entry, Item FROM creature_loot_template WHERE Item > 0");
+            QueryResult result = WorldDatabase.Query("SELECT DISTINCT Entry, Item FROM creature_loot_template WHERE Item > 0");
             if (result)
             {
                 do
@@ -77,9 +77,7 @@ namespace QuestNav
                     Field* fields = result->Fetch();
                     uint32 entry = fields[0].Get<uint32>();
                     uint32 item = fields[1].Get<uint32>();
-                    std::vector<uint32>& sources = map[item];
-                    if (std::find(sources.begin(), sources.end(), entry) == sources.end())
-                        sources.push_back(entry);
+                    map[item].push_back(entry);
                 } while (result->NextRow());
             }
 
@@ -301,6 +299,13 @@ namespace QuestNav
             return built;
         }();
         return index;
+    }
+
+    // Neither is cheap, and the first quest request of the day used to pay for both on the world thread.
+    static void WarmIndexes()
+    {
+        GetLootSourceIndex();
+        GetSpawnIndex();
     }
 
     static SpawnData const* LookupSpawn(ObjectGuid::LowType spawnId, bool creature)
@@ -577,7 +582,7 @@ public:
     // so the turn-in set is resolved explicitly rather than via GetQuestStatus.
     bool OnPlayerBeforeQuestComplete(Player* player, uint32 questId) override
     {
-        if (player && DCAddon::QuestNav::IsEnabled())
+        if (player && !DCAddon::IsBotRecipient(player) && DCAddon::QuestNav::IsEnabled())
             DCAddon::QuestNav::SendKillEntries(player, questId, QUEST_STATUS_COMPLETE);
         return true;
     }
@@ -585,14 +590,26 @@ public:
     // Reward taken: the quest leaves the log.
     void OnPlayerCompleteQuest(Player* player, Quest const* quest) override
     {
-        if (player && quest && DCAddon::QuestNav::IsEnabled())
+        if (player && quest && !DCAddon::IsBotRecipient(player) && DCAddon::QuestNav::IsEnabled())
             DCAddon::QuestNav::SendInvalidate(player, quest->GetQuestId());
     }
 
     void OnPlayerQuestAbandon(Player* player, uint32 questId) override
     {
-        if (player && DCAddon::QuestNav::IsEnabled())
+        if (player && !DCAddon::IsBotRecipient(player) && DCAddon::QuestNav::IsEnabled())
             DCAddon::QuestNav::SendInvalidate(player, questId);
+    }
+};
+
+class DCQuestNavWorldScript : public WorldScript
+{
+public:
+    DCQuestNavWorldScript() : WorldScript("DCQuestNavWorldScript", { WORLDHOOK_ON_STARTUP }) { }
+
+    void OnStartup() override
+    {
+        if (DCAddon::QuestNav::IsEnabled())
+            DCAddon::QuestNav::WarmIndexes();
     }
 };
 
@@ -600,4 +617,5 @@ void AddSC_dc_addon_questnav()
 {
     DCAddon::QuestNav::RegisterQuestNavHandlers();
     new DCQuestNavPlayerScript();
+    new DCQuestNavWorldScript();
 }

@@ -23,6 +23,7 @@
 #include "GameTime.h"
 #include "ItemTemplate.h"
 #include "ObjectMgr.h"
+#include "DC/CrossSystem/CrossSystemCommon.h"
 #include "DC/GreatVault/GreatVault.h"
 #include "DC/MythicPlus/dc_mythicplus_run_manager.h"
 #include "DC/MythicPlus/dc_mythicplus_constants.h"
@@ -63,8 +64,6 @@ namespace MythicPlus
 
     namespace
     {
-        constexpr uint32 WEEK_SECONDS = 7u * 24u * 60u * 60u;
-
         // Sessions that have sent at least one DC|MPLUS| request. Only
         // DC-MythicPlus emits those, so membership here is a reliable "the
         // result frame exists on this client" signal - unlike the CORE
@@ -229,8 +228,7 @@ namespace MythicPlus
         // async now and folds the scalar metrics into one round-trip.)
 
         void FinishVaultAvailableNotification(Player* player, uint32 mplusRuns,
-            uint32 raidBosses, uint32 pvpWins, uint32 claimWeekStart,
-            uint32 claimWeekEnd, uint32 currentWeekStart);
+            uint32 raidBosses, uint32 pvpWins, uint32 claimWeekStart, uint32 currentWeekStart);
 
         void SendVaultAvailableNotification(Player* player)
         {
@@ -240,11 +238,11 @@ namespace MythicPlus
             uint32 guidLow = player->GetGUID().GetCounter();
             uint32 currentWeekStart = sMythicRuns->GetWeekStartTimestamp();
 
-            if (currentWeekStart < WEEK_SECONDS)
+            uint32 claimWeekStart = DarkChaos::Seasons::GetPreviousVaultWeekStart(currentWeekStart);
+            if (!claimWeekStart)
                 return;
 
-            uint32 claimWeekStart = currentWeekStart - WEEK_SECONDS;
-            uint32 claimWeekEnd = claimWeekStart + WEEK_SECONDS;
+            uint32 claimWeekEnd = currentWeekStart;
 
             // ASYNC login burst: one round-trip carries all four scalars as
             // subqueries, instead of four synchronous queries on the world
@@ -258,18 +256,17 @@ namespace MythicPlus
             std::string const scalarSql = Acore::StringFormat(
                 "SELECT "
                 "COALESCE((SELECT MAX(reward_claimed) FROM dc_weekly_vault "
-                "WHERE character_guid = {} AND week_start = {}), 0) AS claimed, "
+                "WHERE character_guid = {} AND {}), 0) AS claimed, "
                 "(SELECT COUNT(*) FROM dc_mplus_runs WHERE character_guid = {} AND success = 1 "
                 "AND completed_at >= FROM_UNIXTIME({}) AND completed_at < FROM_UNIXTIME({})) AS mplus_runs, "
                 "{} AS pvp_wins, {} AS raid_bosses",
-                guidLow, claimWeekStart,
+                guidLow, DarkChaos::GreatVault::ClaimWeekSql(claimWeekStart),
                 guidLow, claimWeekStart, claimWeekEnd,
                 DarkChaos::GreatVault::PvpWinCountSql(guidLow, claimWeekStart),
                 DarkChaos::GreatVault::RaidBossCountSql(guidLow, claimWeekStart));
 
             DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(scalarSql)
-                .WithCallback([playerGuid, claimWeekStart, claimWeekEnd,
-                    currentWeekStart](QueryResult scalarResult)
+                .WithCallback([playerGuid, claimWeekStart, currentWeekStart](QueryResult scalarResult)
             {
                 if (!scalarResult)
                     return;
@@ -288,13 +285,12 @@ namespace MythicPlus
                     return;
 
                 FinishVaultAvailableNotification(player, mplusRuns, raidBosses,
-                    pvpWins, claimWeekStart, claimWeekEnd, currentWeekStart);
+                    pvpWins, claimWeekStart, currentWeekStart);
             }));
         }
 
         void FinishVaultAvailableNotification(Player* player, uint32 mplusRuns,
-            uint32 raidBosses, uint32 pvpWins, uint32 claimWeekStart,
-            uint32 claimWeekEnd, uint32 currentWeekStart)
+            uint32 raidBosses, uint32 pvpWins, uint32 claimWeekStart, uint32 currentWeekStart)
         {
             auto raidThreshold = [](uint8 slotInTrack) -> uint32
             {
@@ -338,34 +334,31 @@ namespace MythicPlus
                 .Set("available", true)
                 .Set("unlockedCount", static_cast<int32>(unlockedCount))
                 .Set("claimWeekStart", static_cast<int32>(claimWeekStart))
-                .Set("claimWindowStart", static_cast<int32>(claimWeekStart))
-                .Set("claimWindowEnd", static_cast<int32>(claimWeekEnd))
+                .Set("claimWindowStart", static_cast<int32>(currentWeekStart))
+                .Set("claimWindowEnd", static_cast<int32>(
+                    DarkChaos::Seasons::GetNextVaultWeekStart(currentWeekStart)))
                 .Set("weeklyResetAt", static_cast<int32>(currentWeekStart))
                 .Set("nextWeeklyResetAt", static_cast<int32>(
-                    currentWeekStart + WEEK_SECONDS))
+                    DarkChaos::Seasons::GetNextVaultWeekStart(currentWeekStart)))
                 .Send(player);
         }
     }
 
     // Send current keystone info (JSON). DC-MythicPlus and DC-InfoBar both read
     // hasKey/dungeonId/dungeonName/level/depleted; weeklyBest/seasonBest feed the
-    // InfoBar keystone tooltip. The subqueries always yield exactly one row, so
-    // the best-run values arrive even when the player holds no keystone.
+    // InfoBar keystone tooltip. The key is the one in the bags: it has a level but no dungeon of its own, and an
+    // empty abbreviation keeps the InfoBar from making one up.
     static void SendKeyInfo(Player* player)
     {
         uint32 guid = player->GetGUID().GetCounter();
         ObjectGuid playerGuid = player->GetGUID();
 
         std::string const sql = Acore::StringFormat(
-            "SELECT k.map_id, k.level, COALESCE(d.dungeon_name, ''), "
-            "CAST(COALESCE((SELECT MAX(w.keystone_level) FROM dc_mythic_weekly_best w "
+            "SELECT CAST(COALESCE((SELECT MAX(w.keystone_level) FROM dc_mythic_weekly_best w "
             " WHERE w.player_guid = {} AND w.week_start = {}), 0) AS UNSIGNED), "
             "CAST(COALESCE((SELECT MAX(s.best_level) FROM dc_mplus_scores s "
-            " WHERE s.character_guid = {} AND s.season_id = {}), 0) AS UNSIGNED) "
-            "FROM (SELECT 1) AS one "
-            "LEFT JOIN dc_mplus_keystones k ON k.character_guid = {} "
-            "LEFT JOIN acore_world.dc_mplus_dungeons d ON k.map_id = d.dungeon_id",
-            guid, sMythicRuns->GetWeekStartTimestamp(), guid, sMythicRuns->GetCurrentSeasonId(), guid);
+            " WHERE s.character_guid = {} AND s.season_id = {}), 0) AS UNSIGNED)",
+            guid, sMythicRuns->GetWeekStartTimestamp(), guid, sMythicRuns->GetCurrentSeasonId());
 
         DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(sql)
             .WithCallback([playerGuid](QueryResult result)
@@ -376,23 +369,22 @@ namespace MythicPlus
 
             JsonMessage msg(Module::MYTHIC_PLUS, Opcode::MPlus::SMSG_KEY_INFO);
 
-            bool hasKey = result && !(*result)[0].IsNull();
-            msg.Set("hasKey", hasKey);
+            uint8 const keystoneLevel = MythicPlusRunManager::GetCarriedKeystoneLevel(player);
+            msg.Set("hasKey", keystoneLevel > 0);
 
-            if (hasKey)
+            if (keystoneLevel)
             {
-                std::string const joinedName = (*result)[2].Get<std::string>();
-
-                msg.Set("dungeonId", (*result)[0].Get<uint32>());
-                msg.Set("dungeonName", joinedName.empty() ? std::string("Unknown") : joinedName);
-                msg.Set("level", (*result)[1].Get<uint32>());
-                msg.Set("depleted", false);  // dc_mplus_keystones has no depleted column
+                msg.Set("dungeonId", 0u);
+                msg.Set("dungeonName", std::string("Any dungeon"));
+                msg.Set("abbreviation", std::string());
+                msg.Set("level", static_cast<uint32>(keystoneLevel));
+                msg.Set("depleted", false);
             }
 
             if (result)
             {
-                msg.Set("weeklyBest", static_cast<uint32>((*result)[3].Get<uint64>()));
-                msg.Set("seasonBest", static_cast<uint32>((*result)[4].Get<uint64>()));
+                msg.Set("weeklyBest", static_cast<uint32>((*result)[0].Get<uint64>()));
+                msg.Set("seasonBest", static_cast<uint32>((*result)[1].Get<uint64>()));
             }
 
             msg.Send(player);
@@ -444,10 +436,14 @@ namespace MythicPlus
         uint32 guid = player->GetGUID().GetCounter();
         ObjectGuid playerGuid = player->GetGUID();
 
+        // The best completed run per dungeon this season.
         std::string const sql = Acore::StringFormat(
-            "SELECT dungeon_id, level, completion_time, deaths, season "
-            "FROM dc_mplus_best_runs WHERE player_guid = {} ORDER BY level DESC LIMIT 10",
-            guid);
+            "SELECT best.map_id, best.keystone_level, CAST(COALESCE(best.completion_time, 0) AS UNSIGNED), best.deaths, best.season_id "
+            "FROM (SELECT map_id, keystone_level, completion_time, deaths, season_id, "
+            "ROW_NUMBER() OVER (PARTITION BY map_id ORDER BY keystone_level DESC, completion_time) AS place "
+            "FROM dc_mplus_runs WHERE character_guid = {} AND season_id = {} AND success = 1) best "
+            "WHERE best.place = 1 ORDER BY best.keystone_level DESC, best.completion_time LIMIT 10",
+            guid, sMythicRuns->GetCurrentSeasonId());
 
         DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(sql)
             .WithCallback([playerGuid](QueryResult result)
@@ -467,18 +463,22 @@ namespace MythicPlus
                     if (!first) jsonRuns += ",";
                     first = false;
 
-                    uint32 dungeonId = (*result)[0].Get<uint32>();
-                    uint32 level = (*result)[1].Get<uint32>();
-                    uint32 time = (*result)[2].Get<uint32>();
-                    uint32 deaths = (*result)[3].Get<uint32>();
+                    uint32 dungeonId = (*result)[0].Get<uint16>();
+                    uint32 level = (*result)[1].Get<uint8>();
+                    uint32 time = static_cast<uint32>((*result)[2].Get<uint64>());
+                    uint32 deaths = (*result)[3].Get<uint8>();
                     uint32 season = (*result)[4].Get<uint32>();
+                    MapEntry const* mapEntry = sMapStore.LookupEntry(dungeonId);
+                    std::string const dungeonName = mapEntry ? mapEntry->name[0] : "Unknown";
 
                     runList += std::to_string(dungeonId) + ":" + std::to_string(level) + ":"
                             + std::to_string(time) + ":" + std::to_string(deaths) + ":"
                             + std::to_string(season);
 
                     jsonRuns += "{\"dungeonId\":" + std::to_string(dungeonId)
+                            + ",\"dungeonName\":\"" + DarkChaos::CrossSystem::Utils::EscapeJson(dungeonName) + "\""
                             + ",\"level\":" + std::to_string(level)
+                            + ",\"time\":" + std::to_string(time)
                             + ",\"completionTime\":" + std::to_string(time)
                             + ",\"deaths\":" + std::to_string(deaths)
                             + ",\"season\":" + std::to_string(season) + "}";
@@ -580,8 +580,11 @@ namespace MythicPlus
         bool openWindow = false;
 
         std::vector<RecentRunEntry> recentRuns;
-        std::vector<uint8> mplusLevelsProgress;
-        std::vector<uint8> mplusLevelsClaim;
+        // Best reward first, once the rows are in.
+        std::vector<DarkChaos::GreatVault::WeekReward> finishedKeysProgress;
+        std::vector<DarkChaos::GreatVault::WeekReward> raidRewardsProgress;
+        uint8 finishedKeysClaim = 0;
+        uint8 highestKeyProgress = 0;
         uint32 raidBossesProgress = 0;
         uint32 raidBossesClaim = 0;
         uint32 pvpWinsProgress = 0;
@@ -626,22 +629,10 @@ namespace MythicPlus
         uint32 pvpWinsClaim = data.pvpWinsClaim;
         uint32 unlockedCountClaim = data.unlockedCountClaim;
         std::vector<RecentRunEntry> const& recentRuns = data.recentRuns;
-        std::vector<uint8> const& mplusLevelsProgress = data.mplusLevelsProgress;
-        std::vector<uint8> const& mplusLevelsClaim = data.mplusLevelsClaim;
 
         // Mythic+ stats
-        uint8 mplusRunsProgress = static_cast<uint8>(mplusLevelsProgress.size());
-        uint8 mplusHighest = mplusRunsProgress > 0 ? mplusLevelsProgress[0] : 0;
-
-        uint8 mplusSlotLevelProgress[4] = { 0, 0, 0, 0 };
-        if (mplusLevelsProgress.size() >= 1)
-            mplusSlotLevelProgress[1] = mplusLevelsProgress[0];
-        if (mplusLevelsProgress.size() >= 4)
-            mplusSlotLevelProgress[2] = mplusLevelsProgress[3];
-        if (mplusLevelsProgress.size() >= 8)
-            mplusSlotLevelProgress[3] = mplusLevelsProgress[7];
-
-        uint8 mplusRunsClaim = static_cast<uint8>(mplusLevelsClaim.size());
+        uint8 mplusRunsProgress = static_cast<uint8>(data.finishedKeysProgress.size());
+        uint8 mplusRunsClaim = data.finishedKeysClaim;
 
         auto mplusThreshold = [&](uint8 slotInTrack) -> uint8 { return sMythicRuns->GetVaultThreshold(slotInTrack); };
         auto mplusUnlockedProgress = [&](uint8 slotInTrack) -> bool { return mplusRunsProgress >= mplusThreshold(slotInTrack); };
@@ -659,19 +650,14 @@ namespace MythicPlus
         auto pvpUnlockedProgress = [&](uint8 slotInTrack) -> bool { return pvpWinsProgress >= pvpThreshold(slotInTrack); };
         auto pvpUnlockedClaim = [&](uint8 slotInTrack) -> bool { return pvpWinsClaim >= pvpThreshold(slotInTrack); };
 
-        uint32 raidForecastIlvl = sConfigMgr->GetOption<uint32>("MythicPlus.Vault.Raid.ItemLevel", 264);
         uint32 pvpForecastIlvl = sConfigMgr->GetOption<uint32>("MythicPlus.Vault.PvP.ItemLevel", 264);
 
-        auto mplusForecastIlvl = [&](uint8 slotInTrack) -> uint32
+        // The n-th best run or boss of the week decides the slot that n of them unlock. The reward generation
+        // (GreatVault.cpp) picks through the same functions, so the forecast shows what the slot will roll.
+        auto slotReward = [](std::vector<DarkChaos::GreatVault::WeekReward> const& rewards, uint32 needed)
         {
-            uint8 keyLevel = mplusSlotLevelProgress[slotInTrack];
-            if (keyLevel == 0)
-                return 0;
-
-            // Keep in sync with GreatVault reward generation logic: both sides
-            // must use the canonical keystone->item-level table, otherwise the
-            // forecast advertises an item level the reward pool never rolls.
-            return MythicPlusConstants::GetItemLevelForKeystoneLevel(keyLevel);
+            DarkChaos::GreatVault::WeekReward const* reward = DarkChaos::GreatVault::GetSlotReward(rewards, needed);
+            return reward ? *reward : DarkChaos::GreatVault::WeekReward();
         };
 
         // unlockedCountClaim, lazy reward generation and the claim-week
@@ -907,7 +893,7 @@ namespace MythicPlus
                     uint32 threshold = raidThreshold(i);
                     uint32 progress = raidBossesProgress;
                     bool unlocked = raidUnlockedProgress(i);
-                    uint32 forecastIlvl = unlocked ? raidForecastIlvl : 0;
+                    uint32 forecastIlvl = unlocked ? slotReward(data.raidRewardsProgress, threshold).itemLevel : 0;
                     slotsArr.Push(MakeForecastSlotObj(globalSlot, i, threshold, progress, unlocked, forecastIlvl, 0));
                 }
 
@@ -930,9 +916,9 @@ namespace MythicPlus
                     uint32 threshold = mplusThreshold(i);
                     uint32 progress = mplusRunsProgress;
                     bool unlocked = mplusUnlockedProgress(i);
-                    uint32 sourceKeyLevel = mplusSlotLevelProgress[i];
-                    uint32 forecastIlvl = unlocked ? mplusForecastIlvl(i) : 0;
-                    slotsArr.Push(MakeForecastSlotObj(globalSlot, i, threshold, progress, unlocked, forecastIlvl, sourceKeyLevel));
+                    DarkChaos::GreatVault::WeekReward const key = slotReward(data.finishedKeysProgress, threshold);
+                    slotsArr.Push(MakeForecastSlotObj(globalSlot, i, threshold, progress, unlocked, key.itemLevel,
+                        key.keystoneLevel));
                 }
 
                 trackObj.Set("slots", slotsArr);
@@ -1018,7 +1004,7 @@ namespace MythicPlus
             // Backward compatibility: top-level fields represent CLAIM WEEK.
             .Set("claimed", claimed)
             .Set("claimedSlot", static_cast<int32>(claimedSlot))
-            .Set("highestLevel", static_cast<int32>(mplusHighest))
+            .Set("highestLevel", static_cast<int32>(data.highestKeyProgress))
             .Set("tracks", claimTracks)
             .Set("progressTracks", progressTracks)
             .Set("nextWeekTracks", nextWeekTracks)
@@ -1054,11 +1040,10 @@ namespace MythicPlus
         // - show claimable rewards from LAST week
         // - show current-week progress separately
         data.progressWeekStart = sMythicRuns->GetWeekStartTimestamp();
-        data.progressWeekEnd = data.progressWeekStart + DarkChaos::Seasons::SECONDS_PER_WEEK;
+        data.progressWeekEnd = DarkChaos::Seasons::GetNextVaultWeekStart(data.progressWeekStart);
         data.nextWeekStart = data.progressWeekEnd;
-        data.claimWeekStart = data.progressWeekStart >= DarkChaos::Seasons::SECONDS_PER_WEEK
-            ? (data.progressWeekStart - DarkChaos::Seasons::SECONDS_PER_WEEK) : 0;
-        data.claimWeekEnd = data.claimWeekStart + DarkChaos::Seasons::SECONDS_PER_WEEK;
+        data.claimWeekStart = DarkChaos::Seasons::GetPreviousVaultWeekStart(data.progressWeekStart);
+        data.claimWeekEnd = data.progressWeekStart;
 
         ObjectGuid playerGuid = player->GetGUID();
 
@@ -1084,25 +1069,23 @@ namespace MythicPlus
             "(SELECT 'run' AS tag, map_id AS a, keystone_level AS b, COALESCE(completion_time, 0) AS c, "
             "success AS d, UNIX_TIMESTAMP(completed_at) AS e FROM dc_mplus_runs "
             "WHERE character_guid = {} AND season_id = {} "
-            "ORDER BY completed_at DESC, run_id DESC LIMIT 9)"
-            " UNION ALL "
-            "(SELECT 'mlp', keystone_level, 0, 0, 0, 0 FROM dc_mplus_runs "
-            "WHERE character_guid = {} AND success = 1 "
-            "AND completed_at >= FROM_UNIXTIME({}) AND completed_at < FROM_UNIXTIME({}) "
-            "ORDER BY keystone_level DESC LIMIT 8)",
-            data.guidLow, data.seasonId,
-            data.guidLow, data.progressWeekStart, data.progressWeekEnd);
+            "ORDER BY completed_at DESC, run_id DESC LIMIT 9)",
+            data.guidLow, data.seasonId);
 
-        if (data.claimWeekStart != 0)
+        // The weekly rows come grouped as {map, keystone level or raid difficulty, how often}, padded to five.
+        auto addWeekRows = [&rowsSql](char const* tag, std::string const& weekSql)
         {
-            rowsSql += Acore::StringFormat(
-                " UNION ALL "
-                "(SELECT 'mlc', keystone_level, 0, 0, 0, 0 FROM dc_mplus_runs "
-                "WHERE character_guid = {} AND success = 1 "
-                "AND completed_at >= FROM_UNIXTIME({}) AND completed_at < FROM_UNIXTIME({}) "
-                "ORDER BY keystone_level DESC LIMIT 8)",
-                data.guidLow, data.claimWeekStart, data.claimWeekEnd);
-        }
+            if (!weekSql.empty())
+                rowsSql += Acore::StringFormat(
+                    " UNION ALL (SELECT '{}', w.*, 0, 0 FROM (SELECT {}) w)", tag, weekSql); // sql-ok: literal tag
+        };
+
+        addWeekRows("mlp", DarkChaos::GreatVault::FinishedKeyRowsSql(data.guidLow, data.progressWeekStart,
+            data.progressWeekEnd));
+        addWeekRows("rdp", DarkChaos::GreatVault::RaidBossRowsSql(data.guidLow, data.progressWeekStart));
+        if (data.claimWeekStart != 0)
+            addWeekRows("mlc", DarkChaos::GreatVault::FinishedKeyRowsSql(data.guidLow, data.claimWeekStart,
+                data.claimWeekEnd));
 
         DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(rowsSql)
             .WithCallback([playerGuid, data](QueryResult rowsResult) mutable
@@ -1138,14 +1121,28 @@ namespace MythicPlus
                     }
                     else if (tag == "mlp")
                     {
-                        data.mplusLevelsProgress.push_back(fields[1].Get<uint8>());
+                        uint8 const keystoneLevel = fields[2].Get<uint8>();
+                        data.highestKeyProgress = std::max(data.highestKeyProgress, keystoneLevel);
+                        DarkChaos::GreatVault::AddFinishedKeys(data.finishedKeysProgress, fields[1].Get<uint32>(),
+                            keystoneLevel, fields[3].Get<uint32>());
                     }
                     else if (tag == "mlc")
                     {
-                        data.mplusLevelsClaim.push_back(fields[1].Get<uint8>());
+                        data.finishedKeysClaim = static_cast<uint8>(std::min<uint32>(
+                            data.finishedKeysClaim + fields[3].Get<uint32>(), DarkChaos::GreatVault::MAX_VAULT_KEYS));
+                    }
+                    else if (tag == "rdp")
+                    {
+                        DarkChaos::GreatVault::AddRaidBosses(data.raidRewardsProgress, fields[1].Get<uint32>(),
+                            fields[2].Get<uint8>(), fields[3].Get<uint32>());
                     }
                 } while (rowsResult->NextRow());
             }
+
+            DarkChaos::GreatVault::SortBestFirst(data.finishedKeysProgress);
+            DarkChaos::GreatVault::SortBestFirst(data.raidRewardsProgress);
+            if (data.finishedKeysProgress.size() > DarkChaos::GreatVault::MAX_VAULT_KEYS)
+                data.finishedKeysProgress.resize(DarkChaos::GreatVault::MAX_VAULT_KEYS);
 
             // Stage 2: the scalars in one round-trip. Claim-week fragments
             // are only emitted when a claim week exists. Raid bosses and PvP
@@ -1158,12 +1155,12 @@ namespace MythicPlus
                 scalarSql = Acore::StringFormat(
                     "SELECT "
                     "COALESCE((SELECT MAX(reward_claimed) FROM dc_weekly_vault "
-                    "WHERE character_guid = {} AND week_start = {}), 0), "
+                    "WHERE character_guid = {} AND {}), 0), "
                     "COALESCE((SELECT claimed_slot FROM dc_weekly_vault "
-                    "WHERE character_guid = {} AND week_start = {} AND reward_claimed = 1 LIMIT 1), -1), "
+                    "WHERE character_guid = {} AND {} AND reward_claimed = 1 LIMIT 1), -1), "
                     "{}, {}, {}, {}",
-                    data.guidLow, data.claimWeekStart,
-                    data.guidLow, data.claimWeekStart,
+                    data.guidLow, DarkChaos::GreatVault::ClaimWeekSql(data.claimWeekStart),
+                    data.guidLow, DarkChaos::GreatVault::ClaimWeekSql(data.claimWeekStart),
                     DarkChaos::GreatVault::PvpWinCountSql(data.guidLow, data.progressWeekStart),
                     DarkChaos::GreatVault::PvpWinCountSql(data.guidLow, data.claimWeekStart),
                     DarkChaos::GreatVault::RaidBossCountSql(data.guidLow, data.progressWeekStart),
@@ -1194,7 +1191,7 @@ namespace MythicPlus
                     data.raidBossesClaim = fields[5].Get<uint32>();
                 }
 
-                uint8 mplusRunsClaim = static_cast<uint8>(data.mplusLevelsClaim.size());
+                uint8 mplusRunsClaim = data.finishedKeysClaim;
                 data.unlockedCountClaim = 0;
                 for (uint8 i = 1; i <= 3; ++i)
                 {
@@ -1813,80 +1810,6 @@ namespace MythicPlus
         }
     }
 
-    // ========================================================================
-    // JSON HANDLERS - For complex data that benefits from structured format
-    // ========================================================================
-
-    // Send affixes as JSON
-    void SendJsonAffixes(Player* player)
-    {
-        // Calculate current week number
-        uint32 weekStart = sMythicRuns->GetWeekStartTimestamp();
-        uint32 weekNumber = (weekStart / DarkChaos::Seasons::SECONDS_PER_WEEK) % 52;
-
-        JsonValue affixArray;
-        affixArray.SetArray();
-
-        if (sConfigMgr->GetOption<bool>("MythicPlus.Affixes.Enabled", false))
-        {
-            for (MythicPlusRunManager::WeeklyAffixInfo const& info : sMythicRuns->GetWeeklyAffixInfo(sMythicRuns->GetCurrentSeasonId()))
-            {
-                JsonValue affix;
-                affix.SetObject();
-                affix.Set("id", JsonValue(static_cast<int32>(info.affixId)));
-                affix.Set("name", JsonValue(info.name));
-                affix.Set("description", JsonValue(info.description));
-                affixArray.Push(affix);
-            }
-        }
-
-        JsonMessage(Module::MYTHIC_PLUS, Opcode::MPlus::SMSG_AFFIXES)
-            .Set("weekNumber", weekNumber)
-            .Set("affixes", affixArray.Encode())
-            .Send(player);
-    }
-
-    // Send best runs as JSON
-    void SendJsonBestRuns(Player* player)
-    {
-        uint32 guid = player->GetGUID().GetCounter();
-
-        QueryResult result = CharacterDatabase.Query(
-            "SELECT r.dungeon_id, r.level, r.completion_time, r.deaths, r.season, "
-            "COALESCE(d.dungeon_name, '') "
-            "FROM dc_mplus_best_runs r "
-            "LEFT JOIN acore_world.dc_mplus_dungeons d ON r.dungeon_id = d.dungeon_id "
-            "WHERE r.player_guid = {} ORDER BY r.level DESC LIMIT 10",
-            guid);
-
-        JsonValue runsArray;
-        runsArray.SetArray();
-
-        if (result)
-        {
-            do
-            {
-                JsonValue run;
-                run.SetObject();
-                run.Set("dungeonId", JsonValue((*result)[0].Get<int32>()));
-                run.Set("level", JsonValue((*result)[1].Get<int32>()));
-                run.Set("time", JsonValue((*result)[2].Get<int32>()));
-                run.Set("deaths", JsonValue((*result)[3].Get<int32>()));
-                run.Set("season", JsonValue((*result)[4].Get<int32>()));
-
-                std::string const joinedName = (*result)[5].Get<std::string>();
-                run.Set("dungeonName", JsonValue(joinedName.empty() ? "Unknown" : joinedName));
-
-                runsArray.Push(run);
-            } while (result->NextRow());
-        }
-
-        JsonMessage(Module::MYTHIC_PLUS, Opcode::MPlus::SMSG_BEST_RUNS)
-            .Set("runs", runsArray.Encode())
-            .Set("count", static_cast<int32>(runsArray.Size()))
-            .Send(player);
-    }
-
     bool PlayerHasMythicPlusAddon(Player* player)
     {
         if (!player)
@@ -1900,67 +1823,6 @@ namespace MythicPlus
     {
         s_mythicPlusAddonSessions.erase(playerGuid);
         s_vaultRequests.erase(playerGuid);
-    }
-
-    // Send run update as JSON (for HUD)
-    void SendJsonRunUpdate(Player* player, uint32 runId, uint32 elapsed, uint32 remaining,
-                           uint32 deaths, uint32 bossesKilled, uint32 bossesTotal,
-                           uint32 enemyCount, uint32 enemyRequired, bool failed, bool completed)
-    {
-        JsonMessage(Module::MYTHIC_PLUS, Opcode::MPlus::SMSG_TIMER_UPDATE)
-            .Set("runId", runId)
-            .Set("elapsed", elapsed)
-            .Set("remaining", remaining)
-            .Set("deaths", deaths)
-            .Set("bossesKilled", bossesKilled)
-            .Set("bossesTotal", bossesTotal)
-            .Set("enemyCount", enemyCount)
-            .Set("enemyRequired", enemyRequired)
-            .Set("failed", failed)
-            .Set("completed", completed)
-            .Send(player);
-    }
-
-    // Send run start notification as JSON
-    void SendJsonRunStart(Player* player, uint32 keyLevel, uint32 dungeonId,
-                          std::string const& dungeonName, uint32 timeLimit,
-                          std::vector<uint32> const& affixIds)
-    {
-        std::string affixListStr;
-        for (size_t i = 0; i < affixIds.size(); ++i)
-        {
-            if (i > 0) affixListStr += ",";
-            affixListStr += std::to_string(affixIds[i]);
-        }
-
-        JsonMessage(Module::MYTHIC_PLUS, Opcode::MPlus::SMSG_RUN_START)
-            .Set("keyLevel", keyLevel)
-            .Set("dungeonId", dungeonId)
-            .Set("dungeonName", dungeonName)
-            .Set("timeLimit", timeLimit)
-            .Set("affixes", affixListStr)
-            .Send(player);
-    }
-
-    // Send run end notification as JSON
-    void SendJsonRunEnd(Player* player, bool success, uint32 timeElapsed, int32 keyChange,
-                        uint32 score, uint32 newKeyLevel)
-    {
-        JsonMessage(Module::MYTHIC_PLUS, Opcode::MPlus::SMSG_RUN_END)
-            .Set("success", success)
-            .Set("timeElapsed", timeElapsed)
-            .Set("keyChange", keyChange)
-            .Set("score", score)
-            .Set("newKeyLevel", newKeyLevel)
-            .Send(player);
-    }
-
-    // Helper to get current week number (for future weekly reset logic)
-    [[maybe_unused]] static uint32 GetCurrentWeekNumber()
-    {
-        time_t now = time(nullptr);
-        // Simple week calculation from epoch
-        return static_cast<uint32>((now / DarkChaos::Seasons::SECONDS_PER_WEEK) % 52);
     }
 
 }  // namespace MythicPlus

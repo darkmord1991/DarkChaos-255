@@ -61,8 +61,10 @@ local Data = {
     seasonName = nil,
     tokenItemId = 0,
     essenceItemId = 0,
-    tokens = 0,
+    tokens = 0,              -- in the bags now
     essence = 0,
+    totalTokens = 0,         -- earned this season
+    totalEssence = 0,
     weeklyTokens = 0,
     weeklyEssence = 0,
     weeklyTokenCap = 1000,
@@ -248,11 +250,19 @@ function DCWelcome.Seasons:ShowRewardPopup(tokens, essence, source)
     
     frame:Show()
     UIFrameFadeIn(frame, Config.SLIDE_DURATION, 0, 1)
-    
+
+    -- A newer reward reuses the frame; the timers of the older one must not hide it.
+    local showing = (frame.showing or 0) + 1
+    frame.showing = showing
     ScheduleAfter(Config.FADE_DURATION + Config.SLIDE_DURATION, function()
+        if frame.showing ~= showing then
+            return
+        end
         UIFrameFadeOut(frame, Config.SLIDE_DURATION, 1, 0)
         ScheduleAfter(Config.SLIDE_DURATION, function()
-            frame:Hide()
+            if frame.showing == showing then
+                frame:Hide()
+            end
         end)
     end)
     
@@ -340,7 +350,7 @@ function DCWelcome.Seasons:CreateProgressTracker()
         if Data._showWeeklyView then
             print("|cffFFD700[Seasons]|r Switched to |cffFFD700Weekly|r view")
         else
-            print("|cffFFD700[Seasons]|r Switched to |cffffd700Total|r view - Total Tokens: " .. (Data.tokens or 0))
+            print("|cffFFD700[Seasons]|r Switched to |cffffd700Total|r view - Total Tokens: " .. (Data.totalTokens or 0))
         end
     end)
     tokenBar:SetScript("OnEnter", function(self)
@@ -348,9 +358,9 @@ function DCWelcome.Seasons:CreateProgressTracker()
         GameTooltip:AddLine("Token Progress", 1, 0.82, 0)
         if Data._showWeeklyView then
             GameTooltip:AddLine("Weekly: " .. (Data.weeklyTokens or 0) .. " / " .. (Data.weeklyTokenCap or 1000), 0.7, 0.7, 0.7)
-            GameTooltip:AddLine("Total Collected: " .. (Data.tokens or 0), 0.5, 0.5, 0.5)
+            GameTooltip:AddLine("Total Collected: " .. (Data.totalTokens or 0), 0.5, 0.5, 0.5)
         else
-            GameTooltip:AddLine("Total Collected: " .. (Data.tokens or 0), 0.7, 0.7, 0.7)
+            GameTooltip:AddLine("Total Collected: " .. (Data.totalTokens or 0), 0.7, 0.7, 0.7)
             GameTooltip:AddLine("Weekly: " .. (Data.weeklyTokens or 0) .. " / " .. (Data.weeklyTokenCap or 1000), 0.5, 0.5, 0.5)
         end
         GameTooltip:AddLine("Click to toggle view", 0.5, 1, 0.5)
@@ -386,7 +396,7 @@ function DCWelcome.Seasons:CreateProgressTracker()
         if Data._showWeeklyView then
             print("|cffFFD700[Seasons]|r Switched to |cffFFD700Weekly|r view")
         else
-            print("|cffFFD700[Seasons]|r Switched to |cff00ffff|cff00ffffTotal|r view - Total Essence: " .. (Data.essence or 0))
+            print("|cffFFD700[Seasons]|r Switched to |cff00ffff|cff00ffffTotal|r view - Total Essence: " .. (Data.totalEssence or 0))
         end
     end)
     essenceBar:SetScript("OnEnter", function(self)
@@ -394,9 +404,9 @@ function DCWelcome.Seasons:CreateProgressTracker()
         GameTooltip:AddLine("Essence Progress", 0, 1, 1)
         if Data._showWeeklyView then
             GameTooltip:AddLine("Weekly: " .. (Data.weeklyEssence or 0) .. " / " .. (Data.weeklyEssenceCap or 1000), 0.7, 0.7, 0.7)
-            GameTooltip:AddLine("Total Collected: " .. (Data.essence or 0), 0.5, 0.5, 0.5)
+            GameTooltip:AddLine("Total Collected: " .. (Data.totalEssence or 0), 0.5, 0.5, 0.5)
         else
-            GameTooltip:AddLine("Total Collected: " .. (Data.essence or 0), 0.7, 0.7, 0.7)
+            GameTooltip:AddLine("Total Collected: " .. (Data.totalEssence or 0), 0.7, 0.7, 0.7)
             GameTooltip:AddLine("Weekly: " .. (Data.weeklyEssence or 0) .. " / " .. (Data.weeklyEssenceCap or 1000), 0.5, 0.5, 0.5)
         end
         GameTooltip:AddLine("Click to toggle view", 0.5, 1, 0.5)
@@ -477,14 +487,14 @@ function DCWelcome.Seasons:UpdateProgressTracker()
     else
         -- Total collected view (use totalCap as reference, typically much higher)
         local totalCap = math.max(Data.weeklyTokenCap * 10, 10000)  -- Assume total cap is 10x weekly cap
-        local tokenPercent = Data.tokens / totalCap
+        local tokenPercent = (Data.totalTokens or 0) / totalCap
         frame.tokenBar:SetValue(math.min(tokenPercent, 1))
-        frame.tokenBarText:SetText(string.format("%d Total Tokens Collected", Data.tokens or 0))
+        frame.tokenBarText:SetText(string.format("%d Total Tokens Collected", Data.totalTokens or 0))
         
         local totalEssenceCap = math.max(Data.weeklyEssenceCap * 10, 10000)
-        local essencePercent = Data.essence / totalEssenceCap
+        local essencePercent = (Data.totalEssence or 0) / totalEssenceCap
         frame.essenceBar:SetValue(math.min(essencePercent, 1))
-        frame.essenceBarText:SetText(string.format("%d Total Essence Collected", Data.essence or 0))
+        frame.essenceBarText:SetText(string.format("%d Total Essence Collected", Data.totalEssence or 0))
     end
     
     frame.statsText:SetText(string.format("Quests: %d | Bosses: %d", Data.quests, Data.worldBosses + Data.dungeonBosses))
@@ -619,6 +629,8 @@ local function RegisterHandlers()
             -- Current token/essence counts (actual inventory items)
             Data.tokens = data.tokens or 0
             Data.essence = data.essence or 0
+            Data.totalTokens = data.totalTokens or 0
+            Data.totalEssence = data.totalEssence or 0
             
             -- Weekly progress tracking
             Data.weeklyTokens = data.weeklyTokens or data.tokens or 0

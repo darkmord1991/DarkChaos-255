@@ -99,13 +99,11 @@ namespace DC
         static std::string FormatDuration(uint32 seconds);
 
         // ========== Anti-Grief Phasing ==========
-        bool IsPhasingEnabled() const { return _phaseOnEngage; }
         // Return the boss and every player it phased in back to the normal world phase.
         void RestoreBossPhase(Creature* boss);
 
         // ========== State Queries ==========
         WorldBossInfo* GetBossInfo(uint32 entry);
-        WorldBossInfo* GetBossInfoBySpawnId(uint32 spawnId);
         std::vector<WorldBossInfo const*> GetAllBosses() const;
         bool IsBossActive(uint32 entry) const;
         // Set by whoever runs a boss's rotation. respawnIn is -1 when no timer applies;
@@ -146,7 +144,6 @@ namespace DC
         void PhaseGroupIn(Player* leader, Creature* boss, uint32 phaseMask);
 
         std::unordered_map<uint32, WorldBossInfo> _bossesByEntry;
-        std::unordered_map<uint32, uint32> _spawnIdToEntry; // spawnId -> entry mapping
 
         // Boss records waiting for the world thread (see QueueBossUpdate), in push order.
         std::mutex _queuedUpdatesLock;

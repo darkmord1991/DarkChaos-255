@@ -100,14 +100,15 @@ public:
 
     void OnPlayerReleasedGhost(Player* player) override
     {
-        DCAddon::SendCorpseLocation(player);
+        if (!DCAddon::IsBotRecipient(player))
+            DCAddon::SendCorpseLocation(player);
     }
 
     void OnPlayerResurrect(Player* player, float /*restorePercent*/, bool& /*applySickness*/) override
     {
         // The corpse object may still exist at hook time, so send an explicit
         // clear instead of re-querying it.
-        if (!player)
+        if (!player || DCAddon::IsBotRecipient(player))
             return;
 
         DCAddon::JsonMessage msg(DCAddon::Module::GRAVEYARD, DCAddon::Opcode::Graveyard::SMSG_CORPSE);

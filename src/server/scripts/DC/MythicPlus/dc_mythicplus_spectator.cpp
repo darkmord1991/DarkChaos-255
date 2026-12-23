@@ -1055,47 +1055,9 @@ SpectatorState* MythicSpectatorManager::GetSpectatorState(ObjectGuid guid)
     return it != _spectators.end() ? &it->second : nullptr;
 }
 
-std::vector<Player*> MythicSpectatorManager::GetSpectatorsForInstance(uint32 instanceId) const
-{
-    std::vector<Player*> result;
-
-    auto runIt = _activeRuns.find(instanceId);
-    if (runIt == _activeRuns.end())
-        return result;
-
-    Map* runMap = sMapMgr->FindMap(runIt->second.mapId, instanceId);
-    for (ObjectGuid guid : runIt->second.spectators)
-    {
-        if (runMap)
-            if (Player* p = ObjectAccessor::GetPlayer(runMap, guid))
-                result.push_back(p);
-    }
-
-    return result;
-}
-
 // ============================================================
 // Broadcasting
 // ============================================================
-void MythicSpectatorManager::BroadcastToSpectators(uint32 instanceId, std::string const& message)
-{
-    auto runIt = _activeRuns.find(instanceId);
-    if (runIt == _activeRuns.end())
-        return;
-
-    Map* runMap = sMapMgr->FindMap(runIt->second.mapId, instanceId);
-
-    WorldPacket data;
-    CreatePacket(data, message);
-
-    for (ObjectGuid guid : runIt->second.spectators)
-    {
-        if (runMap)
-            if (Player* p = ObjectAccessor::GetPlayer(runMap, guid))
-                p->SendDirectMessage(&data);
-    }
-}
-
 void MythicSpectatorManager::BroadcastRunUpdate(uint32 instanceId)
 {
     auto runIt = _activeRuns.find(instanceId);
@@ -1120,12 +1082,6 @@ void MythicSpectatorManager::SendRunSnapshot(Player* spectator, uint32 instanceI
         return;
 
     SendLiveSnapshot(spectator, runIt->second);
-}
-
-void MythicSpectatorManager::CreatePacket(WorldPacket& data, std::string const& message)
-{
-    // Use proper ChatHandler to build addon message packet
-    ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, LANG_ADDON, nullptr, nullptr, message);
 }
 
 std::string MythicSpectatorManager::FormatRunData(SpectateableRun const& run, uint32 streamMode)
@@ -1167,6 +1123,8 @@ void MythicSpectatorManager::Update(uint32 diff)
     if (_updateTimer < _config.updateIntervalMs)
         return;
     _updateTimer = 0;
+
+    CleanupExpiredInvites();
 
     // Update run status from MythicPlusRunManager, or for a run without a
     // keystone from the instance's encounters.
@@ -1388,7 +1346,8 @@ SpectateableRun* MythicSpectatorManager::GetRunMutable(uint32 instanceId)
 // ============================================================
 // Invite System
 // ============================================================
-std::string MythicSpectatorManager::GenerateInviteCode(Player* player, uint32 instanceId, uint32 uses)
+std::string MythicSpectatorManager::GenerateInviteCode(Player* player, uint32 instanceId, uint32 uses,
+    uint32 durationSeconds)
 {
     if (!_config.inviteLinksEnabled)
         return "";
@@ -1409,7 +1368,7 @@ std::string MythicSpectatorManager::GenerateInviteCode(Player* player, uint32 in
     invite.instanceId = instanceId;
     invite.inviterGuid = player->GetGUID();
     invite.createdAt = GameTime::GetGameTime().count();
-    invite.expiresAt = invite.createdAt + _config.inviteLinkExpireSeconds;
+    invite.expiresAt = invite.createdAt + (durationSeconds ? durationSeconds : _config.inviteLinkExpireSeconds);
     invite.usesRemaining = uses;
 
     _inviteCodes[code] = invite;
@@ -1452,7 +1411,10 @@ bool MythicSpectatorManager::StartSpectatingByCode(Player* player, std::string c
         return false;
     }
 
-    // Decrement uses if limited
+    if (!StartSpectating(player, instanceId))
+        return false;
+
+    // Decrement uses if limited; a refused attempt costs none.
     auto it = _inviteCodes.find(inviteCode);
     if (it != _inviteCodes.end() && it->second.usesRemaining > 0)
     {
@@ -1461,79 +1423,7 @@ bool MythicSpectatorManager::StartSpectatingByCode(Player* player, std::string c
             _inviteCodes.erase(it);
     }
 
-    return StartSpectating(player, instanceId);
-}
-
-void MythicSpectatorManager::SendInviteLink(Player* sender, Player* recipient, uint32 instanceId)
-{
-    if (!_config.inviteLinksEnabled)
-    {
-        ChatHandler(sender->GetSession()).SendSysMessage(
-            "|cffff0000[M+ Spectator]|r Invite links are disabled.");
-        return;
-    }
-
-    std::string code = GenerateInviteCode(sender, instanceId, 1);  // Single-use invite
-    if (code.empty())
-    {
-        ChatHandler(sender->GetSession()).SendSysMessage(
-            "|cffff0000[M+ Spectator]|r Failed to generate invite code.");
-        return;
-    }
-
-    auto* run = GetRun(instanceId);
-    std::string mapName = "Unknown";
-    if (run)
-    {
-        if (MapEntry const* mapEntry = sMapStore.LookupEntry(run->mapId))
-            mapName = mapEntry->name[0];
-    }
-
-    // Send clickable link to recipient
-    ChatHandler(recipient->GetSession()).PSendSysMessage(
-        "|cff00ff00[M+ Spectator]|r {} invites you to watch their +{} {} run! "
-        "|cffffd700|Hspectate:{}|h[Click to Join]|h|r or type: .spectate code {}",
-        sender->GetName(), run ? run->keystoneLevel : 0, mapName, code, code);
-
-    ChatHandler(sender->GetSession()).PSendSysMessage(
-        "|cff00ff00[M+ Spectator]|r Invite sent to {}.", recipient->GetName());
-}
-
-void MythicSpectatorManager::BroadcastInviteToGuild(Player* sender, uint32 instanceId)
-{
-    if (!_config.inviteLinksEnabled)
-        return;
-
-    Guild* guild = sender->GetGuild();
-    if (!guild)
-    {
-        ChatHandler(sender->GetSession()).SendSysMessage(
-            "|cffff0000[M+ Spectator]|r You are not in a guild.");
-        return;
-    }
-
-    std::string code = GenerateInviteCode(sender, instanceId, 0);  // Unlimited uses
-    if (code.empty())
-        return;
-
-    auto* run = GetRun(instanceId);
-    std::string mapName = "Unknown";
-    if (run)
-    {
-        if (MapEntry const* mapEntry = sMapStore.LookupEntry(run->mapId))
-            mapName = mapEntry->name[0];
-    }
-
-    // Broadcast to guild chat
-    std::ostringstream ss;
-    ss << "|cff00ff00[M+ Spectator]|r " << sender->GetName() << " is running +";
-    ss << uint32(run ? run->keystoneLevel : 0) << " " << mapName;
-    ss << "! Watch live: |cffffd700.spectate code " << code << "|r";
-
-    guild->BroadcastToGuild(sender->GetSession(), false, ss.str(), LANG_UNIVERSAL);
-
-    ChatHandler(sender->GetSession()).SendSysMessage(
-        "|cff00ff00[M+ Spectator]|r Spectator invite broadcast to guild.");
+    return true;
 }
 
 void MythicSpectatorManager::CleanupExpiredInvites()
@@ -1546,53 +1436,6 @@ void MythicSpectatorManager::CleanupExpiredInvites()
             it = _inviteCodes.erase(it);
         else
             ++it;
-    }
-}
-
-// ============================================================
-// HUD Sync for Spectators
-// ============================================================
-void MythicSpectatorManager::SyncHudToSpectator(Player* spectator, uint32 instanceId)
-{
-    if (!_config.syncHudToSpectators || !spectator)
-        return;
-
-    Map* map = sMapMgr->FindMap(_activeRuns[instanceId].mapId, instanceId);
-    if (!map)
-        return;
-
-    MythicPlusRunManager::InstanceState const* state = sMythicRuns->GetRunState(map);
-    if (!state)
-        return;
-
-    // Send all worldstates to spectator
-    for (auto const& [worldStateId, value] : state->hudWorldStates)
-        spectator->SendUpdateWorldState(worldStateId, value);
-
-    LOG_DEBUG("scripts.dc", "MythicSpectator: Synced {} HUD worldstates to spectator {}",
-              state->hudWorldStates.size(), spectator->GetName());
-}
-
-void MythicSpectatorManager::BroadcastHudUpdate(uint32 instanceId, std::unordered_map<uint32, uint32> const& worldStates)
-{
-    if (!_config.syncHudToSpectators)
-        return;
-
-    auto runIt = _activeRuns.find(instanceId);
-    if (runIt == _activeRuns.end())
-        return;
-
-    for (ObjectGuid guid : runIt->second.spectators)
-    {
-        Map* map = sMapMgr->FindMap(runIt->second.mapId, instanceId);
-        if (!map)
-            continue;
-
-        if (Player* spectator = ObjectAccessor::GetPlayer(map, guid))
-        {
-            for (auto const& [worldStateId, value] : worldStates)
-                spectator->SendUpdateWorldState(worldStateId, value);
-        }
     }
 }
 
@@ -2068,10 +1911,12 @@ public:
         }
 
         uint32 instanceId = player->GetInstanceId();
-        uint32 duration = durationMins.value_or(30); // Default 30 mins
+        // Default 30 mins, at most the configured lifetime of an invite
+        uint32 const maxDuration = std::max<uint32>(1, sMythicSpectator.GetConfig().inviteLinkExpireSeconds / MINUTE);
+        uint32 duration = std::clamp<uint32>(durationMins.value_or(30), 1, maxDuration);
         uint32 uses = maxUses.value_or(10); // Default 10 uses
 
-        std::string inviteCode = sMythicSpectator.GenerateInviteCode(player, instanceId, uses);
+        std::string inviteCode = sMythicSpectator.GenerateInviteCode(player, instanceId, uses, duration * MINUTE);
 
         if (inviteCode.empty())
         {

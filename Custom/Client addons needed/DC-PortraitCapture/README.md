@@ -82,7 +82,8 @@ banner and round-trips the BLP writer.
   fraction of the screen *height*; because both the frame and the screenshot
   scale with the screen, the script needs no UI-scale or resolution maths — but
   only while the two constants agree.
-* **`QUEUE` order must match** between the two files. Pairing is positional.
+* The script reads `QUEUE` from `Capture.lua`. Pairing is positional, so do not
+  change the list between the capture run and the script.
 * The script refuses to overwrite existing art unless you pass `--force`.
 * Two entries (The Sundered Chieftain and Grovetender Engryss) share display id
   `503737` in the world DB, so their renders are identical by design.

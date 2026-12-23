@@ -71,6 +71,16 @@ namespace
         return static_cast<uint32>(weekTimestamp);
     }
 
+    // The same reset instant, `days` calendar days away (mktime picks the UTC offset of that date).
+    uint32 ShiftCalendarDays(uint32 weekStart, int days)
+    {
+        tm shifted = Acore::Time::TimeBreakdown(time_t(weekStart));
+        shifted.tm_mday += days;
+        shifted.tm_isdst = -1;
+
+        time_t const result = mktime(&shifted);
+        return result > 0 ? static_cast<uint32>(result) : 0u;
+    }
 }
 
 namespace DarkChaos
@@ -82,6 +92,16 @@ namespace Seasons
         return GetCurrentWeekStart();
     }
 
+    uint32 GetPreviousVaultWeekStart(uint32 weekStart)
+    {
+        return weekStart > SECONDS_PER_WEEK ? ShiftCalendarDays(weekStart, -7) : 0u;
+    }
+
+    uint32 GetNextVaultWeekStart(uint32 weekStart)
+    {
+        return ShiftCalendarDays(weekStart, 7);
+    }
+
     void CleanupGreatVaultTables(uint32 currentWeekStart)
     {
         // Keep 52 weeks of history in dc_weekly_vault.
@@ -90,9 +110,7 @@ namespace Seasons
             : 0u;
 
         // Retail-like grace window: keep last week's reward pool during the current week.
-        uint32 keepFrom = currentWeekStart >= SECONDS_PER_WEEK
-            ? (currentWeekStart - SECONDS_PER_WEEK)
-            : 0u;
+        uint32 keepFrom = GetPreviousVaultWeekStart(currentWeekStart);
 
         // Async Execute, not DirectExecute: these are server-wide purges with no
         // player filter, so the row count is unbounded and grows with uptime.

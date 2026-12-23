@@ -400,6 +400,12 @@ function Wardrobe:GetEffectiveAppearanceItemId(equipmentSlot, unit)
         return GetInventoryItemID(unit, equipmentSlot + 1)
     end
 
+    -- The server keeps a slot's look while nothing is equipped there; it shows again with the next item.
+    local invSlotId = equipmentSlot + 1
+    if not GetInventoryItemID(unit, invSlotId) and not GetInventoryItemTexture(unit, invSlotId) then
+        return nil
+    end
+
     -- No staged change: use whatever the server says is applied.
     local state = DC.transmogState or {}
     local slotKey = tostring(equipmentSlot)
@@ -524,11 +530,15 @@ Wardrobe.WOTLK_MAX_ITEM_ID = 56806
 -- cannot cut this band out of the middle and keeps listing it; "Ascension" lists only the band.
 Wardrobe.ASCENSION_ITEM_MIN = 360000
 Wardrobe.ASCENSION_ITEM_MAX = 399999
+-- "Forever" lists the looks of the World of Warcraft Forever items, including looks that older items share. Their
+-- item ids lie between those of other downports, so it goes by the look list in Data/ForeverAppearances.lua instead of
+-- an item id range. The other options keep listing these looks as well.
 Wardrobe.EXPANSION_FILTERS = {
     { id = "all",       text = "All Expansions" },
     { id = "classic",   text = "Classic - WotLK" },
     { id = "wotlkplus", text = "WotLK+ (Downports)" },
     { id = "ascension", text = "Ascension" },
+    { id = "forever",   text = "Forever" },
 }
 
 -- Sort modes for the "Order By" button (Items/Sets grid).
@@ -1151,8 +1161,9 @@ function Wardrobe:Show()
     local frame = self:CreateFrame()
     if not frame then return end
 
+    -- Embedded, the wardrobe is a page of the main window.
     if self.isEmbedded then
-        frame:Show()
+        DC:OpenTab("wardrobe")
         return
     end
 
@@ -1585,7 +1596,7 @@ function Wardrobe:RefreshTransmogDefinitions()
                     end
                     
                     -- Refresh the grid
-                    Wardrobe:RefreshGrid()
+                    Wardrobe:RefreshActiveGrid()
                     
                     frame:Hide()
                 end
@@ -1622,8 +1633,12 @@ function Wardrobe:UpdateRefreshButtonForTab()
 end
 
 function Wardrobe:Toggle()
-    if self.frame and self.frame:IsShown() then
-        self:Hide()
+    if self.frame and self.frame:IsVisible() then
+        if self.isEmbedded then
+            DC:Hide()
+        else
+            self:Hide()
+        end
     else
         self:Show()
     end
@@ -1655,7 +1670,10 @@ eventFrame:RegisterEvent("PLAYER_LOGIN")
 eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 eventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 eventFrame:RegisterEvent("UNIT_INVENTORY_CHANGED")
-eventFrame:SetScript("OnEvent", function(self, event)
+eventFrame:SetScript("OnEvent", function(self, event, unit)
+    if event == "UNIT_INVENTORY_CHANGED" and unit ~= "player" then
+        return
+    end
     if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
         -- Hook item tooltip early so "Appearance collected" shows without needing to open wardrobe first
         -- Try both events in case one fires before the other

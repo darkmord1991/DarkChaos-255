@@ -7,12 +7,14 @@
  * Date: January 2026
  */
 
+#include "CrossSystemDbSchema.h"
 #include "CrossSystemManager.h"
 #include "CrossSystemWorldBossMgr.h"
 #include "SeasonResolver.h"
 #include "Chat.h"
 #include "Config.h"
 #include "Creature.h"
+#include "DatabaseEnv.h"
 #include "Log.h"
 #include "Map.h"
 #include "Player.h"
@@ -238,10 +240,101 @@ private:
 // Registration
 // =========================================================================
 
+// =========================================================================
+// Player Script - Deleted Characters
+// =========================================================================
+
+// Character guids are given out again: the generator starts at the highest guid left in `characters`, so a new
+// character can get the guid of a deleted one, and with it whatever is still stored under that guid (prestige,
+// keystone, vault, duel record). Every DC table keyed by one character belongs here.
+//
+// Not here: rows of an account (transmog collection, worldforged claims, path progress), rows of an item that may
+// have changed hands (dc_item_upgrades, dc_heirloom_upgrades), logs and match history, and crafting orders, which
+// their own script removes together with the board's copy in memory.
+//
+// Each column is the first one of an index, so a delete locks this character's rows and not the table
+// (dc_mythic_weekly_best has no such index and under 2,000 rows).
+struct CharacterRows
+{
+    char const* Table;
+    char const* Column;
+};
+
+static constexpr CharacterRows DeletedCharacterRows[] =
+{
+    // Progression
+    { "dc_character_challenge_modes",         "guid" },
+    { "dc_character_prestige",                "guid" },
+    { "dc_character_prestige_talents",        "guid" },
+    { "dc_prestige_challenges",               "guid" },
+    { "dc_prestige_challenge_rewards",        "guid" },
+    { "dc_character_dungeon_progress",        "guid" },
+    { "dc_character_dungeon_quests_completed", "guid" },
+    { "dc_character_dungeon_statistics",      "guid" },
+    { "dc_character_difficulty_completions",  "guid" },
+    { "dc_character_first_craft",             "guid" },
+    { "dc_character_profession_week",         "guid" },
+    { "dc_player_seasonal_stats",             "player_guid" },
+    { "dc_player_seasonal_chests",            "player_guid" },
+    { "dc_player_season_data",                "player_guid" },
+    { "dc_player_artifact_discoveries",       "player_guid" },
+    { "dc_player_artifact_mastery",           "player_guid" },
+    { "dc_player_weekly_cap_snapshot",        "player_guid" },
+
+    // Mythic+ and the vault
+    { "dc_player_keystones",                  "player_guid" },
+    { "dc_mythic_weekly_best",                "player_guid" },
+    { "dc_mplus_scores",                      "character_guid" },
+    { "dc_mplus_runs",                        "character_guid" },
+    { "dc_weekly_vault",                      "character_guid" },
+    { "dc_vault_reward_pool",                 "character_guid" },
+    { "dc_vault_pvp_wins",                    "character_guid" },
+    { "dc_vault_raid_kills",                  "character_guid" },
+    { "dc_spectator_settings",                "player_guid" },
+
+    // PvP and groups
+    { "dc_hlbg_player_stats",                 "player_guid" },
+    { "dc_duel_statistics",                   "player_guid" },
+    { "dc_group_finder_listings",             "leader_guid" },
+    { "dc_group_finder_scheduled_events",     "leader_guid" },
+    { "dc_group_finder_applications",         "player_guid" },
+    { "dc_group_finder_event_signups",        "player_guid" },
+    { "dc_group_finder_rewards",              "player_guid" },
+
+    // Looks, settings and the account's friend pool
+    { "dc_character_transmog",                "guid" },
+    { "dc_character_enchant_visual",          "guid" },
+    { "dc_character_shapeshift_form",         "guid" },
+    { "dc_player_qos_settings",               "guid" },
+    { "dc_player_welcome",                    "guid" },
+    { "dc_player_seen_features",              "guid" },
+    { "dc_aoeloot_preferences",               "player_guid" },
+    { "dc_aoeloot_detailed_stats",            "player_guid" },
+    { "dc_aoeloot_accumulated",               "player_guid" },
+    { "dc_account_social_friends",            "friend_guid" }
+};
+
+class CrossSystemDeletedCharacterScript : public PlayerScript
+{
+public:
+    CrossSystemDeletedCharacterScript() : PlayerScript("dc_cross_system_deleted_character",
+        { PLAYERHOOK_ON_DELETE_FROM_DB }) {}
+
+    // In the core's own transaction: the character and its DC rows go together or not at all. A statement on a
+    // missing table would stop the server, hence the check; its answer is cached after the first deletion.
+    void OnPlayerDeleteFromDB(CharacterDatabaseTransaction trans, uint32 guid) override
+    {
+        for (CharacterRows const& rows : DeletedCharacterRows)
+            if (DC::DbSchema::CharacterColumnExists(rows.Table, rows.Column))
+                trans->Append("DELETE FROM `{}` WHERE `{}` = {}", rows.Table, rows.Column, guid);
+    }
+};
+
 void AddSC_dc_cross_system_scripts()
 {
     new CrossSystemWorldScript();
     new CrossSystemPlayerScript();
+    new CrossSystemDeletedCharacterScript();
     new CrossSystemWorldBossLootScript();
 }
 

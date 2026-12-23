@@ -974,6 +974,18 @@ function KUI:CreateActivationFrame()
     frame.smallRotator = CreateRotator(frame.RunesSmall, 360, 60)
 
     tinsert(UISpecialFrames, "DCKeystoneActivationRetailFrame")
+    -- ESC closes the window past its buttons: answer the ready check then, or the group waits for the whole time
+    -- limit. Hidden together with the interface (Alt+Z), the frame itself still counts as shown.
+    frame:SetScript("OnHide", function(hidden)
+        if hidden:IsShown() or KUI.currentState == KUI.STATE.IDLE then
+            return
+        end
+        if KUI.currentState == KUI.STATE.COUNTDOWN or not KUI:IsLocalPlayerReady() then
+            KUI:CancelActivation()
+        else
+            KUI:StopPulseAnimation()
+        end
+    end)
     self.frame = frame
     self:ResetVisualState()
     return frame

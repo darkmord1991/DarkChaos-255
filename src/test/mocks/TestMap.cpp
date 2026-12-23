@@ -64,6 +64,7 @@ TestMap::~TestMap()
     // Initialize all script registries so CALL_ENABLED_HOOKS doesn't
     // crash on uninitialized vectors during Object/Unit/Map operations
     ScriptRegistry<AchievementScript>::InitEnabledHooksIfNeeded(ACHIEVEMENTHOOK_END);
+    ScriptRegistry<AllCreatureScript>::InitEnabledHooksIfNeeded(ALLCREATUREHOOK_END);
     ScriptRegistry<AllMapScript>::InitEnabledHooksIfNeeded(ALLMAPHOOK_END);
     ScriptRegistry<AllSpellScript>::InitEnabledHooksIfNeeded(ALLSPELLHOOK_END);
     ScriptRegistry<CommandSC>::InitEnabledHooksIfNeeded(ALLCOMMANDHOOK_END);

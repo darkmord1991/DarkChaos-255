@@ -198,6 +198,59 @@ local function IsItemIdListed(list, itemId)
     return list[itemId] == true or list[tostring(itemId)] == true
 end
 
+-- ============================================================
+-- New Items
+-- ============================================================
+-- ITEM_PUSH tells that an item came in, but not into which slot (its arguments are the bag's inventory id and the
+-- icon). The slot is the one whose content changed at the same moment; either event can come first.
+local PUSH_WINDOW = 0.5
+local slotItems, slotCounts = {}, {} -- [bag][slot], as of the last BAG_UPDATE
+local recentChanges = {}             -- [bag:slot] = time
+local pushUntil = 0
+
+local function TrackBagContents(bag)
+    if not addon.settings.bags.newItemGlow then return end
+
+    local now = GetTime()
+    local firstLook = not slotItems[bag]
+    if firstLook then
+        slotItems[bag], slotCounts[bag] = {}, {}
+    end
+
+    local items, counts = slotItems[bag], slotCounts[bag]
+    for slot = 1, math.max(GetContainerNumSlots(bag) or 0, #items) do
+        local itemId = GetItemIdFromLink(GetContainerItemLink(bag, slot))
+        local _, count = GetContainerItemInfo(bag, slot)
+        count = count or 0
+
+        local oldId, oldCount = items[slot] or 0, counts[slot] or 0
+        if itemId ~= oldId or count ~= oldCount then
+            items[slot], counts[slot] = itemId, count
+            local key = GetItemKey(bag, slot)
+            local gained = not firstLook and itemId ~= 0 and (itemId ~= oldId or count > oldCount)
+            if gained and now <= pushUntil then
+                newItems[key] = now
+            else
+                if itemId ~= oldId then
+                    newItems[key] = nil
+                end
+                recentChanges[key] = gained and now or nil
+            end
+        end
+    end
+end
+
+local function OnItemPush()
+    local now = GetTime()
+    pushUntil = now + PUSH_WINDOW
+    for key, changedAt in pairs(recentChanges) do
+        if now - changedAt <= PUSH_WINDOW then
+            newItems[key] = now
+        end
+        recentChanges[key] = nil
+    end
+end
+
 local function GetJunkStateForItem(itemId, quality)
     local vendorSettings = addon.settings and addon.settings.vendorPlus
     local poorQuality = (quality == 0)
@@ -700,10 +753,10 @@ local function UpdateButtonVisuals(button, bag, slot, searchText)
         if link then
             local name, _, _, _, _, type, subtype, _, equipLoc = GetItemInfo(link)
             
-            if name and name:lower():find(search) then match = true end
-            if type and type:lower():find(search) then match = true end
-            if subtype and subtype:lower():find(search) then match = true end
-            if equipLoc and _G[equipLoc] and _G[equipLoc]:lower():find(search) then match = true end
+            if name and name:lower():find(search, 1, true) then match = true end
+            if type and type:lower():find(search, 1, true) then match = true end
+            if subtype and subtype:lower():find(search, 1, true) then match = true end
+            if equipLoc and _G[equipLoc] and _G[equipLoc]:lower():find(search, 1, true) then match = true end
         end
         
         if match then
@@ -727,6 +780,14 @@ local function CreateBagProxy(bagID, parent)
     return f
 end
 
+-- The main bank slots are inventory slots to the client: SetBagItem, which the container template's handler calls,
+-- answers nothing for bag -1.
+local function BankItemButton_OnEnter(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetInventoryItem("player", BankButtonIDToInvSlotID(self:GetID()))
+    CursorUpdate(self)
+end
+
 local function GetOrCreateButton(bag, slot, parentFrame)
     if not itemButtons[bag] then itemButtons[bag] = {} end
     if itemButtons[bag][slot] then return itemButtons[bag][slot] end
@@ -740,6 +801,10 @@ local function GetOrCreateButton(bag, slot, parentFrame)
     end
     button:SetID(slot)
     button.bag = bag  -- Store bag ID for tooltip/click handling
+    if bag == BANK_CONTAINER then
+        button:SetScript("OnEnter", BankItemButton_OnEnter)
+        button.UpdateTooltip = BankItemButton_OnEnter
+    end
     
     itemButtons[bag][slot] = button
     return button
@@ -764,6 +829,14 @@ local function UpdateButtonQuestTexture(button, bag, slot)
     end
 end
 
+local function UpdateButtonCooldown(button, bag, slot)
+    local cooldown = _G[button:GetName() .. "Cooldown"]
+    if cooldown then
+        local start, duration, enable = GetContainerItemCooldown(bag, slot)
+        CooldownFrame_SetTimer(cooldown, start, duration, enable)
+    end
+end
+
 -- Update the item display on a button (texture, count, quality)
 local function UpdateButtonItem(button, bag, slot)
     local texture, count, locked, quality, readable, lootable, link = GetContainerItemInfo(bag, slot)
@@ -773,7 +846,7 @@ local function UpdateButtonItem(button, bag, slot)
     end
     
     -- Set item texture
-    SetItemButtonTexture(button, texture)
+    SetItemButtonTexture(button, addon:FixItemIcon(texture, link))
     
     -- Set item count
     SetItemButtonCount(button, count)
@@ -783,13 +856,8 @@ local function UpdateButtonItem(button, bag, slot)
 
     UpdateButtonQuestTexture(button, bag, slot)
 
-    -- Update cooldown
-    local cooldown = _G[button:GetName() .. "Cooldown"]
-    if cooldown then
-        local start, duration, enable = GetContainerItemCooldown(bag, slot)
-        CooldownFrame_SetTimer(cooldown, start, duration, enable)
-    end
-    
+    UpdateButtonCooldown(button, bag, slot)
+
     -- Update normal texture for empty slots
     local normalTexture = _G[button:GetName() .. "NormalTexture"]
     if normalTexture then
@@ -970,7 +1038,17 @@ local function CreateBagFrame(frameDefName)
         end
         LayoutFrame(frameDefName)
     end)
-    
+
+    if frameDefName == "bank" then
+        -- The stock window stays open off-screen and holds the bank session. While it is open, a right-click on an
+        -- item in the bags puts the item into the bank, so it must close together with this window.
+        f:SetScript("OnHide", function(self)
+            if not self:IsShown() and BankFrame and BankFrame:IsShown() then
+                HideUIPanel(BankFrame)
+            end
+        end)
+    end
+
     -- Register for Escape key closing
     tinsert(UISpecialFrames, f:GetName())
     
@@ -1090,36 +1168,61 @@ local function OnBagUpdate(bag)
     end
 end
 
+local function IsOneBagFrameShown()
+    return (frames.inventory and frames.inventory:IsShown()) or (frames.bank and frames.bank:IsShown())
+end
+
+-- One looted item or one accepted quest sends several events: the layout runs once, in the next frame.
+local refreshQueued
 RefreshShownFrames = function()
-    local settings = addon.settings.bags
-    if settings.oneBag then
-        if frames.inventory and frames.inventory:IsShown() then LayoutFrame("inventory") end
-        if frames.bank and frames.bank:IsShown() then LayoutFrame("bank") end
-    else
-        for i = 1, 13 do
-            local f = _G["ContainerFrame"..i]
-            if f and f:IsShown() then UpdateDefaultContainerFrame(f) end
+    if refreshQueued or (addon.settings.bags.oneBag and not IsOneBagFrameShown()) then return end
+    refreshQueued = true
+
+    addon:DelayedCall(0, function()
+        refreshQueued = nil
+        if addon.settings.bags.oneBag then
+            if frames.inventory and frames.inventory:IsShown() then LayoutFrame("inventory") end
+            if frames.bank and frames.bank:IsShown() then LayoutFrame("bank") end
+        else
+            for i = 1, 13 do
+                local f = _G["ContainerFrame"..i]
+                if f and f:IsShown() then UpdateDefaultContainerFrame(f) end
+            end
+            if BankFrame and BankFrame:IsShown() then UpdateDefaultBankFrame() end
         end
-        if BankFrame and BankFrame:IsShown() then UpdateDefaultBankFrame() end
+    end)
+end
+
+-- Every spell the player casts sends BAG_UPDATE_COOLDOWN; only the swipes change.
+local function RefreshCooldowns()
+    for frameName, frame in pairs(frames) do
+        if frame:IsShown() then
+            for _, bag in ipairs(FRAMES[frameName].bags) do
+                for slot, button in pairs(itemButtons[bag] or {}) do
+                    if button:IsShown() then
+                        UpdateButtonCooldown(button, bag, slot)
+                    end
+                end
+            end
+        end
     end
 end
 
 local function OpenInventory()
     if not addon.settings.bags.oneBag then return end
+    local firstTime = not frames.inventory
     local f = CreateBagFrame("inventory")
     if IsDebug() then
-        addon:Debug("OpenInventory called, forcing layout refresh")
+        addon:Debug("OpenInventory called, showing=" .. ToDebugString(not f:IsShown()))
     end
+
+    -- OnShow lays the window out; while it is open the bag events keep it current
     f:Show()
-    LayoutFrame("inventory")
-    
-    -- Force immediate refresh after a tiny delay to ensure items are loaded
-    addon:DelayedCall(0.1, function()
-        if f and f:IsShown() then
-            LayoutFrame("inventory")
-        end
-    end)
-    
+    if firstTime then
+        -- Item data can still be on its way right after login
+        addon:DelayedCall(0.1, RefreshShownFrames)
+    end
+
     -- Hide default bags
     for i = 1, 13 do
         local def = _G["ContainerFrame"..i]
@@ -1195,8 +1298,11 @@ local function OpenBank()
     f:ClearAllPoints()
     -- Position at original Blizzard bank frame location (top-right area)
     f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 70, -104)
-    f:Show()
-    LayoutFrame("bank")
+    if f:IsShown() then
+        LayoutFrame("bank")
+    else
+        f:Show()
+    end
 
     -- Embed bag slot purchase area into our frame
     EmbedBankBagSlots(f)
@@ -1222,7 +1328,7 @@ local function CloseBank()
     if frames.bank then frames.bank:Hide() end
     if BankFrame then
         BankFrame:SetAlpha(1)
-        BankFrame:Hide()
+        HideUIPanel(BankFrame)
     end
 end
 
@@ -1291,62 +1397,63 @@ function BagEnhancements.OnEnable()
             end)
         end
 
-        local function QueueSyncOrToggleInventoryFallback()
-            if not IsOneBagEnabled() then return end
-            local wasShown = frames.inventory and frames.inventory:IsShown()
+        -- The stock functions toggle the stock bag windows, which never stay open here, so to them every call is an
+        -- opening. What the player wants follows from the state of this window before the call. ToggleBackpack and
+        -- OpenAllBags call ToggleBag themselves: all calls in one frame are one toggle.
+        local toggleQueued, wasShown, keepOpen
+
+        local function QueueToggleInventory()
+            if toggleQueued or not IsOneBagEnabled() then return end
+            toggleQueued = true
+            wasShown = frames.inventory and frames.inventory:IsShown()
             addon:DelayedCall(0, function()
-                if not IsOneBagEnabled() then
-                    return
-                end
+                local close = wasShown and not keepOpen
+                toggleQueued, wasShown, keepOpen = nil, nil, nil
+                if not IsOneBagEnabled() then return end
 
-                if IsAnyInventoryContainerShown() then
-                    OpenInventory()
-                    HideDefaultBags()
-                    return
-                end
-
-                if wasShown then
+                HideDefaultBags()
+                if close then
                     CloseInventory()
                 else
                     OpenInventory()
-                    HideDefaultBags()
                 end
             end)
         end
 
-        hooksecurefunc("OpenBackpack", function()
+        -- For the calls that mean "open", such as a vendor or mailbox opening the bags: they pass through
+        -- ToggleBackpack as well and must not close an open window.
+        local function ForceOpenInventory()
             if not IsOneBagEnabled() then return end
+            keepOpen = toggleQueued
             OpenInventory()
             HideDefaultBags()
-        end)
+        end
 
-        hooksecurefunc("ToggleBackpack", function()
-            QueueSyncOrToggleInventoryFallback()
-        end)
+        hooksecurefunc("OpenBackpack", ForceOpenInventory)
+
+        hooksecurefunc("ToggleBackpack", QueueToggleInventory)
 
         hooksecurefunc("ToggleBag", function(bagSlot)
             if not IsOneBagEnabled() then return end
             if not IsInventoryBagSlot(bagSlot) then return end
-            QueueSyncOrToggleInventoryFallback()
+            QueueToggleInventory()
         end)
 
         if ToggleAllBags then
-            hooksecurefunc("ToggleAllBags", function()
-                QueueSyncOrToggleInventoryFallback()
-            end)
+            hooksecurefunc("ToggleAllBags", QueueToggleInventory)
         end
 
-        hooksecurefunc("OpenAllBags", function()
-            if not IsOneBagEnabled() then return end
-            OpenInventory()
-            HideDefaultBags()
+        hooksecurefunc("OpenAllBags", function(forceOpen)
+            if forceOpen or not toggleQueued then
+                ForceOpenInventory()
+            else
+                HideDefaultBags()
+            end
         end)
 
         hooksecurefunc("OpenBag", function(bagSlot)
-            if not IsOneBagEnabled() then return end
             if not IsInventoryBagSlot(bagSlot) then return end
-            OpenInventory()
-            HideDefaultBags()
+            ForceOpenInventory()
         end)
         
         -- Hook CloseAllBags (cannot replace, needed for combat/game menu)
@@ -1404,6 +1511,12 @@ function BagEnhancements.OnEnable()
     ev:RegisterEvent("QUEST_ACCEPTED")
     ev:RegisterEvent("UNIT_QUEST_LOG_CHANGED")
 
+    -- What is in the bags now is not new
+    SyncReagentBag()
+    for _, bag in ipairs(FRAMES.inventory.bags) do
+        TrackBagContents(bag)
+    end
+
     ev:SetScript("OnEvent", function(self, event, ...)
         if IsDebug() then
             local argStr = select("#", ...) > 0 and table.concat({...}, ", ") or "none"
@@ -1411,6 +1524,10 @@ function BagEnhancements.OnEnable()
         end
         
         if event == "BAG_UPDATE" then
+            local bag = tonumber((...))
+            if bag and bag >= 0 and (bag <= NUM_BAG_SLOTS or bag == REAGENTBAG_CONTAINER) then
+                TrackBagContents(bag)
+            end
             OnBagUpdate(...)
         elseif event == "BAG_UPDATE_DELAYED" then
             if IsDebug() then
@@ -1418,10 +1535,10 @@ function BagEnhancements.OnEnable()
             end
             RefreshShownFrames()
         elseif event == "BAG_UPDATE_COOLDOWN" then
-            RefreshShownFrames()
+            RefreshCooldowns()
         elseif event == "PLAYERBANKSLOTS_CHANGED" then
-            if settings.oneBag and frames.bank and frames.bank:IsShown() then
-                LayoutFrame("bank")
+            if settings.oneBag then
+                RefreshShownFrames()
             elseif not settings.oneBag and BankFrame and BankFrame:IsShown() then
                 UpdateDefaultBankFrame()
             end
@@ -1432,33 +1549,14 @@ function BagEnhancements.OnEnable()
             -- these events are the only signal that a slot's bag came off.
             RefreshShownFrames()
         elseif event == "ITEM_PUSH" then
-            local bag, slot = ...
-            bag = tonumber(bag) or bag
-            slot = tonumber(slot) or slot
-            if IsDebug() then
-                addon:Debug("ITEM_PUSH bag=" .. ToDebugString(bag) .. " slot=" .. ToDebugString(slot))
-            end
-            if bag and slot then
-                newItems[GetItemKey(bag, slot)] = GetTime()
-                OnBagUpdate(bag)
-            else
-                RefreshShownFrames()
-            end
+            OnItemPush()
+            RefreshShownFrames()
         elseif event == "PLAYER_MONEY" then
             if frames.inventory and frames.inventory:IsShown() then
                 MoneyFrame_Update(frames.inventory.moneyFrame:GetName(), GetMoney())
             end
         elseif event == "GET_ITEM_INFO_RECEIVED" then
-            if settings.oneBag then
-                if frames.inventory and frames.inventory:IsShown() then LayoutFrame("inventory") end
-                if frames.bank and frames.bank:IsShown() then LayoutFrame("bank") end
-            else
-                -- Refresh defaults
-                for i = 1, 13 do
-                    local f = _G["ContainerFrame"..i]
-                    if f and f:IsShown() then UpdateDefaultContainerFrame(f) end
-                end
-            end
+            RefreshShownFrames()
         elseif event == "QUEST_ACCEPTED" or (event == "UNIT_QUEST_LOG_CHANGED" and ... == "player") then
             -- Default mode: stock ContainerFrame already handles these itself.
             if settings.oneBag then

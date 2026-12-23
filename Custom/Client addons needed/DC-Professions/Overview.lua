@@ -8,7 +8,7 @@
     A card shows the skill on a track to 750: the part the current rank opens is lit, a tick marks
     every rank cap. Under it the next rank, and what it still needs. A profession with a kit (the
     gatherers, Alchemy, Enchanting, Jewelcrafting, Inscription) shows its three pieces, lit for the
-    ones in the bags; an epic or rare piece in the bags takes the uncommon one's place. An empty primary card
+    ones in the bags; the best piece the skill is enough for takes the uncommon one's place. An empty primary card
     says whether the slot is free or opens at level 80.
 
     From the server (P.status, when DC-AddonProtocol is there): the recipes known of those the character
@@ -65,7 +65,7 @@ local function CreateCard(page, x, y, primary)
     card.recipes:SetSize(110, 14)
     card.recipes:SetJustifyH("RIGHT")
 
-    -- The track to 750: dark, lit up to the rank cap, filled up to the skill.
+    -- The track to the last cap: dark, lit up to the rank cap, filled up to the skill.
     local bar = CreateFrame("StatusBar", nil, card)
     bar:SetSize(BAR_WIDTH, BAR_HEIGHT)
     bar:SetPoint("TOPLEFT", card, "TOPLEFT", 10, -54)
@@ -118,7 +118,10 @@ local function ShowEntry(card, entry, level)
     UI.SetColor(card.name, UI.GOLD)
 
     local rank = P.RANKS[P:RankIndex(entry.maxRank)]
-    card.rank:SetText(rank and rank.name or "")
+    local nextRank, state = P:NextRank(entry.skill, entry.maxRank, level)
+    local title = entry.skill >= P.TITLE_SKILL and P:GetTitleText(entry.def.id)
+    -- The title stands with the last rank below; before that it follows the rank's name.
+    card.rank:SetText((rank and rank.name or "") .. (nextRank and title and ", " .. title or ""))
     UI.SetColor(card.rank, UI.WHITE)
 
     card.bar:Show()
@@ -134,9 +137,7 @@ local function ShowEntry(card, entry, level)
         card.recipes:SetText("")
     end
 
-    local nextRank, state = P:NextRank(entry.skill, entry.maxRank, level)
     if not nextRank then
-        local title = entry.skill >= P.MAX_SKILL and P:GetTitleText(entry.def.id)
         card.next:SetText(title and ("The highest rank. Title: " .. title) or "The highest rank.")
         UI.SetColor(card.next, UI.GOLD)
     elseif state == "ready" then
@@ -147,7 +148,7 @@ local function ShowEntry(card, entry, level)
         UI.SetColor(card.next, UI.GREY)
     end
 
-    UI.ShowKit(card, entry.def)
+    UI.ShowKit(card, entry.def, entry.skill)
     if card.unlearn then
         UI.ShowIf(card.unlearn, entry.abandonable)
     end

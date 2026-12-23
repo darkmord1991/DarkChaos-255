@@ -179,8 +179,6 @@ addon.defaults = {
         questLevelText = true,
         trackerFinishedObjectives = true,
         hideGryphons = false,
-        hideWorldMap = false,
-        largerWorldMap = true,
         extendedCameraZoom = true,
         maxZoomFactor = 4,
         buffFrameMove = true,
@@ -249,16 +247,6 @@ addon.defaults = {
         captureDcDebugFromOtherAddons = true,
         dcDebugTabName = "DCDebug",
     },
-
-    -- Talent Manager
-    talentManager = {
-        enabled = true,
-        showGlyphs = true,
-        confirmLearning = true,
-        frameScale = 1.0,
-        lockFrame = false,
-        autoBackup = true,
-    },
 }
 
 addon.settings = {}
@@ -322,6 +310,22 @@ function addon:GetActiveProfileName()
     return self.db.profileKeys[charKey] or self.db.globalProfile
 end
 
+-- One module's saved settings, readable from ADDON_LOADED on, before
+-- LoadSettings has run. Nil when nothing is saved yet.
+function addon:PeekSavedSettings(settingKey)
+    if self.settings and self.initialized then return self.settings[settingKey] end
+
+    local db = DCQoSDB
+    local profiles = type(db) == "table" and db.profiles
+    if type(profiles) ~= "table" then return nil end
+
+    local profileKeys = type(db.profileKeys) == "table" and db.profileKeys
+    local name = profileKeys and profileKeys[GetCharacterKey()] or db.globalProfile
+    local profile = name and profiles[name]
+    local settings = type(profile) == "table" and profile[settingKey]
+    return type(settings) == "table" and settings or nil
+end
+
 function addon:SetActiveProfile(name, perCharacter)
     if not self.db or not name or name == "" then return end
     if not self.db.profiles[name] then
@@ -356,6 +360,9 @@ function addon:DeleteProfile(name)
     if name == (self.defaults.profiles and self.defaults.profiles.defaultProfile) then return false end
     if not self.db.profiles[name] then return false end
     self.db.profiles[name] = nil
+    if self.db.globalProfile == name then
+        self.db.globalProfile = self.defaults.profiles.defaultProfile
+    end
     if self.activeProfile == name then
         self:SetActiveProfile(self.db.globalProfile or self.defaults.profiles.defaultProfile, true)
     end
@@ -373,11 +380,26 @@ local function EscapeProfileValue(value)
 end
 
 local function UnescapeProfileValue(value)
-    value = value:gsub("\\;", ";")
-    value = value:gsub("\\=", "=")
-    value = value:gsub("\\n", "\n")
-    value = value:gsub("\\\\", "\\")
-    return value
+    return (value:gsub("\\(.)", function(char)
+        return char == "n" and "\n" or char
+    end))
+end
+
+-- Splits at ";", except where it is escaped as part of a value.
+local function SplitProfileEntries(data)
+    local entries, start, index = {}, 1, 1
+    while index <= #data do
+        local char = data:sub(index, index)
+        if char == "\\" then
+            index = index + 1
+        elseif char == ";" then
+            entries[#entries + 1] = data:sub(start, index - 1)
+            start = index + 1
+        end
+        index = index + 1
+    end
+    entries[#entries + 1] = data:sub(start)
+    return entries
 end
 
 local function SerializeTable(tbl, prefix, out)
@@ -402,7 +424,8 @@ local function ApplyFlatKey(dest, path, value)
     local cur = dest
     local parts = {}
     for part in string.gmatch(path, "[^%.]+") do
-        table.insert(parts, part)
+        -- List entries were exported by their index
+        table.insert(parts, tonumber(part) or part)
     end
     for i = 1, #parts - 1 do
         local p = parts[i]
@@ -425,7 +448,7 @@ end
 function addon:ImportProfile(name, data)
     if not name or name == "" or not data or data == "" then return false end
     local profile = self:DeepCopy(self.defaults)
-    for entry in string.gmatch(data, "[^;]+") do
+    for _, entry in ipairs(SplitProfileEntries(data)) do
         local key, val = entry:match("^(.-)=(.*)$")
         if key and val then
             ApplyFlatKey(profile, key, UnescapeProfileValue(val))
@@ -1110,9 +1133,18 @@ function addon:GetMapUtils()
     -- so work it out from the rectangles: take the map the world map view names
     -- and then map 0, and keep the first that actually has a zone box around the
     -- player.
+    local playerAreaUiMapId = nil
+    local playerAreaGameMapId = nil
+
     local function ResolvePlayerGameMapId(worldX, worldY)
         local viewMapId = (type(GetCurrentMapAreaID) == "function") and GetCurrentMapAreaID() or nil
         local viewGameMapId = viewMapId and GetMapAreaBounds(viewMapId) or nil
+
+        -- Still inside the last Eastern Kingdoms area: no scan of all rectangles
+        if (viewGameMapId or 0) == 0 and playerAreaGameMapId == 0
+            and AreaContainsWorldPoint(playerAreaUiMapId, 0, worldX, worldY) then
+            return 0
+        end
 
         if viewGameMapId and ResolveOwningAreaUncached(viewGameMapId, worldX, worldY) then
             return viewGameMapId
@@ -1124,8 +1156,6 @@ function addon:GetMapUtils()
         return viewGameMapId
     end
 
-    local playerAreaUiMapId = nil
-    local playerAreaGameMapId = nil
     local playerPositionFrame = nil
     local playerPositionCache = {}
 
@@ -1830,12 +1860,23 @@ function addon:CreateSlider(parent, name)
     valueText:SetPoint("TOP", slider, "BOTTOM", 0, 0)
     slider.Value = valueText
     
-    -- Hook OnValueChanged to update value display
-    slider:HookScript("OnValueChanged", function(self, value)
-        if self.Value then
-            self.Value:SetText(math.floor(value + 0.5))
+    -- The settings pages install their own OnValueChanged with SetScript, which
+    -- would drop a hook, so the number is updated around their handler.
+    local function ShowValue(self, value)
+        self.Value:SetText(string.format(value == math.floor(value) and "%d" or "%.2f", value))
+    end
+    local setScript = slider.SetScript
+    slider.SetScript = function(self, script, handler)
+        if script == "OnValueChanged" and handler then
+            local pageHandler = handler
+            handler = function(widget, value, ...)
+                ShowValue(widget, value)
+                return pageHandler(widget, value, ...)
+            end
         end
-    end)
+        return setScript(self, script, handler)
+    end
+    setScript(slider, "OnValueChanged", ShowValue)
     
     return slider
 end
@@ -1865,6 +1906,9 @@ function addon:MergeDefaults(target, defaults)
             end
         elseif type(v) == "table" and type(target[k]) == "table" then
             self:MergeDefaults(target[k], v)
+        elseif type(v) == "boolean" and target[k] == 1 then
+            -- Stored by a checkbox before SetSetting made these real booleans
+            target[k] = true
         end
     end
 end
@@ -1915,23 +1959,27 @@ function addon:QueueWorldMapRefreshCycle(callback)
 end
 
 function addon:DispatchWorldMapRefreshListeners()
+    -- The stock map calls the hooked functions once per quest on the map, so
+    -- one refresh is queued and the rest of the burst joins it.
+    if self.__dcqosWorldMapRefreshQueued then
+        return
+    end
+
     local registry = self.__dcqosWorldMapRefreshListeners
-    if type(registry) ~= "table" then
+    if type(registry) ~= "table" or next(registry) == nil then
         return
     end
 
-    local callbacks = {}
-    for _, callback in pairs(registry) do
-        if type(callback) == "function" then
-            table.insert(callbacks, callback)
-        end
-    end
-
-    if #callbacks == 0 then
-        return
-    end
-
+    self.__dcqosWorldMapRefreshQueued = true
     self:QueueWorldMapRefreshCycle(function()
+        self.__dcqosWorldMapRefreshQueued = nil
+
+        local callbacks = {}
+        for _, callback in pairs(registry) do
+            if type(callback) == "function" then
+                table.insert(callbacks, callback)
+            end
+        end
         for index = 1, #callbacks do
             pcall(callbacks[index])
         end
@@ -2115,11 +2163,12 @@ function addon:GetClassColorCode(classToken)
     return "|cffffffff"
 end
 
--- Ensure quest tracking remains active even when minimap tracking UI is hidden.
+-- Ensure quest objectives remain active even when minimap tracking UI is hidden.
+-- This never calls SetTracking: 3.3.5 has one active tracking type, and the only
+-- one with "quest" in its name is "Low Level Quests", so switching it on here
+-- cancelled the player's Find Herbs, Find Minerals or Track Beasts.
 function addon:EnsureQuestMinimapTrackingEnabled(reason)
     local ensured = false
-    local questTrackingFound = false
-    local questTrackingActive = false
     local reasonText = reason and tostring(reason) or "unspecified"
     local refreshActive = self.__dcqosQuestPoiRefreshActive == true
 
@@ -2161,8 +2210,10 @@ function addon:EnsureQuestMinimapTrackingEnabled(reason)
     end
 
     -- Keep quest objective systems enabled globally so both world map and
-    -- minimap POI layers can render.
-    if type(SetCVar) == "function" then
+    -- minimap POI layers can render. The CVar is set once per session, so the
+    -- player can still switch it off.
+    if type(SetCVar) == "function" and not self.__dcqosQuestPoiCVarSet then
+        self.__dcqosQuestPoiCVarSet = true
         pcall(SetCVar, "questPOI", "1")
         ensured = true
     end
@@ -2205,63 +2256,6 @@ function addon:EnsureQuestMinimapTrackingEnabled(reason)
         end
     end
 
-    if type(GetNumTrackingTypes) ~= "function"
-        or type(GetTrackingInfo) ~= "function"
-        or type(SetTracking) ~= "function" then
-        RefreshQuestPoiDisplays()
-
-        if self.settings.communication and self.settings.communication.debugMode then
-            self:Debug(string.format(
-                "Quest minimap ensure[%s]: legacy tracking API unavailable; ensured=%s questPOI=%s trackingShown=%s worldMapButtonShown=%s",
-                reasonText,
-                tostring(ensured),
-                tostring(type(GetCVar) == "function" and GetCVar("questPOI") or "n/a"),
-                tostring(MiniMapTracking and MiniMapTracking.IsShown and MiniMapTracking:IsShown() or "n/a"),
-                tostring(MiniMapWorldMapButton and MiniMapWorldMapButton.IsShown and MiniMapWorldMapButton:IsShown() or "n/a")
-            ))
-        end
-
-        return ensured
-    end
-
-    local localizedTrackQuests = type(TRACK_QUESTS) == "string"
-        and TRACK_QUESTS or nil
-    local numTracking = GetNumTrackingTypes() or 0
-
-    for i = 1, numTracking do
-        local name, texture, active = GetTrackingInfo(i)
-        local matches = false
-
-        if localizedTrackQuests and type(name) == "string"
-            and name == localizedTrackQuests then
-            matches = true
-        end
-
-        if not matches and type(name) == "string" then
-            local lowerName = string.lower(name)
-            if lowerName:find("quest", 1, true)
-                or lowerName:find("objective", 1, true) then
-                matches = true
-            end
-        end
-
-        if not matches and type(texture) == "string" then
-            local lowerTexture = string.lower(texture)
-            if lowerTexture:find("trackquest", 1, true) then
-                matches = true
-            end
-        end
-
-        if matches then
-            questTrackingFound = true
-            if not active then
-                pcall(SetTracking, i, true)
-                ensured = true
-            end
-            questTrackingActive = true
-        end
-    end
-
     RefreshQuestPoiDisplays()
 
     local queue = self.__dcqosQuestMinimapEnsureQueue
@@ -2279,11 +2273,9 @@ function addon:EnsureQuestMinimapTrackingEnabled(reason)
 
             if self.settings.communication and self.settings.communication.debugMode then
                 self:Debug(string.format(
-                    "Quest minimap ensure[%s]: delayed refresh map=%s questTrackingFound=%s questTrackingActive=%s questPOI=%s",
+                    "Quest minimap ensure[%s]: delayed refresh map=%s questPOI=%s",
                     tostring(queue.lastReason or "delayed"),
                     tostring(type(GetCurrentMapAreaID) == "function" and GetCurrentMapAreaID() or "n/a"),
-                    tostring(questTrackingFound),
-                    tostring(questTrackingActive),
                     tostring(type(GetCVar) == "function" and GetCVar("questPOI") or "n/a")
                 ))
             end
@@ -2292,11 +2284,9 @@ function addon:EnsureQuestMinimapTrackingEnabled(reason)
 
     if self.settings.communication and self.settings.communication.debugMode then
         self:Debug(string.format(
-            "Quest minimap ensure[%s]: map=%s found=%s active=%s ensured=%s questPOI=%s trackingShown=%s worldMapButtonShown=%s",
+            "Quest minimap ensure[%s]: map=%s ensured=%s questPOI=%s trackingShown=%s worldMapButtonShown=%s",
             reasonText,
             tostring(type(GetCurrentMapAreaID) == "function" and GetCurrentMapAreaID() or "n/a"),
-            tostring(questTrackingFound),
-            tostring(questTrackingActive),
             tostring(ensured),
             tostring(type(GetCVar) == "function" and GetCVar("questPOI") or "n/a"),
             tostring(MiniMapTracking and MiniMapTracking.IsShown and MiniMapTracking:IsShown() or "n/a"),
@@ -2379,21 +2369,6 @@ function addon:LoadSettings()
         -- Merge any new defaults into active profile
         self:MergeDefaults(self.settings, self.defaults)
 
-        -- Ensure persistent NPC kill stats storage
-        if type(self.db.npcKillStats) ~= "table" then
-            self.db.npcKillStats = {}
-        end
-        if type(self.db.npcKillStats.account) ~= "table" then
-            self.db.npcKillStats.account = { byEntry = {}, byName = {}, nameByEntry = {} }
-        end
-        if type(self.db.npcKillStats.characters) ~= "table" then
-            self.db.npcKillStats.characters = {}
-        end
-        local charKey = GetCharacterKey()
-        if not self.db.npcKillStats.characters[charKey] then
-            self.db.npcKillStats.characters[charKey] = { byEntry = {}, byName = {}, nameByEntry = {} }
-        end
-
         -- One-time migration: enable DC debug routing for existing users
         if self.settings.communication then
             if self.settings.communication._dcDebugRouteMigrated ~= true then
@@ -2420,28 +2395,37 @@ function addon:LoadSettings()
         EnsureProfileTables(self.db, self.defaults)
         self.activeProfile = self.db.globalProfile
         self.settings = self.db.profiles[self.activeProfile]
+    end
 
-        if type(self.db.npcKillStats) ~= "table" then
-            self.db.npcKillStats = {}
-        end
-        if type(self.db.npcKillStats.account) ~= "table" then
-            self.db.npcKillStats.account = { byEntry = {}, byName = {}, nameByEntry = {} }
-        end
-        if type(self.db.npcKillStats.characters) ~= "table" then
-            self.db.npcKillStats.characters = {}
-        end
-        local charKey = GetCharacterKey()
-        if not self.db.npcKillStats.characters[charKey] then
-            self.db.npcKillStats.characters[charKey] = { byEntry = {}, byName = {}, nameByEntry = {} }
-        end
+    -- Persistent NPC kill counters, by creature entry. Earlier versions also kept
+    -- them by name, and each name by entry, which nothing read.
+    local stats = type(self.db.npcKillStats) == "table" and self.db.npcKillStats or {}
+    self.db.npcKillStats = stats
+    stats.account = type(stats.account) == "table" and stats.account or {}
+    stats.characters = type(stats.characters) == "table" and stats.characters or {}
+    local charKey = GetCharacterKey()
+    stats.characters[charKey] = stats.characters[charKey] or {}
+
+    local function CleanStore(store)
+        store.byEntry = store.byEntry or {}
+        store.byName, store.nameByEntry = nil, nil
+    end
+    CleanStore(stats.account)
+    for _, store in pairs(stats.characters) do
+        CleanStore(store)
     end
 end
 
 function addon:SaveSettings()
-    if self.db and self.activeProfile and self.settings then
+    -- Nothing loaded yet (logout during the first moments after login): saving
+    -- now would replace the stored profiles with an empty table.
+    if not self.db then
+        return
+    end
+    if self.activeProfile and self.settings then
         self.db.profiles[self.activeProfile] = self.settings
     end
-    DCQoSDB = self.db or self.settings
+    DCQoSDB = self.db
 end
 
 function addon:GetSetting(path)
@@ -2459,7 +2443,29 @@ function addon:GetSetting(path)
     return current
 end
 
+-- The default behind a dotted path; nil for a table or an unknown path.
+function addon:GetDefaultSetting(path)
+    local current = self.defaults
+    for part in string.gmatch(path, "[^%.]+") do
+        if type(current) ~= "table" then
+            return nil
+        end
+        current = current[part]
+    end
+    if type(current) == "table" then
+        return nil
+    end
+    return current
+end
+
 function addon:SetSetting(path, value)
+    -- GetChecked() returns 1/nil on 3.3.5. A stored nil is a missing key, which
+    -- MergeDefaults fills with the default again at the next load, so an option
+    -- that is on by default could never be switched off.
+    if (value == nil or value == 1) and type(self:GetDefaultSetting(path)) == "boolean" then
+        value = value == 1
+    end
+
     local parts = {strsplit(".", path)}
     local current = self.settings
     
@@ -2799,7 +2805,8 @@ local function PrintShapeshiftTooltipDebug(tooltipsModule)
 end
 
 SlashCmdList["DCQOS"] = function(msg)
-    msg = msg and strlower(strtrim(msg)) or ""
+    local original = strtrim(msg or "")
+    msg = strlower(original)
     
     if msg == "" or msg == "options" or msg == "settings" then
         -- Open settings panel
@@ -2832,11 +2839,12 @@ SlashCmdList["DCQOS"] = function(msg)
     elseif msg:find("^bind") then
         addon:ToggleKeybindMode(false)
     elseif msg:find("^profile") then
+        -- Profile names and exported data are case-sensitive
         local args = {}
-        for token in msg:gmatch("[^%s]+") do
+        for token in original:gmatch("[^%s]+") do
             table.insert(args, token)
         end
-        local sub = args[2]
+        local sub = args[2] and strlower(args[2])
         if sub == "list" then
             if addon.db and addon.db.profiles then
                 addon:Print("Profiles: " .. table.concat((function()
@@ -2873,7 +2881,7 @@ SlashCmdList["DCQOS"] = function(msg)
             end
         elseif sub == "import" and args[3] and args[4] then
             local name = args[3]
-            local data = msg:gsub("^profile%s+import%s+" .. name .. "%s+", "")
+            local data = original:match("^%S+%s+%S+%s+%S+%s+(.+)$")
             if addon:ImportProfile(name, data) then
                 addon:Print("Profile imported: " .. name, true)
             else

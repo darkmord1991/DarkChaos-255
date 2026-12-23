@@ -2,11 +2,10 @@
 --
 -- WHY THIS FILE EXISTS
 -- --------------------
--- Five DC addons each ship their own private C_Timer polyfill:
+-- Four DC addons each ship their own private C_Timer polyfill:
 --     DC-Collection/Core.lua            After, NewTimer
 --     DC-HinterlandBG/HLBG_TimerCompat  After, NewTimer, NewTicker
 --     DC-InfoBar/Utils.lua              After
---     DC-Journal/.../C_TimerAugment     After, NewTimer, NewTicker
 --     DC-MythicPlus/Core.lua            After
 --
 -- Because addons load in alphabetical folder order, DC-Collection wins the race
@@ -62,7 +61,7 @@ DCCompat.ReportError = ReportError
 -- One OnUpdate frame drives every timer in every DC addon. The frame hides
 -- itself whenever the queue drains, so an idle session costs nothing.
 --
--- Semantics match retail (and DC-Journal's shim, the most complete of the five):
+-- Semantics match retail (and DC-Journal's former shim, the most complete of them):
 --   C_Timer.After(seconds, callback)              -> nil
 --   C_Timer.NewTimer(seconds, callback)           -> ticker (fires once)
 --   C_Timer.NewTicker(seconds, callback, iters)   -> ticker (repeats)
@@ -88,42 +87,53 @@ function TickerMeta:IsCancelled()
     return self._cancelled == true
 end
 
+local due = {}
+
 local function OnPumpUpdate(self)
     local now = _G.GetTime()
 
-    -- Iterate backwards: table.remove during a forward walk skips entries, a
-    -- bug that has bitten at least two of the shims this file replaces.
-    for i = queueCount, 1, -1 do
+    -- First pass: collect what is due in the order it was scheduled, and close the
+    -- gaps left by finished and cancelled timers. Callbacks run afterwards, so a
+    -- timer that schedules or cancels another one cannot disturb the walk.
+    local kept, dueCount = 0, 0
+    for i = 1, queueCount do
         local ticker = queue[i]
+        if not ticker._cancelled then
+            local keep = true
+            if now >= ticker._at then
+                dueCount = dueCount + 1
+                due[dueCount] = ticker
 
-        if ticker._cancelled then
-            table.remove(queue, i)
-            queueCount = queueCount - 1
-
-        elseif now >= ticker._at then
-            local repeating = false
-
-            if ticker._iterations == nil then
-                repeating = true
-            elseif ticker._iterations > 1 then
-                ticker._iterations = ticker._iterations - 1
-                repeating = true
+                if ticker._iterations == nil then
+                    ticker._at = now + ticker._duration
+                elseif ticker._iterations > 1 then
+                    ticker._iterations = ticker._iterations - 1
+                    ticker._at = now + ticker._duration
+                else
+                    keep = false
+                end
             end
-
-            if repeating then
-                ticker._at = now + ticker._duration
-            else
-                table.remove(queue, i)
-                queueCount = queueCount - 1
+            if keep then
+                kept = kept + 1
+                queue[kept] = ticker
             end
+        end
+    end
+    for i = kept + 1, queueCount do
+        queue[i] = nil
+    end
+    queueCount = kept
 
+    for i = 1, dueCount do
+        local ticker = due[i]
+        due[i] = nil
+        -- An earlier callback of this frame may have cancelled it.
+        if not ticker._cancelled then
             local ok, err = pcall(ticker._callback, ticker)
             if not ok then
-                -- A repeating ticker whose callback throws would otherwise
-                -- spam an error every period forever. Stop it at the source.
-                if repeating then
-                    ticker._cancelled = true
-                end
+                -- A repeating ticker whose callback throws would otherwise spam
+                -- an error every period forever. Stop it at the source.
+                ticker._cancelled = true
                 ReportError("C_Timer", err)
             end
         end

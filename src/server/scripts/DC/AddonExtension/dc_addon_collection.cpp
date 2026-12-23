@@ -30,6 +30,7 @@
 #include "DC/CollectionSystem/CollectionGrant.h"
 #include "DC/CrossSystem/CrossSystemUtilities.h"
 #include "DC/CrossSystem/EventBus.h"
+#include "DC/CrossSystem/PlayerByteTable.h"
 
 void AddSC_dc_addon_wardrobe(); // Forward declaration
 #include "Config.h"
@@ -1289,6 +1290,9 @@ namespace DCCollection
         constexpr char const* TRANSMOG_UNLOCK_ON_LOOT = "DCCollection.Transmog.UnlockOnLoot";
         constexpr char const* TRANSMOG_UNLOCK_ON_QUEST_REWARD = "DCCollection.Transmog.UnlockOnQuestReward";
         constexpr char const* TRANSMOG_UNLOCK_ALL_QUEST_REWARDS = "DCCollection.Transmog.UnlockAllQuestRewards";
+
+        // Any appearance on any item (see dc_addon_wardrobe.cpp)
+        constexpr char const* TRANSMOG_SKIP_COMPAT_CHECK = "DCCollection.Transmog.SkipCompatCheck";
 
         // Login scanning (automatic unlock from inventory/bank on login)
         constexpr char const* TRANSMOG_LOGIN_SCAN_ENABLED = "DCCollection.Transmog.LoginScan.Enable";
@@ -3928,23 +3932,7 @@ namespace DCCollection
         }, std::chrono::milliseconds(delayMs));
     }
 
-    // Generate simple hash for delta sync comparison
-    inline uint32 GenerateCollectionHash(std::vector<uint32> const& items)
-    {
-        if (items.empty())
-            return 0;
-
-        // Keep hash deterministic regardless of SQL row ordering.
-        std::vector<uint32> normalized(items.begin(), items.end());
-        std::sort(normalized.begin(), normalized.end());
-
-        uint32 hash = 0;
-        for (uint32 item : normalized)
-            hash = MixCollectionHash(hash, item);
-
-        return hash;
-    }
-
+    // Hash for the delta sync comparison
     inline uint32 GenerateCollectionHashFromSortedBuckets(
         CollectionBuckets const& buckets)
     {
@@ -4843,33 +4831,31 @@ namespace DCCollection
         return ReadWishlistRows(CharacterDatabase.Query(sql));
     }
 
-    // Check if item is on wishlist
-    bool IsOnWishlist(uint32 accountId, CollectionType type, uint32 entryId)
+    // False when the type or the table is not usable; nothing was queued then.
+    bool DeleteWishlistRow(uint32 accountId, uint8 type, uint32 entryId)
     {
         std::string const& wishIdCol = GetWishlistIdColumn();
         if (wishIdCol.empty())
             return false;
 
-        QueryResult result;
         if (WishlistCollectionTypeIsEnum())
         {
-            std::string typeStr = WishlistTypeToString(static_cast<uint8>(type));
+            std::string const typeStr = WishlistTypeToString(type);
             if (typeStr.empty())
                 return false;
-            result = CharacterDatabase.Query(  // sql-ok: typeStr comes from WishlistTypeToString(), a fixed enum->literal map, and empty is rejected above
-                "SELECT 1 FROM dc_collection_wishlist "
-                "WHERE account_id = {} AND collection_type = '{}' AND {} = {}",
+
+            CharacterDatabase.Execute(  // sql-ok: typeStr comes from WishlistTypeToString(), a fixed enum->literal map, and empty is rejected above
+                "DELETE FROM dc_collection_wishlist WHERE account_id = {} AND collection_type = '{}' AND {} = {}",
                 accountId, typeStr, wishIdCol, entryId);
         }
         else
         {
-            result = CharacterDatabase.Query(
-                "SELECT 1 FROM dc_collection_wishlist "
-                "WHERE account_id = {} AND collection_type = {} AND {} = {}",
-                accountId, static_cast<uint8>(type), wishIdCol, entryId);
+            CharacterDatabase.Execute(
+                "DELETE FROM dc_collection_wishlist WHERE account_id = {} AND collection_type = {} AND {} = {}",
+                accountId, type, wishIdCol, entryId);
         }
 
-        return result != nullptr;
+        return true;
     }
 
     // =======================================================================
@@ -4878,20 +4864,18 @@ namespace DCCollection
 
     namespace
     {
-        // Mounted state per character (low guid). HasMountedStateChanged runs for every player on every update, on
-        // all map threads, so the state is spread over shards with a lock each instead of one lock all threads queue
-        // on. A character always maps to the same shard: its state, and so every result, is the same as with one map.
-        struct alignas(64) MountedStateShard
+        // Mounted state per character. HasMountedStateChanged runs for every player on every update.
+        enum MountedState : uint8
         {
-            std::mutex lock;
-            std::unordered_map<uint32, bool> state;
+            MOUNTED_STATE_UNKNOWN = 0,
+            MOUNTED_STATE_ON_FOOT = 1,
+            MOUNTED_STATE_MOUNTED = 2
         };
-        constexpr uint32 MOUNTED_STATE_SHARDS = 64;
-        std::array<MountedStateShard, MOUNTED_STATE_SHARDS> sCollectionMountedState;
+        DarkChaos::PlayerByteTable sCollectionMountedState;
 
-        MountedStateShard& MountedStateShardFor(uint32 guid)
+        MountedState GetMountedState(Player const* player)
         {
-            return sCollectionMountedState[guid % MOUNTED_STATE_SHARDS];
+            return player->IsMounted() ? MOUNTED_STATE_MOUNTED : MOUNTED_STATE_ON_FOOT;
         }
 
         // Per-account mount-count cache. UpdateMountSpeedBonus fires on every
@@ -4917,10 +4901,8 @@ namespace DCCollection
         if (!player)
             return;
 
-        uint32 const guid = player->GetGUID().GetCounter();
-        MountedStateShard& shard = MountedStateShardFor(guid);
-        std::lock_guard<std::mutex> lock(shard.lock);
-        shard.state[guid] = player->IsMounted();
+        sCollectionMountedState.At(player->GetGUID().GetCounter()).store(GetMountedState(player),
+            std::memory_order_relaxed);
     }
 
     bool HasMountedStateChanged(Player* player)
@@ -4928,23 +4910,14 @@ namespace DCCollection
         if (!player)
             return false;
 
-        uint32 const guid = player->GetGUID().GetCounter();
-        bool const mountedNow = player->IsMounted();
-
-        MountedStateShard& shard = MountedStateShardFor(guid);
-        std::lock_guard<std::mutex> lock(shard.lock);
-        auto it = shard.state.find(guid);
-        if (it == shard.state.end())
-        {
-            shard.state[guid] = mountedNow;
-            return false;
-        }
-
-        if (it->second == mountedNow)
+        std::atomic<uint8>& state = sCollectionMountedState.At(player->GetGUID().GetCounter());
+        uint8 const before = state.load(std::memory_order_relaxed);
+        uint8 const now = GetMountedState(player);
+        if (before == now)
             return false;
 
-        it->second = mountedNow;
-        return true;
+        state.store(now, std::memory_order_relaxed);
+        return before != MOUNTED_STATE_UNKNOWN;
     }
 
     void ClearMountedStateCache(Player* player)
@@ -4952,10 +4925,8 @@ namespace DCCollection
         if (!player)
             return;
 
-        uint32 const guid = player->GetGUID().GetCounter();
-        MountedStateShard& shard = MountedStateShardFor(guid);
-        std::lock_guard<std::mutex> lock(shard.lock);
-        shard.state.erase(guid);
+        sCollectionMountedState.At(player->GetGUID().GetCounter()).store(MOUNTED_STATE_UNKNOWN,
+            std::memory_order_relaxed);
     }
 
     void InvalidateMountCountCache(uint32 accountId)
@@ -5108,8 +5079,7 @@ namespace DCCollection
     // short-circuit when they already have the same catalogue -- including
     // across TTL rebuilds and server restarts.
     //
-    // TTL-based refresh; manual invalidation is exposed so other subsystems
-    // can force a rebuild when underlying DBC/world data changes.
+    // TTL-based refresh only.
     // =======================================================================
     struct CuratedDefinitionsSnapshot
     {
@@ -5122,7 +5092,7 @@ namespace DCCollection
     struct CuratedDefinitionsCache
     {
         // Shared so an async reply keeps the snapshot it started with alive
-        // across a TTL rebuild. nullptr == never built / invalidated.
+        // across a TTL rebuild. nullptr == never built.
         std::shared_ptr<CuratedDefinitionsSnapshot const> snapshot;
         uint32 builtAtMs = 0;
         std::mutex mutex;
@@ -5144,7 +5114,7 @@ namespace DCCollection
         return s * 1000u;
     }
 
-    // Returns current cached syncVersion (0 if never built or invalidated).
+    // Returns current cached syncVersion (0 if never built).
     uint32 GetCuratedDefinitionsSyncVersion(CollectionType ct)
     {
         uint8 idx = static_cast<uint8>(ct);
@@ -5153,29 +5123,6 @@ namespace DCCollection
         auto& entry = GetCuratedDefinitionsCacheArray()[idx];
         std::lock_guard<std::mutex> lk(entry.mutex);
         return entry.snapshot ? entry.snapshot->syncVersion : 0;
-    }
-
-    // Invalidate cache for a specific type (or all types when ct == 0).
-    void InvalidateCuratedDefinitionsCache(CollectionType ct)
-    {
-        auto& arr = GetCuratedDefinitionsCacheArray();
-        if (static_cast<uint8>(ct) == 0)
-        {
-            for (auto& entry : arr)
-            {
-                std::lock_guard<std::mutex> lk(entry.mutex);
-                entry.snapshot.reset();
-                entry.builtAtMs = 0;
-            }
-            return;
-        }
-        uint8 idx = static_cast<uint8>(ct);
-        if (idx >= arr.size())
-            return;
-        auto& entry = arr[idx];
-        std::lock_guard<std::mutex> lk(entry.mutex);
-        entry.snapshot.reset();
-        entry.builtAtMs = 0;
     }
 
     // Client data revisions can be stamped into the world DB by the CDBC
@@ -6432,36 +6379,42 @@ namespace DCCollection
         msg.Set("entryId", entryId);
 
         msg.Send(player);
+    }
 
-        // Check wishlist notification
-        uint32 accountId = GetAccountId(player);
-        if (IsOnWishlist(accountId, type, entryId))
+    // Announces and clears the wishlist rows a grant fulfilled. One read for the whole batch, off this thread:
+    // a quest can hand over a dozen appearances at once.
+    void SettleWishlistAfterGrant(Player* player, std::vector<GrantedCollectible> const& items)
+    {
+        uint32 const accountId = GetAccountId(player);
+        std::string const sql = BuildWishlistQuery(accountId);
+        if (sql.empty())
+            return;
+
+        DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(sql)
+            .WithCallback([playerGuid = player->GetGUID(), accountId, items](QueryResult result)
         {
-            SendWishlistAvailablePayload(player,
-                static_cast<uint8>(type), entryId,
-                "A wishlist item is now in your collection!");
+            Player* target = ObjectAccessor::FindConnectedPlayer(playerGuid);
 
-            // Remove from wishlist
-            std::string const& wishIdCol = GetWishlistIdColumn();
-            if (wishIdCol.empty())
-                return;
+            for (auto const& [type, entryId] : ReadWishlistRows(result))
+            {
+                // A row keeps the id the client sent, which for a mount or an appearance can be the item's.
+                uint32 const normalized = NormalizeCollectibleEntry(static_cast<CollectionType>(type), entryId);
+                bool const granted = std::any_of(items.begin(), items.end(),
+                    [rowType = type, rowEntry = entryId, normalized](GrantedCollectible const& item)
+                {
+                    return static_cast<uint8>(item.type) == rowType && item.entryId
+                        && (item.entryId == rowEntry || item.entryId == normalized);
+                });
 
-            if (WishlistCollectionTypeIsEnum())
-            {
-                std::string typeStr = WishlistTypeToString(static_cast<uint8>(type));
-                if (typeStr.empty())
-                    return;
-                CharacterDatabase.Execute(  // sql-ok: typeStr comes from WishlistTypeToString(), a fixed enum->literal map, and empty is rejected above
-                    "DELETE FROM dc_collection_wishlist WHERE account_id = {} AND collection_type = '{}' AND {} = {}",
-                    accountId, typeStr, wishIdCol, entryId);
+                if (!granted)
+                    continue;
+
+                if (target)
+                    SendWishlistAvailablePayload(target, type, entryId, "A wishlist item is now in your collection!");
+
+                DeleteWishlistRow(accountId, type, entryId);
             }
-            else
-            {
-                CharacterDatabase.Execute(
-                    "DELETE FROM dc_collection_wishlist WHERE account_id = {} AND collection_type = {} AND {} = {}",
-                    accountId, static_cast<uint8>(type), wishIdCol, entryId);
-            }
-        }
+        }));
     }
 
     // =======================================================================
@@ -6511,12 +6464,14 @@ namespace DCCollection
         SendCollectionJsonPayload(player,
             DCAddon::Opcode::Collection::SMSG_COLLECTIBLE_GRANTED, payload);
 
-        // Legacy push + wishlist bookkeeping, which is per item.
+        // Legacy push, which is per item.
         for (GrantedCollectible const& granted : items)
         {
             if (granted.entryId)
                 SendItemLearned(player, granted.type, granted.entryId);
         }
+
+        SettleWishlistAfterGrant(player, items);
     }
 
     void SendCollectibleGranted(Player* player, CollectionType type, uint32 entryId,
@@ -6869,10 +6824,6 @@ namespace DCCollection
             return;
         }
 
-        // Sync inventory ONCE after all currency operations (using centralized utility)
-        DarkChaos::CrossSystem::CurrencyUtils::SyncInventoryToDB(
-            playerGuid, season, player, DarkChaos::ItemUpgrade::CURRENCY_UPGRADE_TOKEN, 0, true);
-
         // Unlock through the grant API so the purchase is immediately usable:
         // the row alone left the mount/pet spell untaught until the next login
         // sync, which is why bought mounts appeared in the UI but not in the
@@ -6965,6 +6916,13 @@ namespace DCCollection
             return;
         }
 
+        CollectionType const collectionType = static_cast<CollectionType>(type);
+        if (!ValidateCollectibleEntry(collectionType, NormalizeCollectibleEntry(collectionType, entryId)))
+        {
+            SendWishlistUpdatedPayload(player, false, "", 0, 0, "Unknown collectible");
+            return;
+        }
+
         // Check current count
         auto wishlist = LoadWishlist(accountId);
         if (wishlist.size() >= maxItems)
@@ -6976,7 +6934,7 @@ namespace DCCollection
         }
 
         // Check if already on wishlist
-        if (IsOnWishlist(accountId, static_cast<CollectionType>(type), entryId))
+        if (std::find(wishlist.begin(), wishlist.end(), std::make_pair(type, entryId)) != wishlist.end())
         {
             SendWishlistUpdatedPayload(player, false, "", 0, 0,
                 "Item is already on your wishlist");
@@ -6995,14 +6953,14 @@ namespace DCCollection
             }
 
             CharacterDatabase.Execute(  // sql-ok: typeStr comes from WishlistTypeToString(), a fixed enum->literal map, and empty is rejected above
-                "INSERT INTO dc_collection_wishlist (account_id, collection_type, {}, added_date) "
+                "INSERT IGNORE INTO dc_collection_wishlist (account_id, collection_type, {}, added_date) "
                 "VALUES ({}, '{}', {}, NOW())",
                 wishIdCol, accountId, typeStr, entryId);
         }
         else
         {
             CharacterDatabase.Execute(
-                "INSERT INTO dc_collection_wishlist (account_id, collection_type, {}, added_date) "
+                "INSERT IGNORE INTO dc_collection_wishlist (account_id, collection_type, {}, added_date) "
                 "VALUES ({}, {}, {}, NOW())",
                 wishIdCol, accountId, type, entryId);
         }
@@ -7015,32 +6973,15 @@ namespace DCCollection
         if (!player || !player->GetSession())
             return;
 
-        uint32 accountId = GetAccountId(player);
-
-        std::string const& wishIdCol = GetWishlistIdColumn();
-        if (wishIdCol.empty())
+        if (GetWishlistIdColumn().empty())
         {
             SendWishlistUpdatedPayload(player, false, "", 0, 0,
                 "Wishlist table schema mismatch");
             return;
         }
 
-        if (WishlistCollectionTypeIsEnum())
-        {
-            std::string typeStr = WishlistTypeToString(type);
-            if (typeStr.empty())
-                return;
-
-            CharacterDatabase.Execute(  // sql-ok: typeStr comes from WishlistTypeToString(), a fixed enum->literal map, and empty is rejected above
-                "DELETE FROM dc_collection_wishlist WHERE account_id = {} AND collection_type = '{}' AND {} = {}",
-                accountId, typeStr, wishIdCol, entryId);
-        }
-        else
-        {
-            CharacterDatabase.Execute(
-                "DELETE FROM dc_collection_wishlist WHERE account_id = {} AND collection_type = {} AND {} = {}",
-                accountId, type, wishIdCol, entryId);
-        }
+        if (!DeleteWishlistRow(GetAccountId(player), type, entryId))
+            return;
 
         SendWishlistUpdatedPayload(player, true, "removed", type, entryId);
     }
@@ -7568,10 +7509,11 @@ namespace DCCollection
                 CharacterDatabase.Execute(
                     "INSERT IGNORE INTO dc_collection_items "
                     "(account_id, collection_type, {}, source_type, unlocked, acquired_date) "
-                    "VALUES ({}, {}, {}, 'AUTO_IMPORT_TITLE', 1, NOW())",
+                    "VALUES ({}, {}, {}, 'AUTO_IMPORT', 1, NOW())",  // source_type holds 16 characters
                     itemsEntryCol, accountId, typeTitleValue, canonicalTitleId);
 
-                hasCollection = HasCollectionItem(accountId, CollectionType::TITLE, canonicalTitleId);
+                // The character has the title; the row only records it, and it is still queued at this point.
+                hasCollection = true;
 
                 if (titleDebugEnabled)
                     LOG_INFO("module.dc",
@@ -10671,6 +10613,19 @@ namespace DCCollection
             }
         }
 
+        // Drops the saved transmog of one slot, in the database and in the cache.
+        static void ForgetTransmogSlot(uint32 guid, uint8 slot)
+        {
+            CharacterDatabase.Execute(
+                "DELETE FROM dc_character_transmog WHERE guid = {} AND slot = {}",
+                guid, static_cast<uint32>(slot));
+
+            std::lock_guard<std::mutex> lock(TransmogCacheMutex());
+            auto it = TransmogCacheByGuid().find(guid);
+            if (it != TransmogCacheByGuid().end())
+                it->second.bySlot.erase(slot);
+        }
+
         void OnPlayerAfterSetVisibleItemSlot(Player* player, uint8 slot, Item* item) override
         {
             // Apply transmog appearance by overriding the visible item entry.
@@ -10722,18 +10677,8 @@ namespace DCCollection
                 if (slot < EQUIPMENT_SLOT_END && player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
                     return;
 
-                // Slot is truly empty (not during load); clear transmog for that slot.
-                CharacterDatabase.Execute(
-                    "DELETE FROM dc_character_transmog WHERE guid = {} AND slot = {}",
-                    guid, static_cast<uint32>(slot));
-
-                {
-                    std::lock_guard<std::mutex> lock(TransmogCacheMutex());
-                    auto it = TransmogCacheByGuid().find(guid);
-                    if (it != TransmogCacheByGuid().end())
-                        it->second.bySlot.erase(slot);
-                }
-
+                // The slot is empty: show nothing, but keep the saved look. It belongs to the slot, as on retail
+                // since Midnight, and the next item equipped here takes it over (below).
                 WardrobeVisuals::ClearSlot(player, slot);
                 return;
             }
@@ -10754,19 +10699,10 @@ namespace DCCollection
                 appearance.itemIds.clear();
                 appearance.itemIds.push_back(fakeEntry);
 
-                if (!IsAppearanceCompatible(slot, equippedProto, appearance))
+                if (!sConfigMgr->GetOption<bool>(Config::TRANSMOG_SKIP_COMPAT_CHECK, false) &&
+                    !IsAppearanceCompatible(slot, equippedProto, appearance))
                 {
-                    CharacterDatabase.Execute(
-                        "DELETE FROM dc_character_transmog WHERE guid = {} AND slot = {}",
-                        guid, static_cast<uint32>(slot));
-
-                    {
-                        std::lock_guard<std::mutex> lock(TransmogCacheMutex());
-                        auto it = TransmogCacheByGuid().find(guid);
-                        if (it != TransmogCacheByGuid().end())
-                            it->second.bySlot.erase(slot);
-                    }
-
+                    ForgetTransmogSlot(guid, slot);
                     WardrobeVisuals::ClearSlot(player, slot);
                     return;
                 }
@@ -10795,7 +10731,7 @@ namespace DCCollection
 
         void OnPlayerEquip(Player* player, Item* it, uint8 /*bag*/, uint8 /*slot*/, bool /*update*/) override
         {
-            if (!player || !it)
+            if (!player || !it || DCAddon::IsBotRecipient(player))
                 return;
 
             if (!IsModuleEnabled())
@@ -10817,7 +10753,7 @@ namespace DCCollection
 
         void OnPlayerLootItem(Player* player, Item* item, uint32 /*count*/, ObjectGuid /*lootguid*/) override
         {
-            if (!player || !item)
+            if (!player || !item || DCAddon::IsBotRecipient(player))
                 return;
 
             if (!IsModuleEnabled())
@@ -10833,7 +10769,7 @@ namespace DCCollection
 
         void OnPlayerQuestRewardItem(Player* player, Item* item, uint32 /*count*/) override
         {
-            if (!player || !item)
+            if (!player || !item || DCAddon::IsBotRecipient(player))
                 return;
 
             if (!IsModuleEnabled())
@@ -10952,7 +10888,7 @@ namespace DCCollection
 
             Player* player = const_cast<Player*>(owner);
 
-            if (!IsModuleEnabled())
+            if (DCAddon::IsBotRecipient(player) || !IsModuleEnabled())
                 return;
 
             if (sConfigMgr->GetOption<bool>(Config::TRANSMOG_UNLOCK_ON_CREATE, true))

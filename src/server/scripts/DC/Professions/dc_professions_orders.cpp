@@ -25,7 +25,9 @@
  * Threads: the requests come through DC-AddonProtocol as thread-unsafe packets and the expiry from the world update,
  * so everything here runs on the world thread while no map updates; a step may change the requester, the crafter and
  * any receiver of its letters. The board is loaded at startup and is the only writer of its tables. A fill checks,
- * makes and writes in one call, so there is no claim step and two crafters can never fill one order.
+ * makes and writes in one call, so there is no claim step and two crafters can never fill one order. Two database
+ * workers write in no fixed order, so a new order takes no fill and no cancel until its rows are in (s_savingOrders):
+ * a deletion that overtook the insert would leave the order to come back at the next start.
  *
  * The Professions window (DC-Professions, Orders page) talks to it over the PROF module; the board's clerk
  * (creature 360014, ScriptName npc_dc_profession_orders) opens that page.
@@ -33,6 +35,7 @@
 
 #include "dc_professions.h"
 
+#include "AsyncCallbackProcessor.h"
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Config.h"
@@ -155,6 +158,9 @@ namespace
     std::mutex s_boardLock;
     std::map<uint32 /*id*/, Order> s_orders;
     uint32 s_nextOrderId = 1;
+    // Orders whose rows are still being written, and the callbacks that wait for them.
+    std::unordered_set<uint32 /*id*/> s_savingOrders;
+    AsyncCallbackProcessor<TransactionCallback> s_orderSaves;
 
     struct StepResult
     {
@@ -410,6 +416,8 @@ namespace
                 auto const order = s_orders.find(fields[0].Get<uint32>());
                 if (order == s_orders.end())
                 {
+                    // A new order with this id could not insert its own reagents.
+                    s_nextOrderId = std::max(s_nextOrderId, fields[0].Get<uint32>() + 1);
                     LOG_ERROR("sql.sql", "Professions: dc_profession_order_reagent row for order {} without an order "
                         "(item {} x{}); left alone", fields[0].Get<uint32>(), fields[1].Get<uint32>(),
                         fields[2].Get<uint32>());
@@ -718,6 +726,37 @@ namespace
         return !proto->RequiredSkill || player->GetSkillValue(proto->RequiredSkill) >= proto->RequiredSkillRank;
     }
 
+    // The posting transaction is through. A failed one was rolled back: in the database the reagents never left the
+    // bags, so they are back at the next login, but the gold is only written with the next save. That goes back by mail.
+    void OnOrderSaved(uint32 id, uint32 cost, bool success)
+    {
+        std::lock_guard<std::mutex> lock(s_boardLock);
+        s_savingOrders.erase(id);
+        if (success)
+            return;
+
+        auto const entry = s_orders.find(id);
+        if (entry == s_orders.end())
+            return;
+
+        ObjectGuid::LowType const requester = entry->second.requester;
+        std::string const product = ItemName(ProductOf(entry->second));
+        s_orders.erase(entry);
+        LOG_ERROR("scripts.dc", "Professions: crafting order {} of guid {} could not be saved and is off the board; "
+            "{} copper go back by mail", id, requester, cost);
+        if (!cost)
+            return;
+
+        MailDraft draft(Acore::StringFormat("Order not posted: {}", product),
+            "The board could not keep your crafting order. Here are the tip and the posting fee. The reagents are back "
+            "in your bags when you log in again.");
+        draft.AddMoney(cost);
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        draft.SendMailTo(trans, MailReceiver(ObjectAccessor::FindPlayerByLowGUID(requester), requester),
+            MailSender(MAIL_CREATURE, BoardClerk));
+        CharacterDatabase.CommitTransaction(trans);
+    }
+
     StepResult Post(Player* player, uint32 spellId, uint32 tip)
     {
         if (!BoardOpen())
@@ -776,7 +815,9 @@ namespace
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         player->SaveInventoryAndGoldToDB(trans);
         InsertOrderRows(trans, order);
-        CharacterDatabase.CommitTransaction(trans);
+        s_savingOrders.insert(order.id);
+        s_orderSaves.AddCallback(CharacterDatabase.AsyncCommitTransaction(trans)).AfterComplete(
+            [id = order.id, cost](bool success) { OnOrderSaved(id, cost, success); });
 
         LOG_INFO("scripts.dc", "Professions: {} posted crafting order {} for {} (spell {}), tip {}, fee {}",
             player->GetName(), order.id, product->ItemId, spellId, tip, cost - tip);
@@ -949,30 +990,36 @@ namespace
         uint32 const delay = s_botFillDelayMinutes * MINUTE;
         std::vector<uint32> due;
         for (auto const& [id, order] : s_orders)
-        {
-            if (order.created + delay > now || !s_orderRecipes.count(order.spell))
-                continue;
-
-            due.push_back(id);
-            if (due.size() >= BotFillsPerRun)
-                break;
-        }
+            if (order.created + delay <= now && s_orderRecipes.count(order.spell) && !s_savingOrders.count(id))
+                due.push_back(id);
 
         if (due.empty())
             return;
 
-        // Gathered once per run.
+        // Gathered once per run. Orders no online bot can make do not count towards the limit: they would hold back
+        // every order behind them.
         std::vector<Player*> const bots = OnlineBots();
+        std::unordered_set<uint32 /*spell*/> unknownRecipes;
+        std::size_t filled = 0;
         for (uint32 id : due)
         {
+            if (filled >= BotFillsPerRun)
+                break;
+
             Order const order = s_orders.at(id);
+            if (unknownRecipes.count(order.spell))
+                continue;
+
             OrderRecipe const& recipe = s_orderRecipes.at(order.spell);
             ItemTemplate const* proto = sObjectMgr->GetItemTemplate(recipe.item);
             if (!proto)
                 continue;
 
-            if (Player* bot = PickBot(bots, order))
-                MakeOrder(bot, order, recipe, proto, true);
+            Player* bot = PickBot(bots, order);
+            if (!bot)
+                unknownRecipes.insert(order.spell);
+            else if (MakeOrder(bot, order, recipe, proto, true).ok)
+                ++filled;
         }
     }
 
@@ -1102,6 +1149,17 @@ namespace
         SendResult(player, req, "post", valid ? Post(player, spell, tip) : Refuse("request", "Bad request."));
     }
 
+    // For the two requests that delete an order's rows. The gameplay tests run the steps without it.
+    bool IsBeingSaved(uint32 id)
+    {
+        return s_savingOrders.count(id) != 0;
+    }
+
+    StepResult RefuseBeingSaved()
+    {
+        return Refuse("busy", "That order is still being posted. Try again in a moment.");
+    }
+
     void HandleOrderFill(Player* player, DCAddon::ParsedMessage const& msg)
     {
         if (!CanAsk(player))
@@ -1114,7 +1172,8 @@ namespace
         bool const valid = TryReadUInt(json["id"], std::numeric_limits<uint32>::max(), id);
 
         std::lock_guard<std::mutex> lock(s_boardLock);
-        SendResult(player, req, "fill", valid ? Fill(player, id) : Refuse("request", "Bad request."));
+        SendResult(player, req, "fill", !valid ? Refuse("request", "Bad request.")
+            : IsBeingSaved(id) ? RefuseBeingSaved() : Fill(player, id));
     }
 
     void HandleOrderCancel(Player* player, DCAddon::ParsedMessage const& msg)
@@ -1129,7 +1188,8 @@ namespace
         bool const valid = TryReadUInt(json["id"], std::numeric_limits<uint32>::max(), id);
 
         std::lock_guard<std::mutex> lock(s_boardLock);
-        SendResult(player, req, "cancel", valid ? Cancel(player, id) : Refuse("request", "Bad request."));
+        SendResult(player, req, "cancel", !valid ? Refuse("request", "Bad request.")
+            : IsBeingSaved(id) ? RefuseBeingSaved() : Cancel(player, id));
     }
 
     DCProfessionOrdersTest::Result ToTestResult(StepResult const& step)
@@ -1285,6 +1345,8 @@ public:
     // while it is open.
     void OnUpdate(uint32 diff) override
     {
+        s_orderSaves.ProcessReadyCallbacks();
+
         if (_botFillTimer > diff)
             _botFillTimer -= diff;
         else
@@ -1312,16 +1374,16 @@ private:
 class dc_professions_orders_player : public PlayerScript
 {
 public:
-    dc_professions_orders_player() : PlayerScript("dc_professions_orders_player", { PLAYERHOOK_ON_DELETE }) { }
+    dc_professions_orders_player() : PlayerScript("dc_professions_orders_player",
+        { PLAYERHOOK_ON_DELETE_FROM_DB }) { }
 
     // A deleted character's orders go with it (its mail does too); nothing is sent back.
-    void OnPlayerDelete(ObjectGuid guid, uint32 /*accountId*/) override
+    void OnPlayerDeleteFromDB(CharacterDatabaseTransaction trans, uint32 requester) override
     {
         if (!s_tablesFound)
             return;
 
         std::lock_guard<std::mutex> lock(s_boardLock);
-        ObjectGuid::LowType const requester = guid.GetCounter();
         uint32 removed = 0;
         for (auto order = s_orders.begin(); order != s_orders.end();)
         {
@@ -1336,15 +1398,13 @@ public:
         }
 
         // By requester, so also rows the board never loaded.
-        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         trans->Append("DELETE r FROM `dc_profession_order_reagent` r JOIN `dc_profession_order` o "
             "ON o.`id` = r.`order_id` WHERE o.`requester` = {}", requester);
         trans->Append("DELETE FROM `dc_profession_order` WHERE `requester` = {}", requester);
-        CharacterDatabase.CommitTransaction(trans);
 
         if (removed)
             LOG_INFO("scripts.dc", "Professions: {} crafting orders of deleted character {} removed", removed,
-                guid.ToString());
+                requester);
     }
 };
 

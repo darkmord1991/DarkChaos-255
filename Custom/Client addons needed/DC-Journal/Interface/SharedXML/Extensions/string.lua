@@ -68,34 +68,6 @@ function string.PatternSafe( str )
 	return ( str:gsub( ".", pattern_escape_replacements ) )
 end
 
---[[---------------------------------------------------------
-	Name: explode(seperator ,string)
-	Desc: Takes a string and turns it into a table
-	Usage: string.explode( " ", "Seperate this string")
------------------------------------------------------------]]
-local totable = string.ToTable
-local string_sub = string.sub
-local string_find = string.find
-local string_len = string.len
-function string.Explode(separator, str, withpattern)
-	if ( separator == "" ) then return totable( str ) end
-	if ( withpattern == nil ) then withpattern = false end
-
-	local ret = {}
-	local current_pos = 1
-
-	for i = 1, string_len( str ) do
-		local start_pos, end_pos = string_find( str, separator, current_pos, not withpattern )
-		if ( not start_pos ) then break end
-		ret[ i ] = string_sub( str, current_pos, start_pos - 1 )
-		current_pos = end_pos + 1
-	end
-
-	ret[ #ret + 1 ] = string_sub( str, current_pos )
-
-	return ret
-end
-
 function string.Split( str, delimiter )
 	return string.Explode( delimiter, str )
 end
@@ -283,19 +255,6 @@ function string.GetChar( s, k )
 
 	return s:sub( k, k )
 
-end
-
-local meta = getmetatable( "" )
-
-function meta:__index( key )
-	local val = string[ key ]
-	if ( val ) then
-		return val
-	elseif ( tonumber( key ) ) then
-		return self:sub( key, key )
-	else
-		error( "attempt to index a string value with bad key ('" .. tostring( key ) .. "' is not part of the string library)", 2 )
-	end
 end
 
 function string.StartWith( String, Start )

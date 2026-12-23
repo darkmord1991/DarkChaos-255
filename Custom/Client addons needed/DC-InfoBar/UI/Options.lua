@@ -586,7 +586,7 @@ function DCInfoBar:CreateCheckbox(parent, text, x, y, onClick, initialValue)
     
     cb:SetScript("OnClick", function(self)
         if onClick then
-            onClick(self:GetChecked())
+            onClick(self:GetChecked() and true or false) -- 1 or nil on 3.3.5
         end
     end)
     
@@ -752,30 +752,24 @@ function DCInfoBar:ShowPluginOptions(pluginId)
     
     local pluginSettings = self.db.plugins[pluginId] or {}
     
-    -- Simple popup dialog
-    local popup = CreateFrame("Frame", "DCInfoBarPluginOptions", UIParent)
-    popup:SetSize(300, 250)
-    popup:SetPoint("CENTER")
-    popup:SetFrameStrata("DIALOG")
-    popup:EnableMouse(true)
-    popup:SetMovable(true)
-    popup:RegisterForDrag("LeftButton")
-    popup:SetScript("OnDragStart", popup.StartMoving)
-    popup:SetScript("OnDragStop", popup.StopMovingOrSizing)
-
-    ApplyLeaderboardsStyle(popup)
-
-    -- The popup frame itself is reused by name (CreateFrame with an existing
-    -- global name returns the SAME frame), but its per-open content (title,
-    -- checkboxes, plugin-specific options, done button) was previously being
-    -- created fresh directly on `popup` every call and never cleaned up,
-    -- stacking duplicate widgets on top of each other across repeated opens.
-    -- Fix: put all per-open content in a dedicated child container and
-    -- throw the old one away before building a new one.
+    -- One popup for all plugins; what it shows is built new for each of them.
+    local popup = self._pluginOptionsPopup
+    if not popup then
+        popup = CreateFrame("Frame", "DCInfoBarPluginOptions", UIParent)
+        popup:SetSize(300, 250)
+        popup:SetPoint("CENTER")
+        popup:SetFrameStrata("DIALOG")
+        popup:EnableMouse(true)
+        popup:SetMovable(true)
+        popup:RegisterForDrag("LeftButton")
+        popup:SetScript("OnDragStart", popup.StartMoving)
+        popup:SetScript("OnDragStop", popup.StopMovingOrSizing)
+        ApplyLeaderboardsStyle(popup)
+        self._pluginOptionsPopup = popup
+    end
     if popup._content then
         popup._content:Hide()
         popup._content:SetParent(nil)
-        popup._content = nil
     end
 
     local content = CreateFrame("Frame", nil, popup)

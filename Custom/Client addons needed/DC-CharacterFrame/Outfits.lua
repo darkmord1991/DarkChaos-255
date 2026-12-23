@@ -513,6 +513,10 @@ function DCCF:BuildOutfits()
     save:SetScript("OnLeave", function()
         GameTooltip:Hide()
     end)
+    -- The tooltip says why the button is off.
+    if save.SetMotionScriptsWhileDisabled then
+        save:SetMotionScriptsWhileDisabled(true)
+    end
     save:Disable()
     self.outfitSaveButton = save
 

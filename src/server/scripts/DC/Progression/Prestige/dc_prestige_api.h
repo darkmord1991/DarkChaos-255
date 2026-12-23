@@ -52,6 +52,9 @@ namespace PrestigeAPI
     // Alt Bonus
     bool IsAltBonusEnabled();
     uint32 GetAltBonusPercent(Player* player);
+    // How many of an account's max-level characters count, and the XP percent for each. 0 when the bonus is off.
+    uint32 GetAltBonusCharCount(uint32 maxLevelChars);
+    uint32 GetAltBonusPercentPerChar();
     uint32 GetAccountMaxLevelCount(uint32 accountId);
 
     // Prestige Talents (dc_prestige_talents.cpp)

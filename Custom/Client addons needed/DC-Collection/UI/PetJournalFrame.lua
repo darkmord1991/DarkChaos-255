@@ -717,7 +717,8 @@ function PetJournal:CreatePetButton(parent, index)
     return btn
 end
 
-function PetJournal:UpdatePetList()
+-- keepPage: a data refresh stays on the page the player looks at; a filter change starts at page 1.
+function PetJournal:UpdatePetList(keepPage)
     -- Get filter values from MainFrame's filter bar
     local searchText = ""
     local showCollected = true
@@ -792,7 +793,9 @@ function PetJournal:UpdatePetList()
         self.frame.listFrame.statsText:SetText(string.format("%d / %d", stats.owned, stats.total))
     end
     
-    self.currentPage = 1
+    if not keepPage then
+        self.currentPage = 1
+    end
     self:RefreshList()
 end
 
@@ -1506,7 +1509,7 @@ function PetJournal:Show()
     end
 
     self.frame:Show()
-    self:RefreshList()
+    self:UpdatePetList(true)
 
     if not self.selectedPet and #self.filteredPets > 0 then
         self:SelectPet(self.filteredPets[1])
@@ -1534,5 +1537,10 @@ end
 SLASH_DCPETS1 = "/dcpets"
 SLASH_DCPETS2 = "/petjournal"
 SlashCmdList["DCPETS"] = function()
-    PetJournal:Toggle()
+    -- The journal is a page of the main window; on its own it has no close button and covers the screen.
+    if PetJournal.frame and PetJournal.frame:IsVisible() then
+        DC:Hide()
+    else
+        DC:OpenTab("pets")
+    end
 end

@@ -110,7 +110,8 @@ public:
                         std::list<Unit*> meleeRangeTargets;
                         Unit* finalTarget = nullptr;
                         uint8 counter = 0;
-                        auto threatList = me->GetThreatMgr().GetSortedThreatList();
+                        // A copy: adding threat below reorders the live list.
+                        auto threatList = me->GetThreatMgr().GetModifiableThreatList();
                         for (auto i = threatList.begin(); i != threatList.end(); ++i, ++counter)
                         {
                             // Gather all units with melee range

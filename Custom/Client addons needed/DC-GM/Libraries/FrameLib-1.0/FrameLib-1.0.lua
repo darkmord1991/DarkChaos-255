@@ -192,7 +192,10 @@ function FrameLib:BuildFrame(def)
     if def.multiline then frame:SetMultiLine(def.multiline) end
     if def.maxletters then frame:SetMaxLetters(def.maxletters) end
     if def.keyboard then frame:EnableKeyboard(def.keyboard) end
-    if def.textcolor then frame:SetTextColor(def.textcolor) end
+    -- DarkChaos: the colour is a table {r, g, b, a}; passed as one argument the client read it as
+    -- black whatever it held (it takes three numbers and raises nothing), so the GO tab's white
+    -- edit box text was black on its dark box.
+    if def.textcolor then frame:SetTextColor(unpack(def.textcolor)) end
   end
   
   return frame

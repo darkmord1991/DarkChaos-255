@@ -65,9 +65,6 @@ namespace CrossSystem
         // =====================================================================
 
         void OnPlayerEnterMap(Player* player, Map* map);
-        void OnPlayerLeaveMap(Player* player, Map* map);
-        void OnPlayerEnterDungeon(Player* player, Map* map, Difficulty difficulty);
-        void OnPlayerLeaveDungeon(Player* player, Map* map);
 
         // =====================================================================
         // Combat Hooks
@@ -81,8 +78,6 @@ namespace CrossSystem
         // =====================================================================
 
         void OnQuestComplete(Player* player, uint32 questId);
-        void OnDailyQuestComplete(Player* player, uint32 questId);
-        void OnWeeklyQuestComplete(Player* player, uint32 questId);
 
         // =====================================================================
         // Item Hooks
@@ -94,16 +89,7 @@ namespace CrossSystem
         // Periodic Update
         // =====================================================================
 
-        void Update(uint32 diff);
         void OnWorldUpdate(uint32 diff);
-
-        // =====================================================================
-        // Weekly/Seasonal
-        // =====================================================================
-
-        void OnWeeklyReset();
-        void OnSeasonStart(uint32 seasonId);
-        void OnSeasonEnd(uint32 seasonId);
 
         // =====================================================================
         // Configuration
@@ -111,8 +97,6 @@ namespace CrossSystem
 
         void LoadConfiguration();
 
-        // Global enable/disable
-        void SetEnabled(bool enabled) { globalEnabled_ = enabled; }
         bool IsEnabled() const { return globalEnabled_; }
 
     private:
@@ -126,9 +110,6 @@ namespace CrossSystem
         // State
         bool initialized_ = false;
         bool globalEnabled_ = true;
-
-        // Update tracking
-        uint32 saveTimer_ = 0;
     };
 
     // =========================================================================
@@ -142,9 +123,3 @@ namespace CrossSystem
 
 } // namespace CrossSystem
 } // namespace DarkChaos
-
-// Convenience macros for common operations
-#define DC_CROSS_SYSTEM DarkChaos::CrossSystem::GetManager()
-#define DC_EVENT_BUS DarkChaos::CrossSystem::GetEventBus()
-#define DC_REWARDS DarkChaos::CrossSystem::GetRewardDistributor()
-#define DC_SESSION(player) DarkChaos::CrossSystem::GetPlayerSession(player)

@@ -82,7 +82,8 @@ namespace
     constexpr uint32 DEFAULT_RETENTION_DAYS = 14;
 
     // The prune runs this often and looks at this many ids per table per run, oldest first. That clears about
-    // 14 million rows a day per table; the meter writes about 3 million with thousands of bots online.
+    // 14 million rows a day per table. With thousands of bots online the meter writes about 7 million rows a day
+    // to dc_bench_spell, so the retention sets the size: at 7 million a day, 14 days are about 100 million rows.
     constexpr uint32 PRUNE_INTERVAL_MS = 5 * MINUTE * IN_MILLISECONDS;
     constexpr uint64 PRUNE_BATCH_IDS = 50000;
 
@@ -121,7 +122,9 @@ namespace
 
     MeterConfig s_config;
 
-    char const* const FIGHT_KEY = "DCCombatMeterFight";
+    // A std::string, not a literal: DataMap takes std::string const&, and 18 characters do not fit
+    // the small-string buffer, so a literal allocated on every metered hit.
+    std::string const FIGHT_KEY = "DCCombatMeterFight";
 
     // Events further apart than this belong to different fights. It keeps a
     // stray totem tick after combat from being glued onto the next pull.

@@ -27,6 +27,7 @@
 #include "Config.h"
 #include "TradeData.h"
 #include "World.h"
+#include "WorldSession.h"
 #include "WorldSessionMgr.h"
 #include <algorithm>
 #include <mutex>
@@ -37,15 +38,6 @@
 
 namespace
 {
-    struct PlayerMapContext
-    {
-        uint32 mapId = 0;
-        uint32 instanceId = 0;
-    };
-
-    std::unordered_map<uint32, PlayerMapContext> s_PlayerMapContextCache;
-    std::mutex s_PlayerMapContextMutex;
-
     std::string GetTierMaxStatBonusPctConfigKey(uint8 tierId)
     {
         return Acore::StringFormat("ItemUpgrade.Tier{}.MaxStatBonusPct", tierId);
@@ -68,43 +60,13 @@ namespace DarkChaos
 {
     namespace ItemUpgrade
     {
-        void CachePlayerMapContext(Player* player)
-        {
-            if (!player)
-                return;
-
-            Map* map = player->GetMap();
-            if (!map)
-                return;
-
-            std::lock_guard<std::mutex> lock(s_PlayerMapContextMutex);
-            s_PlayerMapContextCache[player->GetGUID().GetCounter()] = { map->GetId(), map->GetInstanceId() };
-        }
-
+        // Also finds a player between two maps, so a reward or refund landing then is not lost.
         Player* FindPlayerWithContext(uint32 player_guid)
         {
             if (player_guid == 0)
                 return nullptr;
 
-            Map* map = nullptr;
-            {
-                std::lock_guard<std::mutex> lock(s_PlayerMapContextMutex);
-                auto it = s_PlayerMapContextCache.find(player_guid);
-                if (it != s_PlayerMapContextCache.end())
-                    map = sMapMgr->FindMap(it->second.mapId, it->second.instanceId);
-            }
-
-            ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(player_guid);
-            if (map)
-            {
-                if (Player* player = ObjectAccessor::GetPlayer(map, guid))
-                    return player;
-            }
-
-            if (WorldSession* session = sWorldSessionMgr->FindSession(player_guid))
-                return session->GetPlayer();
-
-            return nullptr;
+            return ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(player_guid));
         }
 
         uint32 GetUpgradeTokenItemId()
@@ -238,7 +200,10 @@ namespace DarkChaos
             std::unordered_map<uint32, ChaosArtifact> artifacts;            // artifact_id -> artifact
 
             // Caches
-            LRUCache<uint32, ItemUpgradeState> item_state_cache{20000}; // Cache last 20k items
+            // One entry per equipped item of every online character, bots included (5,000 characters x 17
+            // slots), items without an upgrade too. The stat hooks only read this cache, so an evicted entry
+            // means the item is re-applied at its base stats.
+            LRUCache<uint32, ItemUpgradeState> item_state_cache{150000};
             LRUCache<uint32, ItemUpgradeTooltipSnapshot> tooltip_snapshot_cache{20000};
             // Read by tooltip requests and bumped by upgrades and owner level-ups
             // (heirloom_scaling_255), from whichever map thread the player is on.
@@ -586,6 +551,12 @@ namespace DarkChaos
                     uint32 item_entry = state->item_entry;
 
                     uint8 tier = state->tier_id;
+                    if (!GetTierDefinition(tier))
+                    {
+                        LOG_DEBUG("scripts.dc", "ItemUpgrade: Item {} has no configured tier (tier {})", item_guid, tier);
+                        return false;
+                    }
+
                     uint8 max_level = GetTierMaxLevel(tier);
                     if (state->upgrade_level >= max_level)
                     {
@@ -609,6 +580,13 @@ namespace DarkChaos
                     CurrencyType const currency = GetTierCurrency(tier);
                     uint32 const cost = (currency == CURRENCY_ARTIFACT_ESSENCE) ? essence_cost : token_cost;
 
+                    // A level without a cost row is a misconfigured tier, not a free upgrade.
+                    if (cost == 0)
+                    {
+                        LOG_DEBUG("scripts.dc", "ItemUpgrade: No cost configured for tier {} level {}", tier, next_level);
+                        return false;
+                    }
+
                     uint32 const balance = GetCurrency(player_guid, currency, state->season);
                     if (balance < cost)
                     {
@@ -620,12 +598,6 @@ namespace DarkChaos
                     // Perform upgrade
                     if (!RemoveCurrency(player_guid, currency, cost, state->season))
                         return false;
-
-                    {
-                        Player* player = FindPlayerWithContext(player_guid);
-                        DarkChaos::CrossSystem::CurrencyUtils::SyncInventoryToDB(
-                            player_guid, state->season, player, currency, 0, false);
-                    }
 
                     // `tokens_invested` is the generic non-essence ledger. An item
                     // has exactly one tier, so the refund path recovers WHICH item
@@ -669,29 +641,34 @@ namespace DarkChaos
                             item_entry = itemEntryResult->Fetch()[0].Get<uint32>();
                     }
 
-                    uint16 new_ilvl = state->upgraded_item_level;
-                    if (new_ilvl == 0 && state->base_item_level != 0)
+                    Player* onlinePlayer = FindPlayerWithContext(player_guid);
+
+                    // The log answers questions about a real player's upgrades. Bots wrote 99.9% of it, about
+                    // 21,000 rows a day, and nothing reads those.
+                    if (!onlinePlayer || !onlinePlayer->GetSession() || !onlinePlayer->GetSession()->IsBot())
                     {
-                        new_ilvl = state->base_item_level;
-                        for (uint8 level = 1; level <= state->upgrade_level; ++level)
-                            new_ilvl += GetIlvlIncrease(state->tier_id, level);
+                        uint16 new_ilvl = state->upgraded_item_level;
+                        if (new_ilvl == 0 && state->base_item_level != 0)
+                        {
+                            new_ilvl = state->base_item_level;
+                            for (uint8 level = 1; level <= state->upgrade_level; ++level)
+                                new_ilvl += GetIlvlIncrease(state->tier_id, level);
+                        }
+
+                        CharacterDatabase.Execute(
+                            "INSERT INTO {} (player_guid, item_guid, item_id, upgrade_from, upgrade_to, essence_cost, "
+                            "token_cost, base_ilvl, old_ilvl, new_ilvl, old_stat_multiplier, new_stat_multiplier, "
+                            "timestamp, season_id) "
+                            "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {:.6f}, {:.6f}, {}, {})",
+                            ITEM_UPGRADE_LOG_TABLE,
+                            state->player_guid, state->item_guid, item_entry,
+                            static_cast<uint32>(old_level), static_cast<uint32>(state->upgrade_level),
+                            essence_cost, token_cost, base_ilvl, old_ilvl, new_ilvl,
+                            static_cast<double>(old_multiplier), static_cast<double>(state->stat_multiplier),
+                            static_cast<uint32>(state->last_upgraded_at), state->season);
                     }
 
-                    float new_multiplier = state->stat_multiplier;
-                    uint32 log_timestamp = static_cast<uint32>(state->last_upgraded_at);
-
-                    CharacterDatabase.Execute(
-                        "INSERT INTO {} (player_guid, item_guid, item_id, upgrade_from, upgrade_to, essence_cost, token_cost, "
-                        "base_ilvl, old_ilvl, new_ilvl, old_stat_multiplier, new_stat_multiplier, timestamp, season_id) "
-                        "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {:.6f}, {:.6f}, {}, {})",
-                        ITEM_UPGRADE_LOG_TABLE,
-                        state->player_guid, state->item_guid, item_entry,
-                        static_cast<uint32>(old_level), static_cast<uint32>(state->upgrade_level),
-                        essence_cost, token_cost, base_ilvl, old_ilvl, new_ilvl,
-                        static_cast<double>(old_multiplier), static_cast<double>(new_multiplier),
-                        log_timestamp, state->season);
-
-                    if (Player* onlinePlayer = FindPlayerWithContext(player_guid))
+                    if (onlinePlayer)
                         ForcePlayerStatUpdate(onlinePlayer);
 
                     // Award artifact mastery points for Phase 4B progression system
@@ -703,6 +680,7 @@ namespace DarkChaos
                         case TIER_HEIRLOOM:           mastery_points = 6; break;
                         case TIER_HYJAL_PROGRESSION:  mastery_points = 3; break;
                         case TIER_HYJAL_ENDGAME:      mastery_points = 4; break;
+                        case TIER_PANDARIA_ENDGAME:   mastery_points = 5; break;
                         default:                      mastery_points = 1; break;
                     }
 
@@ -777,14 +755,6 @@ namespace DarkChaos
 
                 player->DestroyItemCount(itemId, amount, true);
                 LOG_DEBUG("scripts.dc", "ItemUpgrade: Removed {} items ({}) from player {}", amount, itemId, player_guid);
-                return true;
-            }
-
-            bool SyncInventoryToDB(uint32 /*player_guid*/, uint32 /*season*/, Player* /*player_ptr*/,
-                                  CurrencyType /*specific_currency*/, uint32 /*db_amount*/, bool /*sync_both*/) override
-            {
-                // AzerothCore Standard: No DB sync needed - inventory items ARE the currency
-                // This is now a no-op since we removed dc_player_upgrade_tokens dependency
                 return true;
             }
 
@@ -884,12 +854,13 @@ namespace DarkChaos
                 // item_instance is joined in to supply item_entry directly; without it the
                 // continuation's EnsureStateMetadata would fall back to a blocking
                 // per-item item_instance SELECT on the world thread, which is the very
-                // cost this prefetch exists to remove.
+                // cost this prefetch exists to remove. An INNER JOIN: a row whose item is gone
+                // has no entry to supply and took exactly that fallback, one query per row.
                 std::string sql = Acore::StringFormat(
                     "SELECT u.item_guid, u.player_guid, u.base_item_name, u.tier_id, u.upgrade_level, "
                     "u.tokens_invested, u.essence_invested, u.stat_multiplier, u.first_upgraded_at, "
                     "u.last_upgraded_at, u.season, ii.itemEntry "
-                    "FROM {} u LEFT JOIN item_instance ii ON ii.guid = u.item_guid "
+                    "FROM {} u INNER JOIN item_instance ii ON ii.guid = u.item_guid "
                     "WHERE u.player_guid = {}",
                     ITEM_UPGRADES_TABLE, player_guid);
 
@@ -1027,6 +998,7 @@ namespace DarkChaos
                     };
 
                     std::unordered_set<uint32> seen;
+                    bool warmedUpgrade = false;
                     if (result)
                     {
                         do
@@ -1053,7 +1025,10 @@ namespace DarkChaos
                             // Don't clobber a state that appeared meanwhile
                             // (e.g. an upgrade committed since the query).
                             if (!item_state_cache.Get(state.item_guid))
+                            {
                                 item_state_cache.Set(state.item_guid, state);
+                                warmedUpgrade |= state.upgrade_level > 0 && state.stat_multiplier > 1.0f;
+                            }
                         } while (result->NextRow());
                     }
 
@@ -1073,6 +1048,12 @@ namespace DarkChaos
 
                         item_state_cache.Set(itemGuid, state);
                     }
+
+                    // The item was equipped cache-cold and applied at its base stats: recompute now
+                    // that the multiplier is resident, as PrefetchPlayerItemStatesAsync does.
+                    if (warmedUpgrade)
+                        if (Player* onlinePlayer = FindPlayerWithContext(owner_guid))
+                            ForcePlayerStatUpdate(onlinePlayer);
                 }));
             }
 

@@ -516,11 +516,23 @@ function DC:UpdateStatsPanel()
     
     local panel = self.LogPanel.statsPanel
     
-    -- Clear existing stat labels
-    for _, child in pairs({panel:GetChildren()}) do
-        child:Hide()
+    -- Font strings cannot be freed, so every refresh writes into the same ones.
+    panel.lines = panel.lines or {}
+    local used = 0
+    local function Line(font, point, x, y, text)
+        used = used + 1
+        local fs = panel.lines[used]
+        if not fs then
+            fs = panel:CreateFontString(nil, "OVERLAY", font)
+            panel.lines[used] = fs
+        end
+        fs:SetFontObject(font)
+        fs:ClearAllPoints()
+        fs:SetPoint(point, x, y)
+        fs:SetText(text)
+        fs:Show()
     end
-    
+
     local yOffset = -35
     local stats = {
         { label = "Total Requests", value = self._stats.totalRequests, color = "|cff00ccff" },
@@ -533,13 +545,8 @@ function DC:UpdateStatsPanel()
     
     for _, stat in ipairs(stats) do
         if stat.label ~= "" then
-            local labelText = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            labelText:SetPoint("TOPLEFT", 10, yOffset)
-            labelText:SetText("|cff888888" .. stat.label .. ":|r")
-            
-            local valueText = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            valueText:SetPoint("TOPRIGHT", -10, yOffset)
-            valueText:SetText(stat.color .. tostring(stat.value) .. "|r")
+            Line("GameFontNormalSmall", "TOPLEFT", 10, yOffset, "|cff888888" .. stat.label .. ":|r")
+            Line("GameFontNormal", "TOPRIGHT", -10, yOffset, stat.color .. tostring(stat.value) .. "|r")
         end
         yOffset = yOffset - 20
     end
@@ -549,51 +556,41 @@ function DC:UpdateStatsPanel()
         math.min(100, math.floor((self._stats.totalResponses / self._stats.totalRequests) * 100)) or 0
     
     yOffset = yOffset - 10
-    local rateLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    rateLabel:SetPoint("TOPLEFT", 10, yOffset)
-    rateLabel:SetText("|cffffd700Response Rate:|r")
-    
+    Line("GameFontNormalSmall", "TOPLEFT", 10, yOffset, "|cffffd700Response Rate:|r")
+
     yOffset = yOffset - 25
-    local rateValue = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    rateValue:SetPoint("TOP", 0, yOffset)
-    local rateColor = responseRate >= 90 and "|cff00ff00" or 
+    local rateColor = responseRate >= 90 and "|cff00ff00" or
                      (responseRate >= 70 and "|cffffff00" or "|cffff0000")
-    rateValue:SetText(rateColor .. responseRate .. "%|r")
-    
+    Line("GameFontNormalLarge", "TOP", 0, yOffset, rateColor .. responseRate .. "%|r")
+
     -- Session time
     yOffset = yOffset - 40
-    local sessionLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    sessionLabel:SetPoint("TOPLEFT", 10, yOffset)
-    sessionLabel:SetText("|cff888888Session Time:|r")
-    
+    Line("GameFontNormalSmall", "TOPLEFT", 10, yOffset, "|cff888888Session Time:|r")
+
     local sessionTime = time() - self._stats.sessionStart
     local hours = math.floor(sessionTime / 3600)
     local mins = math.floor((sessionTime % 3600) / 60)
     local secs = sessionTime % 60
     
     yOffset = yOffset - 18
-    local sessionValue = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    sessionValue:SetPoint("TOP", 0, yOffset)
-    sessionValue:SetText(string.format("|cffffffff%02d:%02d:%02d|r", hours, mins, secs))
+    Line("GameFontNormal", "TOP", 0, yOffset, string.format("|cffffffff%02d:%02d:%02d|r", hours, mins, secs))
     
     -- Most active module
     local moduleList = self:GetModuleLeaderboard()
     if #moduleList > 0 then
         yOffset = yOffset - 30
-        local topLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        topLabel:SetPoint("TOPLEFT", 10, yOffset)
-        topLabel:SetText("|cffffd700Most Active:|r")
-        
+        Line("GameFontNormalSmall", "TOPLEFT", 10, yOffset, "|cffffd700Most Active:|r")
+
         yOffset = yOffset - 18
-        local topValue = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        topValue:SetPoint("TOP", 0, yOffset)
-        local modColor = self:GetModuleColor(moduleList[1].module)
-        topValue:SetText(modColor .. moduleList[1].moduleName .. "|r")
-        
+        Line("GameFontNormal", "TOP", 0, yOffset,
+            self:GetModuleColor(moduleList[1].module) .. moduleList[1].moduleName .. "|r")
+
         yOffset = yOffset - 15
-        local topCount = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        topCount:SetPoint("TOP", 0, yOffset)
-        topCount:SetText("|cff888888(" .. moduleList[1].requests .. " requests)|r")
+        Line("GameFontNormalSmall", "TOP", 0, yOffset, "|cff888888(" .. moduleList[1].requests .. " requests)|r")
+    end
+
+    for i = used + 1, #panel.lines do
+        panel.lines[i]:Hide()
     end
 end
 

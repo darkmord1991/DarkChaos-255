@@ -29,7 +29,6 @@ local Automation = {
             autoAcceptQuests = false,
             autoTurnInQuests = false,
             -- New features
-            autoStand = true,
             autoGossipSkip = false,
             autoReleaseInBG = false,
             autoConfirmBop = false,
@@ -95,6 +94,15 @@ end
 -- ============================================================
 -- Auto Sell Junk
 -- ============================================================
+-- Items the player marked as valuable (Vendor Plus, Ctrl+Right-click) are never sold.
+local function IsMarkedValuable(itemLink)
+    local vendorSettings = addon.settings.vendorPlus
+    local list = vendorSettings and vendorSettings.neverSellList
+    local itemId = tonumber(itemLink:match("item:(%d+)"))
+    if not list or not itemId then return false end
+    return list[itemId] == true or list[tostring(itemId)] == true
+end
+
 local function SetupAutoSellJunk()
     local frame = CreateFrame("Frame")
     table.insert(eventFrames, frame)
@@ -114,11 +122,12 @@ local function SetupAutoSellJunk()
                 local itemLink = GetContainerItemLink(bag, slot)
                 if itemLink then
                     local _, count, _, quality = GetContainerItemInfo(bag, slot)
-                    if quality == nil then
+                    -- The client answers -1 for every item without an equipment slot
+                    if quality == nil or quality < 0 then
                         local _, _, rarity = GetItemInfo(itemLink)
                         quality = rarity
                     end
-                    if quality == 0 then  -- Poor quality (grey)
+                    if quality == 0 and not IsMarkedValuable(itemLink) then  -- Poor quality (grey)
                         local price = select(11, GetItemInfo(itemLink))
                         if price and price > 0 then
                             totalPrice = totalPrice + (price * (count or 1))
@@ -148,13 +157,17 @@ end
 local function SetupAutoDismount()
     local frame = CreateFrame("Frame")
     frame:RegisterEvent("UI_ERROR_MESSAGE")
-    frame:SetScript("OnEvent", function(self, event, errorType, message)
+    -- 3.3.5 sends the text alone
+    frame:SetScript("OnEvent", function(self, event, message)
         local settings = addon.settings.automation
         if not settings.enabled or not settings.autoDismount then return end
-        
-        -- Check for mount-related error messages
-        if message == SPELL_FAILED_NOT_STANDING 
-           or message == ERR_ATTACK_MOUNTED 
+
+        -- Never in the air
+        if IsFlying() then return end
+
+        -- Check for mount-related error messages (SPELL_FAILED_NOT_MOUNTED reads "You are mounted.")
+        if message == SPELL_FAILED_NOT_MOUNTED
+           or message == ERR_ATTACK_MOUNTED
            or message == ERR_NOT_WHILE_MOUNTED then
             Dismount()
         end
@@ -196,6 +209,7 @@ local function SetupAutoAcceptResurrect()
         if UnitAffectingCombat("player") then return end
         
         AcceptResurrect()
+        StaticPopup_Hide("RESURRECT")
         StaticPopup_Hide("RESURRECT_NO_TIMER")
         StaticPopup_Hide("RESURRECT_NO_SICKNESS")
         addon:Print("Auto-accepted resurrection from " .. (resser or "unknown"))
@@ -293,8 +307,12 @@ local function SetupAutoQuest()
         -- Don't automate if holding Shift
         if IsShiftKeyDown() then return end
         
-        if (event == "QUEST_DETAIL" or event == "QUEST_ACCEPT_CONFIRM") and settings.autoAcceptQuests then
+        if event == "QUEST_DETAIL" and settings.autoAcceptQuests then
             AcceptQuest()
+        elseif event == "QUEST_ACCEPT_CONFIRM" and settings.autoAcceptQuests then
+            -- A group member started an escort quest; the client asks in a popup of its own
+            ConfirmAcceptQuest()
+            StaticPopup_Hide("QUEST_ACCEPT")
         elseif event == "QUEST_PROGRESS" and settings.autoTurnInQuests then
             if IsQuestCompletable() then
                 CompleteQuest()
@@ -305,16 +323,6 @@ local function SetupAutoQuest()
             end
         end
     end)
-end
-
--- ============================================================
--- Auto Stand (when eating/drinking interrupted)
--- ============================================================
-local function SetupAutoStand()
-    -- Dead code removed for perf: this used to register UNIT_AURA and scan up
-    -- to 40 player buffs on every aura change, but its only action
-    -- (DoEmote("stand")) was commented out, so the scan did nothing.
-    -- Re-registering UNIT_AURA belongs here if the feature is ever revived.
 end
 
 -- ============================================================
@@ -548,11 +556,9 @@ local function SetupFasterLoot()
             return
         end
 
+        -- 1 when the client auto-loots this window, 0 when not: the option and the held modifier key are both in it
         local autoLoot = ...
-        
-        -- Only process with auto-loot enabled (check CVar or passed autoLoot)
-        local isAutoLoot = autoLoot or (GetCVar("autoLootDefault") == "1")
-        if not isAutoLoot then return end
+        if autoLoot ~= 1 and autoLoot ~= true then return end
         
         -- Loot all items quickly
         local numItems = GetNumLootItems()
@@ -626,7 +632,6 @@ function Automation.OnEnable()
     SetupAutoQuest()
     
     -- New features
-    SetupAutoStand()
     SetupAutoGossipSkip()
     SetupAutoReleaseInBG()
     SetupAutoConfirmBop()

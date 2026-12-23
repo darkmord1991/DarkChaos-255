@@ -24,6 +24,7 @@ mask is borrowed -- no pixels.
 
 import argparse
 import os
+import re
 import struct
 import sys
 
@@ -42,25 +43,24 @@ PORTRAIT_DIR = os.path.join(PATCH, 'PORTRAITS')
 DEFAULT_MASK = os.path.join(EJ_DIR, 'UI-EJ-BOSS-Ursoc.blp')
 DEFAULT_SHOTS = r'K:\WoW_3.3.5a_ 255 Fun\Screenshots'
 
-# ORDER MATTERS: this is the same list, in the same order, as QUEUE in
-# Capture.lua. The Nth-oldest of the newest --count screenshots is entry N.
-QUEUE = [
-    # Timbermaw Hold (map 819)
-    ("GatewardenMorthak",     503739, "Gatewarden Mor'thak"),
-    ("TheSunderedChieftain",  503737, "The Sundered Chieftain"),
-    ("DenMotherUrsara",       23773,  "Den Mother Ursara"),
-    ("XanthirTheDefiler",     503743, "Xanthir the Defiler"),
-    ("TheNightmareGivenRoot", 503770, "The Nightmare Given Root"),
-    ("Ursol",                 503735, "Ursol"),
-    # Crescent Grove (map 823)
-    ("KeeperRanathos",        503751, "Keeper Ranathos"),
-    ("GrovetenderEngryss",    503737, "Grovetender Engryss"),
-    ("HighPriestessAlathea",  503753, "High Priestess A'lathea"),
-    ("FenektisTheDeceiver",   503747, "Fenektis the Deceiver"),
-    ("MasterRaxxieth",        503755, "Master Raxxieth"),
-    # Emerald Sanctum (map 824)
-    ("Erennius",              503765, "Erennius"),
-]
+CAPTURE_LUA = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'Capture.lua')
+QUEUE_ENTRY = re.compile(
+    r'^\s*\{\s*name\s*=\s*"([^"]+)"\s*,\s*display\s*=\s*(\d+)\s*,\s*boss\s*=\s*"([^"]+)"', re.M)
+
+
+def read_queue(path):
+    """The addon's QUEUE. The Nth-oldest of the newest --count screenshots is entry N."""
+    with open(path, encoding='utf-8') as handle:
+        source = handle.read()
+    start = source.index('local QUEUE = {')
+    block = source[start:source.index('\n}', start)]
+    queue = [(name, int(display), boss) for name, display, boss in QUEUE_ENTRY.findall(block)]
+    if not queue:
+        sys.exit('no QUEUE entries found in %s' % path)
+    return queue
+
+
+QUEUE = read_queue(CAPTURE_LUA)
 
 BLP_HEADER = 148
 BLP_PALETTE = 1024

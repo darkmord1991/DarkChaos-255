@@ -12,8 +12,10 @@
 #include "InstanceScript.h"
 #include "Player.h"
 #include <atomic>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -93,6 +95,26 @@ struct DungeonProfile
     uint8 wipeBudget;
     uint32 lootItemLevel;
     uint32 tokenReward;
+
+    // dc_mplus_reward_band this dungeon pays; 0 = the WotLK item levels in dc_mythicplus_constants.h.
+    uint8 rewardBand = 0;
+
+    // Growth of creature damage from the level the dungeon's spells are written for (spell_level) to its
+    // heroic / Mythic level. Weapon damage follows the level by itself, spell damage comes from Spell.dbc.
+    float heroicSpellGrowth = 1.0f;
+    float mythicSpellGrowth = 1.0f;
+};
+
+// Cached rows of world.dc_mplus_reward_band: the item levels one group of dungeons pays.
+struct RewardBand
+{
+    uint32 heroicItemLevel = 0;
+
+    // {first keystone level, item level}, lowest keystone level first; 0 = Mythic without a key.
+    std::vector<std::pair<uint8, uint32>> mythicSteps;
+
+    // Mythic level of the band's dungeons, to name them in texts.
+    uint8 dungeonLevel = 0;
 };
 
 // Cached row of world.dc_dungeon_setup. Held in memory because the featured
@@ -169,6 +191,23 @@ public:
     // a map-level rule would be wrong in both directions.
     bool IsDifficultyVariantEntry(uint32 creatureEntry) const;
 
+    // Does the dungeon pay a reward band of its own instead of the WotLK item levels?
+    bool UsesRewardBand(uint32 mapId) const;
+
+    // Item level of a dungeon's gear: Heroic, and Mythic with the given keystone level (0 = no key).
+    // Boss loot, the Great Vault and its forecast all ask here, so they agree.
+    uint32 GetHeroicItemLevel(uint32 mapId) const;
+    uint32 GetMythicItemLevel(uint32 mapId, uint8 keystoneLevel) const;
+
+    // Every item level a reward band can ask for. The loot table indexes itself by them once, at startup.
+    std::vector<uint32> GetRewardBandItemLevels() const;
+
+    // "252", or "252 (level 230 dungeons: 750)" with reward bands loaded.
+    std::string FormatMythicItemLevels(uint8 keystoneLevel) const;
+
+    // Item level the Great Vault offers for a raid kill (dc_vault_raid_item_level); fallback for other raids.
+    uint32 GetRaidVaultItemLevel(uint32 mapId, uint8 difficulty, uint32 fallback) const;
+
 private:
     MythicDifficultyScaling() = default;
 
@@ -192,6 +231,11 @@ private:
         // template: see IsDifficultyVariantEntry.
         std::unordered_set<uint32> difficultyVariantEntries;
 
+        std::map<uint8, RewardBand> rewardBands;
+
+        // {map, difficulty} -> item level, from dc_vault_raid_item_level.
+        std::map<std::pair<uint32, uint8>, uint32> raidVaultItemLevels;
+
         uint32 activeSeasonId = 0;
     };
 
@@ -208,6 +252,11 @@ private:
     static void LoadDungeonSetup(ScalingData& data);
     static void LoadBossEntries(ScalingData& data);
     static void LoadDifficultyVariantEntries(ScalingData& data);
+    static void LoadRewardBands(ScalingData& data);
+    static void LoadRaidVaultItemLevels(ScalingData& data);
+
+    // The band of a dungeon, nullptr for the WotLK item levels.
+    static RewardBand const* FindRewardBand(ScalingData const* data, uint32 mapId);
 };
 
 #define sMythicScaling MythicDifficultyScaling::instance()

@@ -117,6 +117,11 @@ function UI.ShowKitTooltip(button)
     if def.crafting then
         GameTooltip:AddLine("Only on recipes past Grand Master.", UI.GREY[1], UI.GREY[2], UI.GREY[3], true)
     end
+    if button.waiting then
+        GameTooltip:AddLine("The " .. P.KIT_TIERS[button.waiting].name:lower() .. " "
+            .. P:GetKitName(P:KitPiece(def, slot, button.waiting)) .. " in your bags works from skill "
+            .. P:KitSkill(def, button.waiting) .. " on.", UI.GOLD[1], UI.GOLD[2], UI.GOLD[3], true)
+    end
     if button.owned then
         GameTooltip:AddLine("In your bags.", UI.GREEN[1], UI.GREEN[2], UI.GREEN[3])
     elseif not def.kit then
@@ -134,6 +139,12 @@ function UI.ShowKitTooltip(button)
         local epic = def.kitEpic[slot]
         GameTooltip:AddLine("The epic " .. P:GetKitName(epic) .. " (" .. P:KitChance(def, slot, 3) .. "%): "
             .. P:KitEpicSource(def, slot), UI.GREY[1], UI.GREY[2], UI.GREY[3], true)
+    end
+    -- The legendary piece once it is the next step, or the skill for it is there.
+    if tier < 4 and (tier == 3 or not def.kitEpic or (button.skill or 0) >= P:KitSkill(def, 4)) then
+        GameTooltip:AddLine("The legendary " .. P:GetKitName(def.kitLegendary[slot]) .. " ("
+            .. P:KitChance(def, slot, 4) .. "%, from skill " .. P:KitSkill(def, 4) .. "): "
+            .. P:KitEpicSource(def, slot, 4), UI.GREY[1], UI.GREY[2], UI.GREY[3], true)
     end
     GameTooltip:Show()
 end
@@ -162,9 +173,9 @@ function UI.CreateKitRow(owner, x, y)
 end
 
 -- Shows the kit of a profession (nil, or one without a kit, hides the row). Each icon is the piece that
--- counts: the best tier in the bags (epic, rare, uncommon), else the uncommon one unlit. A one-piece kit (the
+-- counts: the best tier in the bags the skill is enough for, else the uncommon one unlit. A one-piece kit (the
 -- capstone tool) shows its tool alone.
-function UI.ShowKit(owner, def)
+function UI.ShowKit(owner, def, skill)
     local shown = def ~= nil and (def.kit ~= nil or def.kitTool ~= nil)
     UI.ShowIf(owner.kitLabel, shown)
     UI.ShowIf(owner.kitCount, shown)
@@ -184,8 +195,9 @@ function UI.ShowKit(owner, def)
     end
     for slot = 1, pieces do
         local button = owner.kitIcons[slot]
-        local item, tier, isOwned = P:BestKitPiece(def, slot)
+        local item, tier, isOwned, waiting = P:BestKitPiece(def, slot, skill)
         button.def, button.item, button.tier, button.owned = def, item, tier, isOwned
+        button.skill, button.waiting = skill, waiting
         button.icon:SetTexture(GetItemIcon and GetItemIcon(item) or UNKNOWN_ICON)
         if isOwned then
             owned = owned + 1

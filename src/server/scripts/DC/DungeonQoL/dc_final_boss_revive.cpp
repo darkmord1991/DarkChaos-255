@@ -73,6 +73,8 @@ namespace
     constexpr uint32 EVALUATE_INTERVAL_MS = 500;
     constexpr uint32 MAX_COMBAT_WAIT_MS = 2 * MINUTE * IN_MILLISECONDS;
     constexpr uint64 RESTORE_MARKER_LIFETIME_MS = MINUTE * IN_MILLISECONDS;
+    constexpr uint32 GHOST_RETRY_INTERVAL_MS = 1 * IN_MILLISECONDS;
+    constexpr uint64 GHOST_WAIT_MS = MINUTE * IN_MILLISECONDS;
 
     constexpr char const* REVIVED_TEXT = "|cff00ff00[Dungeon]|r The final boss has fallen: you have been resurrected.";
 
@@ -109,6 +111,17 @@ namespace
         uint32 instanceId = 0;
         float restore = 1.0f;
     };
+
+    // A released player who was on a loading screen when the request ran, so nobody could be sent anywhere yet.
+    struct WaitingGhost
+    {
+        ObjectGuid guid;
+        GhostRequest request;
+        uint64 untilMs = 0;
+    };
+
+    // World thread only.
+    std::vector<WaitingGhost> g_waitingGhosts;
 
     // Filled by map threads, drained by the world thread.
     std::mutex g_ghostLock;
@@ -237,6 +250,56 @@ namespace
             == request.instanceId;
     }
 
+    bool IsReleasedGhost(Player const* player)
+    {
+        return !player->IsAlive() && player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+    }
+
+    bool IsBetweenMaps(Player const* player)
+    {
+        return !player->IsInWorld() || player->IsBeingTeleported();
+    }
+
+    // World thread only.
+    void SendGhostBack(Player* player, GhostRequest const& request)
+    {
+        RestoreMarker* marker = player->CustomData.GetDefault<RestoreMarker>(RESTORE_MARKER_KEY);
+        marker->mapId = request.mapId;
+        marker->restore = request.restore;
+        marker->expiresAtMs = NowMs() + RESTORE_MARKER_LIFETIME_MS;
+
+        WorldLocation const corpse = player->GetCorpseLocation();
+        if (!player->TeleportTo(corpse.GetMapId(), corpse.GetPositionX(), corpse.GetPositionY(),
+            corpse.GetPositionZ(), corpse.GetOrientation()))
+        {
+            player->CustomData.Erase(RESTORE_MARKER_KEY);
+            return;
+        }
+
+        LOG_INFO("scripts.dc", "Final boss revive: {} had released and is sent back to the corpse "
+            "on map {} instance {}.", player->GetName(), request.mapId, request.instanceId);
+    }
+
+    // World thread only. Each waiting ghost gets one try, once the loading screen is over.
+    void BringBackWaitingGhosts()
+    {
+        uint64 const now = NowMs();
+        std::erase_if(g_waitingGhosts, [now](WaitingGhost const& waiting)
+        {
+            Player* player = ObjectAccessor::FindConnectedPlayer(waiting.guid);
+            if (!player || now > waiting.untilMs || !IsReleasedGhost(player))
+                return true;
+
+            if (IsBetweenMaps(player))
+                return false;
+
+            if (!player->GetMap()->Instanceable() && DiedIn(player, waiting.request))
+                SendGhostBack(player, waiting.request);
+
+            return true;
+        });
+    }
+
     // World thread only.
     void BringBackGhosts(std::vector<GhostRequest> const& requests)
     {
@@ -248,39 +311,30 @@ namespace
                 Player* player = entry.second;
 
                 // Released and out in the world: never pull a ghost out of another instance or a battleground.
-                if (!player || !player->IsInWorld() || player->IsAlive() || player->IsBeingTeleported()
-                    || !player->HasPlayerFlag(PLAYER_FLAGS_GHOST) || player->GetMap()->Instanceable())
+                if (!player || !IsReleasedGhost(player))
+                    continue;
+
+                bool const betweenMaps = IsBetweenMaps(player);
+                if (!betweenMaps && player->GetMap()->Instanceable())
                     continue;
 
                 for (GhostRequest const& request : requests)
                 {
-                    if (DiedIn(player, request))
-                    {
+                    if (!DiedIn(player, request))
+                        continue;
+
+                    if (betweenMaps)
+                        g_waitingGhosts.push_back({ player->GetGUID(), request, NowMs() + GHOST_WAIT_MS });
+                    else
                         ghosts.emplace_back(player, request);
-                        break;
-                    }
+
+                    break;
                 }
             }
         }
 
         for (auto const& [player, request] : ghosts)
-        {
-            RestoreMarker* marker = player->CustomData.GetDefault<RestoreMarker>(RESTORE_MARKER_KEY);
-            marker->mapId = request.mapId;
-            marker->restore = request.restore;
-            marker->expiresAtMs = NowMs() + RESTORE_MARKER_LIFETIME_MS;
-
-            WorldLocation const corpse = player->GetCorpseLocation();
-            if (!player->TeleportTo(corpse.GetMapId(), corpse.GetPositionX(), corpse.GetPositionY(),
-                corpse.GetPositionZ(), corpse.GetOrientation()))
-            {
-                player->CustomData.Erase(RESTORE_MARKER_KEY);
-                continue;
-            }
-
-            LOG_INFO("scripts.dc", "Final boss revive: {} had released and is sent back to the corpse "
-                "on map {} instance {}.", player->GetName(), request.mapId, request.instanceId);
-        }
+            SendGhostBack(player, request);
     }
 
     class dc_final_boss_revive_encounters : public GlobalScript
@@ -387,8 +441,18 @@ namespace
 
         // World thread, after MapMgr::Update has joined every map worker: players on any
         // map can be teleported from here, as Battlefield::Update does.
-        void OnUpdate(uint32 /*diff*/) override
+        void OnUpdate(uint32 diff) override
         {
+            if (!g_waitingGhosts.empty())
+            {
+                _retryTimerMs += diff;
+                if (_retryTimerMs >= GHOST_RETRY_INTERVAL_MS)
+                {
+                    _retryTimerMs = 0;
+                    BringBackWaitingGhosts();
+                }
+            }
+
             if (!g_hasGhostRequests.load(std::memory_order_acquire))
                 return;
 
@@ -401,6 +465,9 @@ namespace
 
             BringBackGhosts(requests);
         }
+
+    private:
+        uint32 _retryTimerMs = 0;
     };
 
     class dc_final_boss_revive_player : public PlayerScript

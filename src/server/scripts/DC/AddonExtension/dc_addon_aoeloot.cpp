@@ -28,7 +28,7 @@
 // Forward declaration from dc_aoeloot_extensions.cpp to get live in-memory stats
 namespace DCAoELootExt
 {
-    void GetDetailedStats(ObjectGuid playerGuid, uint32& itemsLooted, uint32& goldLooted, uint32& upgradesFound);
+    void GetDetailedStats(ObjectGuid playerGuid, uint32& itemsLooted, uint64& goldLooted, uint32& upgradesFound);
     bool GetPlayerShowMessages(ObjectGuid playerGuid);
     bool IsPlayerAoELootEnabled(ObjectGuid playerGuid);
     uint8 GetPlayerMinQuality(ObjectGuid playerGuid);
@@ -447,8 +447,7 @@ namespace AOELoot
                 qualityValue = JsonGetUInt(json, "minQuality", qualityValue);
         }
 
-        uint8 quality = static_cast<uint8>(qualityValue);
-        if (quality > 6) quality = 0;
+        uint8 quality = qualityValue > 6 ? 0 : static_cast<uint8>(qualityValue);
 
         {
             std::lock_guard<std::mutex> lock(s_SettingsMutex);
@@ -470,14 +469,16 @@ namespace AOELoot
     {
         // Live in-memory stats (updated in real-time by ac_aoeloot.cpp) answer
         // without touching the database
-        uint32 memItems = 0, memGold = 0, memUpgrades = 0;
+        uint32 memItems = 0;
+        uint64 memGold = 0;
+        uint32 memUpgrades = 0;
         DCAoELootExt::GetDetailedStats(player->GetGUID(), memItems, memGold, memUpgrades);
 
         if (memItems > 0 || memGold > 0)
         {
             Message(Module::AOE_LOOT, Opcode::AOE::SMSG_STATS)
                 .Add(memItems)
-                .Add(memGold)
+                .Add(std::to_string(memGold))
                 .Add(memUpgrades) // upgradesFound maps to skinned in legacy schema
                 .Send(player);
             return;
@@ -494,18 +495,20 @@ namespace AOELoot
             if (!player || !player->GetSession())
                 return;
 
-            uint32 items = 0, gold = 0, skinned = 0;
+            uint32 items = 0;
+            uint64 gold = 0;
+            uint32 skinned = 0;
             if (result)
             {
                 Field* fields = result->Fetch();
                 items = fields[0].Get<uint32>();
-                gold = fields[1].Get<uint32>();
+                gold = fields[1].Get<uint64>();
                 skinned = fields[2].Get<uint32>();
             }
 
             Message(Module::AOE_LOOT, Opcode::AOE::SMSG_STATS)
                 .Add(items)
-                .Add(gold)
+                .Add(std::to_string(gold))
                 .Add(skinned)
                 .Send(player);
         }));
@@ -722,7 +725,8 @@ namespace AOELoot
     // Player login hook - load settings and send sync
     void OnPlayerLogin(Player* player)
     {
-        if (!MessageRouter::Instance().IsModuleEnabled(Module::AOE_LOOT))
+        // The sync goes to the addon only; dc_aoeloot_unified loads the same row for the loot itself.
+        if (IsBotRecipient(player) || !MessageRouter::Instance().IsModuleEnabled(Module::AOE_LOOT))
             return;
 
         LoadPlayerSettingsAsync(player, /*sendSyncAfter*/ true);

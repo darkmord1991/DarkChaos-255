@@ -1,7 +1,7 @@
 /*
  * DarkChaos Leaderboard Utilities
  *
- * Shared leaderboard structures and helpers to reduce code duplication
+ * Shared leaderboard helpers to reduce code duplication
  * across dc_addon_leaderboards.cpp, dc_addon_hlbg.cpp, etc.
  *
  * Author: DarkChaos Development Team
@@ -20,41 +20,6 @@ namespace DarkChaos
 {
 namespace Leaderboard
 {
-
-// =============================================================================
-// Unified Leaderboard Entry Structure
-// =============================================================================
-
-struct Entry
-{
-    uint32_t rank = 0;
-    std::string name;
-    std::string className;
-    uint32_t score = 0;
-    std::string extra;               // Additional info (runs, time, etc.)
-    std::string score_str;           // For uint64 values sent as string (gold)
-
-    // Extended fields for specific leaderboard types
-    uint32_t mapId = 0;              // M+ dungeon map ID
-
-    // Wins/Losses (HLBG seasonal)
-    bool hasWinsLosses = false;
-    uint32_t wins = 0;
-    uint32_t losses = 0;
-
-    // Kill/Death stats (HLBG all-time)
-    bool hasKD = false;
-    uint32_t kills = 0;
-    uint32_t deaths = 0;
-    double kdRatio = 0.0;
-
-    // Quality breakdown (AOE Loot)
-    bool hasQuality = false;
-    uint32_t qLeg = 0;
-    uint32_t qEpic = 0;
-    uint32_t qRare = 0;
-    uint32_t qUncommon = 0;
-};
 
 // =============================================================================
 // Class Name Helper
@@ -85,67 +50,6 @@ inline std::string GetClassNameFromId(uint8_t classId)
 inline std::string JsonEscape(std::string const& input)
 {
     return DarkChaos::CrossSystem::Utils::EscapeJson(input);
-}
-
-// =============================================================================
-// JSON Entry Builder
-// =============================================================================
-
-inline std::string BuildEntryJson(Entry const& e)
-{
-    std::string json = "{";
-    json += "\"rank\":" + std::to_string(e.rank) + ",";
-    json += "\"name\":\"" + JsonEscape(e.name) + "\",";
-    json += "\"class\":\"" + e.className + "\",";
-    json += "\"score\":" + std::to_string(e.score);
-
-    if (!e.extra.empty())
-        json += ",\"extra\":\"" + JsonEscape(e.extra) + "\"";
-
-    if (!e.score_str.empty())
-        json += ",\"score_str\":\"" + e.score_str + "\"";
-
-    if (e.mapId > 0)
-        json += ",\"mapId\":" + std::to_string(e.mapId);
-
-    if (e.hasWinsLosses)
-    {
-        json += ",\"wins\":" + std::to_string(e.wins);
-        json += ",\"losses\":" + std::to_string(e.losses);
-    }
-
-    if (e.hasKD)
-    {
-        json += ",\"kills\":" + std::to_string(e.kills);
-        json += ",\"deaths\":" + std::to_string(e.deaths);
-        char kdBuf[16];
-        snprintf(kdBuf, sizeof(kdBuf), "%.2f", e.kdRatio);
-        json += ",\"kd\":";
-        json += kdBuf;
-    }
-
-    if (e.hasQuality)
-    {
-        json += ",\"qLeg\":" + std::to_string(e.qLeg);
-        json += ",\"qEpic\":" + std::to_string(e.qEpic);
-        json += ",\"qRare\":" + std::to_string(e.qRare);
-        json += ",\"qUncommon\":" + std::to_string(e.qUncommon);
-    }
-
-    json += "}";
-    return json;
-}
-
-inline std::string BuildEntriesJson(std::vector<Entry> const& entries)
-{
-    std::string json = "[";
-    for (size_t i = 0; i < entries.size(); ++i)
-    {
-        if (i > 0) json += ",";
-        json += BuildEntryJson(entries[i]);
-    }
-    json += "]";
-    return json;
 }
 
 } // namespace Leaderboard

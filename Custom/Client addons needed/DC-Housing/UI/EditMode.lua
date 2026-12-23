@@ -554,8 +554,7 @@ local function CommitGizmoDrag()
             or math.abs((yaw or 0) - selection.o) > 0.01
         if moved then
             DC.Protocol:MoveTo(selection.lowguid, x, y, z, yaw)
-            -- Track the new position so the next commit compares correctly
-            -- and a rejected/coalesced server move stays consistent.
+            -- Shown at once; the server's answer confirms it or takes it back.
             selection.x, selection.y, selection.z, selection.o =
                 x, y, z, (yaw or 0)
             EditMode:RefreshPanel()
@@ -563,19 +562,57 @@ local function CommitGizmoDrag()
     end
 end
 
--- Re-attach the gizmo after a server move respawned the object under a new
--- GUID (GOMove deletes + recreates it, so the old target is dead). Updates the
--- live selection's guid and re-arms the native gizmo, retrying because the new
--- object's client-side spawn packet may still be in flight.
-local retargetTicker
-function EditMode:OnMoved(lowguid, guidHex)
-    if not selection or not guidHex then
+-- The place and scale the server last confirmed for the selection. A refused
+-- move goes back to it. The shown values stay while a later change is waiting.
+local function ConfirmTransform(data)
+    local waiting = DC.Protocol:HasQueuedMove(selection.lowguid)
+    local x, y, z, o = tonumber(data.x), tonumber(data.y), tonumber(data.z), tonumber(data.o)
+    if x and y and z and o then
+        selection.confirmed = { x = x, y = y, z = z, o = o }
+        if not waiting then
+            selection.x, selection.y, selection.z, selection.o = x, y, z, o
+        end
+    end
+    local scale = tonumber(data.scale)
+    if scale then
+        selection.confirmedScale = scale
+        if not waiting then
+            selection.scale = scale
+        end
+    end
+end
+
+-- The object was already moved on this screen when the server said no.
+function EditMode:OnMoveRefused(lowguid)
+    if not selection or selection.lowguid ~= lowguid then
         return
     end
-    if selection.lowguid ~= lowguid then
+    local at = selection.confirmed
+    if at then
+        selection.x, selection.y, selection.z, selection.o = at.x, at.y, at.z, at.o
+        if selection.guidHex and setGobPosition then
+            pcall(setGobPosition, selection.guidHex, at.x, at.y, at.z)
+            pcall(setGobFacing, selection.guidHex, at.o)
+        end
+    end
+    selection.scale = selection.confirmedScale or selection.scale
+    self:RefreshPanel()
+end
+
+-- A server move: take over the new place, then re-attach the gizmo, because the
+-- object respawned under a new GUID (it is deleted + recreated, so the old target
+-- is dead). Retries because the new object's client-side spawn packet may still
+-- be in flight.
+local retargetTicker
+function EditMode:OnMoved(lowguid, guidHex, transform)
+    if not selection or selection.lowguid ~= lowguid then
         return  -- a different object moved (e.g. catalog manage UI)
     end
-    if guidHex == selection.guidHex then
+    if transform then
+        ConfirmTransform(transform)
+        self:RefreshPanel()
+    end
+    if not guidHex or guidHex == selection.guidHex then
         return  -- GUID unchanged; nothing to re-attach
     end
 
@@ -823,23 +860,27 @@ local function CreateToolbar()
     end)
     MakeButton(L.REMOVE, 88, 158, -204, function()
         if selection then
-            StaticPopup_Show("DCHOUSING_REMOVE", selection.name or "?")
+            EditMode:ConfirmRemove(selection.lowguid, selection.name)
         end
     end)
+end
 
-    StaticPopupDialogs["DCHOUSING_REMOVE"] = {
-        text = L.CONFIRM_REMOVE,
-        button1 = YES,
-        button2 = NO,
-        OnAccept = function()
-            if selection then
-                DC.Protocol:Remove(selection.lowguid)
-            end
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
+StaticPopupDialogs["DCHOUSING_REMOVE"] = {
+    text = L.CONFIRM_REMOVE,
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function(self)
+        DC.Protocol:Remove(self.data)
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+}
+
+-- The question keeps the object it was asked about: another one may be selected
+-- while it is open.
+function EditMode:ConfirmRemove(lowguid, name)
+    StaticPopup_Show("DCHOUSING_REMOVE", name or "?", nil, lowguid)
 end
 
 -- Repopulate the numeric/scale panel from the live selection.
@@ -891,6 +932,10 @@ end
 
 function EditMode:OnSelectResult(data)
     if not data.success then
+        -- A new object may not be known yet: AutoSelect asks again.
+        if selectRetry and selectRetry:IsShown() and selectRetry._tries < 8 then
+            return
+        end
         DC:Print("|cffff0000"
             .. (data.error or "Selection failed.") .. "|r")
         return
@@ -900,14 +945,13 @@ function EditMode:OnSelectResult(data)
         lowguid = tonumber(data.lowguid),
         entry = tonumber(data.entry),
         name = data.name or ("Entry " .. tostring(data.entry)),
-        x = tonumber(data.x), y = tonumber(data.y), z = tonumber(data.z),
-        o = tonumber(data.o),
-        scale = tonumber(data.scale) or 1,
+        scale = 1,
         -- Prefer the server-echoed GUID (always present now); fall back to the
         -- cursor-pick GUID the client armed the request with.
         guidHex = data.guid or self._pendingGuidHex,
     }
     self._pendingGuidHex = nil
+    ConfirmTransform(data)
 
     if not toolbar then
         CreateToolbar()
@@ -934,6 +978,12 @@ function EditMode:OnSelectResult(data)
             DC:Print("|cffffcc00Gizmo could not attach to this object.|r "
                 .. "Use the toolbar instead.")
         end
+    end
+end
+
+function EditMode:OnRemoved(lowguid)
+    if selection and selection.lowguid == lowguid then
+        self:ClearSelection()
     end
 end
 

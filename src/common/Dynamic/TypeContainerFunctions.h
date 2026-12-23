@@ -272,6 +272,24 @@ namespace Acore
         return Count(elements._TailElements, fake);
     }
 
+    // DarkChaos: true when no list of the container holds an object
+    inline bool IsEmpty(ContainerVector<TypeNull> const& /*elements*/)
+    {
+        return true;
+    }
+
+    template<class T>
+    bool IsEmpty(ContainerVector<T> const& elements)
+    {
+        return elements._element.empty();
+    }
+
+    template<class H, class T>
+    bool IsEmpty(ContainerVector<TypeList<H, T>> const& elements)
+    {
+        return IsEmpty(elements._elements) && IsEmpty(elements._TailElements);
+    }
+
     // non-const insert functions
     template<class SPECIFIC_TYPE>
     SPECIFIC_TYPE* Insert(ContainerVector<SPECIFIC_TYPE>& elements, SPECIFIC_TYPE* obj)

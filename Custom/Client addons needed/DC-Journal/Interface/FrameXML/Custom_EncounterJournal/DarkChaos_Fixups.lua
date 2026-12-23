@@ -94,7 +94,7 @@ local function ShowModel(texture, displayID)
         -- so re-apply on show rather than relying on the next SetPortrait call.
         model:SetScript("OnShow", function(self)
             if self.dcDisplayID then
-                pcall(self.SetCreature, self, self.dcDisplayID)
+                C_Creature:ShowDisplay(self, self.dcDisplayID)
                 if self.SetCamera then pcall(self.SetCamera, self, MODEL_CAMERA) end
             end
         end)
@@ -104,13 +104,11 @@ local function ShowModel(texture, displayID)
 
     model.dcDisplayID = displayID
 
-    if model.ClearModel then pcall(model.ClearModel, model) end
-    if model.SetCreature then
-        local ok = pcall(model.SetCreature, model, displayID)
-        if not ok then
-            model:Hide()
-            return
-        end
+    if not C_Creature:ShowDisplay(model, displayID) then
+        -- A client without the DLL function: the medallion stays empty.
+        model.dcDisplayID = nil
+        model:Hide()
+        return
     end
     if model.SetCamera then pcall(model.SetCamera, model, MODEL_CAMERA) end
     if model.SetPosition then pcall(model.SetPosition, model, 0, 0, 0) end
@@ -224,10 +222,6 @@ local function RequestItem(itemID)
 end
 
 -- Mirrors the field order EncounterJournal_OnLoad writes onto a loot row.
--- Filling these here matters beyond making the item show up at all:
--- EJ_BuildLootData only stores `equipLoc` when it resolves an item lazily,
--- while everything downstream reads `equipSlot`, so a lazily-resolved item
--- would list with no slot label and sort to the bottom.
 local function FillLootRow(row)
     if row.name then return true end
 
@@ -242,19 +236,6 @@ local function FillLootRow(row)
     row.armorType, row.subclass, row.maxStack = armorType, subclass, maxStack
     row.equipSlot, row.equipLoc, row.icon, row.vendorPrice = equipSlot, equipSlot, icon, vendorPrice
     return true
-end
-
--- EJ_BuildLootData skips its rebuild while the boss list is the same TABLE it
--- built from last time, so newly resolved items would not appear until the
--- player clicked away. Swapping in a copy is enough to invalidate it without
--- reaching into the upstream file's locals.
-local function InvalidateLootBuffer()
-    local list = EncounterJournal and EncounterJournal.encounterList
-    if type(list) ~= "table" then return end
-
-    local copy = {}
-    for i = 1, #list do copy[i] = list[i] end
-    EncounterJournal.encounterList = copy
 end
 
 -- Resolve every loot row of the given encounters; returns true while any row is
@@ -282,7 +263,7 @@ local refreshQueued = false
 local function RefreshLoot()
     refreshQueued = false
     if not (EncounterJournal and EncounterJournal:IsShown()) then return end
-    InvalidateLootBuffer()
+    EJ_InvalidateLootData()
     if EncounterJournal_LootUpdate then EncounterJournal_LootUpdate() end
 end
 
@@ -297,9 +278,8 @@ local function QueueRefresh(delay)
 end
 
 -- Prime, then re-check on a short ladder while the server round-trips the item
--- queries. GET_ITEM_INFO_RECEIVED covers the normal case; the ladder is the
--- belt-and-braces path for clients that do not fire it, and stops as soon as
--- everything has resolved.
+-- queries (3.3.5 has no event for the answer). Stops as soon as everything has
+-- resolved; an item that got no answer may be asked for again on the next visit.
 local MAX_ATTEMPTS = 8
 local function PrimeAndWatch(encounterIDs, attempt)
     attempt = attempt or 1
@@ -308,6 +288,12 @@ local function PrimeAndWatch(encounterIDs, attempt)
 
     if waiting and attempt < MAX_ATTEMPTS and C_Timer and C_Timer.After then
         C_Timer.After(attempt * 0.5, function() PrimeAndWatch(encounterIDs, attempt + 1) end)
+    elseif waiting then
+        for _, encID in ipairs(encounterIDs) do
+            for _, row in ipairs(JOURNALENCOUNTERITEM[encID] or {}) do
+                if not row.name then requested[row[1]] = nil end
+            end
+        end
     end
 end
 
@@ -396,20 +382,3 @@ SlashCmdList["DCJOURNAL"] = function()
             table.concat(waiting, ", ", 1, math.min(#waiting, 8)))
     end
 end
-
-local watcher = CreateFrame("Frame")
-pcall(watcher.RegisterEvent, watcher, "GET_ITEM_INFO_RECEIVED")
-watcher:SetScript("OnEvent", function()
-    if not (EncounterJournal and EncounterJournal:IsShown()) then return end
-
-    local ids
-    if EncounterJournal.encounterID then
-        ids = { EncounterJournal.encounterID }
-    elseif EncounterJournal.instanceID then
-        ids = EncountersOf(EncounterJournal.instanceID)
-    end
-    if not ids then return end
-
-    PrimeLoot(ids)
-    QueueRefresh(0.2)
-end)

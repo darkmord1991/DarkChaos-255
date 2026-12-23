@@ -1,7 +1,46 @@
 # AzerothAdmin Changelog
 
-## -=[ Version 23 - 03/22/2026]=-
+## -=[ DarkChaos (DC-GM) on top of Version 24 - 12/20/2026 ]=-
 
+DC-GM follows upstream AzerothAdmin (github.com/superstyro/AzerothAdmin); versions 23 (05/13/2026) and 24 came in on 12/20/2026. What differs from upstream:
+
+- KEEP `Modules/Linkifier.lua` is the DarkChaos version of 11/10/2026 (a link a player posts never runs a GM command, confirmation for spawn/delete/learn/additem/morph). It already cut link payloads such as `quest:24555:80` at the id, so upstream's version 23 link fix is not taken over
+- FIX Live search ran only from the second opening of a search type on and never after Reset: `SearchReset` clears the search box's `OnTextChanged` script that `TogglePopup` had just set. The script is set again after every reset
+- FIX Live search and the Recent tab's search box used `C_Timer.NewTimer`, which the 3.3.5a client does not have (it worked only with an addon or client that adds it). They use their own timer frame now, and a pending search is dropped when the window closes or changes mode
+- FIX The Recent tab's search box filtered nothing: the list was filtered by the hidden filter box instead
+- FIX FrameLib passed `textcolor` to `SetTextColor` as a table, which the client reads as black; the GameObject tab's edit boxes are white again
+- TEST `_tests/test_dcgm.lua` loads the whole addon on the strict 3.3.5a client and drives the search window and the minimenu option
+
+## -=[ Version 24 - 07/17/2026]=-
+
+- ADD Misc tab "Enable Minimenu/Toolbar Free Move" toggle under Enable Minimenu/Toolbar — when enabled, Ctrl+drag places the minimenu anywhere on screen instead of snapping to the left/right edge (issue #88)
+
+## -=[ Version 23 - 05/13/2026]=-
+
+- FIX Clicking a quest, spell, or quest add/remove link in chat no longer sends an "unsigned int" error to the server — link payloads with extra fields (e.g. `quest:24555:80`) are now parsed for just the numeric ID (issue #86, reported by lightstylez)
+- FIX Spell search popup no longer errors with "Invalid spell slot" — spell icons now fetched via GetSpellInfo(id) instead of GetSpellTexture(slot)
+- FIX Removed stale .toc reference to a non-existent Log section frames file that produced a load-time warning (issue #85, reported by Raz0r1337)
+- IMPROVE Search editbox widened to better fill the available space in the popup header
+- ADD Live search with 0.5s debounce — results appear automatically as you type without clicking the Search button
+- ADD Search history (up to 10 terms per type) stored per character — click any history entry to restore the search term
+- ADD Search state preserved on popup close — reopening the same search type restores previous results and scroll position
+- ADD Recent tab (Tab 3) in the search popup — tracks last 100 interacted entries per search type without server requests
+- ADD Client-side filter bar in the search popup — filters displayed results by name or ID without a new server request
+- ADD Sort toggle button in the search popup — cycles through Default, A→Z, Z→A, and ID ascending sort orders
+- ADD Right-click context menu on search result rows — options to Add to Favorites, Copy ID, or Copy Name
+- ADD Alternating row shading in search result rows for improved readability
+- IMPROVE Item search results now display quality color on the item name
+- IMPROVE Spell search results now show the spell icon alongside the result row
+- FIX Search now requires at least 3 characters to prevent server overload from broad queries
+- FIX Filter and Sort controls moved to bottom of search popup to avoid overlapping top bar controls
+- FIX Filter and Sort controls now hidden in mail popup mode
+- FIX Recent tab no longer triggers a new server search when activated
+- ADD Recent tab: search box now filters the recent list by name or ID without a server call
+- ADD Recent tab: Reset button repurposed as "Clear Recent" to wipe the list for the current type
+- FIX Switching to Favorites or Recent tab no longer clears the search editbox or buffers
+- ADD Right-clicking an item on the Favorites tab now shows a "Remove from Favorites" option in the context menu; it appears at the top of the menu replacing "Add to Favorites" with no blank space
+- CHANGE Item left-click now shows a confirmation prompt before adding to inventory, naming the recipient (self or targeted player)
+- CHANGE Search popup context menu widened by 10px
 - ADD Server Restart button to Server tab using the same seconds field as shutdown
 - CHANGE Cancel Shutdown button renamed to "Cancel Shutdown/Restart" and now appears below both Restart and Shutdown buttons only when a restart or shutdown has been initiated
 - CHANGE Restart and Shutdown buttons are disabled (instead of hidden) when a restart/shutdown is active, and re-enabled when cancelled

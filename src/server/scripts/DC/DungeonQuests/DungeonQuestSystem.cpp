@@ -519,13 +519,16 @@ private:
             else if (csDifficulty == ContentDifficulty::MythicPlus)
                 sourceName = "Dungeon Quest (Mythic+)";
 
+            // The amount already has the quest's own difficulty in it. Where the quest is handed in must not
+            // change it: inside a heroic dungeon the reward used to be multiplied a second time.
             bool ok = DarkChaos::CrossSystem::Rewards::AwardTokens(
                 player,
                 finalTokenAmount,
                 DarkChaos::CrossSystem::SystemId::DungeonQuests,
                 evt,
                 sourceName,
-                questId
+                questId,
+                false
             );
 
             if (ok)
@@ -808,7 +811,7 @@ namespace
 class DungeonQuestWorldScript : public WorldScript
 {
 public:
-    DungeonQuestWorldScript() : WorldScript("DungeonQuestWorldScript") { }
+    DungeonQuestWorldScript() : WorldScript("DungeonQuestWorldScript", { WORLDHOOK_ON_STARTUP }) { }
 
     void OnStartup() override
     {
@@ -840,7 +843,6 @@ private:
         std::vector<std::string> charTables = {
             "dc_character_dungeon_progress",
             "dc_character_dungeon_quests_completed",
-            "dc_character_dungeon_npc_respawn",
             "dc_character_dungeon_statistics"
         };
 

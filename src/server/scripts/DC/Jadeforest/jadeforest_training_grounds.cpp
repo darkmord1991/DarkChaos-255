@@ -1406,7 +1406,7 @@ public:
             owner->m_Events.AddEventAtOffset([summonerGuid]
             {
                 Player* player = ObjectAccessor::FindPlayer(summonerGuid);
-                if (player && !HasLiveTrainingDummy(player))
+                if (player && player->GetMapId() == 745 && !HasLiveTrainingDummy(player))
                     DespawnSession(player);
             }, 1s);
         }

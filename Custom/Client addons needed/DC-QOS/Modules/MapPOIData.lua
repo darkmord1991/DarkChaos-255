@@ -149,8 +149,14 @@ function MapPOIData:GetTypeInfo(poiType)
     return self.TYPES[poiType]
 end
 
--- Registered type keys in a stable draw order.
+-- Registered type keys in a stable draw order. TYPES is fixed, so they are
+-- sorted once.
+local sortedTypeKeys = nil
 function MapPOIData:GetTypeKeys()
+    if sortedTypeKeys then
+        return sortedTypeKeys
+    end
+
     local keys = {}
     for key in pairs(self.TYPES) do
         keys[#keys + 1] = key
@@ -163,6 +169,7 @@ function MapPOIData:GetTypeKeys()
         end
         return left < right
     end)
+    sortedTypeKeys = keys
     return keys
 end
 
@@ -170,6 +177,7 @@ local state = {
     list = {},             -- array of { type, name, map, x, y, z, taxiNode }
     byType = {},           -- type -> array of POIs (same tables as list)
     requested = false,     -- we have kicked off a sync
+    requestedAt = 0,       -- when its last page was asked for
     complete = false,      -- the full list has been received
     total = 0,
     received = 0,
@@ -179,6 +187,10 @@ local state = {
     knownTaxi = nil,       -- set of discovered taxi node ids, nil until answered
     knownTaxiRequested = false,
 }
+
+-- A sync whose answer never came (sent while the connection was still being set
+-- up, or a page that got lost) may be asked for again after this long.
+local SYNC_RETRY_SECONDS = 30
 
 local function GetDC()
     return rawget(_G, "DCAddonProtocol")
@@ -253,6 +265,7 @@ function MapPOIData:RequestPage(offset, reset)
         return
     end
 
+    state.requestedAt = GetTime()
     local request = {
         offset = tonumber(offset) or 0,
         limit = state.pageLimit,
@@ -479,7 +492,7 @@ end
 -- Kick off a one-time sync of the POI list. Safe to call repeatedly.
 function MapPOIData:EnsureRequested()
     self:EnsureHandler()
-    if state.requested or state.complete then
+    if state.complete or (state.requested and GetTime() - state.requestedAt < SYNC_RETRY_SECONDS) then
         return
     end
 

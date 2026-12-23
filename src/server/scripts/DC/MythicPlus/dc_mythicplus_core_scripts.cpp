@@ -171,8 +171,10 @@ public:
         if (!player)
             return;
 
+        // Runs only exist on dungeon maps, and GetRunState takes the run manager's one lock: without
+        // this test every spell check of every player on every map waited for it.
         Map* map = player->GetMap();
-        if (!map)
+        if (!map || !map->IsDungeon())
             return;
 
         MythicPlusRunManager::InstanceState const* state =
@@ -195,7 +197,13 @@ public:
 class MythicPlusCreatureScript : public AllCreatureScript
 {
 public:
-    MythicPlusCreatureScript() : AllCreatureScript("MythicPlusCreatureScript") { }
+    MythicPlusCreatureScript() : AllCreatureScript("MythicPlusCreatureScript",
+        {
+            ALLCREATUREHOOK_ON_BEFORE_CREATURE_SELECT_LEVEL,
+            ALLCREATUREHOOK_ON_CREATURE_SELECT_LEVEL,
+            ALLCREATUREHOOK_ON_CREATURE_ADD_WORLD,
+            ALLCREATUREHOOK_ON_CREATURE_REMOVE_WORLD
+        }) { }
 
     // Hook 1: Modify level BEFORE stats are calculated
     void OnBeforeCreatureSelectLevel(CreatureTemplate const* /*cinfo*/, Creature* creature, uint8& level) override
@@ -400,7 +408,9 @@ public:
                 float standInHealth = 1.0f;
                 float standInDamage = 1.0f;
 
-                if (!sMythicScaling->IsDifficultyVariantEntry(creature->GetEntry()))
+                // The template in use, not creature->GetEntry(): Creature::InitEntry keeps the normal entry
+                // on the creature even when it spawns the heroic template.
+                if (!sMythicScaling->IsDifficultyVariantEntry(cinfo->Entry))
                 {
                     standInHealth = HEROIC_TEMPLATE_HEALTH_FACTOR;
                     standInDamage = HEROIC_TEMPLATE_DAMAGE_FACTOR;
@@ -509,6 +519,12 @@ public:
         // Apply affix-specific scaling (e.g., Tyrannical, Fortified)
         if (!sMythicRuns->IsKeystoneExemptJouster(creature))
             sAffixMgr->OnCreatureSelectLevel(creature);
+
+        // White hits use UNIT_FIELD_MINDAMAGE/MAXDAMAGE, which only UpdateDamagePhysical writes. A fresh spawn gets
+        // it from UpdateAllStats a moment later, but a creature that is alive when the key starts, or respawns,
+        // comes through SelectLevel alone and kept hitting with its old damage.
+        creature->UpdateDamagePhysical(BASE_ATTACK);
+        creature->UpdateDamagePhysical(OFF_ATTACK);
     }
 
     void OnCreatureAddWorld(Creature* creature) override
@@ -594,7 +610,7 @@ class MythicPlusPlayerScript : public PlayerScript
 public:
     // Explicit hook list. An empty list means "register into all ~200 player
     // hooks", so this script was being walked by every unrelated player hook in
-    // the server for the sake of the six it actually implements.
+    // the server for the sake of the seven it actually implements.
     MythicPlusPlayerScript() : PlayerScript("MythicPlusPlayerScript",
         {
             PLAYERHOOK_NOT_AVOID_SATISFY,
@@ -602,8 +618,18 @@ public:
             PLAYERHOOK_ON_LOGOUT,
             PLAYERHOOK_ON_GIVE_REPUTATION,
             PLAYERHOOK_CAN_REPOP_AT_GRAVEYARD,
-            PLAYERHOOK_ON_UPDATE
+            PLAYERHOOK_ON_UPDATE,
+            PLAYERHOOK_ON_CREATURE_KILL
         }) { }
+
+    // A boss who gives up alive (Master Snowdrift, Lilian Voss) never comes through Unit::Kill, and so never through
+    // OnUnitDeath, where a run counts its bosses. His script reports the victory with this hook. For a real kill the
+    // hook runs too, but then the boss is dead already and OnUnitDeath counts him.
+    void OnPlayerCreatureKill(Player* player, Creature* creature) override
+    {
+        if (creature && creature->IsAlive() && sMythicRuns->IsBossCreature(creature))
+            sMythicRuns->HandleBossDeath(creature, player);
+    }
 
     bool OnPlayerNotAvoidSatisfy(Player* player, DungeonProgressionRequirements const* ar, uint32 targetMap, bool /*report*/) override
     {
@@ -751,7 +777,6 @@ public:
             auto activeAffixes = sAffixMgr->GetActiveAffixes(map);
             if (!activeAffixes.empty())
             {
-                ChatHandler(player->GetSession()).PSendSysMessage("|cffff8000Active Affixes:|r");
                 std::ostringstream affixLine;
                 affixLine << "|cffff8000Active Affixes|r: ";
                 bool firstAffix = true;
@@ -871,6 +896,7 @@ public:
         if (!player || !map || !map->IsDungeon())
             return;
 
+        sMythicRuns->ReleaseCountdownRoot(map, player);
         sMythicRuns->InitiateCancellation(map);
     }
 };
@@ -893,60 +919,71 @@ public:
 
 class MythicPlusUnitScript : public UnitScript
 {
+    // Amounts that are right for the difficulty before any spell multiplier.
+    static bool HasDifficultyBuiltIn(SpellInfo const* spellInfo, AuraType auraType, WeaponAttackType attackType)
+    {
+        // A share of the target's health stays the same share.
+        if (auraType == SPELL_AURA_PERIODIC_DAMAGE_PERCENT)
+            return true;
+
+        // Weapon abilities start from the main or off hand damage OnCreatureSelectLevel scaled. It leaves ranged
+        // weapon damage alone, so a shot still needs the multiplier.
+        return auraType == SPELL_AURA_NONE && attackType != RANGED_ATTACK
+            && (spellInfo->HasEffect(SPELL_EFFECT_WEAPON_DAMAGE)
+                || spellInfo->HasEffect(SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL)
+                || spellInfo->HasEffect(SPELL_EFFECT_WEAPON_PERCENT_DAMAGE)
+                || spellInfo->HasEffect(SPELL_EFFECT_NORMALIZED_WEAPON_DMG));
+    }
+
 public:
     MythicPlusUnitScript() : UnitScript("MythicPlusUnitScript", true,
         {
-            UNITHOOK_DEAL_DAMAGE,
+            UNITHOOK_SCALE_SPELL_DAMAGE,
             UNITHOOK_ON_UNIT_DEATH,
             UNITHOOK_ON_UNIT_ENTER_EVADE_MODE,
             UNITHOOK_ON_DAMAGE
         }) { }
 
-    uint32 DealDamage(Unit* attacker, Unit* victim, uint32 damage, DamageEffectType damagetype) override
+    // Difficulty and keystone multiplier for creature spells. White hits have it already: OnCreatureSelectLevel
+    // scales the weapon damage. The same goes for the raised level of a dungeon with a spell_level: weapon damage
+    // follows the creature's level, a spell needs the growth factor.
+    void ScaleSpellDamage(Unit* /*target*/, Unit* attacker, uint32& damage, SpellInfo const* spellInfo,
+                          AuraType auraType, WeaponAttackType attackType) override
     {
-        if (!attacker || !victim || !damage)
-            return damage;
-
-        // Base creature melee is already scaled via stat multipliers in
-        // OnCreatureSelectLevel. Apply dynamic multiplier only to spell hit types.
-        if (damagetype != SPELL_DIRECT_DAMAGE && damagetype != DOT)
-            return damage;
-
-        Creature* attackerCreature = attacker->ToCreature();
-        if (!attackerCreature)
-            return damage;
+        if (!attacker || !spellInfo || !damage)
+            return;
 
         // Do not scale player-controlled pets/guardians here.
-        if (attackerCreature->IsControlledByPlayer())
-            return damage;
+        Creature* creature = attacker->ToCreature();
+        if (!creature || creature->IsControlledByPlayer())
+            return;
 
-        Map* map = attackerCreature->GetMap();
+        Map* map = creature->GetMap();
         if (!map || !map->IsDungeon())
-            return damage;
+            return;
 
         DungeonProfile* profile = sMythicScaling->GetDungeonProfile(map->GetId());
-        if (!profile)
-            return damage;
+        if (!profile || HasDifficultyBuiltIn(spellInfo, auraType, attackType))
+            return;
 
-        Difficulty difficulty = sMythicScaling->ResolveDungeonDifficulty(map);
         float spellDamageMult = 1.0f;
-
-        switch (difficulty)
+        switch (sMythicScaling->ResolveDungeonDifficulty(map))
         {
             case DUNGEON_DIFFICULTY_HEROIC:
                 if (!profile->heroicEnabled)
-                    return damage;
+                    return;
 
-                spellDamageMult = profile->heroicDamageMult;
+                spellDamageMult = profile->heroicDamageMult * profile->heroicSpellGrowth;
                 break;
 
             case DUNGEON_DIFFICULTY_EPIC:
                 if (!profile->mythicEnabled)
-                    return damage;
+                    return;
 
-                spellDamageMult = profile->mythicDamageMult;
+                spellDamageMult = profile->mythicDamageMult * profile->mythicSpellGrowth;
 
-                if (uint32 keystoneLevel = sMythicScaling->GetKeystoneLevel(map); keystoneLevel > 0)
+                if (uint32 keystoneLevel = sMythicScaling->GetKeystoneLevel(map);
+                    keystoneLevel > 0 && !sMythicRuns->IsKeystoneExemptJouster(creature))
                 {
                     float mplusHpMult = 1.0f;
                     float mplusDamageMult = 1.0f;
@@ -956,24 +993,15 @@ public:
                 break;
 
             default:
-                return damage;
+                return;
         }
 
         if (spellDamageMult == 1.0f)
-            return damage;
+            return;
 
-        float scaledFloat = static_cast<float>(damage) * spellDamageMult;
-        if (scaledFloat <= 0.0f)
-            return 1;
-
-        uint64 scaledRounded = static_cast<uint64>(std::round(scaledFloat));
-        if (scaledRounded == 0)
-            return 1;
-
-        if (scaledRounded >= std::numeric_limits<uint32>::max())
-            return std::numeric_limits<uint32>::max();
-
-        return static_cast<uint32>(scaledRounded);
+        // At least 1, and no more than the int32 the combat code works with. Doubles hold both bounds exactly.
+        double const scaled = std::round(double(damage) * spellDamageMult);
+        damage = uint32(std::clamp(scaled, 1.0, double(std::numeric_limits<int32>::max())));
     }
 
     void OnUnitDeath(Unit* unit, Unit* killer) override

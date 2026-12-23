@@ -11,9 +11,13 @@
  * applied to a character. This header owns that shape so the three systems
  * cannot drift apart again.
  *
- * Threading: every type here is world-thread only. The async loads route
- * through DCAddon::EnqueueQueryCallback(), whose continuations are invoked
- * from ProcessPendingQueryCallbacks() on the world thread.
+ * Threading: loads, logins and logouts run on the world thread (the async loads
+ * route through DCAddon::EnqueueQueryCallback(), whose continuations are invoked
+ * from ProcessPendingQueryCallbacks()). The change hooks run on map threads, all
+ * at the same time. There is no lock, so they may only touch a pool that is
+ * loaded already, and only that of their own account. Two characters of one
+ * account must never both use its pool: bots are left out for that reason, see
+ * AccountIdOf(), and an account has at most one real session.
  */
 
 #ifndef DC_ACCOUNTWIDE_POOL_H
@@ -346,10 +350,19 @@ namespace DCAccountWide
         std::unordered_map<uint32, uint64> _generation;
     };
 
-    /// Account id of a player, or 0.
+    /**
+     * Account id of a player who takes part in the account pools, or 0.
+     *
+     * Bots do not: several bots of one account are online on different maps, and
+     * the first of them to log out would drop the pool the others still use. What
+     * a player's own character earns as a bot is pooled at its next real login.
+     */
     inline uint32 AccountIdOf(Player const* player)
     {
-        return player && player->GetSession() ? player->GetSession()->GetAccountId() : 0;
+        if (!player || !player->GetSession() || player->GetSession()->IsBot())
+            return 0;
+
+        return player->GetSession()->GetAccountId();
     }
 
     /**

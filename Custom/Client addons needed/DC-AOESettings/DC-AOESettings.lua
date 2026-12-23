@@ -46,9 +46,6 @@ addon.defaults = {
     looterPathAllowIncomplete = true,
     looterPathRejectShortcut = false,
     debugMessages = false, -- Verbose debug messages (sync status etc)
-    -- Fast Looting settings (adapted from Leatrix Plus)
-    fastLoot = true,         -- Enable faster looting
-    fastLootDelay = 0.3,     -- Delay between loot attempts (seconds)
     -- Note: Range is controlled by server config, not per-player
 }
 
@@ -69,41 +66,6 @@ addon.qualityNames = {
     [4] = "|cffa335eeEpic|r",
     [5] = "|cffff8000Legendary|r",
 }
-
--- Loot Filter Presets (quick-switch configurations)
-addon.presets = {
-    [0] = { name = "Everything",   minQuality = 0, color = "|cff9d9d9d" },
-    [1] = { name = "Vendor Trash", minQuality = 1, color = "|cffffffff" },
-    [2] = { name = "Adventurer",   minQuality = 2, color = "|cff1eff00" },
-    [3] = { name = "Raider",       minQuality = 3, color = "|cff0070dd" },
-    [4] = { name = "Collector",    minQuality = 4, color = "|cffa335ee" },
-    [5] = { name = "Custom",       minQuality = nil, color = "|cffffd700" },
-}
-
--- Get preset name for display
-function addon:GetPresetName(presetId)
-    local preset = self.presets[presetId]
-    if preset then
-        return preset.color .. preset.name .. "|r"
-    end
-    return "|cff888888Unknown|r"
-end
-
--- Apply preset (sets minQuality based on preset)
-function addon:ApplyPreset(presetId)
-    local preset = self.presets[presetId]
-    if not preset then return end
-    
-    self.settings.activePreset = presetId
-    if preset.minQuality ~= nil then
-        self.settings.minQuality = preset.minQuality
-    end
-    
-    self:UpdateUI()
-    self:SaveSettingsLocal()
-    self:SyncSettingToServer("minQuality", self.settings.minQuality)
-    self:Confirm("Loot Preset", self:GetPresetName(presetId))
-end
 
 -- UI elements
 addon.frame = nil
@@ -590,24 +552,22 @@ function addon:RegisterDCHandlers(DC)
     -- Handle stats response (opcode 0x10 = SMSG_STATS)
     DC:RegisterHandler("AOE", 0x10, function(...)
         local args = {...}
-        local totalItems, totalGold, vendorGold, upgrades
+        local totalItems, totalGold, upgrades
         
         if type(args[1]) == "table" then
             -- JSON format
             local json = args[1]
             totalItems = json.totalItems or json.items or 0
             totalGold = json.totalGold or json.gold or 0
-            vendorGold = json.vendorGold or json.vendor or 0
             upgrades = json.upgrades or 0
         else
             -- Pipe-delimited format
             totalItems = tonumber(args[1]) or 0
             totalGold = tonumber(args[2]) or 0
-            vendorGold = tonumber(args[3]) or 0
-            upgrades = tonumber(args[4]) or 0
+            upgrades = tonumber(args[3]) or 0
         end
         
-        addon:ShowStats(totalItems, totalGold, vendorGold, upgrades)
+        addon:ShowStats(totalItems, totalGold, upgrades)
     end)
     
     -- Handle loot result notification (opcode 0x12 = SMSG_LOOT_RESULT)
@@ -757,49 +717,6 @@ function addon:SaveSettings()
     self:Print("Settings saved!", true)
 end
 
-function addon:HandleServerMessage(message)
-    local msgType, data = strsplit(":", message, 2)
-    
-    if msgType == "SETTINGS" and data then
-        -- Check if we should ignore this sync (user just made a change)
-        if self.ignoreSync and GetTime() < self.ignoreSyncUntil then
-            -- Only show debug message if verbose mode enabled
-            if self.settings.debugMessages then
-                self:Print("Ignoring server sync (user change pending)", false)
-            end
-            return
-        end
-        self.ignoreSync = false
-        
-        -- Parse settings: enabled,showMessages,minQuality,autoSkin,smartLoot,autoVendorPoor,goldOnly
-        local enabled, showMessages, minQuality, autoSkin, smartLoot, autoVendorPoor, goldOnly = strsplit(",", data)
-        
-        self.settings.enabled = tonumber(enabled) == 1
-        self.settings.showMessages = tonumber(showMessages) == 1 or (showMessages == nil)
-        -- Clamp minQuality to valid range 0-5 (Poor to Legendary)
-        self.settings.minQuality = Clamp(tonumber(minQuality) or 0, 0, 5)
-        self.settings.autoSkin = tonumber(autoSkin) == 1
-        self.settings.smartLoot = tonumber(smartLoot) == 1
-        self.settings.autoVendorPoor = tonumber(autoVendorPoor) == 1
-        self.settings.goldOnly = tonumber(goldOnly) == 1
-        
-        self:SaveSettingsLocal()
-        self:UpdateUI()
-        -- Note: Don't print here - the RegisterHandler callback already prints
-        
-    elseif msgType == "SAVED" then
-        self:Print("Settings saved to server!", true)
-        
-    elseif msgType == "STATS" and data then
-        -- Parse stats: totalItems,totalGold,vendorGold,upgrades
-        local totalItems, totalGold, vendorGold, upgrades = strsplit(",", data)
-        self:ShowStats(tonumber(totalItems), tonumber(totalGold), tonumber(vendorGold), tonumber(upgrades))
-        
-    elseif msgType == "ERROR" then
-        print("|cffff0000[DC AoE Loot]|r Error: " .. (data or "Unknown error"))
-    end
-end
-
 -- ============================================================
 -- Interface Options Panel (appears in Interface -> AddOns)
 -- ============================================================
@@ -905,26 +822,6 @@ function addon:CreateOptionsPanel()
     self.optionLeashDistanceStatusLine = leashStatusLine
     yPos = yPos - 22
     
-    -- Fast Loot Section Header
-    local fastLootHeader = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    fastLootHeader:SetPoint("TOPLEFT", panel, "TOPLEFT", xPos, yPos)
-    fastLootHeader:SetText("|cffffd700Fast Looting (Client-Side)|r")
-    yPos = yPos - 25
-    
-    -- Fast Loot Enable checkbox
-    local fastLootCB = self:CreateOptionsCheckbox(panel, "Enable Fast Looting", 
-        "Speed up looting by automatically clicking loot items. Works alongside AoE Loot.",
-        xPos, yPos, "fastLoot")
-    yPos = yPos - 30
-    
-    -- Fast Loot Info
-    local fastLootInfo = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    fastLootInfo:SetPoint("TOPLEFT", panel, "TOPLEFT", xPos + 10, yPos)
-    fastLootInfo:SetWidth(300)
-    fastLootInfo:SetJustifyH("LEFT")
-    fastLootInfo:SetText("|cff888888Automatically loots items when you open a corpse. Works with Auto-Loot enabled.|r")
-    yPos = yPos - 30
-
     -- Minimum Quality Label
     local qualityLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     qualityLabel:SetPoint("TOPLEFT", panel, "TOPLEFT", xPos, yPos)
@@ -1102,9 +999,10 @@ function addon:CreateCommunicationPanel(parentPanel)
     reconBtn:SetScript("OnClick", function()
         if DC then
             DC._connected = false
-            DC._handshakeSent = false
-            DC:Request("CORE", 1, { version = DC.VERSION })
-            addon:Print("Reconnection handshake sent (JSON)", true)
+            -- A plain request here carried no capabilities, and the server then
+            -- stored the session as an incompatible client.
+            DC:SendHandshake("manual")
+            addon:Print("Reconnection handshake sent", true)
         else
             addon:Print("DC Protocol not available", true)
         end
@@ -1287,7 +1185,11 @@ function addon:CreateLooterLeashDistanceControl(parent, x, y, sliderName, fontLa
         if self._internalUpdate then
             return
         end
-        addon:SetLooterLeashDistance(value, true, true)
+        addon:SetLooterLeashDistance(value, false, true)
+    end)
+    -- Sent once, when the slider is let go
+    slider:SetScript("OnMouseUp", function()
+        addon:SetLooterLeashDistance(nil, true, true)
     end)
 
     if sliderName == "DCAoELootOptLeashDistanceSlider" then
@@ -1439,6 +1341,7 @@ function addon:CreateMainFrame()
             self.settings.autoVendorPoor = checked 
             self:Confirm("Auto-Vendor Poor Items", checked)
             self:SaveSettingsLocal()
+            self:SyncSettingToServer("autoVendorPoor", checked)
         end)
     yPos = yPos - 30
     
@@ -1525,20 +1428,6 @@ function addon:CreateMainFrame()
     self.leashDistanceStatusLine = leashStatusLine
     yPos = yPos - 22
     
-    -- Fast Loot Section
-    local fastLootLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    fastLootLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", xPos, yPos)
-    fastLootLabel:SetText("|cffffd700Fast Looting:|r")
-    yPos = yPos - 25
-    
-    -- Fast Loot checkbox
-    self.checkboxes.fastLoot = self:CreateCheckbox(frame, "Enable Fast Looting (Client-Side)", xPos, yPos,
-        function(checked) 
-            self.settings.fastLoot = checked 
-            self:Confirm("Fast Looting", checked)
-            self:SaveSettingsLocal()
-        end)
-    yPos = yPos - 30
 
     -- Minimum Quality dropdown label
     local qualityLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1636,7 +1525,8 @@ function addon:CreateCheckbox(parent, label, x, y, onChange)
     cb.text:SetPoint("LEFT", cb, "RIGHT", 5, 0)
     cb.text:SetText(label)
     cb:SetScript("OnClick", function()
-        if onChange then onChange(cb:GetChecked()) end
+        -- GetChecked() returns 1 or nil here
+        if onChange then onChange(cb:GetChecked() and true or false) end
     end)
     return cb
 end
@@ -1680,9 +1570,6 @@ function addon:UpdateUI()
     if self.checkboxes.looterPathRejectShortcut then
         self.checkboxes.looterPathRejectShortcut:SetChecked(self.settings.looterPathRejectShortcut)
     end
-    if self.checkboxes.fastLoot then
-        self.checkboxes.fastLoot:SetChecked(self.settings.fastLoot)
-    end
 
     self:RefreshLooterLeashDistanceControls()
 
@@ -1723,14 +1610,12 @@ function addon:UpdateOptionsQualityButtons()
     end
 end
 
-function addon:ShowStats(totalItems, totalGold, vendorGold, upgrades)
+function addon:ShowStats(totalItems, totalGold, upgrades)
     local goldStr = GetCoinTextureString(totalGold or 0)
-    local vendorStr = GetCoinTextureString(vendorGold or 0)
     
     print("|cff00ff00========== AoE Loot Statistics ==========|r")
     print("|cffffd700Total Items Looted:|r " .. (totalItems or 0))
     print("|cffffd700Total Gold Looted:|r " .. goldStr)
-    print("|cffffd700Gold from Auto-Vendor:|r " .. vendorStr)
     print("|cffffd700Gear Upgrades Found:|r " .. (upgrades or 0))
     print("|cff00ff00==========================================|r")
 end
@@ -1822,158 +1707,3 @@ end
 
 -- Initialize on load
 DCAoELootSettings:Initialize()
-
--- ============================================================
--- FAST LOOTING SYSTEM (Adapted from Leatrix Plus)
--- ============================================================
--- Speeds up looting by automatically clicking loot buttons
--- Works with both regular looting and AoE loot
--- ============================================================
-
-do
-    local addon = DCAoELootSettings
-    
-    -- Fast loot state
-    local fastLootFrame = CreateFrame("Frame", "DCAoEFastLootFrame", UIParent)
-    local isLooting = false
-    local lootDelay = 0
-    local lastLootTime = 0
-    
-    -- Sound files for errors
-    local errorSounds = {
-        ["Interface\\AddOns\\DC-AOESettings\\Sounds\\error.ogg"] = true,
-    }
-    
-    -- Function to perform fast looting
-    local function ProcessLoot()
-        local settings = addon.settings
-        if not settings.fastLoot then return end
-        
-        -- Check if enough time has passed since last loot
-        local now = GetTime()
-        local delay = settings.fastLootDelay or 0.3
-        if now - lastLootTime < delay then
-            return
-        end
-        lastLootTime = now
-        
-        -- Get number of loot items
-        local numItems = GetNumLootItems()
-        if numItems == 0 then return end
-        
-        -- Check if we have bag space
-        local hasBagSpace = false
-        for bag = 0, 4 do
-            local numFreeSlots = GetContainerNumFreeSlots(bag)
-            if numFreeSlots and numFreeSlots > 0 then
-                hasBagSpace = true
-                break
-            end
-        end
-        
-        -- If no bag space, only loot gold/currency
-        if not hasBagSpace then
-            for i = numItems, 1, -1 do
-                local lootIcon, lootName, lootQuantity, lootQuality, locked = GetLootSlotInfo(i)
-                local slotType = GetLootSlotType(i)
-
-                -- Only loot currency (gold) if no bag space
-                if slotType == LOOT_SLOT_MONEY then
-                    LootSlot(i)
-                end
-            end
-        else
-            -- Normal fast looting - loot all items
-            for i = numItems, 1, -1 do
-                local lootIcon, lootName, lootQuantity, lootQuality, locked = GetLootSlotInfo(i)
-
-                -- Skip locked items (need roll, etc)
-                if not locked then
-                    LootSlot(i)
-                end
-            end
-        end
-    end
-    
-    -- Event handler for loot window opening
-    fastLootFrame:RegisterEvent("LOOT_OPENED")
-    fastLootFrame:RegisterEvent("LOOT_CLOSED")
-    
-    fastLootFrame:SetScript("OnEvent", function(self, event, ...)
-        local settings = addon.settings
-        if not settings.fastLoot then return end
-        
-        if event == "LOOT_OPENED" then
-            -- Auto loot is handled by WoW's auto-loot setting
-            -- We just speed up the looting process
-            isLooting = true
-            
-            -- Process loot immediately
-            ProcessLoot()
-            
-        elseif event == "LOOT_CLOSED" then
-            isLooting = false
-        end
-    end)
-    
-    -- OnUpdate for continuous looting (some items may not loot on first try)
-    local updateElapsed = 0
-    fastLootFrame:SetScript("OnUpdate", function(self, elapsed)
-        if not isLooting then return end
-        if not addon.settings.fastLoot then return end
-        
-        updateElapsed = updateElapsed + elapsed
-        if updateElapsed >= (addon.settings.fastLootDelay or 0.3) then
-            updateElapsed = 0
-            ProcessLoot()
-        end
-    end)
-    
-    -- Function to add fast loot UI to the options panel
-    function addon:AddFastLootOptions(panel, yPos, xPos)
-        -- Fast Loot Section Header
-        local fastLootHeader = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        fastLootHeader:SetPoint("TOPLEFT", panel, "TOPLEFT", xPos, yPos)
-        fastLootHeader:SetText("|cffffd700Fast Looting|r")
-        yPos = yPos - 25
-        
-        -- Fast Loot Enable checkbox
-        local fastLootCB = self:CreateOptionsCheckbox(panel, "Enable Fast Looting", 
-            "Speed up looting by automatically clicking loot items.",
-            xPos, yPos, "fastLoot")
-        yPos = yPos - 30
-        
-        -- Fast Loot Delay slider
-        local delayLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-        delayLabel:SetPoint("TOPLEFT", panel, "TOPLEFT", xPos, yPos)
-        delayLabel:SetText("Loot Speed:")
-        
-        local delaySlider = CreateFrame("Slider", "DCAoEFastLootDelaySlider", panel, "OptionsSliderTemplate")
-        delaySlider:SetPoint("TOPLEFT", panel, "TOPLEFT", xPos + 80, yPos + 5)
-        delaySlider:SetWidth(150)
-        delaySlider:SetMinMaxValues(0.1, 0.5)
-        delaySlider:SetValueStep(0.05)
-        if delaySlider.SetObeyStepOnDrag then
-            delaySlider:SetObeyStepOnDrag(true)
-        end
-        delaySlider:SetValue(self.settings.fastLootDelay or 0.3)
-        
-        local low = _G["DCAoEFastLootDelaySliderLow"]
-        local high = _G["DCAoEFastLootDelaySliderHigh"]
-        local text = _G["DCAoEFastLootDelaySliderText"]
-        
-        if low then low:SetText("Fast") end
-        if high then high:SetText("Slow") end
-        if text then text:SetText(string.format("%.2fs", self.settings.fastLootDelay or 0.3)) end
-        
-        delaySlider:SetScript("OnValueChanged", function(self, value)
-            addon.settings.fastLootDelay = value
-            addon:SaveSettingsLocal()
-            if text then text:SetText(string.format("%.2fs", value)) end
-        end)
-        
-        return yPos - 40
-    end
-    
-    addon:Print("Fast Looting system loaded", false)
-end

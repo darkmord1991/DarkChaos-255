@@ -253,10 +253,12 @@ public:
             // phase column is a legacy artifact; isolation is per-instance now.
             CharacterDatabase.Execute(
                 "INSERT INTO `dc_guild_house` (guild, phase, map, positionX, positionY, positionZ, orientation, guildhouse_level) "
-                "VALUES ({}, {}, {}, {}, {}, {}, {}, 0)",
-                player->GetGuildId(), PHASEMASK_NORMAL, map, posX, posY, posZ, ori);
+                "VALUES ({}, {}, {}, {}, {}, {}, {}, {})",
+                player->GetGuildId(), PHASEMASK_NORMAL, map, posX, posY, posZ, ori,
+                uint32(GuildHouseManager::STARTING_LEVEL));
 
-            GuildHouseManager::UpdateGuildHouseData(player->GetGuildId(), GuildHouseData(PHASEMASK_NORMAL, map, posX, posY, posZ, ori, 0));
+            GuildHouseManager::UpdateGuildHouseData(player->GetGuildId(),
+                GuildHouseData(PHASEMASK_NORMAL, map, posX, posY, posZ, ori, GuildHouseManager::STARTING_LEVEL));
 
             player->ModifyMoney(-static_cast<int64>(cost));
 
@@ -335,10 +337,12 @@ public:
             // phase column is a legacy artifact; isolation is per-instance now.
             CharacterDatabase.Execute(
                 "INSERT INTO `dc_guild_house` (guild, phase, map, positionX, positionY, positionZ, orientation, guildhouse_level) "
-                "VALUES ({}, {}, {}, {}, {}, {}, {}, 0)",
-                player->GetGuildId(), PHASEMASK_NORMAL, map, posX, posY, posZ, ori);
+                "VALUES ({}, {}, {}, {}, {}, {}, {}, {})",
+                player->GetGuildId(), PHASEMASK_NORMAL, map, posX, posY, posZ, ori,
+                uint32(GuildHouseManager::STARTING_LEVEL));
 
-            GuildHouseManager::UpdateGuildHouseData(player->GetGuildId(), GuildHouseData(PHASEMASK_NORMAL, map, posX, posY, posZ, ori, 0));
+            GuildHouseManager::UpdateGuildHouseData(player->GetGuildId(),
+                GuildHouseData(PHASEMASK_NORMAL, map, posX, posY, posZ, ori, GuildHouseManager::STARTING_LEVEL));
 
             ChatHandler(player->GetSession()).PSendSysMessage("GM: Guild House purchased for free.");
             CloseGossipMenuFor(player);

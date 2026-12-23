@@ -220,6 +220,16 @@ local function RestoreBlizzardFormBarAnchors()
     end
 end
 
+-- The DC option can hide an extra bar; which ones exist at all is the player's choice in the Blizzard options.
+local function ApplyExtraBar(bar, dcOption, blizzardOption)
+    if not bar then return end
+    if dcOption == false then
+        bar:Hide()
+    elseif blizzardOption then
+        bar:Show()
+    end
+end
+
 local function ApplyBlizzardMode()
     local s = GetSetting()
     if not s.enabled then return end
@@ -254,10 +264,10 @@ local function ApplyBlizzardMode()
     end
 
     if s.showMainBar == false then MainMenuBar:Hide() else MainMenuBar:Show() end
-    if s.showBottomLeft == false and MultiBarBottomLeft then MultiBarBottomLeft:Hide() else if MultiBarBottomLeft then MultiBarBottomLeft:Show() end end
-    if s.showBottomRight == false and MultiBarBottomRight then MultiBarBottomRight:Hide() else if MultiBarBottomRight then MultiBarBottomRight:Show() end end
-    if s.showRightBar1 == false and MultiBarRight then MultiBarRight:Hide() else if MultiBarRight then MultiBarRight:Show() end end
-    if s.showRightBar2 == false and MultiBarLeft then MultiBarLeft:Hide() else if MultiBarLeft then MultiBarLeft:Show() end end
+    ApplyExtraBar(MultiBarBottomLeft, s.showBottomLeft, SHOW_MULTI_ACTIONBAR_1)
+    ApplyExtraBar(MultiBarBottomRight, s.showBottomRight, SHOW_MULTI_ACTIONBAR_2)
+    ApplyExtraBar(MultiBarRight, s.showRightBar1, SHOW_MULTI_ACTIONBAR_3)
+    ApplyExtraBar(MultiBarLeft, s.showRightBar2, SHOW_MULTI_ACTIONBAR_3 and SHOW_MULTI_ACTIONBAR_4)
 
     local auxAnchor = MainMenuBar
     if s.showMainBar == false then
@@ -390,6 +400,12 @@ ApplyActionBars = function()
     if not s.enabled then return end
     -- What the ACTIONBAR_UPDATE_* filter in OnEnable compares against.
     ActionBars._lastOverrideActive = IsVehicleOverrideActive()
+    -- The bars are protected: the client refuses every change in combat. PLAYER_REGEN_ENABLED makes up for it.
+    if InCombatLockdown() then
+        ActionBars._layoutPending = true
+        return
+    end
+    ActionBars._layoutPending = nil
     if s.mode == "custom" then
         ApplyCustomMode()
     else
@@ -405,6 +421,11 @@ local WORLDMAP_BAR_PREFIXES = {
 local function SetBarsBehindMap(behind)
     local function apply(f)
         if type(f) ~= "table" or type(f.SetFrameStrata) ~= "function" then return end
+        -- Refused in combat; repeated on PLAYER_REGEN_ENABLED
+        if InCombatLockdown() and f:IsProtected() then
+            ActionBars._strataPending = true
+            return
+        end
         if behind then
             if not f.dcqosSavedStrata then f.dcqosSavedStrata = f:GetFrameStrata() end
             f:SetFrameStrata("BACKGROUND")
@@ -465,7 +486,18 @@ function ActionBars.OnEnable()
     ev:RegisterEvent("PET_BAR_UPDATE_USABLE")
     ev:RegisterEvent("ACTIONBAR_UPDATE_STATE")
     ev:RegisterEvent("ACTIONBAR_UPDATE_USABLE")
+    ev:RegisterEvent("PLAYER_REGEN_ENABLED")
     ev:SetScript("OnEvent", function(_, event, unit)
+        if event == "PLAYER_REGEN_ENABLED" then
+            if ActionBars._strataPending then
+                ActionBars._strataPending = nil
+                SetBarsBehindMap(WorldMapFrame and WorldMapFrame:IsShown())
+            end
+            if ActionBars._layoutPending then
+                ApplyActionBars()
+            end
+            return
+        end
         if unit and unit ~= "player" then return end
         -- These two fire constantly in combat (every cast, cooldown and
         -- resource tick) and carry no layout information, so they only queue

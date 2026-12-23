@@ -1,7 +1,7 @@
 -- ============================================================
 -- DC-QoS: Mail Module
 -- ============================================================
--- Enhanced mail features (Collect All button)
+-- Enhanced mail features (Collect Gold button)
 -- ============================================================
 
 local addon = DCQOS
@@ -19,88 +19,65 @@ local Mail = {
 -- Constants & Variables
 -- ============================================================
 local mailFrame
-local collectAllBtn
+local collectBtn
+local waitingUntil = 0 -- one request per two seconds
 
 -- ============================================================
 -- UI Creation
 -- ============================================================
+-- The button sits between PREV and NEXT under the inbox list, the count in the stone strip above it: both places
+-- are empty in the stock window. As a child of InboxFrame it is not on the Send Mail page.
 local function CreateMailUI()
     if mailFrame then return end
-    
-    -- Enhanced mail frame container
-    mailFrame = CreateFrame("Frame", "DCEnhancedMail", MailFrame)
-    mailFrame:SetSize(100, 30)
-    mailFrame:SetPoint("TOPRIGHT", MailFrame, "TOPRIGHT", -40, -10)
-    
-    -- "Collect All" Button
-    collectAllBtn = CreateFrame("Button", nil, mailFrame, "UIPanelButtonTemplate")
-    collectAllBtn:SetSize(100, 25)
-    collectAllBtn:SetPoint("CENTER")
-    collectAllBtn:SetText("Collect All")
-    
-    collectAllBtn:SetScript("OnClick", function()
-        if addon:IsConnected() then
-            addon.protocol:RequestCollectAllMail()
-            collectAllBtn:Disable() -- Prevent spam
-            addon:DelayedCall(2, function() collectAllBtn:Enable() end)
-            if addon.Notify then
-                addon:Notify("Collect All request sent to the server.", "info", { title = "Mail", chatFallback = false })
-            end
-        else
-            if addon.Notify then
-                addon:Notify("Cannot collect mail: not connected to the server.", "warning", { title = "Mail" })
-            else
-                addon:Print("Cannot collect mail: Not connected to server.", true)
-            end
-        end
-    end)
-    
-    -- Mail Count Text
+
+    mailFrame = CreateFrame("Frame", "DCEnhancedMail", InboxFrame)
+    mailFrame:SetAllPoints(InboxFrame)
+
+    collectBtn = CreateFrame("Button", nil, mailFrame, "UIPanelButtonTemplate")
+    collectBtn:SetSize(110, 22)
+    collectBtn:SetPoint("CENTER", InboxFrame, "BOTTOM", -10, 104)
+    collectBtn:SetText("Collect Gold")
+
     local countText = mailFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    countText:SetPoint("BOTTOM", collectAllBtn, "TOP", 0, 2)
-    
+    countText:SetPoint("RIGHT", InboxFrame, "TOPRIGHT", -52, -54)
+
     local function UpdateMailCount()
         local count = GetInboxNumItems()
-        if count > 0 then
-            countText:SetText(count .. " mails")
-            collectAllBtn:Enable()
+        countText:SetText(count > 0 and (count .. (count == 1 and " mail" or " mails")) or "Empty")
+        if count > 0 and GetTime() >= waitingUntil then
+            collectBtn:Enable()
         else
-            countText:SetText("Empty")
-            collectAllBtn:Disable()
+            collectBtn:Disable()
         end
     end
-    
+
+    collectBtn:SetScript("OnClick", function()
+        if not addon:IsConnected() then
+            addon:Notify("Cannot collect mail: not connected to the server.", "warning", { title = "Mail" })
+            return
+        end
+
+        -- The server answers with the amount, or says that there is nothing to collect
+        addon.protocol:RequestCollectAllMail()
+        waitingUntil = GetTime() + 2
+        UpdateMailCount()
+        addon:DelayedCall(2.1, UpdateMailCount)
+    end)
+
     mailFrame:RegisterEvent("MAIL_INBOX_UPDATE")
     mailFrame:RegisterEvent("MAIL_SHOW")
     mailFrame:SetScript("OnEvent", UpdateMailCount)
-    
-    -- Initial update
+
     UpdateMailCount()
 end
 
 -- ============================================================
 -- Module Callbacks
 -- ============================================================
-function Mail.OnInitialize()
-    -- Hook into MailFrame if it's already loaded, otherwise wait for ADDON_LOADED
-    if IsAddOnLoaded("Blizzard_MailUI") then
-        CreateMailUI()
-    else
-        local loader = CreateFrame("Frame")
-        loader:RegisterEvent("ADDON_LOADED")
-        loader:SetScript("OnEvent", function(self, event, arg1)
-            if arg1 == "Blizzard_MailUI" then
-                CreateMailUI()
-                self:UnregisterAllEvents()
-            end
-        end)
-    end
-end
-
 function Mail.OnEnable()
-    if mailFrame then
-        mailFrame:Show()
-    end
+    -- The mail window is part of the stock interface in 3.3.5, not a load-on-demand addon
+    CreateMailUI()
+    mailFrame:Show()
 end
 
 function Mail.OnDisable()
@@ -122,7 +99,7 @@ function Mail.CreateSettings(parent)
     
     local desc = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-    desc:SetText("Adds 'Collect All' button to the mailbox interface.")
+    desc:SetText("Adds a 'Collect Gold' button to the mailbox: takes the money out of all mails at once. Items stay.")
     
     return -50
 end

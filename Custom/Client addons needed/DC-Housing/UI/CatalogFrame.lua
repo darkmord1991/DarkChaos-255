@@ -545,7 +545,7 @@ function Catalog:OnBudgetUpdate()
 end
 
 -- Called by Protocol on a successful remove: drop a now-dead placed-list
--- selection and re-request the list when the manage UI is on screen.
+-- selection and its row.
 function Catalog:OnDecorationRemoved(lowguid)
     if lowguid and state.placedSel
         and tonumber(state.placedSel) == tonumber(lowguid) then
@@ -557,18 +557,13 @@ function Catalog:OnDecorationRemoved(lowguid)
             end
         end
     end
-    if frame and frame:IsShown() and state.mode == "placed" then
-        DC.Protocol:RequestList()
+    for i, item in ipairs(DC.placed or {}) do
+        if tonumber(item.lowguid) == lowguid then
+            table.remove(DC.placed, i)
+            break
+        end
     end
-end
-
--- Called by Protocol on a successful move: the server has now really applied
--- it (the request may have sat in the move coalescer), so this is the safe
--- moment to refresh the placed list's positions.
-function Catalog:OnDecorationMoved()
-    if frame and frame:IsShown() and state.mode == "placed" then
-        DC.Protocol:RequestList()
-    end
+    Catalog:OnPlacedUpdate()
 end
 
 local function CreateCatalogFrame()
@@ -978,8 +973,6 @@ local function CreateCatalogFrame()
         b:SetText(text)
         b:SetScript("OnClick", function()
             if state.placedSel then
-                -- No list refresh here: SMSG_MOVE_RESULT triggers it once the
-                -- server has actually applied the (possibly queued) op.
                 onClick(state.placedSel)
             end
         end)
@@ -995,15 +988,10 @@ local function CreateCatalogFrame()
     ManageBtn("Rotate", 90, previewBg, 106, -44, function(g)
         DC.Protocol:Rotate(g)
     end)
-    local removeBtn = ManageBtn("Remove", 90, previewBg, 202, -44,
-        function(g)
-            StaticPopup_Show("DCHOUSING_REMOVE_PLACED")
-            return
-        end)
-    removeBtn:SetScript("OnClick", function()
-        if state.placedSel then
-            StaticPopup_Show("DCHOUSING_REMOVE_PLACED")
-        end
+    ManageBtn("Remove", 90, previewBg, 202, -44, function(g)
+        local item = DC:GetItem(state.placedSelEntry)
+        DC.EditMode:ConfirmRemove(g, item and item.name
+            or ("Entry " .. tostring(state.placedSelEntry)))
     end)
 
     -- Row 2: nudge grid (precise position/rotation tweaks)
@@ -1044,22 +1032,6 @@ local function CreateCatalogFrame()
         button2 = NO,
         OnAccept = function()
             DC.Protocol:ResetAll()
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
-
-    StaticPopupDialogs["DCHOUSING_REMOVE_PLACED"] = {
-        text = "Remove this decoration? You get a partial refund.",
-        button1 = YES,
-        button2 = NO,
-        OnAccept = function()
-            if state.placedSel then
-                DC.Protocol:Remove(state.placedSel)
-                state.placedSel = nil
-                DC.Protocol:RequestList()
-            end
         end,
         timeout = 0,
         whileDead = true,

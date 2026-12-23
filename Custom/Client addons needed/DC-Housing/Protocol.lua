@@ -1,6 +1,5 @@
 -- DC-Housing Protocol: DECO module mirror over DC-AddonProtocol.
 local DC = DCHousing
-local L = DCHousingLocale
 
 DC.Protocol = DC.Protocol or {}
 local Protocol = DC.Protocol
@@ -48,7 +47,7 @@ function Protocol:Init()
         function(data)
             data = data or {}
             if data.success then
-                local entry = self._lastPlaceEntry
+                local entry = tonumber(data.entry) or self._lastPlaceEntry
                 local item = entry and DC:GetItem(entry)
                 local name = (item and item.name)
                     or (entry and ("Entry " .. entry)) or "Decoration"
@@ -84,18 +83,15 @@ function Protocol:Init()
             data = data or {}
             if not data.success then
                 DC:Print("|cffff0000" .. (data.error or "Move failed.") .. "|r")
+                if DC.EditMode and DC.EditMode.OnMoveRefused then
+                    DC.EditMode:OnMoveRefused(tonumber(data.lowguid))
+                end
                 return
             end
-            -- GOMove respawned the object under a new GUID; re-attach the
-            -- in-world gizmo to it (the old GUID is now dead, which is why the
-            -- gizmo otherwise vanished after the first move).
-            if data.guid and DC.EditMode and DC.EditMode.OnMoved then
-                DC.EditMode:OnMoved(tonumber(data.lowguid), data.guid)
-            end
-            -- Refresh the manage list only now that the server has applied
-            -- the move (a click-time refresh could race the coalescer queue).
-            if DC.Catalog and DC.Catalog.OnDecorationMoved then
-                DC.Catalog:OnDecorationMoved()
+            -- The object respawned under a new GUID at the place the server
+            -- stored; the edit mode takes over both.
+            if DC.EditMode and DC.EditMode.OnMoved then
+                DC.EditMode:OnMoved(tonumber(data.lowguid), data.guid, data)
             end
         end)
 
@@ -116,7 +112,7 @@ function Protocol:Init()
                         math.floor(refund / 10000)))
                 end
                 if DC.EditMode then
-                    DC.EditMode:ClearSelection()
+                    DC.EditMode:OnRemoved(tonumber(data.lowguid))
                 end
                 -- Drop a now-dead placed-list selection and refresh the list
                 -- so the manage UI doesn't keep a removed row selected.
@@ -193,8 +189,7 @@ end
 
 -- entry placed at the player's position when coords are omitted.
 function Protocol:Place(entry, x, y, z, o)
-    -- Remembered so SMSG_PLACE_RESULT can name the placed decoration (the
-    -- result only carries success + the new spawn lowguid).
+    -- Names the placed decoration when the server's answer has no entry.
     self._lastPlaceEntry = entry
     local data = { entry = entry }
     if x then
@@ -209,10 +204,9 @@ end
 -- the server with rejected requests ("You are moving decorations too
 -- quickly.") and lose operations. Coalesce all of them: send immediately if
 -- the cooldown has elapsed and nothing is queued, otherwise queue and flush
--- one message per cooldown window. Merging: consecutive nudges of the same
--- lowguid sum their deltas; a newer absolute op (to/here/rotate/scale)
--- replaces a queued one of the same lowguid + mode.
-local MOVE_MIN_INTERVAL = 0.55
+-- one message per cooldown window. The interval leaves room for one slow world
+-- tick, by which the server's clock may run behind.
+local MOVE_MIN_INTERVAL = 0.7
 local lastMoveSent = 0
 local moveQueue = {}
 local moveFlushFrame
@@ -229,17 +223,26 @@ local function QueueMove(msg)
         return
     end
 
-    for i, queued in ipairs(moveQueue) do
-        if queued.lowguid == msg.lowguid and queued.mode == msg.mode then
+    -- One waiting message per kind and object, in the order of the clicks:
+    -- nudges in a row are added up, a new place makes everything but the scale
+    -- before it pointless, and a rotation or scale replaces the one before.
+    for i = #moveQueue, 1, -1 do
+        local queued = moveQueue[i]
+        if queued.lowguid == msg.lowguid then
             if msg.mode == "nudge" then
-                queued.dx = (queued.dx or 0) + (msg.dx or 0)
-                queued.dy = (queued.dy or 0) + (msg.dy or 0)
-                queued.dz = (queued.dz or 0) + (msg.dz or 0)
-                queued["do"] = (queued["do"] or 0) + (msg["do"] or 0)
-            else
-                moveQueue[i] = msg
+                if queued.mode == "nudge" then
+                    queued.dx = queued.dx + msg.dx
+                    queued.dy = queued.dy + msg.dy
+                    queued.dz = queued.dz + msg.dz
+                    queued["do"] = queued["do"] + msg["do"]
+                    return
+                elseif queued.mode ~= "scale" then
+                    break
+                end
+            elseif queued.mode == msg.mode
+                or ((msg.mode == "to" or msg.mode == "here") and queued.mode ~= "scale") then
+                table.remove(moveQueue, i)
             end
-            return
         end
     end
 
@@ -257,6 +260,16 @@ local function QueueMove(msg)
         end)
     end
     moveFlushFrame:Show()
+end
+
+-- True while a later change of the object still waits to be sent.
+function Protocol:HasQueuedMove(lowguid)
+    for _, queued in ipairs(moveQueue) do
+        if queued.lowguid == lowguid then
+            return true
+        end
+    end
+    return false
 end
 
 function Protocol:MoveTo(lowguid, x, y, z, o)

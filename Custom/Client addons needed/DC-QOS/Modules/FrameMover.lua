@@ -97,16 +97,18 @@ local gridOverlay
 local frameMoverContextMenu
 local RefreshEditorOverlay
 local EnsureEditorOverlay
+local ResetAllFrames
 
 local function IsRestrictedCombat()
     return type(InCombatLockdown) == "function" and InCombatLockdown()
 end
 
-local function NotifyCombatBlocked()
+local function NotifyCombatBlocked(message)
+    message = message or "Frame mover cannot be opened in combat."
     if addon.Notify then
-        addon:Notify("Frame mover cannot be opened in combat.", "warning", { title = "Frame Mover" })
+        addon:Notify(message, "warning", { title = "Frame Mover" })
     else
-        addon:Print("Frame mover cannot be opened in combat.", true)
+        addon:Print(message, true)
     end
 end
 
@@ -163,10 +165,11 @@ local function ApplyFramePosition(frame, pos)
 
     if not originalFrameState[frame:GetName()] then
         originalFrameState[frame:GetName()] = {
-            movable = frame.IsMovable and frame:IsMovable() or nil,
-            userPlaced = frame.IsUserPlaced and frame:IsUserPlaced() or nil,
-            clamped = frame.IsClampedToScreen and frame:IsClampedToScreen() or nil,
-            ignoreFPM = frame.ignoreFramePositionManager,
+            -- Real booleans: the client answers 1 or nil, and a nil here could not be restored
+            movable = frame:IsMovable() and true or false,
+            userPlaced = frame:IsUserPlaced() and true or false,
+            clamped = frame:IsClampedToScreen() and true or false,
+            ignoreFPM = frame.ignoreFramePositionManager and true or false,
         }
     end
 
@@ -247,19 +250,33 @@ local function RestoreFrameState(frameName)
     local frame = _G[frameName]
     local state = frame and originalFrameState[frameName]
     if not frame or not state then return end
-    if frame.SetClampedToScreen and state.clamped ~= nil then
-        frame:SetClampedToScreen(state.clamped)
-    end
-    if frame.SetUserPlaced and state.userPlaced ~= nil then
-        frame:SetUserPlaced(state.userPlaced)
-    end
-    if frame.SetMovable and state.movable ~= nil then
-        frame:SetMovable(state.movable)
-    end
-    if state.ignoreFPM ~= nil then
-        frame.ignoreFramePositionManager = state.ignoreFPM
-    end
+    frame:SetClampedToScreen(state.clamped)
+    -- SetUserPlaced raises an error on a frame that is not movable, so it goes first
+    frame:SetUserPlaced(state.userPlaced)
+    frame:SetMovable(state.movable)
+    frame.ignoreFramePositionManager = state.ignoreFPM or nil
+    originalFrameState[frameName] = nil
     frame._dcqosLockPoint = nil
+end
+
+-- Back to the place the frame had before it was moved. Not in combat.
+local function ResetFrame(frameName)
+    local frame, original = _G[frameName], originalPositions[frameName]
+    if not frame or not original then return end
+    pendingPositions[frameName] = nil
+    ApplyFramePosition(frame, original)
+    RestoreFrameState(frameName)
+end
+
+-- The client writes the place of every "user placed" frame to layout-local.txt after PLAYER_LOGOUT and puts it there
+-- at the next login, before this addon can note the original place. The saved positions here are the only record.
+local function ReleaseUserPlacedFrames()
+    for frameName, state in pairs(originalFrameState) do
+        local frame = _G[frameName]
+        if frame and not state.userPlaced and frame:IsMovable() then
+            frame:SetUserPlaced(false)
+        end
+    end
 end
 
 local function ApplyPendingPositions()
@@ -289,7 +306,7 @@ local function ApplySettingsToFrames()
             end
 
             if not settings.ignoreFramePositionManager and originalFrameState[frameInfo.name] and originalFrameState[frameInfo.name].ignoreFPM ~= nil then
-                frame.ignoreFramePositionManager = originalFrameState[frameInfo.name].ignoreFPM
+                frame.ignoreFramePositionManager = originalFrameState[frameInfo.name].ignoreFPM or nil
             end
         end
     end
@@ -381,6 +398,12 @@ local function CreateAnchorFrame(frameInfo)
     scaleText:SetTextColor(0.8, 0.8, 0.8)
     anchor.scaleText = scaleText
     
+    -- The anchor hangs on UIParent, the target can have a scale of its own: one unit of the target is this many
+    -- units of the anchor.
+    local function GetScaleRatio()
+        return targetFrame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    end
+
     -- Update function
     local function UpdateAnchor()
         local frameMoverSettings = addon.settings and addon.settings.frameMover
@@ -394,9 +417,10 @@ local function CreateAnchorFrame(frameInfo)
             return
         end
         
-        local width = targetFrame:GetWidth()
-        local height = targetFrame:GetHeight()
-        
+        local ratio = GetScaleRatio()
+        local width = targetFrame:GetWidth() * ratio
+        local height = targetFrame:GetHeight() * ratio
+
         if width < 50 then width = 100 end
         if height < 20 then height = 40 end
         
@@ -419,6 +443,17 @@ local function CreateAnchorFrame(frameInfo)
     end
     
     anchor.Update = UpdateAnchor
+
+    local function SetTargetScale(scale)
+        -- The client refuses this in combat; the new value must not be saved then
+        if IsRestrictedCombat() and targetFrame:IsProtected() then
+            NotifyCombatBlocked("This frame cannot be scaled in combat.")
+            return
+        end
+        targetFrame:SetScale(scale)
+        SaveFramePosition(frameInfo.name)
+        UpdateAnchor()
+    end
     
     -- Drag handlers
     anchor:SetScript("OnMouseDown", function(self, button)
@@ -436,30 +471,18 @@ local function CreateAnchorFrame(frameInfo)
             local menu = {
                 { text = menuTitle, isTitle = true },
                 { text = "Reset Position", func = function()
-                    local origPos = originalPositions[frameInfo.name]
-                    if origPos then
-                        ApplyFramePosition(targetFrame, origPos)
-                        addon.settings.frameMover.frames[frameInfo.name] = nil
-                        addon:SaveSettings()
-                        RestoreFrameState(frameInfo.name)
-                        UpdateAnchor()
+                    if IsRestrictedCombat() then
+                        NotifyCombatBlocked("Frames cannot be reset in combat.")
+                        return
                     end
-                end },
-                { text = "Scale: 80%", func = function()
-                    targetFrame:SetScale(0.8)
-                    SaveFramePosition(frameInfo.name)
+                    addon.settings.frameMover.frames[frameInfo.name] = nil
+                    ResetFrame(frameInfo.name)
+                    addon:SaveSettings()
                     UpdateAnchor()
                 end },
-                { text = "Scale: 100%", func = function()
-                    targetFrame:SetScale(1.0)
-                    SaveFramePosition(frameInfo.name)
-                    UpdateAnchor()
-                end },
-                { text = "Scale: 120%", func = function()
-                    targetFrame:SetScale(1.2)
-                    SaveFramePosition(frameInfo.name)
-                    UpdateAnchor()
-                end },
+                { text = "Scale: 80%", func = function() SetTargetScale(0.8) end },
+                { text = "Scale: 100%", func = function() SetTargetScale(1.0) end },
+                { text = "Scale: 120%", func = function() SetTargetScale(1.2) end },
             }
             EasyMenu(menu, frameMoverContextMenu, "cursor", 0, 0, "MENU")
         end
@@ -478,12 +501,13 @@ local function CreateAnchorFrame(frameInfo)
                 x = SnapValue(x, gridSize)
                 y = SnapValue(y, gridSize)
             end
+            local ratio = GetScaleRatio()
             local pos = {
                 point = point,
                 relativeTo = "UIParent",
                 relativePoint = point,
-                x = x,
-                y = y,
+                x = x / ratio,
+                y = y / ratio,
                 scale = targetFrame:GetScale(),
             }
 
@@ -505,10 +529,8 @@ local function CreateAnchorFrame(frameInfo)
         
         -- Clamp scale between 0.5 and 2.0
         newScale = math.max(0.5, math.min(2.0, newScale))
-        
-        targetFrame:SetScale(newScale)
-        SaveFramePosition(frameInfo.name)
-        UpdateAnchor()
+
+        SetTargetScale(newScale)
     end)
     
     -- Tooltip
@@ -921,9 +943,20 @@ local function LoadProfile(profileName)
         addon:Print("Profile '" .. profileName .. "' not found.", true)
         return false
     end
-    
+    if IsRestrictedCombat() then
+        NotifyCombatBlocked("Layouts cannot be loaded in combat.")
+        return false
+    end
+
+    -- Frames the profile does not hold go back to their original place
+    local oldFrames = settings.frames or {}
     settings.frames = addon:DeepCopy(settings.profiles[profileName])
     settings.currentProfile = profileName
+    for frameName in pairs(oldFrames) do
+        if not settings.frames[frameName] then
+            ResetFrame(frameName)
+        end
+    end
     
     -- Apply all positions
     for frameName, pos in pairs(settings.frames) do
@@ -938,16 +971,20 @@ local function LoadProfile(profileName)
     return true
 end
 
-local function ResetAllFrames()
-    for frameName, origPos in pairs(originalPositions) do
-        local frame = _G[frameName]
-        if frame and origPos then
-            ApplyFramePosition(frame, origPos)
-            RestoreFrameState(frameName)
-        end
+ResetAllFrames = function()
+    if IsRestrictedCombat() then
+        NotifyCombatBlocked("Frames cannot be reset in combat.")
+        return
     end
-    
+
     addon.settings.frameMover.frames = {}
+    for frameName in pairs(originalPositions) do
+        ResetFrame(frameName)
+    end
+    -- The stock layout places its managed frames (action bars, durability, ...) again
+    UIParent_ManageFramePositions()
+    RefreshAnchors()
+
     addon:SaveSettings()
     addon:Print("All frames reset to default positions.", true)
 end
@@ -991,6 +1028,7 @@ function FrameMover.OnEnable()
     ev:UnregisterAllEvents()
     ev:RegisterEvent("PLAYER_ENTERING_WORLD")
     ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+    ev:RegisterEvent("PLAYER_LOGOUT")
     ev:RegisterEvent("UNIT_ENTERED_VEHICLE")
     ev:RegisterEvent("UNIT_EXITED_VEHICLE")
     -- 3.3.5 has no GROUP_ROSTER_UPDATE: the party and raid roster events
@@ -1003,6 +1041,10 @@ function FrameMover.OnEnable()
         if event == "PLAYER_REGEN_ENABLED" then
             ApplyPendingPositions()
             RefreshAnchors()
+            return
+        end
+        if event == "PLAYER_LOGOUT" then
+            ReleaseUserPlacedFrames()
             return
         end
         if event == "PLAYER_TARGET_CHANGED" then

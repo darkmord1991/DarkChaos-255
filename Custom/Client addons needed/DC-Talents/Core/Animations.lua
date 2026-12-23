@@ -698,11 +698,28 @@ local function EndGroup(group, keepAlpha)
 	end
 end
 
+-- A loop nobody can see. One-shot groups are always stepped: their OnFinished may show or hide things.
+local function IsUnseenLoop(group)
+	local looping, owner = group.looping, group.owner
+	return (looping == "REPEAT" or looping == "BOUNCE") and owner and owner.IsVisible and not owner:IsVisible()
+end
+
+-- Seconds between two looks at the hidden loops while nothing else runs.
+local UNSEEN_CHECK = 0.2
+
 local function OnDriverUpdate(self, elapsed)
-	local any = false
+	if self.wait then
+		self.wait = self.wait - elapsed
+		if self.wait > 0 then
+			return
+		end
+		self.wait = nil
+	end
+	local any, stepped = false, false
 	for group in pairs(active) do
 		any = true
-		if not group.paused then
+		if not group.paused and not IsUnseenLoop(group) then
+			stepped = true
 			local total = group:GetDuration()
 			group.elapsed = group.elapsed + elapsed * (group.speed or 1)
 			if group.elapsed >= total then
@@ -739,6 +756,8 @@ local function OnDriverUpdate(self, elapsed)
 	end
 	if not any then
 		self:Hide()
+	elseif not stepped then
+		self.wait = UNSEEN_CHECK
 	end
 end
 
@@ -747,6 +766,7 @@ local function EnsureDriver()
 		driver = ns.realG.CreateFrame("Frame")
 		driver:SetScript("OnUpdate", OnDriverUpdate)
 	end
+	driver.wait = nil
 	driver:Show()
 end
 

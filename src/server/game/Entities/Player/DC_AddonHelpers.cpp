@@ -15,7 +15,7 @@
 // same addon prefix can be deduped independently.
 static void SendXPAddonToPlayerInternal(Player* player, char const* context, uint32 xp, uint32 xpMax, uint32 level, bool bypassDedupe = false)
 {
-    if (!player)
+    if (!player || !player->GetSession() || player->GetSession()->IsBot())
         return;
 
     // Build payload: "XP|<xp>|<xpMax>|<level>"

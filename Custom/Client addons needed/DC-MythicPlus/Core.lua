@@ -130,10 +130,6 @@ DCMythicPlusHUDDB.cache.affixesWeek = DCMythicPlusHUDDB.cache.affixesWeek or 0
 DCMythicPlusHUDDB.cache.dungeons = DCMythicPlusHUDDB.cache.dungeons or {}
 DCMythicPlusHUDDB.cache.dungeonsTime = DCMythicPlusHUDDB.cache.dungeonsTime or 0
 
--- Cache TTL constants
-local CACHE_TTL_AFFIXES = 86400    -- 24 hours (affixes change weekly)
-local CACHE_TTL_DUNGEONS = 604800  -- 1 week (dungeons are seasonal)
-
 local localMythicPlusStaticState = {
     loaded = false,
     affixesById = {},
@@ -575,35 +571,6 @@ local function ClearFirstLoginSuppression()
     end
 end
 
--- =====================================================================
--- LOCAL RUN TIMER (non-Mythic runs)
--- Tracks time spent in any party/raid instance, even without Mythic+.
--- =====================================================================
-
--- Keep disabled so the HUD only appears for active Mythic+ runs.
-local ENABLE_LOCAL_RUN_HUD_FALLBACK = false
-
-local localRun = {
-    active = false,
-    finished = false,
-    startedAt = 0,
-    finishedElapsed = 0,
-    instanceKey = nil,
-    instanceName = nil,
-    instanceType = nil,
-    difficultyID = nil,
-}
-
-local function NowSeconds()
-    if type(GetTime) == "function" then
-        return GetTime() or 0
-    end
-    if type(time) == "function" then
-        return time() or 0
-    end
-    return 0
-end
-
 -- difficultyID 3 is the server's RAID_DIFFICULTY_10MAN_HEROIC slot, which DC also
 -- uses for its Mythic tier, so on a raid the id alone does not mean Mythic: ICC or
 -- Castle Nathria on 10 Heroic and the vanilla 40-man Naxxramas (map 2921) report it
@@ -631,37 +598,6 @@ local function IsMythicDifficulty(id, label)
     return false
 end
 
-local function GetTrackableInstanceInfo()
-    if type(IsInInstance) ~= "function" or type(GetInstanceInfo) ~= "function" then
-        return nil
-    end
-
-    local inInstance = select(1, IsInInstance())
-    if not inInstance then
-        return nil
-    end
-
-    local name, instanceType, difficultyID, difficultyName, maxPlayers = GetInstanceInfo()
-    if instanceType ~= "party" and instanceType ~= "raid" then
-        return nil
-    end
-
-    -- Local timer is strictly for non-Mythic runs.
-    if IsMythicDifficulty(difficultyID, difficultyName) and not IsPlainRaid(instanceType, maxPlayers) then
-        return nil
-    end
-
-    name = name or "Instance"
-    difficultyID = tonumber(difficultyID) or 0
-    local key = tostring(name) .. ":" .. tostring(instanceType) .. ":" .. tostring(difficultyID)
-    return {
-        key = key,
-        name = name,
-        instanceType = instanceType,
-        difficultyID = difficultyID,
-    }
-end
-
 local function IsFlagSet(value)
     return value == true or value == 1 or value == "1"
 end
@@ -686,10 +622,6 @@ local function IsRunInProgress(data)
 
     local started = tonumber(data.started or 0) or 0
     return started > 0
-end
-
-local function IsMythicRunActive()
-    return IsRunInProgress(activeState)
 end
 
 local function ShouldHideQuestObjectivesForMythicPlus()
@@ -847,69 +779,6 @@ local function UpdateQuestTrackerSuppression()
     questTrackerSuppression.objectiveTrackerShown = nil
 end
 
-local function ResetLocalRunTimer(keepActiveIfInInstance)
-    local now = NowSeconds()
-    local info = GetTrackableInstanceInfo()
-    localRun.startedAt = now
-    localRun.finishedElapsed = 0
-    localRun.finished = false
-    localRun.active = keepActiveIfInInstance and (info ~= nil) or false
-    localRun.instanceKey = info and info.key or nil
-    localRun.instanceName = info and info.name or nil
-    localRun.instanceType = info and info.instanceType or nil
-    localRun.difficultyID = info and info.difficultyID or nil
-end
-
-local function StartLocalRunTimer(info)
-    local now = NowSeconds()
-    localRun.active = true
-    localRun.finished = false
-    localRun.startedAt = now
-    localRun.finishedElapsed = 0
-    localRun.instanceKey = info and info.key or nil
-    localRun.instanceName = info and info.name or "Instance"
-    localRun.instanceType = info and info.instanceType or nil
-    localRun.difficultyID = info and info.difficultyID or nil
-end
-
-local function FinishLocalRunTimer()
-    if not localRun.active then
-        return
-    end
-    local now = NowSeconds()
-    localRun.finishedElapsed = math.max(0, (now or 0) - (localRun.startedAt or 0))
-    localRun.active = false
-    localRun.finished = true
-end
-
-local function UpdateLocalRunTrackingFromInstance()
-    -- If Mythic+ is active, don't run the local timer to avoid double timers.
-    if IsMythicRunActive() then
-        if localRun.active then
-            FinishLocalRunTimer()
-        end
-        return
-    end
-
-    local info = GetTrackableInstanceInfo()
-    if info then
-        if (not localRun.active and not localRun.finished) or (localRun.instanceKey and localRun.instanceKey ~= info.key) then
-            StartLocalRunTimer(info)
-        elseif localRun.active then
-            -- Keep info fresh
-            localRun.instanceKey = info.key
-            localRun.instanceName = info.name
-            localRun.instanceType = info.instanceType
-            localRun.difficultyID = info.difficultyID
-        end
-    else
-        -- Left instance
-        if localRun.active then
-            FinishLocalRunTimer()
-        end
-    end
-end
-
 local function Print(msg)
     if DEFAULT_CHAT_FRAME then
         DEFAULT_CHAT_FRAME:AddMessage("|cff32c4ffMythic+ HUD:|r " .. (msg or ""))
@@ -999,9 +868,7 @@ local function ShowVaultToast(title, body)
     end)
 end
 
--- Trace is intentionally runtime-only: always start disabled on load.
-DCMythicPlusHUDDB.debugTrace = false
-
+-- Runtime only: PLAYER_LOGIN switches it off again.
 local function Trace(msg)
     if not DCMythicPlusHUDDB.debugTrace then
         return
@@ -1107,8 +974,16 @@ local function FormatSeconds(seconds)
     local remain = s % 60
     return string.format("%02d:%02d", minutes, remain)
 end
+namespace.FormatSeconds = FormatSeconds -- DeathPins.lua
+
+local gmIslandZones = {} -- zone name -> answer, so the client's map is not moved with each HUD push
 
 local function IsOnGMIsland()
+    local zoneName = GetZoneText and GetZoneText() or ""
+    if gmIslandZones[zoneName] ~= nil then
+        return gmIslandZones[zoneName]
+    end
+
     -- Prefer numeric IDs (stable), fallback to zone text.
     local worldMapShown = WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()
     if type(SetMapToCurrentZone) == "function" and not worldMapShown then
@@ -1118,15 +993,17 @@ local function IsOnGMIsland()
         local ok, areaId = pcall(GetCurrentMapAreaID)
         areaId = ok and tonumber(areaId) or nil
         -- WotLK: GM Island area id is typically 876.
-        if areaId == 876 then
+        if areaId == 876 and not worldMapShown then
+            gmIslandZones[zoneName] = true
             return true
         end
     end
-    local zone = (GetZoneText and GetZoneText()) or ""
-    if type(zone) == "string" and string.find(string.lower(zone), "gm island") then
-        return true
+
+    local byName = string.find(string.lower(zoneName), "gm island", 1, true) ~= nil
+    if zoneName ~= "" and not worldMapShown then
+        gmIslandZones[zoneName] = byName
     end
-    return false
+    return byName
 end
 
 local function ParseTimeSeconds(input)
@@ -1650,26 +1527,23 @@ local function CountTableValues(t)
     return count
 end
 
+-- 3.3.5 has no function that names an instance map. Names come from the run
+-- results seen so far and from the finder's dungeon list and queue catalog.
 local function MapNameForId(id)
+    id = tonumber(id)
     if not id then
         return "Unknown"
     end
-    if type(GetMapNameByID) == "function" then
-        local ok, result = pcall(GetMapNameByID, id)
-        if ok and result and result ~= "" then
-            return result
-        end
+
+    local known = DCMythicPlusHUDDB.cache and DCMythicPlusHUDDB.cache.mapNames
+    if known and known[id] then
+        return known[id]
     end
-    if type(GetDungeonInfo) == "function" then
-        for i = 1, GetNumDungeonMapIDs and GetNumDungeonMapIDs() or 0 do
-            local name, mapId = GetDungeonInfo(i)
-            if mapId == id and name and name ~= "" then
-                return name
-            end
-        end
-    end
-    return string.format("Map %d", id)
+
+    local finder = namespace.GroupFinder
+    return finder and finder.DungeonName and finder:DungeonName(id) or string.format("Map %d", id)
 end
+namespace.MapNameForId = MapNameForId
 
 local function GetAffixDisplayName(affix)
     if type(affix) == "table" then
@@ -1794,10 +1668,6 @@ local function BuildTimerLine(data)
                 end
             end
         end
-    end
-
-    if maxSec < elapsedSec then
-        maxSec = elapsedSec
     end
 
     local line = string.format(
@@ -2370,7 +2240,7 @@ local function IsInMythicOrMythicPlusInstance()
     return false
 end
 
-local function SetFrameVisibility(shouldShow)
+local function SetFrameVisibility()
     if not frame then
         return
     end
@@ -2400,87 +2270,8 @@ local function SetFrameVisibility(shouldShow)
         return
     end
 
-    -- Optional local timer fallback. Disabled by default so the HUD does
-    -- not appear from plain dungeon entry without an active Mythic+ run.
-    if ENABLE_LOCAL_RUN_HUD_FALLBACK then
-        local trackable = GetTrackableInstanceInfo()
-        if (localRun.active or localRun.finished) and trackable then
-            TraceVisibility("local_timer", true)
-            frame:Show()
-            return
-        end
-
-        if shouldShow then
-            TraceVisibility("fallback", true)
-            frame:Show()
-            return
-        end
-    end
-
     TraceVisibility("inactive", false)
     frame:Hide()
-end
-
-local function UpdateFrameFromLocalRun()
-    if not frame then
-        return
-    end
-
-    if not ENABLE_LOCAL_RUN_HUD_FALLBACK then
-        return
-    end
-
-    if IsOnGMIsland() then
-        frame:Hide()
-        return
-    end
-
-    if DCMythicPlusHUDDB.hidden then
-        frame:Hide()
-        return
-    end
-    if IsMythicRunActive() then
-        return
-    end
-    if not (localRun.active or localRun.finished) then
-        return
-    end
-
-    local trackable = GetTrackableInstanceInfo()
-    if not trackable then
-        SetFrameVisibility(false)
-        return
-    end
-
-    local f = EnsureFrame()
-    ApplySavedPosition()
-
-    local name = TruncateForHudTitle(localRun.instanceName or "Run Timer", 24)
-    headerText:SetText(string.format("%s |cffffaa33Run|r", name))
-
-    local elapsed
-    if localRun.active then
-        elapsed = math.max(0, NowSeconds() - (localRun.startedAt or 0))
-    else
-        elapsed = localRun.finishedElapsed or 0
-    end
-    timerText:SetText(string.format("Timer: %s / --:--", FormatSeconds(elapsed)))
-    statusText:SetText(localRun.active and "Status: |cff78beffTracking|r" or "Status: |cff50ff7aFinished|r")
-
-    -- Keep the rest minimal for non-Mythic runs
-    deathText:SetText("")
-    playerText:SetText("")
-    bossText:SetText("")
-    if enemyText then enemyText:SetText("") end
-    affixText:SetText("")
-    countdownText:SetText("")
-    reasonText:SetText("")
-    lastCenterCountdownValue = nil
-    if centerCountdownText then
-        centerCountdownText:Hide()
-    end
-
-    SetFrameVisibility(true)
 end
 
 -- =====================================================================
@@ -2655,10 +2446,6 @@ local function ScanInventoryForKeystone()
             end
         end
     end
-    -- If GroupFinder UI exists, update the keystone panel display immediately
-    if namespace.GroupFinder and type(namespace.GroupFinder.UpdateKeystoneDisplay) == "function" then
-        namespace.GroupFinder:UpdateKeystoneDisplay(found or {})
-    end
     return found
 end
 
@@ -2739,8 +2526,7 @@ local function ShowIdleState()
 
     -- Re-evaluate visibility when server reports no active Mythic+ snapshot.
     -- This prevents stale run payloads from keeping the HUD visible/running.
-    UpdateLocalRunTrackingFromInstance()
-    SetFrameVisibility(false)
+    SetFrameVisibility()
 end
 
 local function UpdateCountdown(data)
@@ -2868,7 +2654,9 @@ local function NormalizeHudState(data)
 
     data.inProgress = IsRunInProgress(data)
 
-    if data.inProgress and data.countdown <= 0 then
+    -- Only for a new snapshot: the same one is drawn again after a zone change,
+    -- and its elapsed time belongs to the moment it arrived.
+    if data.inProgress and data.countdown <= 0 and not data._timerAnchorClient then
         data._timerAnchorClient = GetClientNowSeconds()
         data._timerElapsedBase = tonumber(data.elapsed or 0) or 0
         data._timerRemainingBase = tonumber(data.remaining or 0) or 0
@@ -2972,9 +2760,6 @@ local function UpdateFrameFromState(data)
     local f = EnsureFrame()
     ApplySavedPosition()
 
-    -- If we get server state updates, prefer Mythic+ HUD and stop local tracking display.
-    UpdateLocalRunTrackingFromInstance()
-
     local mapId = GetMapIdFromState(data)
     local keystone = GetKeystoneFromState(data)
     local runKey = GetRunKey(mapId, keystone)
@@ -2987,6 +2772,12 @@ local function UpdateFrameFromState(data)
     elseif runTracker.active and not runTracker.endLogged and not IsFlagSet(data.completed) and not IsFlagSet(data.failed) then
         StopRunTracking(false, data and data.elapsed or nil)
     end
+
+    -- Not part of the box: the big start countdown, the minimap badge and the
+    -- run that /dcm pb and /dcm goal refer to.
+    UpdateCountdown(data)
+    lastPayload = data
+    UpdateMinimapMythicKeyBadge()
 
     -- Retail-style tracker-column rendering: when DC-Journal's boss tracker is
     -- present it draws the Challenge Mode block (timer bar, affix rings,
@@ -3038,27 +2829,8 @@ local function UpdateFrameFromState(data)
 
     UpdateBossChecklist(data.bosses)
 
-    UpdateCountdown(data)
     UpdateReason(data.reason)
-
-    lastPayload = data
-    -- Update visibility based on current state (mythic or local)
-    SetFrameVisibility(IsRunInProgress(data))
-    UpdateMinimapMythicKeyBadge()
-
-    if IsFlagSet(data.completed) and runTracker.active and not runTracker.endLogged then
-        ShowRunResultPopup(data, true)
-        if mapId and keystone then
-            local improved = AddPersonalBestIfImproved(mapId, keystone, data.elapsed)
-            if improved then
-                Print(string.format("New Personal Best for %s +%d: %s", mapName or "Dungeon", tonumber(keystone) or 0, FormatSeconds(data.elapsed)))
-            end
-        end
-        StopRunTracking(true, data.elapsed)
-    elseif IsFlagSet(data.failed) and runTracker.active and not runTracker.endLogged then
-        ShowRunResultPopup(data, false)
-        StopRunTracking(false, data.elapsed)
-    end
+    SetFrameVisibility()
 end
 
 local function HandleIncomingPayload(payload)
@@ -3298,7 +3070,7 @@ end
 local function ToggleVisibility()
     DCMythicPlusHUDDB.hidden = not DCMythicPlusHUDDB.hidden
     if DCMythicPlusHUDDB.hidden then
-        SetFrameVisibility(false)
+        SetFrameVisibility()
         Print("HUD hidden. Use /dcm to show again.")
     else
         ClearFirstLoginSuppression()
@@ -3310,7 +3082,7 @@ local function ToggleVisibility()
         if not activeState then
             ShowIdleState()
         end
-        SetFrameVisibility(true)
+        SetFrameVisibility()
         RequestServerSnapshot("toggle")
     end
 end
@@ -3348,8 +3120,7 @@ SlashCmdList.DCM = function(msg)
     elseif cmd == "show" then
         DCMythicPlusHUDDB.hidden = false
         ClearFirstLoginSuppression()
-        UpdateLocalRunTrackingFromInstance()
-        SetFrameVisibility(true)
+        SetFrameVisibility()
         if IsRunInProgress(activeState) then
             Print("HUD shown")
         else
@@ -3358,7 +3129,7 @@ SlashCmdList.DCM = function(msg)
         RequestServerSnapshot("slash")
     elseif cmd == "hide" then
         DCMythicPlusHUDDB.hidden = true
-        SetFrameVisibility(false)
+        SetFrameVisibility()
         Print("HUD hidden")
     elseif cmd == "refresh" or cmd == "sync" then
         RequestServerSnapshot("slash")
@@ -3367,9 +3138,6 @@ SlashCmdList.DCM = function(msg)
         DCMythicPlusHUDDB.position = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 120 }
         ApplySavedPosition()
         Print("HUD position reset")
-    elseif cmd == "json" then
-        DCMythicPlusHUDDB.useDCProtocolJSON = not (DCMythicPlusHUDDB.useDCProtocolJSON == true)
-        Print("DC Protocol JSON mode: " .. (DCMythicPlusHUDDB.useDCProtocolJSON and "ON" or "OFF"))
     elseif cmd == "trackerhud" then
         -- Retail-style Challenge Mode block in the objective-tracker column
         -- (drawn by DC-Journal's DCBossTracker) vs this legacy HUD box.
@@ -3390,6 +3158,7 @@ SlashCmdList.DCM = function(msg)
         end
     elseif cmd == "affixes" then
         if namespace.RequestAffixes then
+            namespace.printAffixes = true
             namespace.RequestAffixes()
             Print("Requesting weekly affixes...")
         else
@@ -3397,6 +3166,7 @@ SlashCmdList.DCM = function(msg)
         end
     elseif cmd == "best" or cmd == "runs" then
         if namespace.RequestBestRuns then
+            namespace.printBestRuns = true
             namespace.RequestBestRuns()
             Print("Requesting best runs...")
         else
@@ -3418,7 +3188,7 @@ SlashCmdList.DCM = function(msg)
             table.sort(rows, function(a, b) return a.key < b.key end)
             for _, r in ipairs(rows) do
                 local mapIdStr, keyLvlStr = tostring(r.key):match("^(.-):(.-)$")
-                local name = (mapIdStr and MapNameForId and MapNameForId(tonumber(mapIdStr))) or ("Dungeon " .. (mapIdStr or "?"))
+                local name = MapNameForId(mapIdStr)
                 Print(string.format("  %s +%s: %s", name, keyLvlStr or "?", FormatSeconds(r.val)))
             end
             if #rows == 0 then
@@ -3508,7 +3278,6 @@ SlashCmdList.DCM = function(msg)
         local dcAvail = rawget(_G, "DCAddonProtocol") and "YES" or "NO"
         Print("Protocol status:")
         Print("  DCAddonProtocol: " .. dcAvail)
-        Print("  JSON mode: " .. (DCMythicPlusHUDDB.useDCProtocolJSON and "ON" or "OFF"))
         Print("  Trace: " .. (DCMythicPlusHUDDB.debugTrace and "ON" or "OFF"))
     elseif cmd == "trace" then
         local sub = rest and Trim(rest) or ""
@@ -3554,7 +3323,6 @@ SlashCmdList.DCM = function(msg)
         Print("  /dcm show/hide - Show/hide HUD")
         Print("  /dcm refresh - Request latest data")
         Print("  /dcm reset - Reset position to center")
-        Print("  /dcm json - Toggle JSON protocol mode")
         Print("  /dcm key - Show your keystone info")
         Print("  /dcm affixes - Show weekly affixes")
         Print("  /dcm best - Show your best runs")
@@ -3582,6 +3350,7 @@ loader:SetScript("OnEvent", function(self, event)
 
     -- Clear any stale activeState on login
     if event == "PLAYER_LOGIN" then
+        DCMythicPlusHUDDB.debugTrace = false
         local key = GetCharacterKey()
         if key and DCMythicPlusHUDDB.firstLoginByChar and not DCMythicPlusHUDDB.firstLoginByChar[key] then
             DCMythicPlusHUDDB.firstLoginByChar[key] = true
@@ -3602,117 +3371,41 @@ loader:SetScript("OnEvent", function(self, event)
         -- Also scan inventory for keystone on startup
         if ScanInventoryForKeystone then ScanInventoryForKeystone() end
     end
-    if event == "PLAYER_ENTERING_WORLD" then
-        UpdateLocalRunTrackingFromInstance()
+    if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
         if IsRunInProgress(activeState) then
             UpdateFrameFromState(activeState)
         else
-            UpdateFrameFromLocalRun()
-            SetFrameVisibility(false)
-        end
-    elseif event == "ZONE_CHANGED_NEW_AREA" then
-        UpdateLocalRunTrackingFromInstance()
-        if IsRunInProgress(activeState) then
-            UpdateFrameFromState(activeState)
-        else
-            UpdateFrameFromLocalRun()
-            SetFrameVisibility(false)
+            SetFrameVisibility()
         end
     end
     UpdateMinimapMythicKeyBadge()
 end)
 
--- Lightweight ticker: keep local run timer text updated.
-local localTicker = CreateFrame("Frame")
-localTicker.elapsed = 0
-localTicker:SetScript("OnUpdate", function(self, elapsed)
-    self.elapsed = (self.elapsed or 0) + elapsed
-
-    -- This used to run the full tracking refresh four times a second for the
-    -- entire session - in cities, in raids, with the HUD hidden. Outside an
-    -- instance nothing it computes can change, so drop to a 1s idle beat.
-    local inInstance = inInstanceCached
-    if self.elapsed < (inInstance and 0.25 or 1.0) then
+-- The timer text between two server snapshots; only while the box itself is
+-- drawn (DC-Journal's tracker column draws its own).
+local timerTicker = CreateFrame("Frame")
+timerTicker.elapsed = 0
+timerTicker:SetScript("OnUpdate", function(self, elapsed)
+    self.elapsed = self.elapsed + elapsed
+    if self.elapsed < 0.25 then
         return
     end
     self.elapsed = 0
 
-    if not inInstance and not activeState then
-        return
-    end
-
-    if activeState and IsRunInProgress(activeState) and timerText then
+    if frame and frame:IsShown() and activeState and IsRunInProgress(activeState) then
         timerText:SetText(BuildFullTimerLine(activeState))
     end
-
-    UpdateLocalRunTrackingFromInstance()
-    UpdateFrameFromLocalRun()
 end)
 
 -- =====================================================================
 -- DC ADDON PROTOCOL HANDLERS
 -- =====================================================================
 
--- Settings toggle for JSON vs pipe-delimited
-DCMythicPlusHUDDB.useDCProtocolJSON = (DCMythicPlusHUDDB.useDCProtocolJSON ~= false)  -- Prefer JSON by default
-
 RefreshDCProtocol()
 if DC then
-    -- Helper to get value from table or raw args depending on format
-    -- In JSON mode, DC protocol passes the decoded object directly to handlers
-    local function HandleMPlusData(args, jsonFields, pipeFields)
-        local data = args[1]
-        
-        -- If first arg is a table, it's already decoded JSON
-        if type(data) == "table" then
-            local result = {}
-            for _, field in ipairs(jsonFields) do
-                result[field] = data[field]
-            end
-            return result
-        end
-        
-        -- Otherwise it's pipe-delimited args
-        local result = {}
-        for i, field in ipairs(pipeFields) do
-            result[field] = args[i]
-        end
-        return result
-    end
+    -- SMSG_RUN_START (0x13) is never sent; the first HUD payload (0x15) of a run
+    -- starts the display.
 
-    -- SMSG_RUN_START (0x13) - Mythic+ run started
-    DC:RegisterHandler("MPLUS", 0x13, function(...)
-        local args = {...}
-        local data
-        
-        if type(args[1]) == "table" then
-            -- JSON format (DC protocol decodes before calling handler)
-            data = args[1]
-        else
-            -- Pipe-delimited format
-            data = {
-                keyLevel = tonumber(args[1]),
-                dungeonId = tonumber(args[2]),
-                affixes = args[3],
-                timeLimit = tonumber(args[4]),
-            }
-        end
-        
-        Print("Mythic+" .. (data.keyLevel or "?") .. " started!")
-        activeState = {
-            inProgress = true,
-            keyLevel = data.keyLevel,
-            mapId = data.dungeonId,
-            dungeonName = data.dungeonName,
-            timeLimit = data.timeLimit,
-            elapsed = 0,
-            deaths = 0,
-            wipes = 0,
-        }
-        SetFrameVisibility(true)
-        UpdateFrameFromState(activeState)
-    end)
-    
     -- SMSG_RUN_END (0x14) - Mythic+ run ended
     DC:RegisterHandler("MPLUS", 0x14, function(...)
         local args = {...}
@@ -3733,8 +3426,24 @@ if DC then
         -- has already been deleted server-side, so it must be allowed to
         -- replace a thinner popup that a previous "completed" HUD snapshot may
         -- have raised.
+        local success = IsFlagSet(data.success)
         lastResultPopupKey = nil
-        ShowRunResultPopup(data, IsFlagSet(data.success))
+        ShowRunResultPopup(data, success)
+
+        -- The server sends no "completed" snapshot, so the run is closed here.
+        local mapId = tonumber(GetMapIdFromState(data) or GetMapIdFromState(activeState))
+        local keystone = tonumber(GetKeystoneFromState(data) or GetKeystoneFromState(activeState))
+        local elapsed = tonumber(data.elapsed or data.timeElapsed)
+        if mapId and data.mapName then
+            DCMythicPlusHUDDB.cache.mapNames = DCMythicPlusHUDDB.cache.mapNames or {}
+            DCMythicPlusHUDDB.cache.mapNames[mapId] = data.mapName
+        end
+        if success and AddPersonalBestIfImproved(mapId, keystone, elapsed) then
+            Print(string.format("New Personal Best for %s +%d: %s", MapNameForId(mapId), keystone, FormatSeconds(elapsed)))
+        end
+        if runTracker.active then
+            StopRunTracking(success, elapsed)
+        end
 
         -- Event-driven Vault refresh: runs affect Vault progress
         if namespace.GreatVault and namespace.GreatVault.IsShown and namespace.GreatVault:IsShown() then
@@ -3792,9 +3501,6 @@ if DC then
         end
         -- Store latest server-provided keystone data and update UI
         namespace.serverKeystone = data
-        if namespace.GroupFinder and type(namespace.GroupFinder.UpdateKeystoneDisplay) == "function" then
-            namespace.GroupFinder:UpdateKeystoneDisplay(data)
-        end
         if namespace.GroupFinder and type(namespace.GroupFinder.RefreshMythicPanel) == "function" then
             namespace.GroupFinder:RefreshMythicPanel()
         end
@@ -3820,11 +3526,12 @@ if DC then
 
     DC:RegisterHandler("MPLUS", 0x11, function(...)
         local args = {...}
+        local answerInChat = namespace.printAffixes
+        namespace.printAffixes = nil
 
         if type(args[1]) == "table" then
             local json = args[1]
             local weekNum = json.weekNumber or 0
-            Print("Week " .. weekNum .. " affixes:")
             -- Parse affixes array if present
             local affixesToCache = {}
             if json.affixes and type(json.affixes) == "table" then
@@ -3842,8 +3549,9 @@ if DC then
                         table.insert(affixesToCache, { name = affix })
                     end
                 end
-                if #affixNames > 0 then
-                    Print("  " .. table.concat(affixNames, ", "))
+                if answerInChat then
+                    Print("Week " .. weekNum .. " affixes: "
+                        .. (#affixNames > 0 and table.concat(affixNames, ", ") or "none"))
                 end
             end
 
@@ -3870,56 +3578,46 @@ if DC then
                     table.insert(affixesToCache, normalizedAffix)
                 end
             end
-            if #affixNames > 0 then
-                Print("This week's affixes: " .. table.concat(affixNames, ", "))
+            if answerInChat then
+                Print("This week's affixes: " .. (#affixNames > 0 and table.concat(affixNames, ", ") or "none"))
             end
 
             StoreAffixes(affixesToCache, namespace.currentAffixWeek or 0)
         end
     end)
     
-    -- SMSG_BEST_RUNS (0x12) - Player's best runs
-    DC:RegisterHandler("MPLUS", 0x12, function(...)
-        local args = {...}
-        
-        if type(args[1]) == "table" then
-            local json = args[1]
-            local count = json.count or 0
-            Print("Best runs (" .. count .. "):")
-            -- Parse runs array if present
-            if json.runs and type(json.runs) == "table" then
-                for idx, run in ipairs(json.runs) do
-                    if type(run) == "table" then
-                        local name = run.dungeonName or ("Dungeon " .. (run.dungeonId or "?"))
-                        local level = run.level or "?"
-                        local timeStr = run.time and FormatSeconds(run.time) or "?"
-                        Print("  " .. idx .. ". " .. name .. " +" .. level .. " (" .. timeStr .. ")")
-                    end
-                end
-                -- Session cache for the Group Finder Mythic+ panel.
-                namespace.bestRuns = json.runs
-                if namespace.GroupFinder and type(namespace.GroupFinder.RefreshMythicPanel) == "function" then
-                    namespace.GroupFinder:RefreshMythicPanel()
-                end
-            end
+    -- SMSG_BEST_RUNS (0x12) - the best completed run per dungeon this season.
+    -- Comes as text (dungeonId:level:time:deaths:season;...) and, on native clients,
+    -- a second time as JSON with the dungeon names. The Group Finder panel asks for
+    -- it each time it opens, so the chat list appears only when it was asked for.
+    DC:RegisterHandler("MPLUS", 0x12, function(first)
+        local runs
+        if type(first) == "table" then
+            runs = first.runs
+            if type(runs) ~= "table" then return end
         else
-            -- Pipe-delimited format: dungeonId:level:time:deaths:season;...
-            local runData = args[1]
-            if runData then
-                Print("Best runs:")
-                local idx = 1
-                for entry in tostring(runData):gmatch('[^;]+') do
-                    local parts = {}
-                    for part in entry:gmatch('[^:]+') do
-                        table.insert(parts, part)
-                    end
-                    if #parts >= 3 then
-                        local dungeonId, level, time = parts[1], parts[2], parts[3]
-                        local timeStr = FormatSeconds(tonumber(time))
-                        Print("  " .. idx .. ". Dungeon " .. dungeonId .. " +" .. level .. " (" .. timeStr .. ")")
-                        idx = idx + 1
-                    end
-                end
+            runs = {}
+            for dungeonId, level, seconds in tostring(first or ""):gmatch("(%d+):(%d+):(%d+)[^;]*") do
+                runs[#runs + 1] = {
+                    dungeonId = tonumber(dungeonId),
+                    level = tonumber(level),
+                    time = tonumber(seconds),
+                }
+            end
+        end
+
+        namespace.bestRuns = runs
+        if namespace.GroupFinder and type(namespace.GroupFinder.RefreshMythicPanel) == "function" then
+            namespace.GroupFinder:RefreshMythicPanel()
+        end
+
+        if namespace.printBestRuns then
+            namespace.printBestRuns = nil
+            Print("Best runs (" .. #runs .. "):")
+            for index, run in ipairs(runs) do
+                Print(string.format("  %d. %s +%s (%s)", index,
+                    run.dungeonName or MapNameForId(run.dungeonId),
+                    tostring(run.level or "?"), run.time and FormatSeconds(run.time) or "?"))
             end
         end
     end)
@@ -3953,15 +3651,12 @@ if DC then
                 else
                     Print("Reward claimed successfully!")
                 end
-                -- Refresh Vault state after claim
-                if namespace.RequestVaultInfo then
-                    namespace.RequestVaultInfo()
-                end
+                -- The server sends the new vault state by itself.
                 if namespace.GreatVault and namespace.GreatVault.Hide then
                     namespace.GreatVault:Hide()
                 end
             else
-                Print("Failed to claim reward.")
+                Print("Failed to claim reward" .. (data.error and data.error ~= "" and (": " .. data.error) or "."))
             end
         end
     end)
@@ -3984,10 +3679,9 @@ if DC then
         namespace._vaultLoginNoticeShown = true
 
         local unlockedCount = tonumber(data.unlockedCount or 0) or 0
-        local claimWindowStart = tonumber(data.claimWindowStart or data.claimWeekStart or 0) or 0
-        local claimWindowEnd = tonumber(data.claimWindowEnd or data.weeklyResetAt or 0) or 0
-        local weeklyResetAt = tonumber(data.weeklyResetAt or claimWindowEnd or 0) or 0
-        local nextWeeklyResetAt = tonumber(data.nextWeeklyResetAt or 0) or 0
+        -- The week that earned the rewards is over; they can be claimed until the
+        -- next reset.
+        local claimUntil = tonumber(data.nextWeeklyResetAt or 0) or 0
 
         local rewardLine
         if unlockedCount > 1 then
@@ -3996,44 +3690,12 @@ if DC then
             rewardLine = "Great Vault reward available!"
         end
 
-        local claimLine = nil
-        if claimWindowStart > 0 and claimWindowEnd > 0 then
-            claimLine = string.format(
-                "Claim window: %s -> %s",
-                FormatUnixTimestampLocal(claimWindowStart),
-                FormatUnixTimestampLocal(claimWindowEnd)
-            )
-        end
-
-        local resetLine = nil
-        if weeklyResetAt > 0 then
-            resetLine = "Weekly reset: " .. FormatUnixTimestampLocal(weeklyResetAt)
-        end
-
-        local nextResetLine = nil
-        if nextWeeklyResetAt > 0 then
-            nextResetLine = "Next reset: " .. FormatUnixTimestampLocal(nextWeeklyResetAt)
-        end
-
+        local toastLines = { "Use /dcm vault to open rewards." }
         Print(rewardLine .. " Use /dcm vault.")
-        if claimLine then
+        if claimUntil > 0 then
+            local claimLine = "Claim until: " .. FormatUnixTimestampLocal(claimUntil)
             Print(claimLine)
-        end
-        if resetLine then
-            Print(resetLine)
-        end
-
-        local toastLines = {
-            "Use /dcm vault to open rewards.",
-        }
-        if claimLine then
             table.insert(toastLines, claimLine)
-        end
-        if resetLine then
-            table.insert(toastLines, resetLine)
-        end
-        if nextResetLine then
-            table.insert(toastLines, nextResetLine)
         end
 
         ShowVaultToast(rewardLine, table.concat(toastLines, "\n"))
@@ -4121,68 +3783,6 @@ if DC then
         Print("Group Finder: " .. tostring(msg or ""))
     end
 
-    -- SMSG_SCHEDULED_EVENTS (0x72) - List of scheduled events
-    DC:RegisterHandler("GRPF", GFOpcodes.SMSG_SCHEDULED_EVENTS or 0x72, function(...)
-        local args = {...}
-        if type(args[1]) == "table" then
-            local data = args[1]
-            local events = data.events or {}
-            if type(events) == "string" and type(DC.DecodeJSON) == "function" then
-                events = DC:DecodeJSON(events) or {}
-            end
-            if namespace.GroupFinder then
-                namespace.GroupFinder:PopulateScheduledEvents(events)
-            end
-        end
-    end)
-    
-    -- SMSG_EVENT_CREATED (0x70) - Scheduled event creation result
-    DC:RegisterHandler("GRPF", GFOpcodes.SMSG_EVENT_CREATED or 0x70, function(...)
-        local args = {...}
-        if type(args[1]) == "table" then
-            local data = args[1]
-            if data.success then
-                PrintGroupFinder(data.message or "Event created successfully", false)
-                if namespace.GroupFinder and namespace.GroupFinder.RefreshScheduledEvents then
-                    namespace.GroupFinder:RefreshScheduledEvents()
-                end
-            else
-                PrintGroupFinder("|cffff4444" .. (data.message or "Failed to create event") .. "|r", true)
-            end
-        end
-    end)
-
-    -- SMSG_EVENT_SIGNUP_RESULT (0x71) - Scheduled event signup result
-    DC:RegisterHandler("GRPF", GFOpcodes.SMSG_EVENT_SIGNUP_RESULT or 0x71, function(...)
-        local args = {...}
-        if type(args[1]) == "table" then
-            local data = args[1]
-            if data.success then
-                PrintGroupFinder(data.message or "Signed up for event", false)
-                if namespace.GroupFinder and namespace.GroupFinder.RefreshScheduledEvents then
-                    namespace.GroupFinder:RefreshScheduledEvents()
-                end
-            else
-                PrintGroupFinder("|cffff4444" .. (data.message or "Signup failed") .. "|r", true)
-            end
-        end
-    end)
-
-    -- SMSG_MY_SIGNUPS (0x73) - My scheduled-event signups
-    DC:RegisterHandler("GRPF", GFOpcodes.SMSG_MY_SIGNUPS or 0x73, function(...)
-        local args = {...}
-        if type(args[1]) == "table" then
-            local data = args[1]
-            local signups = data.signups or {}
-            if type(signups) == "string" and type(DC.DecodeJSON) == "function" then
-                signups = DC:DecodeJSON(signups) or {}
-            end
-            if namespace.GroupFinder and namespace.GroupFinder.OnMySignups then
-                namespace.GroupFinder:OnMySignups(signups)
-            end
-        end
-    end)
-
     -- SMSG_LISTING_CREATED (0x30) - Confirm listing created
     DC:RegisterHandler("GRPF", GFOpcodes.SMSG_LISTING_CREATED or 0x30, function(...)
         local args = {...}
@@ -4205,15 +3805,16 @@ if DC then
                 groups = DC:DecodeJSON(groups) or {}
             end
 
-            local category = data.category
-            if namespace.GroupFinder then
-                if category == "raid" and namespace.GroupFinder.PopulateRaidGroups then
-                    namespace.GroupFinder:PopulateRaidGroups(groups)
-                elseif (category == "world" or category == "other" or category == "quest") and namespace.GroupFinder.UpdateWorldGroups then
-                    namespace.GroupFinder:UpdateWorldGroups(groups, category)
-                else
-                    namespace.GroupFinder:PopulateMythicGroups(groups)
+            local finder = namespace.GroupFinder
+            if finder and finder.compactMode then
+                -- The finder's list pages; Mythic+ also takes a category without a page.
+                local kind = data.category
+                if kind == "world" then
+                    kind = "other"
+                elseif kind ~= "raid" and kind ~= "quest" and kind ~= "other" then
+                    kind = "mythic"
                 end
+                finder:CompactPopulateGroups(groups, kind)
             end
         end
     end)
@@ -4224,14 +3825,18 @@ if DC then
         if type(args[1]) == "table" then
             local data = args[1]
             local status = data.status or "unknown"
+            local reason = type(data.message) == "string" and data.message ~= "" and data.message or nil
             if status == "accepted" then
-                PrintGroupFinder("|cff00ff00Your application was accepted!|r", true)
+                PrintGroupFinder("|cff00ff00" .. (reason or "Your application was accepted!") .. "|r", true)
             elseif status == "declined" or status == "rejected" then
-                PrintGroupFinder("|cffff0000Your application was declined.|r", true)
-            elseif status == "cancelled" then
-                PrintGroupFinder("|cffffff00Your application was withdrawn or the listing closed.|r", true)
+                PrintGroupFinder("|cffff0000" .. (reason or "Your application was declined.") .. "|r", true)
+            elseif status == "cancelled" or status == "expired" then
+                PrintGroupFinder("|cffffff00"
+                    .. (reason or "Your application was withdrawn or the listing closed.") .. "|r", true)
+            elseif status == "failed" then
+                PrintGroupFinder("|cffff4444" .. (reason or "Your application was refused.") .. "|r", true)
             else
-                PrintGroupFinder("Application status: " .. status, false)
+                PrintGroupFinder(reason or ("Application status: " .. status), false)
             end
 
             if namespace.GroupFinder and namespace.GroupFinder.OnApplicationStatusChanged then
@@ -4257,6 +3862,9 @@ if DC then
         local args = {...}
         if type(args[1]) == "table" then
             local data = args[1]
+            if data.action == "expired" or data.action == "ready" then
+                PrintGroupFinder(data.message or "Your group listing was closed.", true)
+            end
             if namespace.GroupFinder then
                 namespace.GroupFinder:OnGroupUpdated(data)
             end
@@ -4275,17 +3883,6 @@ if DC then
 
             if namespace.GroupFinder and namespace.GroupFinder.UpdateMyApplications then
                 namespace.GroupFinder:UpdateMyApplications(applications)
-            end
-        end
-    end)
-    
-    -- SMSG_KEYSTONE_INFO (0x40) - Player's keystone data
-    DC:RegisterHandler("GRPF", GFOpcodes.SMSG_KEYSTONE_INFO or 0x40, function(...)
-        local args = {...}
-        if type(args[1]) == "table" then
-            local data = args[1]
-            if namespace.GroupFinder then
-                namespace.GroupFinder:UpdateKeystoneDisplay(data)
             end
         end
     end)
@@ -4480,10 +4077,6 @@ if DC then
             if namespace.GroupFinder and namespace.GroupFinder.OnQueueError then
                 namespace.GroupFinder:OnQueueError(err)
             end
-
-            if namespace.GroupFinder and namespace.GroupFinder.MythicCreatePanel and namespace.GroupFinder.MythicCreatePanel.statusText then
-                namespace.GroupFinder.MythicCreatePanel.statusText:SetText("|cffff4444Group Finder: " .. err .. "|r")
-            end
         end
     end)
     
@@ -4494,9 +4087,6 @@ if DC then
             local data = args[1]
             local diffName = data.difficultyName or "Unknown"
             PrintGroupFinder("Difficulty changed to: |cff32c4ff" .. diffName .. "|r", false)
-            if namespace.GroupFinder then
-                namespace.GroupFinder:UpdateDifficultyDisplay(data.difficultyId, diffName)
-            end
         end
     end)
     
@@ -4570,7 +4160,7 @@ if DC then
         DC:Send("MPLUS", 0x03)  -- Best runs
     end
     
-    Print("DCAddonProtocol v" .. (DC.VERSION or "?") .. " handlers registered")
+    Trace("DCAddonProtocol v" .. (DC.VERSION or "?") .. " handlers registered")
 end
 
 -- =====================================================================

@@ -255,6 +255,7 @@ namespace DCAddon
                     float x, y, z, o;
                     target->GetPosition(x, y, z, o);
                     uint32 p = target->GetPhaseMask();
+                    bool moved = true;
 
                     switch (ID)
                     {
@@ -268,13 +269,15 @@ namespace DCAddon
                                 SendRemove(player, lowguid);
                             }
                         } break;
-                        case X: MoveCreatureTo(player, target, player->GetPositionX(), y, z, o); break;
-                        case Y: MoveCreatureTo(player, target, x, player->GetPositionY(), z, o); break;
-                        case Z: MoveCreatureTo(player, target, x, y, player->GetPositionZ(), o); break;
-                        case O: MoveCreatureTo(player, target, x, y, z, player->GetOrientation()); break;
+                        case X: moved = MoveCreatureTo(player, target, player->GetPositionX(), y, z, o); break;
+                        case Y: moved = MoveCreatureTo(player, target, x, player->GetPositionY(), z, o); break;
+                        case Z: moved = MoveCreatureTo(player, target, x, y, player->GetPositionZ(), o); break;
+                        case O: moved = MoveCreatureTo(player, target, x, y, z, player->GetOrientation()); break;
                         case RESPAWN:
                         {
-                            if (Creature* spawned = SpawnCreature(player, x, y, z, o, p, target->GetEntry()))
+                            Creature* spawned = SpawnCreature(player, x, y, z, o, p, target->GetEntry());
+                            moved = spawned != nullptr;
+                            if (spawned)
                                 SendAdd(player, spawned->GetSpawnId());
                         } break;
                         case GOTO:
@@ -288,16 +291,17 @@ namespace DCAddon
                         case GROUND:
                         {
                             float ground = target->GetMap()->GetHeight(target->GetPhaseMask(), x, y, MAX_HEIGHT);
-                            if (ground != INVALID_HEIGHT)
-                                MoveCreatureTo(player, target, x, y, ground, o);
+                            moved = ground != INVALID_HEIGHT && MoveCreatureTo(player, target, x, y, ground, o);
                         } break;
                         case FLOOR:
                         {
                             float floor = target->GetMap()->GetHeight(target->GetPhaseMask(), x, y, z);
-                            if (floor != INVALID_HEIGHT)
-                                MoveCreatureTo(player, target, x, y, floor, o);
+                            moved = floor != INVALID_HEIGHT && MoveCreatureTo(player, target, x, y, floor, o);
                         } break;
                     }
+
+                    if (!moved)
+                        SendMoveResult("Creature could not be placed there");
                 }
                 else
                 {
@@ -341,21 +345,22 @@ namespace DCAddon
 
                     float x, y, z, o;
                     target->GetPosition(x, y, z, o);
+                    bool moved = true;
 
                     switch (ID)
                     {
-                        case NORTH: MoveCreatureTo(player, target, x + ((float)ARG / 100), y, z, o); break;
-                        case EAST: MoveCreatureTo(player, target, x, y - ((float)ARG / 100), z, o); break;
-                        case SOUTH: MoveCreatureTo(player, target, x - ((float)ARG / 100), y, z, o); break;
-                        case WEST: MoveCreatureTo(player, target, x, y + ((float)ARG / 100), z, o); break;
-                        case NORTHEAST: MoveCreatureTo(player, target, x + ((float)ARG / 100), y - ((float)ARG / 100), z, o); break;
-                        case SOUTHEAST: MoveCreatureTo(player, target, x - ((float)ARG / 100), y - ((float)ARG / 100), z, o); break;
-                        case SOUTHWEST: MoveCreatureTo(player, target, x - ((float)ARG / 100), y + ((float)ARG / 100), z, o); break;
-                        case NORTHWEST: MoveCreatureTo(player, target, x + ((float)ARG / 100), y + ((float)ARG / 100), z, o); break;
-                        case UP: MoveCreatureTo(player, target, x, y, z + ((float)ARG / 100), o); break;
-                        case DOWN: MoveCreatureTo(player, target, x, y, z - ((float)ARG / 100), o); break;
-                        case RIGHT: MoveCreatureTo(player, target, x, y, z, o - ((float)ARG / 100)); break;
-                        case LEFT: MoveCreatureTo(player, target, x, y, z, o + ((float)ARG / 100)); break;
+                        case NORTH: moved = MoveCreatureTo(player, target, x + ((float)ARG / 100), y, z, o); break;
+                        case EAST: moved = MoveCreatureTo(player, target, x, y - ((float)ARG / 100), z, o); break;
+                        case SOUTH: moved = MoveCreatureTo(player, target, x - ((float)ARG / 100), y, z, o); break;
+                        case WEST: moved = MoveCreatureTo(player, target, x, y + ((float)ARG / 100), z, o); break;
+                        case NORTHEAST: moved = MoveCreatureTo(player, target, x + ((float)ARG / 100), y - ((float)ARG / 100), z, o); break;
+                        case SOUTHEAST: moved = MoveCreatureTo(player, target, x - ((float)ARG / 100), y - ((float)ARG / 100), z, o); break;
+                        case SOUTHWEST: moved = MoveCreatureTo(player, target, x - ((float)ARG / 100), y + ((float)ARG / 100), z, o); break;
+                        case NORTHWEST: moved = MoveCreatureTo(player, target, x + ((float)ARG / 100), y + ((float)ARG / 100), z, o); break;
+                        case UP: moved = MoveCreatureTo(player, target, x, y, z + ((float)ARG / 100), o); break;
+                        case DOWN: moved = MoveCreatureTo(player, target, x, y, z - ((float)ARG / 100), o); break;
+                        case RIGHT: moved = MoveCreatureTo(player, target, x, y, z, o - ((float)ARG / 100)); break;
+                        case LEFT: moved = MoveCreatureTo(player, target, x, y, z, o + ((float)ARG / 100)); break;
                         case PHASE:
                         {
                             target->SetPhaseMask(ARG, true);
@@ -366,6 +371,9 @@ namespace DCAddon
                                 target->SaveToDB();
                         } break;
                     }
+
+                    if (!moved)
+                        SendMoveResult("Creature could not be moved");
                 }
                 else
                 {
@@ -384,6 +392,8 @@ namespace DCAddon
                             {
                                 SendAdd(player, spawned->GetSpawnId());
                             }
+                            else
+                                SendMoveResult("Creature could not be spawned");
                         } break;
                         case SELECTALLNEAR:
                         {

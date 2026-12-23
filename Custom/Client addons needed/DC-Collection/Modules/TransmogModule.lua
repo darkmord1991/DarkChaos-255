@@ -377,8 +377,6 @@ function DC:ApplyOutfit(name)
         return false
     end
 
-    local appliedSlots = {}
-
     local entries = {}
     local canBatch = type(self.ApplyTransmogBatchByEquipmentSlot) == "function"
 
@@ -426,17 +424,11 @@ function DC:ApplyOutfit(name)
             else
                 self:RequestSetTransmogByEquipmentSlot(equipmentSlot, app)
             end
-
-            appliedSlots[tostring(equipmentSlot)] = app
         end
     end
 
     if canBatch and #entries > 0 then
         self:ApplyTransmogBatchByEquipmentSlot(entries)
-    end
-
-    if type(self.StoreLastAppliedOutfit) == "function" and next(appliedSlots) ~= nil then
-        self:StoreLastAppliedOutfit(appliedSlots, name or "", "transmog")
     end
 
     return true
@@ -782,21 +774,29 @@ function DC:ApplyOutfitFromLink(linkData)
 
     -- Apply in one batched request when available (reduces per-slot spam).
     if type(self.ApplyTransmogBatchByEquipmentSlot) == "function" then
-        local entries = {}
-
-        -- Clear known transmog slots first so this replaces the current look.
-        for _, invSlotId in ipairs(SERIALIZATION_ORDER) do
-            local inv = tonumber(invSlotId)
-            if inv then
-                table.insert(entries, { slot = inv - 1, clear = true })
-            end
-        end
-
+        -- One entry per slot: the server refuses a list with more entries than there are equipment slots.
+        local lookBySlot = {}
         for invSlotStr, appearanceId in pairs(outfit.state or {}) do
             local inv = tonumber(invSlotStr)
             local app = tonumber(appearanceId)
             if inv and app and app > 0 then
-                table.insert(entries, { slot = inv - 1, appearanceId = app, clear = false })
+                lookBySlot[inv] = app
+            end
+        end
+
+        -- Slots the outfit does not name are cleared, so that it replaces the current look. The link order names most
+        -- slots twice, and one that is no equipment slot.
+        local entries, seen = {}, {}
+        for _, invSlotId in ipairs(SERIALIZATION_ORDER) do
+            local inv = tonumber(invSlotId)
+            if inv and inv >= 1 and inv <= 19 and not seen[inv] then
+                seen[inv] = true
+                local app = lookBySlot[inv]
+                if app then
+                    table.insert(entries, { slot = inv - 1, appearanceId = app, clear = false })
+                else
+                    table.insert(entries, { slot = inv - 1, clear = true })
+                end
             end
         end
 
@@ -819,7 +819,7 @@ function DC:ApplyOutfitFromLink(linkData)
         end
     end
 
-    self:Print("Outfit '" .. SafeOutfitLinkName(outfit.name) .. "' applied!")
+    self:Print("Applying outfit '" .. SafeOutfitLinkName(outfit.name) .. "'...")
     return true
 end
 

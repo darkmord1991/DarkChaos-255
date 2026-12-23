@@ -38,9 +38,6 @@ namespace DCAddon
 namespace Upgrade
 {
     using namespace DarkChaos::ItemUpgrade::UI;
-    static std::map<uint32, uint32> s_PlayerPackageSelections;
-    static std::mutex s_PackageSelectionsMutex;  // Thread safety for package selections
-
     namespace
     {
         enum UpgradeErrorCode : uint32
@@ -99,12 +96,6 @@ namespace Upgrade
 
             out = val.AsUInt32();
             return true;
-        }
-
-        inline void CacheContext(Player* player)
-        {
-            if (player)
-                DarkChaos::ItemUpgrade::CachePlayerMapContext(player);
         }
 
         inline void AuditUpgradeUiTransport(Player* player)
@@ -225,7 +216,6 @@ namespace Upgrade
         if (!player)
             return;
 
-        CacheContext(player);
         // Use DB-backed currency (single source of truth)
         uint32 tokens = 0;
         uint32 essence = 0;
@@ -258,8 +248,6 @@ namespace Upgrade
     {
         if (!player)
             return;
-
-        CacheContext(player);
 
         DarkChaos::ItemUpgrade::UpgradeManager* mgr =
             DarkChaos::ItemUpgrade::GetUpgradeManager();
@@ -367,7 +355,6 @@ namespace Upgrade
     static void HandleGetTierConfig(Player* player, ParsedMessage const& msg)
     {
         AuditUpgradeUiTransport(player);
-        CacheContext(player);
         SendTierConfig(player, msg.GetRequestId());
     }
 
@@ -375,7 +362,6 @@ namespace Upgrade
     static void HandleGetItemInfo(Player* player, ParsedMessage const& msg)
     {
         AuditUpgradeUiTransport(player);
-        CacheContext(player);
         uint32 extBag = 0;
         uint32 extSlot = 0;
 
@@ -629,7 +615,6 @@ namespace Upgrade
     static void HandleGetCosts(Player* player, ParsedMessage const& msg)
     {
         AuditUpgradeUiTransport(player);
-        CacheContext(player);
         uint32 tier = 0;
         uint32 fromLevel = 0;
         uint32 toLevel = 0;
@@ -696,7 +681,6 @@ namespace Upgrade
     static void HandleListUpgradeable(Player* player, ParsedMessage const& msg)
     {
         AuditUpgradeUiTransport(player);
-        CacheContext(player);
         // Scan player inventory for upgradeable items
         std::vector<std::string> items;
 
@@ -756,7 +740,6 @@ namespace Upgrade
     static void HandleDoUpgrade(Player* player, ParsedMessage const& msg)
     {
         AuditUpgradeUiTransport(player);
-        CacheContext(player);
 
         // Checked before anything is read or spent -- no currency is destroyed on a
         // refusal.
@@ -1015,6 +998,13 @@ namespace Upgrade
 
         // Synchronous: a respec in the same packet burst reads this row on the sync connection.
         mgr->SaveItemUpgradeSync(itemGUID);
+
+        // The payment right behind it: with the next character save, a crash in between
+        // handed the currency back and kept the upgrade.
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        player->SaveInventoryAndGoldToDB(trans);
+        CharacterDatabase.CommitTransaction(trans);
+
         DarkChaos::ItemUpgrade::ForcePlayerStatUpdate(player);
 
         SendUpgradeResult(player, msg.GetRequestId(), true, itemGUID,
@@ -1037,11 +1027,9 @@ namespace Upgrade
     static void HandlePackageSelect(Player* player, ParsedMessage const& msg)
     {
         AuditUpgradeUiTransport(player);
-        CacheContext(player);
         uint32 packageId = 0;
         if (!TryGetJsonUInt(msg, "packageId", packageId))
             packageId = msg.GetUInt32(0);
-        uint32 playerGuid = player->GetGUID().GetCounter();
 
         // Validate package ID (1-12)
         if (packageId < 1 || packageId > 12)
@@ -1050,12 +1038,6 @@ namespace Upgrade
                 packageId, msg.GetDataCount(), player->GetName());
             ChatHandler(player->GetSession()).PSendSysMessage("|cffff0000Invalid package ID.|r");
             return;
-        }
-
-        // Store selection
-        {
-            std::lock_guard<std::mutex> lock(s_PackageSelectionsMutex);
-            s_PlayerPackageSelections[playerGuid] = packageId;
         }
 
         LOG_DEBUG("dc.addon.upgrade", "Player {} selected heirloom package {}",
@@ -1074,7 +1056,6 @@ namespace Upgrade
     static void HandleHeirloomQuery(Player* player, ParsedMessage const& msg)
     {
         AuditUpgradeUiTransport(player);
-        CacheContext(player);
         uint32 extBag = 0;
         uint32 extSlot = 0;
 
@@ -1156,7 +1137,6 @@ namespace Upgrade
     static void HandleGetPackages(Player* player, ParsedMessage const& /*msg*/)
     {
         AuditUpgradeUiTransport(player);
-        CacheContext(player);
          // DCHEIRLOOM_PACKAGES format equivalent
          // ID|Name|Description
          std::vector<std::string> pkgs = {
@@ -1183,7 +1163,6 @@ namespace Upgrade
     static void HandleHeirloomUpgrade(Player* player, ParsedMessage const& msg)
     {
         AuditUpgradeUiTransport(player);
-        CacheContext(player);
 
         // Same gate as HandleDoUpgrade -- heirloom upgrades run the identical stat
         // rebuild.
@@ -1331,12 +1310,27 @@ namespace Upgrade
                 }
             }
 
-            if (targetLevel < currentLevel && packageId == currentPackage)
+            // Another package never lowers the level either: that threw paid levels away.
+            if (targetLevel < currentLevel)
             {
                 JsonMessage(Module::UPGRADE, Opcode::Upgrade::SMSG_HEIRLOOM_RESULT)
                     .SetRequestId(requestId)
                     .Set("success", false)
                     .Set("errorMsg", "Already higher level")
+                    .Send(player);
+                return;
+            }
+
+            // The current state again changes nothing, unless the enchant is missing on the item
+            // (rolled back by a crash): then this request puts it back.
+            if (targetLevel == currentLevel && packageId == currentPackage &&
+                DarkChaos::ItemUpgrade::UI::GetHeirloomPackageEnchant(item) ==
+                    GetHeirloomEnchantId(itemTier, packageId, targetLevel))
+            {
+                JsonMessage(Module::UPGRADE, Opcode::Upgrade::SMSG_HEIRLOOM_RESULT)
+                    .SetRequestId(requestId)
+                    .Set("success", false)
+                    .Set("errorMsg", "Already at this level")
                     .Send(player);
                 return;
             }
@@ -1379,8 +1373,17 @@ namespace Upgrade
             uint32 enchantId = GetHeirloomEnchantId(itemTier, packageId, targetLevel);
             SetHeirloomPackageEnchant(player, item, enchantId);
 
-            // Update DB (timestamps use column defaults)
-            CharacterDatabase.Execute("REPLACE INTO dc_heirloom_upgrades (player_guid, item_guid, item_entry, upgrade_level, package_id, enchant_id) VALUES ({}, {}, {}, {}, {}, {})",
+            // Update DB. One transaction with the inventory, so a crash before the next character save
+            // cannot part the payment, the enchant and the row.
+            CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+            player->SaveInventoryAndGoldToDB(trans);
+            trans->Append("INSERT INTO dc_heirloom_upgrades (player_guid, item_guid, item_entry, upgrade_level, "
+                "package_id, enchant_id, first_upgraded_at, last_upgraded_at) "
+                "VALUES ({}, {}, {}, {}, {}, {}, UNIX_TIMESTAMP(), UNIX_TIMESTAMP()) "
+                "ON DUPLICATE KEY UPDATE player_guid = VALUES(player_guid), item_entry = VALUES(item_entry), "
+                "upgrade_level = VALUES(upgrade_level), package_id = VALUES(package_id), "
+                "enchant_id = VALUES(enchant_id), first_upgraded_at = IF(first_upgraded_at = 0, "
+                "VALUES(first_upgraded_at), first_upgraded_at), last_upgraded_at = VALUES(last_upgraded_at)",
                 player->GetGUID().GetCounter(), itemGuid, item->GetEntry(), targetLevel, packageId, enchantId);
 
             {
@@ -1389,8 +1392,9 @@ namespace Upgrade
             }
 
             // Log
-            CharacterDatabase.Execute("INSERT INTO dc_heirloom_upgrade_log (player_guid, item_guid, item_entry, from_level, to_level, from_package, to_package, enchant_id, token_cost, essence_cost) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
+            trans->Append("INSERT INTO dc_heirloom_upgrade_log (player_guid, item_guid, item_entry, from_level, to_level, from_package, to_package, enchant_id, token_cost, essence_cost, `timestamp`) VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, UNIX_TIMESTAMP())",
                 player->GetGUID().GetCounter(), itemGuid, item->GetEntry(), currentLevel, targetLevel, currentPackage, packageId, enchantId, tokensNeeded, essenceNeeded);
+            CharacterDatabase.CommitTransaction(trans);
 
             // Success
             JsonMessage(Module::UPGRADE, Opcode::Upgrade::SMSG_HEIRLOOM_RESULT)
@@ -1409,32 +1413,12 @@ namespace Upgrade
             // player pointer is the one re-resolved by the enclosing lambda.
             player->KilledMonsterCredit(DCConstants::NPC_CREDIT_HEIRLOOM_UPGRADED);
 
-            DarkChaos::CrossSystem::GetManager()->OnItemUpgrade(player, itemGuid,
-                static_cast<uint8>(currentLevel), static_cast<uint8>(targetLevel));
+            // A package change is free, so it must not count as an upgrade: switching back and
+            // forth completed the "Upgrade items" path tasks.
+            if (targetLevel > currentLevel)
+                DarkChaos::CrossSystem::GetManager()->OnItemUpgrade(player, itemGuid,
+                    static_cast<uint8>(currentLevel), static_cast<uint8>(targetLevel));
         }));
-    }
-
-    // Get player's selected package (exported for other systems)
-    uint32 GetPlayerSelectedPackage(Player* player)
-    {
-        if (!player)
-            return 0;
-
-        uint32 playerGuid = player->GetGUID().GetCounter();
-        std::lock_guard<std::mutex> lock(s_PackageSelectionsMutex);
-        auto it = s_PlayerPackageSelections.find(playerGuid);
-        return (it != s_PlayerPackageSelections.end()) ? it->second : 0;
-    }
-
-    // Clear player package selection on logout
-    void OnPlayerLogout(Player* player)
-    {
-        if (!player)
-            return;
-
-        uint32 playerGuid = player->GetGUID().GetCounter();
-        std::lock_guard<std::mutex> lock(s_PackageSelectionsMutex);
-        s_PlayerPackageSelections.erase(playerGuid);
     }
 
     // Register all handlers
@@ -1454,23 +1438,14 @@ namespace Upgrade
         LOG_INFO("dc.addon", "Item Upgrade module handlers registered (native implementation)");
     }
 
-    // Player login hook - send currency update and initialize package selection
+    // Player login hook - send currency update and tier config
     void OnPlayerLogin(Player* player)
     {
         if (!MessageRouter::Instance().IsModuleEnabled(Module::UPGRADE))
             return;
 
-        // Initialize package selection to 0 (none)
-        uint32 playerGuid = player->GetGUID().GetCounter();
-        {
-            std::lock_guard<std::mutex> lock(s_PackageSelectionsMutex);
-            s_PlayerPackageSelections[playerGuid] = 0;
-        }
-
         SendCurrencyUpdate(player);
         SendTierConfig(player);
-
-        CacheContext(player);
     }
 
 }  // namespace Upgrade
@@ -1480,16 +1455,11 @@ namespace Upgrade
 class DCAddonUpgradeScript : public PlayerScript
 {
 public:
-    DCAddonUpgradeScript() : PlayerScript("DCAddonUpgradeScript", { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOGOUT }) {}
+    DCAddonUpgradeScript() : PlayerScript("DCAddonUpgradeScript", { PLAYERHOOK_ON_LOGIN }) {}
 
     void OnPlayerLogin(Player* player) override
     {
         DCAddon::Upgrade::OnPlayerLogin(player);
-    }
-
-    void OnPlayerLogout(Player* player) override
-    {
-        DCAddon::Upgrade::OnPlayerLogout(player);
     }
 };
 

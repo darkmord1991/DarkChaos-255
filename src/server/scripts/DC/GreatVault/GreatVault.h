@@ -20,7 +20,36 @@ namespace GreatVault
     // While a table is missing (its pending SQL not applied yet) the fragment
     // is the literal 0, so the rest of the vault query still runs.
     std::string RaidBossCountSql(uint32 guidLow, uint32 weekStart);
+    // Condition for the dc_weekly_vault rows whose claim state counts for the week. Read claims through this:
+    // a clock or time zone change moves the week start, and must not open a claimed week a second time.
+    std::string ClaimWeekSql(uint32 weekStart);
     std::string PvpWinCountSql(uint32 guidLow, uint32 weekStart);
+
+    // What one finished key or one raid boss of the week is worth in the vault.
+    struct WeekReward
+    {
+        uint32 itemLevel = 0;
+        uint8 keystoneLevel = 0; // 0 for a raid boss
+    };
+
+    // The week's finished keys and raid bosses, grouped: select list and source of {map, keystone level or raid
+    // difficulty, how often}, to be put behind a SELECT. The raid one is empty while its table is missing.
+    std::string FinishedKeyRowsSql(uint32 guidLow, uint32 weekStart, uint32 weekEnd);
+    std::string RaidBossRowsSql(uint32 guidLow, uint32 weekStart);
+
+    // One such row, as `count` rewards at the item level the dungeon or raid pays.
+    void AddFinishedKeys(std::vector<WeekReward>& rewards, uint32 mapId, uint8 keystoneLevel, uint32 count);
+    void AddRaidBosses(std::vector<WeekReward>& rewards, uint32 mapId, uint8 difficulty, uint32 count);
+
+    // Best reward first. By item level, not by keystone level: a +2 in a level 230 dungeon pays more than a +20
+    // in a WotLK one.
+    void SortBestFirst(std::vector<WeekReward>& rewards);
+
+    // The reward of the slot that `needed` keys or bosses unlock: the needed-th best. nullptr while locked.
+    WeekReward const* GetSlotReward(std::vector<WeekReward> const& sortedRewards, uint32 needed);
+
+    // Finished keys the vault looks at per week.
+    constexpr std::size_t MAX_VAULT_KEYS = 8;
 }
 }
 

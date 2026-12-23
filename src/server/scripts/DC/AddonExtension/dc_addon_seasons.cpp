@@ -218,8 +218,8 @@ namespace Seasons
         // Relative countdowns so clients don't need a synced wall clock.
         // weeklyReset uses the same week boundary as Great Vault / Mythic+.
         uint32 const now = static_cast<uint32>(time(nullptr));
-        uint32 const nextWeekStart = DarkChaos::Seasons::GetVaultWeekStartTimestamp() +
-            DarkChaos::Seasons::SECONDS_PER_WEEK;
+        uint32 const nextWeekStart = DarkChaos::Seasons::GetNextVaultWeekStart(
+            DarkChaos::Seasons::GetVaultWeekStartTimestamp());
         msg.Set("endsIn", JsonValue(endTime > now ? endTime - now : 0u));
         msg.Set("weeklyReset", JsonValue(nextWeekStart > now ? nextWeekStart - now : 0u));
         msg.Set("tokenId", JsonValue(tokenItemId));

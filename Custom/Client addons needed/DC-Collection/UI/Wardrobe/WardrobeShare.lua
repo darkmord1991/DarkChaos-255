@@ -52,6 +52,13 @@ function Wardrobe:_ResolveShareDisplayId(val)
     if val <= 0 then
         return 0
     end
+    -- A known displayId is sent as it is: many are also the entry of an unrelated item (same rule as LoadOutfit).
+    if type(self.GetRepresentativeItemIdForDisplayId) == "function" then
+        local rep = self:GetRepresentativeItemIdForDisplayId(val)
+        if rep and rep > 0 then
+            return val
+        end
+    end
     if type(self.GetAppearanceDisplayIdForItemId) == "function" then
         local d = self:GetAppearanceDisplayIdForItemId(val)
         if d and d > 0 then
@@ -70,15 +77,7 @@ function Wardrobe:SerializeOutfitForLink(outfit)
 
     local parts = {}
     for slotKey, val in pairs(slots) do
-        local invSlotId
-        if type(slotKey) == "number" or tonumber(slotKey) then
-            local n = tonumber(slotKey)
-            if n then
-                invSlotId = n + 1
-            end
-        elseif type(slotKey) == "string" then
-            invSlotId = GetInventorySlotInfo(slotKey)
-        end
+        local invSlotId = self:ResolveOutfitInvSlot(slotKey)
 
         if invSlotId then
             local displayId = self:_ResolveShareDisplayId(val)
@@ -358,7 +357,7 @@ function Wardrobe:OnOutfitReceived(message, sender)
                 local o = Wardrobe._pendingSharedOutfit
                 if not o then return end
                 if type(Wardrobe.Show) == "function"
-                    and not (Wardrobe.frame and Wardrobe.frame:IsShown()) then
+                    and not (Wardrobe.frame and Wardrobe.frame:IsVisible()) then
                     Wardrobe:Show()
                 end
                 Wardrobe:PreviewSharedOutfit(o)

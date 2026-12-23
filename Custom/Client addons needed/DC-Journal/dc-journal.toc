@@ -30,14 +30,8 @@ Interface\SharedXML\AtlasStorage.lua
 Interface\SharedXML\Extensions\math.lua
 Interface\SharedXML\Extensions\string.lua
 Interface\SharedXML\Extensions\table.lua
-Interface\SharedXML\Extensions\middleclass.lua
 Interface\SharedXML\Extensions\enum.lua
 Interface\SharedXML\SharedStrings.lua
-Interface\SharedXML\DataDumper.lua
-Interface\SharedXML\UUID.lua
-Interface\SharedXML\CacheSystem.lua
-Interface\SharedXML\EventHandler.lua
-Interface\SharedXML\Hook.lua
 Interface\SharedXML\EJ_CompatEarly.lua
 Interface\SharedXML\MixIn.lua
 Interface\SharedXML\Util.lua
@@ -48,7 +42,6 @@ Interface\SharedXML\AnchorUtil.xml
 Interface\SharedXML\CircularBuffer.lua
 Interface\SharedXML\TypeUtil.lua
 
-Interface\SharedXML\C_TimerAugment.lua
 Interface\SharedXML\L_Easing.lua
 Interface\SharedXML\SharedFontStyles.xml
 Interface\SharedXML\SoundKitConstants.lua

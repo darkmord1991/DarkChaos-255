@@ -88,27 +88,13 @@ local SERVER_SETTINGS_PATH_MAP = {
 -- plus every module's, merged in at registration) and the value must keep
 -- that entry's type. The profile bookkeeping is not a setting. Anything else
 -- in a SETTINGS_SYNC payload is dropped instead of written into the profile.
-local function GetDefaultSettingValue(path)
-    local current = addon.defaults
-    for part in string.gmatch(path, "[^%.]+") do
-        if type(current) ~= "table" then
-            return nil
-        end
-        current = current[part]
-    end
-    if type(current) == "table" then
-        return nil
-    end
-    return current
-end
-
 local function IsSyncableSetting(path, value)
     if type(path) ~= "string" or path == "" or path == "profiles"
         or string.find(path, "^profiles%.") then
         return false
     end
 
-    local default = GetDefaultSettingValue(path)
+    local default = addon:GetDefaultSetting(path)
     if default == nil or type(value) ~= type(default) then
         return false
     end
@@ -304,8 +290,13 @@ protocol.Opcodes = {
 -- DCAddonProtocol Integration
 -- ============================================================
 
--- Initialize protocol connection
+-- Initialize protocol connection. PLAYER_LOGIN and PLAYER_ENTERING_WORLD both get here at a login;
+-- RegisterHandlers appends, so a second pass would handle every reply twice for the whole session.
 function protocol:Initialize()
+    if self.connected then
+        return true
+    end
+
     local DC = rawget(_G, "DCAddonProtocol")
     if not DC then
         addon:Debug("DCAddonProtocol not found, waiting...")
@@ -801,11 +792,6 @@ function protocol:HandleItemInfo(...)
             or (itemData.bag ~= nil and itemData.slot ~= nil) then
             addon:FireEvent("ITEM_UPGRADE_INFO_RECEIVED", itemData)
         end
-        
-        -- Cache for tooltip display
-        if itemData.itemId and addon.tooltipCache then
-            addon.tooltipCache.items[itemData.itemId] = itemData
-        end
     end
 end
 
@@ -816,11 +802,6 @@ function protocol:HandleNpcInfo(...)
     if type(args[1]) == "table" then
         local npcData = args[1]
         addon:FireEvent("NPC_INFO_RECEIVED", npcData)
-        
-        -- Cache for tooltip display (skip explicit error payloads)
-        if npcData.guid and not npcData.error and addon.tooltipCache then
-            addon.tooltipCache.npcs[npcData.guid] = npcData
-        end
     end
 end
 
@@ -831,11 +812,6 @@ function protocol:HandleSpellInfo(...)
     if type(args[1]) == "table" then
         local spellData = args[1]
         addon:FireEvent("SPELL_INFO_RECEIVED", spellData)
-        
-        -- Cache for tooltip display
-        if spellData.spellId and addon.tooltipCache then
-            addon.tooltipCache.spells[spellData.spellId] = spellData
-        end
     end
 end
 
@@ -925,15 +901,20 @@ end
 -- Tooltip Data Cache
 -- ============================================================
 addon.tooltipCache = {
-    items = {},
-    npcs = {},
-    spells = {},
     spellEnrichment = {},
 }
 
 -- ============================================================
 -- Event Hooks
 -- ============================================================
+
+-- The sync answer overwrites the local settings, which is what "Auto-sync" off is meant to prevent.
+local function RequestInitialSync()
+    local communication = addon.settings and addon.settings.communication
+    if protocol.connected and not (communication and communication.autoSync == false) then
+        protocol:RequestSync()
+    end
+end
 
 -- Try to initialize on player login
 addon:RegisterEvent("PLAYER_LOGIN", function()
@@ -942,10 +923,7 @@ addon:RegisterEvent("PLAYER_LOGIN", function()
             protocol:Initialize()
         end
         
-        -- Request initial sync
-        if protocol.connected then
-            protocol:RequestSync()
-        end
+        RequestInitialSync()
     end)
 end)
 
@@ -953,17 +931,41 @@ end)
 addon:RegisterEvent("PLAYER_ENTERING_WORLD", function()
     if not protocol.connected then
         addon:DelayedCall(2, function()
-            if protocol:Initialize() then
-                protocol:RequestSync()
+            -- PLAYER_LOGIN has usually connected by now
+            if not protocol.connected and protocol:Initialize() then
+                RequestInitialSync()
             end
         end)
     end
 end)
 
--- Sync setting changes to server
+-- Sync setting changes to server: the paths it reads, and a slider's last value
+-- instead of one message per step.
+local syncedPaths = {}
+for _, path in pairs(SERVER_SETTINGS_PATH_MAP) do
+    syncedPaths[path] = true
+end
+local pendingNumbers = {}
+
 addon:RegisterEvent("SETTING_CHANGED", function(path, value)
-    if addon.settings.communication and addon.settings.communication.autoSync then
+    if not syncedPaths[path] or value == nil
+        or not (addon.settings.communication and addon.settings.communication.autoSync) then
+        return
+    end
+
+    if type(value) ~= "number" then
         protocol:UpdateSetting(path, value)
+        return
+    end
+
+    local waiting = pendingNumbers[path] ~= nil
+    pendingNumbers[path] = value
+    if not waiting then
+        addon:DelayedCall(0.5, function()
+            local last = pendingNumbers[path]
+            pendingNumbers[path] = nil
+            protocol:UpdateSetting(path, last)
+        end)
     end
 end)
 

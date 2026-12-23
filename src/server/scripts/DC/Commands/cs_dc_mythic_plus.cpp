@@ -126,7 +126,7 @@ public:
         }
 
         uint8 level = (entry - 100000) / 100;
-        uint32 itemLevel = GetItemLevelForKeystoneLevel(level);
+        std::string const itemLevel = sMythicScaling->FormatMythicItemLevels(level);
         uint8 viewerLevel = handler->GetPlayer() ? handler->GetPlayer()->GetLevel() : 80;
         uint32 baseTokens = CalculateTokenReward(viewerLevel, level);
 
@@ -155,7 +155,7 @@ public:
 
             for (uint8 level = MIN_KEYSTONE_LEVEL; level <= MAX_KEYSTONE_LEVEL; ++level)
             {
-                uint32 ilvl = GetItemLevelForKeystoneLevel(level);
+                std::string const ilvl = sMythicScaling->FormatMythicItemLevels(level);
                 uint32 tokens = CalculateTokenReward(viewerLevel, level);
                 handler->SendSysMessage(Acore::StringFormat("M+{:<2} | {:<10} | {}", level, ilvl, tokens));
             }
@@ -169,7 +169,7 @@ public:
             return false;
         }
 
-        uint32 ilvl = GetItemLevelForKeystoneLevel(level);
+        std::string const ilvl = sMythicScaling->FormatMythicItemLevels(level);
         uint32 tokens = CalculateTokenReward(
             handler->GetPlayer() ? handler->GetPlayer()->GetLevel() : 80, level);
 
@@ -396,7 +396,7 @@ public:
         float damageMult = 1.0f;
         sMythicScaling->CalculateMythicPlusMultipliers(keystoneLevel, hpMult, damageMult);
 
-        uint32 itemLevel = MythicPlusConstants::GetItemLevelForKeystoneLevel(keystoneLevel);
+        std::string const itemLevel = sMythicScaling->FormatMythicItemLevels(keystoneLevel);
 
         handler->SendSysMessage(Acore::StringFormat("|cff00ff00Mythic+ Scaling Info for Level +{}:|r", keystoneLevel));
         handler->SendSysMessage(Acore::StringFormat("  HP Multiplier: |cffffffff{:.2f}x|r (+{:.0f}%)", hpMult, (hpMult - 1.0f) * 100.0f));

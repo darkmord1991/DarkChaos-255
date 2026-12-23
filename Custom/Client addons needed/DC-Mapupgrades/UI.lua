@@ -90,13 +90,6 @@ function UI:HotspotMatchesPlayerZone(info)
         return true
     end
 
-    if zoneId and GetMapNameByID then
-        local zoneName = GetMapNameByID(zoneId)
-        if NormalizeZoneNameForMatch(zoneName) == playerZone then
-            return true
-        end
-    end
-
     return false
 end
 
@@ -501,27 +494,36 @@ function UI:EnsureListFrame()
     self.listFrame = f
 end
 
+-- WorldMapArea id of the map that shows the hotspot's zone, as SetMapByID wants it.
+-- The native functions count these ids one higher.
+local function WorldMapAreaIdOf(hotspot)
+    local list = rawget(_G, "GetWorldMapAreaIDsForMap") or rawget(_G, "C_Map_GetWorldMapAreaIDsForMap")
+    local bounds = rawget(_G, "GetWorldMapAreaBounds") or rawget(_G, "C_Map_GetWorldMapAreaBounds")
+    local gameMap, zoneId = tonumber(hotspot.map), tonumber(hotspot.zoneId)
+    if not gameMap or not zoneId or type(list) ~= "function" or type(bounds) ~= "function" then
+        return nil
+    end
+    local ok, ids = pcall(list, gameMap)
+    if not ok or type(ids) ~= "table" then
+        return nil
+    end
+    for _, uiMapId in ipairs(ids) do
+        local found, _, _, _, _, _, areaId = pcall(bounds, uiMapId)
+        if found and tonumber(areaId) == zoneId then
+            return uiMapId - 1
+        end
+    end
+    return nil
+end
+
 function UI:CenterOnHotspot(id)
     if not self.state then return end
     local data = self.state.hotspots[id]
     if not data then return end
     if not WorldMapFrame or not WorldMapFrame:IsShown() then ToggleWorldMap() end
-    if SetMapByID and data.map then
-        pcall(SetMapByID, data.map)
-    end
-    if not WorldMapFrame then return end
-    local nx, ny = data.nx, data.ny
-    if not nx or not ny then return end
-    local scroll = WorldMapFrame.ScrollContainer
-    if scroll and scroll.ScrollToNormalized and scroll.SetPanTarget then
-        scroll:ScrollToNormalized(nx, ny)
-    elseif scroll and scroll.SetHorizontalScroll then
-        local canvas = scroll:GetCanvas()
-        if canvas then
-            local width, height = canvas:GetWidth(), canvas:GetHeight()
-            scroll:SetHorizontalScroll(nx * width - WorldMapFrame:GetWidth() / 2)
-            scroll:SetVerticalScroll(ny * height - WorldMapFrame:GetHeight() / 2)
-        end
+    local worldMapAreaId = WorldMapAreaIdOf(data)
+    if SetMapByID and worldMapAreaId then
+        pcall(SetMapByID, worldMapAreaId)
     end
 end
 

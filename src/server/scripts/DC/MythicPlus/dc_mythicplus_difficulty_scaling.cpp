@@ -13,6 +13,8 @@
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "StringFormat.h"
+#include "DC/CrossSystem/CrossSystemDbSchema.h"
 #include "DC/DungeonQuests/DungeonQuestConstants.h"
 #include "DC/Seasons/SeasonalSystem.h"
 #include "DC/CrossSystem/CrossSystemSeasonHelper.h"
@@ -116,6 +118,8 @@ void MythicDifficultyScaling::LoadDungeonProfiles()
     LoadDungeonSetup(*data);
     LoadBossEntries(*data);
     LoadDifficultyVariantEntries(*data);
+    LoadRewardBands(*data);
+    LoadRaidVaultItemLevels(*data);
 
     // Use unified season helper for consistent season ID across all systems
     data->activeSeasonId = DarkChaos::GetActiveSeasonId();
@@ -310,6 +314,199 @@ bool MythicDifficultyScaling::UsesLegacyStatCurve(uint32 mapId) const
 {
     uint8 expansion = GetExpansionForMap(mapId);
     return expansion == EXPANSION_VANILLA || expansion == EXPANSION_TBC;
+}
+
+namespace
+{
+// Item level of a band's Mythic loot at a keystone level: the last step it reaches.
+uint32 GetBandMythicItemLevel(RewardBand const& band, uint8 keystoneLevel)
+{
+    uint32 itemLevel = band.mythicSteps.front().second;
+    for (auto const& [firstKeystoneLevel, stepItemLevel] : band.mythicSteps)
+        if (keystoneLevel >= firstKeystoneLevel)
+            itemLevel = stepItemLevel;
+
+    return itemLevel;
+}
+
+// How much harder a creature of toLevel hits than one of fromLevel.
+float GetCreatureDamageGrowth(uint8 fromLevel, uint8 toLevel)
+{
+    if (!fromLevel || toLevel <= fromLevel)
+        return 1.0f;
+
+    CreatureBaseStats const* from = sObjectMgr->GetCreatureBaseStats(fromLevel, CLASS_WARRIOR);
+    CreatureBaseStats const* to = sObjectMgr->GetCreatureBaseStats(toLevel, CLASS_WARRIOR);
+    float const fromDamage = from ? from->BaseDamage[EXPANSION_WRATH_OF_THE_LICH_KING] : 0.0f;
+    float const toDamage = to ? to->BaseDamage[EXPANSION_WRATH_OF_THE_LICH_KING] : 0.0f;
+    return fromDamage > 0.0f && toDamage > fromDamage ? toDamage / fromDamage : 1.0f;
+}
+}
+
+void MythicDifficultyScaling::LoadRewardBands(ScalingData& data)
+{
+    // One file adds the table and both profile columns, spell_level last. Without it every dungeon keeps the
+    // WotLK item levels.
+    if (!DC::DbSchema::WorldTableExists("dc_mplus_reward_band")
+        || !DC::DbSchema::WorldColumnExists("dc_dungeon_mythic_profile", "spell_level"))
+        return;
+
+    if (QueryResult result = WorldDatabase.Query("SELECT band_id, difficulty, min_keystone, item_level "
+            "FROM dc_mplus_reward_band ORDER BY band_id, difficulty, min_keystone"))
+    {
+        do
+        {
+            Field* fields = result->Fetch();
+            RewardBand& band = data.rewardBands[fields[0].Get<uint8>()];
+            uint32 const itemLevel = fields[3].Get<uint32>();
+            if (fields[1].Get<uint8>() == DUNGEON_DIFFICULTY_HEROIC)
+                band.heroicItemLevel = itemLevel;
+            else
+                band.mythicSteps.emplace_back(fields[2].Get<uint8>(), itemLevel);
+        } while (result->NextRow());
+    }
+
+    uint32 dungeons = 0;
+    if (QueryResult result = WorldDatabase.Query("SELECT map_id, reward_band, spell_level "
+            "FROM dc_dungeon_mythic_profile WHERE reward_band > 0 OR spell_level > 0"))
+    {
+        do
+        {
+            Field* fields = result->Fetch();
+            auto itr = data.dungeonProfiles.find(fields[0].Get<uint32>());
+            if (itr == data.dungeonProfiles.end())
+                continue;
+
+            DungeonProfile& profile = itr->second;
+            uint8 const spellLevel = fields[2].Get<uint8>();
+            profile.heroicSpellGrowth = GetCreatureDamageGrowth(spellLevel, profile.heroicLevelBoss);
+            profile.mythicSpellGrowth = GetCreatureDamageGrowth(spellLevel, profile.mythicLevelBoss);
+
+            uint8 const bandId = fields[1].Get<uint8>();
+            if (!bandId)
+                continue;
+
+            auto band = data.rewardBands.find(bandId);
+            if (band == data.rewardBands.end() || !band->second.heroicItemLevel || band->second.mythicSteps.empty())
+            {
+                LOG_ERROR("server.loading", ">> Dungeon {} (map {}) uses reward band {}, which has no heroic or no "
+                    "Mythic row in dc_mplus_reward_band; it pays the WotLK item levels", profile.name, profile.mapId,
+                    bandId);
+                continue;
+            }
+
+            profile.rewardBand = bandId;
+            band->second.dungeonLevel = profile.mythicLevelNormal;
+            ++dungeons;
+        } while (result->NextRow());
+    }
+
+    LOG_INFO("server.loading", ">> Loaded {} reward bands, used by {} dungeons", data.rewardBands.size(), dungeons);
+}
+
+void MythicDifficultyScaling::LoadRaidVaultItemLevels(ScalingData& data)
+{
+    if (!DC::DbSchema::WorldTableExists("dc_vault_raid_item_level"))
+        return;
+
+    QueryResult result = WorldDatabase.Query("SELECT map_id, difficulty, item_level FROM dc_vault_raid_item_level");
+    if (!result)
+        return;
+
+    do
+    {
+        Field* fields = result->Fetch();
+        data.raidVaultItemLevels[{ fields[0].Get<uint32>(), fields[1].Get<uint8>() }] = fields[2].Get<uint32>();
+    } while (result->NextRow());
+
+    LOG_INFO("server.loading", ">> Loaded {} Great Vault raid item levels", data.raidVaultItemLevels.size());
+}
+
+RewardBand const* MythicDifficultyScaling::FindRewardBand(ScalingData const* data, uint32 mapId)
+{
+    if (!data)
+        return nullptr;
+
+    auto profile = data->dungeonProfiles.find(mapId);
+    if (profile == data->dungeonProfiles.end() || !profile->second.rewardBand)
+        return nullptr;
+
+    auto band = data->rewardBands.find(profile->second.rewardBand);
+    return band != data->rewardBands.end() ? &band->second : nullptr;
+}
+
+bool MythicDifficultyScaling::UsesRewardBand(uint32 mapId) const
+{
+    return FindRewardBand(_data.load(std::memory_order_acquire), mapId) != nullptr;
+}
+
+uint32 MythicDifficultyScaling::GetHeroicItemLevel(uint32 mapId) const
+{
+    ScalingData const* data = _data.load(std::memory_order_acquire);
+    if (RewardBand const* band = FindRewardBand(data, mapId))
+        return band->heroicItemLevel;
+
+    uint32 profileItemLevel = 0;
+    if (data)
+    {
+        auto itr = data->dungeonProfiles.find(mapId);
+        if (itr != data->dungeonProfiles.end())
+            profileItemLevel = itr->second.lootItemLevel;
+    }
+
+    return MythicPlusConstants::GetHeroicItemLevel(profileItemLevel);
+}
+
+uint32 MythicDifficultyScaling::GetMythicItemLevel(uint32 mapId, uint8 keystoneLevel) const
+{
+    if (RewardBand const* band = FindRewardBand(_data.load(std::memory_order_acquire), mapId))
+        return GetBandMythicItemLevel(*band, keystoneLevel);
+
+    return MythicPlusConstants::GetItemLevelForKeystoneLevel(keystoneLevel);
+}
+
+std::vector<uint32> MythicDifficultyScaling::GetRewardBandItemLevels() const
+{
+    std::vector<uint32> itemLevels;
+    ScalingData const* data = _data.load(std::memory_order_acquire);
+    if (!data)
+        return itemLevels;
+
+    for (auto const& [bandId, band] : data->rewardBands)
+    {
+        if (band.heroicItemLevel)
+            itemLevels.push_back(band.heroicItemLevel);
+        for (auto const& [firstKeystoneLevel, itemLevel] : band.mythicSteps)
+            itemLevels.push_back(itemLevel);
+    }
+
+    return itemLevels;
+}
+
+std::string MythicDifficultyScaling::FormatMythicItemLevels(uint8 keystoneLevel) const
+{
+    std::string text = std::to_string(MythicPlusConstants::GetItemLevelForKeystoneLevel(keystoneLevel));
+    ScalingData const* data = _data.load(std::memory_order_acquire);
+    if (!data)
+        return text;
+
+    // dungeonLevel is only set once a dungeon uses the band.
+    for (auto const& [bandId, band] : data->rewardBands)
+        if (band.dungeonLevel)
+            text += Acore::StringFormat(" (level {} dungeons: {})", band.dungeonLevel,
+                GetBandMythicItemLevel(band, keystoneLevel));
+
+    return text;
+}
+
+uint32 MythicDifficultyScaling::GetRaidVaultItemLevel(uint32 mapId, uint8 difficulty, uint32 fallback) const
+{
+    ScalingData const* data = _data.load(std::memory_order_acquire);
+    if (!data)
+        return fallback;
+
+    auto itr = data->raidVaultItemLevels.find({ mapId, difficulty });
+    return itr != data->raidVaultItemLevels.end() ? itr->second : fallback;
 }
 
 DungeonProfile* MythicDifficultyScaling::GetDungeonProfile(uint32 mapId)

@@ -56,9 +56,13 @@ bool Model::open()
     // allocates + writes multi-GB collision (observed on custom totem / druid-form models that render on
     // the client via the modern-M2 path but are not valid 3.3.5 images here). Reject anything that is not
     // an MD20 v<=264 image, or whose bounding section would run past the end of the file.
+    // DC: wxl-baker marks the models it stages with bit 30 of the version (0x40000108). They are 3.3.5 MD20
+    // v264 images that the native client finalizes at load, so the marker bit is masked off before the test.
     const std::size_t fileSize = f.getSize();
     const bool isMd20  = header.id[0] == 'M' && header.id[1] == 'D' && header.id[2] == '2' && header.id[3] == '0';
-    const uint32 version = header.version[0] | (header.version[1] << 8) | (header.version[2] << 16) | (header.version[3] << 24);
+    uint32 const rawVersion = header.version[0] | (header.version[1] << 8) | (header.version[2] << 16)
+        | (header.version[3] << 24);
+    uint32 const version = rawVersion & ~0x40000000u;
     if (!isMd20 || version > 264 ||
         (unsigned long long)header.ofsBoundingVertices  + (unsigned long long)header.nBoundingVertices  * 12ull > fileSize ||
         (unsigned long long)header.ofsBoundingTriangles + (unsigned long long)header.nBoundingTriangles * 2ull  > fileSize)

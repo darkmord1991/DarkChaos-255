@@ -172,6 +172,10 @@ function UI.Open(frameTab)
 		UI.OpenStockFrame()
 		return false
 	end
+	-- No answer since login: without it the window keeps the stock rules (no refunds).
+	if ns.Server.state.hello == nil then
+		ns.Server.SendHello()
+	end
 	UI.FitToScreen(frame)
 	if not frame:IsShown() then
 		ShowUIPanel(frame)
@@ -200,9 +204,7 @@ function UI.Toggle(frameTab)
 	UI.Open(frameTab)
 end
 
--- The N key and the micro button both call the global ToggleTalentFrame. DC-QOS (loaded first,
--- see OptionalDeps) wraps it too; ours is the outer wrapper, and Shift falls through to the one
--- underneath, which ends at the stock frame.
+-- The N key calls the global ToggleTalentFrame; Shift falls through to the stock function underneath.
 local previousToggleTalentFrame = G.ToggleTalentFrame
 G.ToggleTalentFrame = function(...)
 	if Settings().replaceStockFrame == false or G.IsShiftKeyDown() then
@@ -212,6 +214,14 @@ G.ToggleTalentFrame = function(...)
 		return UI.OpenStockFrame()
 	end
 	UI.Toggle(PlayerSpellsUtil.FrameTabs.ClassTalents)
+end
+
+-- The micro button does not: <OnClick function="ToggleTalentFrame"/> keeps the function the client found
+-- when it loaded FrameXML. Its new handler looks the global up at each click.
+if G.TalentMicroButton then
+	G.TalentMicroButton:SetScript("OnClick", function()
+		G.ToggleTalentFrame()
+	end)
 end
 
 -- Keep the micro button pressed while our window is open (the stock code only knows PlayerTalentFrame).
@@ -371,7 +381,17 @@ function UI.GetLoadoutGlyphDiff(configID)
 	return diff, loadout
 end
 
+-- With one of these open, "using" a bag item sells, stores, mails or trades it instead.
+local ITEM_WINDOWS = { "MerchantFrame", "BankFrame", "MailFrame", "TradeFrame", "GuildBankFrame", "AuctionFrame" }
+
 function UI.ApplyNextLoadoutGlyph(configID)
+	for _, name in ipairs(ITEM_WINDOWS) do
+		local window = G[name]
+		if window and window:IsShown() then
+			Print(L.GLYPH_CLOSE_WINDOWS)
+			return false
+		end
+	end
 	local diff = UI.GetLoadoutGlyphDiff(configID)
 	local entry = diff and diff[1]
 	if not entry then

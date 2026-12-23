@@ -31,7 +31,9 @@
  * update list (seen by a player, owned by a player, or unseen and kept by
  * combat, a summon, a waypoint path, a formation, evade, an active flag) and
  * names the costliest creature and game object entries. Objects are timed on
- * the full ticks that time their players (one in PLAYER_SAMPLE_TICKS).
+ * the full ticks that time their players (one in PLAYER_SAMPLE_TICKS), and on
+ * the light ticks after such a full tick: with DC.Perf.SpreadObjectUpdates = 1
+ * these update the rest of the same objects.
  */
 
 #ifndef DC_MAP_TICK_STATS_H
@@ -89,8 +91,8 @@ namespace DarkChaos
         // Whether this tick times its players (see PLAYER_SAMPLE_TICKS).
         bool TimesPlayers() const { return _timePlayers; }
 
-        // Whether this tick times its non-player objects: a full tick that times its players, while
-        // DC.Perf.MapSummary.Objects is on.
+        // Whether this tick times its non-player objects: a full tick that times its players, and the light ticks
+        // after it, while DC.Perf.MapSummary.Objects is on.
         bool TimesObjects() const { return _timeObjects; }
 
         // Why an object is in the map's update list when it is updated (first match, see ClassifyUpdatedObject).

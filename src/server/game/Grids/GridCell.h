@@ -60,6 +60,17 @@ public:
     }
 
     template<class SPECIFIC_OBJECT>
+    [[nodiscard]] bool HasGridObjects() const
+    {
+        return _gridObjects.template Count<SPECIFIC_OBJECT>() != 0;
+    }
+
+    [[nodiscard]] bool HasFarVisibleObjects() const
+    {
+        return !_farVisibleObjects.IsEmpty();
+    }
+
+    template<class SPECIFIC_OBJECT>
     void AddFarVisibleObject(SPECIFIC_OBJECT* obj)
     {
         _farVisibleObjects.template Insert<SPECIFIC_OBJECT>(obj);

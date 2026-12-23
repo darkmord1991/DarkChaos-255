@@ -6,6 +6,7 @@
  */
 
 #include "dc_wardrobe_visuals.h"
+#include "dc_addon_namespace.h"
 
 #include "Player.h"
 #include "PlayerAppearanceOverride.h"
@@ -35,12 +36,55 @@ namespace
     std::atomic<size_t> g_populated{0};
     std::atomic<size_t> g_enchantPopulated{0};
 
+    // Raised under the unique lock on every change to either map; a WearerView is valid for one value of it.
+    std::atomic<uint64> g_generation{1};
+
     SlotArray MakeEmpty()
     {
         SlotArray slots;
         slots.fill(DCCollection::WardrobeVisuals::NO_TRANSMOG);
 
         return slots;
+    }
+
+    // One wearer's slots, copied under a single lock. The core serialises a unit once and then patches the
+    // block for each observer in turn, so a map thread asks for the same wearer dozens of times in a row.
+    struct WearerView
+    {
+        ObjectGuid guid;
+        uint64 generation = 0;
+        bool any = false;
+        SlotArray entries = MakeEmpty();
+        SlotArray enchants = MakeEmpty();
+    };
+
+    WearerView const& GetWearerView(ObjectGuid guid)
+    {
+        thread_local WearerView view;
+
+        // Read before the copy: a change in between leaves an old number on new data, which only costs a re-read.
+        uint64 const generation = g_generation.load(std::memory_order_acquire);
+        if (view.guid == guid && view.generation == generation)
+            return view;
+
+        std::shared_lock<std::shared_mutex> lock(g_mutex);
+
+        auto const entries = g_bySlot.find(guid);
+        auto const enchants = g_enchantBySlot.find(guid);
+
+        view.guid = guid;
+        view.generation = generation;
+        view.any = entries != g_bySlot.end() || enchants != g_enchantBySlot.end();
+        view.entries = entries != g_bySlot.end() ? entries->second : MakeEmpty();
+        view.enchants = enchants != g_enchantBySlot.end() ? enchants->second : MakeEmpty();
+
+        return view;
+    }
+
+    /** The stored value behind a visible-item field, or NO_TRANSMOG. Entries sit at even offsets, enchants at odd. */
+    uint32 StoredValue(WearerView const& view, uint16 offset)
+    {
+        return (offset % 2) == 0 ? view.entries[offset / 2] : view.enchants[offset / 2];
     }
 
     /** Field index for a slot's visible-item entry. Entry/enchantment fields interleave. */
@@ -85,6 +129,7 @@ namespace
 
             wasEmpty = it->second[slot] == DCCollection::WardrobeVisuals::NO_TRANSMOG;
             it->second[slot] = value;
+            g_generation.fetch_add(1, std::memory_order_release);
         }
 
         if (wasEmpty)
@@ -105,6 +150,7 @@ namespace
             if (it != target.end() && it->second[slot] != DCCollection::WardrobeVisuals::NO_TRANSMOG)
             {
                 it->second[slot] = DCCollection::WardrobeVisuals::NO_TRANSMOG;
+                g_generation.fetch_add(1, std::memory_order_release);
                 cleared = true;
             }
         }
@@ -197,6 +243,8 @@ namespace DCCollection::WardrobeVisuals
 
                 g_enchantBySlot.erase(it);
             }
+
+            g_generation.fetch_add(1, std::memory_order_release);
         }
 
         if (held)
@@ -256,12 +304,13 @@ namespace
             if (index < PLAYER_VISIBLE_ITEM_1_ENTRYID || index > PLAYER_VISIBLE_ITEM_19_ENCHANTMENT)
                 return false;
 
-            // Entry and enchantment fields interleave; entries sit at the even offsets from
-            // the first entry field, enchantments at the odd ones.
-            bool const isEntryField = ((index - PLAYER_VISIBLE_ITEM_1_ENTRYID) % 2) == 0;
+            if (!DCCollection::WardrobeVisuals::Any() && !DCCollection::WardrobeVisuals::AnyEnchant())
+                return false;
 
-            return isEntryField ? DCCollection::WardrobeVisuals::Any()
-                                : DCCollection::WardrobeVisuals::AnyEnchant();
+            // Only fields this wearer replaces: a tracked field costs work for every observer.
+            return StoredValue(GetWearerView(unit->GetGUID()),
+                static_cast<uint16>(index - PLAYER_VISIBLE_ITEM_1_ENTRYID))
+                != DCCollection::WardrobeVisuals::NO_TRANSMOG;
         }
 
         void OnPatchValuesUpdate(Unit const* unit, ByteBuffer& valuesUpdateBuf,
@@ -278,16 +327,16 @@ namespace
             if (!DCCollection::WardrobeVisuals::Any() && !DCCollection::WardrobeVisuals::AnyEnchant())
                 return;
 
-            ObjectGuid const wearer = unit->GetGUID();
-
-            // Observer-side opt-out: show real gear instead. Never applies to your own
-            // character -- opting out of other people's transmog must not hide your own.
-            if (wearer != target->GetGUID()
-                && target->GetPlayerSetting(DCCollection::WardrobeVisuals::SETTING_SOURCE,
-                       DCCollection::WardrobeVisuals::SETTING_HIDE_OTHERS_TRANSMOG).value)
-            {
+            // Nobody looks at a bot's screen.
+            if (DCAddon::IsBotRecipient(target))
                 return;
-            }
+
+            ObjectGuid const wearer = unit->GetGUID();
+            WearerView const& view = GetWearerView(wearer);
+            if (!view.any)
+                return;
+
+            bool optOutChecked = false;
 
             for (auto const& [index, pos] : posPointers.other)
             {
@@ -295,21 +344,29 @@ namespace
                     continue;
 
                 uint16 const offset = static_cast<uint16>(index - PLAYER_VISIBLE_ITEM_1_ENTRYID);
-                uint8 const slot = static_cast<uint8>(offset / 2);
+                uint32 const stored = StoredValue(view, offset);
+                if (stored == DCCollection::WardrobeVisuals::NO_TRANSMOG)
+                    continue;
+
+                // Observer-side opt-out: show real gear instead. Never applies to your own
+                // character -- opting out of other people's transmog must not hide your own.
+                // Asked only once there is something to replace: the lookup stores a default row.
+                if (!optOutChecked)
+                {
+                    optOutChecked = true;
+                    if (wearer != target->GetGUID()
+                        && target->GetPlayerSetting(DCCollection::WardrobeVisuals::SETTING_SOURCE,
+                               DCCollection::WardrobeVisuals::SETTING_HIDE_OTHERS_TRANSMOG).value)
+                    {
+                        return;
+                    }
+                }
 
                 if ((offset % 2) == 0)
                 {
-                    uint32 fakeEntry = 0;
-                    if (!DCCollection::WardrobeVisuals::Lookup(wearer, slot, fakeEntry))
-                        continue;
-
-                    valuesUpdateBuf.put(pos, fakeEntry);
+                    valuesUpdateBuf.put(pos, stored);
                     continue;
                 }
-
-                uint32 enchantId = 0;
-                if (!DCCollection::WardrobeVisuals::LookupEnchant(wearer, slot, enchantId))
-                    continue;
 
                 // The field packs two uint16s: permanent enchant low, temporary high. Only the
                 // permanent half is substituted -- dropping the temporary half would strip the
@@ -317,7 +374,7 @@ namespace
                 uint32 const realPacked = unit->GetUInt32Value(index);
                 uint32 const tempEnchant = (realPacked >> 16) & 0xFFFF;
 
-                valuesUpdateBuf.put(pos, (enchantId & 0xFFFF) | (tempEnchant << 16));
+                valuesUpdateBuf.put(pos, (stored & 0xFFFF) | (tempEnchant << 16));
             }
         }
     };

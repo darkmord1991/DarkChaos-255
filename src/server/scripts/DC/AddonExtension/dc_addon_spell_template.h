@@ -88,6 +88,17 @@ namespace SpellTemplate
         return FormatSpellSeconds(milliseconds);
     }
 
+    // "$t1" in "every $t1 sec": the text brings the unit.
+    inline std::string FormatPlainSeconds(uint32 milliseconds)
+    {
+        if (milliseconds % 1000 == 0)
+            return std::to_string(milliseconds / 1000);
+
+        std::ostringstream out;
+        out << std::fixed << std::setprecision(1) << (milliseconds / 1000.0);
+        return out.str();
+    }
+
     inline std::string TrimTemplateText(std::string value)
     {
         auto isSpace = [](unsigned char c) { return std::isspace(c) != 0; };

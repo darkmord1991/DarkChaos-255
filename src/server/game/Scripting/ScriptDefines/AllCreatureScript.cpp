@@ -23,46 +23,34 @@ void ScriptMgr::OnCreatureAddWorld(Creature* creature)
 {
     ASSERT(creature);
 
-    ExecuteScript<AllCreatureScript>([&](AllCreatureScript* script)
-    {
-        script->OnCreatureAddWorld(creature);
-    });
+    CALL_ENABLED_HOOKS(AllCreatureScript, ALLCREATUREHOOK_ON_CREATURE_ADD_WORLD, script->OnCreatureAddWorld(creature));
 }
 
 void ScriptMgr::OnCreatureRemoveWorld(Creature* creature)
 {
     ASSERT(creature);
 
-    ExecuteScript<AllCreatureScript>([&](AllCreatureScript* script)
-    {
-        script->OnCreatureRemoveWorld(creature);
-    });
+    CALL_ENABLED_HOOKS(AllCreatureScript, ALLCREATUREHOOK_ON_CREATURE_REMOVE_WORLD,
+        script->OnCreatureRemoveWorld(creature));
 }
 
 void ScriptMgr::OnCreatureSaveToDB(Creature* creature)
 {
     ASSERT(creature);
 
-    ExecuteScript<AllCreatureScript>([&](AllCreatureScript* script)
-    {
-        script->OnCreatureSaveToDB(creature);
-    });
+    CALL_ENABLED_HOOKS(AllCreatureScript, ALLCREATUREHOOK_ON_CREATURE_SAVE_TO_DB, script->OnCreatureSaveToDB(creature));
 }
 
 void ScriptMgr::OnBeforeCreatureSelectLevel(CreatureTemplate const* cinfo, Creature* creature, uint8& level)
 {
-    ExecuteScript<AllCreatureScript>([&](AllCreatureScript* script)
-    {
-        script->OnBeforeCreatureSelectLevel(cinfo, creature, level);
-    });
+    CALL_ENABLED_HOOKS(AllCreatureScript, ALLCREATUREHOOK_ON_BEFORE_CREATURE_SELECT_LEVEL,
+        script->OnBeforeCreatureSelectLevel(cinfo, creature, level));
 }
 
 void ScriptMgr::OnCreatureSelectLevel(CreatureTemplate const* cinfo, Creature* creature)
 {
-    ExecuteScript<AllCreatureScript>([&](AllCreatureScript* script)
-    {
-        script->OnCreatureSelectLevel(cinfo, creature);
-    });
+    CALL_ENABLED_HOOKS(AllCreatureScript, ALLCREATUREHOOK_ON_CREATURE_SELECT_LEVEL,
+        script->OnCreatureSelectLevel(cinfo, creature));
 }
 
 //bool ScriptMgr::CanCreatureSendListInventory(Player* player, Creature* creature, uint32 vendorEntry)
@@ -78,10 +66,15 @@ void ScriptMgr::OnCreatureSelectLevel(CreatureTemplate const* cinfo, Creature* c
 //    return true;
 //}
 
-AllCreatureScript::AllCreatureScript(char const* name) :
-    ScriptObject(name)
+AllCreatureScript::AllCreatureScript(char const* name, std::vector<uint16> enabledHooks)
+    : ScriptObject(name, ALLCREATUREHOOK_END)
 {
-    ScriptRegistry<AllCreatureScript>::AddScript(this);
+    // If empty - enable all available hooks.
+    if (enabledHooks.empty())
+        for (uint16 i = 0; i < ALLCREATUREHOOK_END; ++i)
+            enabledHooks.emplace_back(i);
+
+    ScriptRegistry<AllCreatureScript>::AddScript(this, std::move(enabledHooks));
 }
 
 template class AC_GAME_API ScriptRegistry<AllCreatureScript>;

@@ -520,8 +520,9 @@ function Wardrobe:RefreshGrid()
     -- full-list path below (BuildAppearanceList post-filters in Lua).
     local expMinItemId, expMaxItemId = self:_GetExpansionItemIdBounds()
     local expansionActive = (expMinItemId > 0 or expMaxItemId > 0)
-    local nativeHonorsExpansion = (not expansionActive) or
-        (type(QueryDCCollectionTransmogEx) == "function")
+    -- "Forever" is a list of looks, which no DLL query can page.
+    local nativeHonorsExpansion = (not self:_ExpansionUsesLookList()) and
+        ((not expansionActive) or (type(QueryDCCollectionTransmogEx) == "function"))
 
     -- Armor/weapon type filter: only the Ex2 library honours the class/subclass
     -- args. Older libraries ignore trailing arguments silently, so without the
@@ -598,7 +599,12 @@ function Wardrobe:RefreshGrid()
     else
         list = self:BuildAppearanceList()
         if hideOption then
-            table.insert(list, 1, hideOption)
+            -- A copy: the list itself is cached, and would gain one more "Hide Slot" cell per refresh.
+            local withHide = { hideOption }
+            for k = 1, #list do
+                withHide[k + 1] = list[k]
+            end
+            list = withHide
         end
         self.appearanceList = list
         totalShown = #list
@@ -829,8 +835,31 @@ function Wardrobe:_NativeTransmogQueryArgs()
         (self.showUncollected and 1 or 0), (self.sortMode or "default")
 end
 
+-- True when the current expansion filter goes by a list of looks instead of an
+-- item id range (Data/ForeverAppearances.lua).
+function Wardrobe:_ExpansionUsesLookList()
+    return self.selectedExpansionFilter == "forever"
+end
+
+-- The looks of the "Forever" filter as a set keyed "inventoryType:displayId" (the
+-- key of one grid entry), and as an array. Unpacked on first use.
+function Wardrobe:_GetForeverLooks()
+    if not self._foreverLooks then
+        local set, list = {}, {}
+        for invType, csv in pairs(DC.FOREVER_APPEARANCES or {}) do
+            for displayId in string.gmatch(csv, "%d+") do
+                set[invType .. ":" .. displayId] = true
+                list[#list + 1] = { invType = invType, displayId = tonumber(displayId) }
+            end
+        end
+        self._foreverLooks, self._foreverLookList = set, list
+    end
+    return self._foreverLooks, self._foreverLookList
+end
+
 -- Representative-itemId bounds for the current expansion filter, in the form
--- the native QueryDCCollectionTransmogEx expects (0 = unbounded).
+-- the native QueryDCCollectionTransmogEx expects (0 = unbounded). A filter that
+-- goes by a look list has no bounds; see _ExpansionUsesLookList.
 function Wardrobe:_GetExpansionItemIdBounds()
     local mode = self.selectedExpansionFilter
     local maxStock = self.WOTLK_MAX_ITEM_ID or 56806
@@ -849,10 +878,15 @@ end
 -- above WOTLK_MAX_ITEM_ID, the Ascension band included - see WardrobeCore.lua),
 -- "ascension" = the Ascension appearance band. Unknown/missing ids only pass "all".
 -- Must agree with _GetExpansionItemIdBounds, which the native path uses instead.
-function Wardrobe:_ItemPassesExpansionFilter(itemId)
+-- "forever" goes by the look (`displayId` and `invType`), not by the item.
+function Wardrobe:_ItemPassesExpansionFilter(itemId, displayId, invType)
     local mode = self.selectedExpansionFilter
     if not mode or mode == "all" then
         return true
+    end
+    if mode == "forever" then
+        local looks = self:_GetForeverLooks()
+        return looks[(tonumber(invType) or 0) .. ":" .. (tonumber(displayId) or 0)] == true
     end
     local id = tonumber(itemId) or 0
     if id <= 0 then
@@ -880,7 +914,7 @@ function Wardrobe:_ApplyExpansionFilterToResults(results)
     local collected = 0
     for i = 1, #results do
         local entry = results[i]
-        if entry and self:_ItemPassesExpansionFilter(entry.itemId) then
+        if entry and self:_ItemPassesExpansionFilter(entry.itemId, entry.displayId, entry.inventoryType) then
             out[#out + 1] = entry
             if entry.collected then
                 collected = collected + 1
@@ -935,6 +969,84 @@ function Wardrobe:_ApplySubtypeFilterToResults(results, subtypeClass, subtypeLoo
     return out
 end
 
+-- One grid entry of the native catalog. The display id lookup answers with the best
+-- entry of that display; the few displays worn in several slots need the query, whose
+-- search matches the display id and which is told the slot.
+local function NativeLook(invType, displayId)
+    local ok, row = pcall(GetDCCollectionTransmogByDisplayId, displayId)
+    if ok and type(row) == "table" and tonumber(row.inventoryType) == invType then
+        return row
+    end
+    local rows
+    ok, rows = pcall(QueryDCCollectionTransmog, tostring(invType), -1, tostring(displayId), 1, "itemId")
+    for _, entry in ipairs(ok and type(rows) == "table" and rows or {}) do
+        if tonumber(entry.displayId) == displayId then
+            return entry
+        end
+    end
+end
+
+-- The entries of a look list (the "Forever" filter) under the grid's other filters, or
+-- nil when the native catalog is not there. Each look is fetched by its display id, so
+-- the whole catalog (about 85,000 looks) is not turned into Lua tables for some 1,600.
+-- Returns the list, the matched count and the collected count, as the native query does.
+function Wardrobe:_BuildLookListAppearances(subtypeClass, subtypeLookup)
+    if not (type(DC.HasNativeTransmogCatalog) == "function" and DC:HasNativeTransmogCatalog()
+        and type(GetDCCollectionTransmogByDisplayId) == "function"
+        and type(QueryDCCollectionTransmog) == "function") then
+        return nil
+    end
+
+    local col = (DC.collections and (DC.collections.transmog or DC.collections.wardrobe)) or {}
+    local search = self.searchText
+    search = search and search ~= "" and string.lower(search) or nil
+    local searchNum = search and tonumber(search) or nil
+    local slots = type(self.selectedSlotFilter) == "table" and self.selectedSlotFilter.invTypes or nil
+    -- Keys can be numbers or strings, as DC:_SyncNativeTransmogCollected allows.
+    local function owned(id)
+        return id ~= nil and (col[id] ~= nil or col[tostring(id)] ~= nil)
+    end
+    local _, looks = self:_GetForeverLooks()
+
+    local results, total, collected = {}, 0, 0
+    for i = 1, #looks do
+        local look = looks[i]
+        local entry = (not slots or slots[look.invType]) and NativeLook(look.invType, look.displayId) or nil
+        if entry and self:_FavoriteEntryPassesFilters(entry, search, searchNum, subtypeClass, subtypeLookup) then
+            entry.collected = owned(entry.displayId) or owned(entry.itemId)
+            total = total + 1
+            if entry.collected then
+                collected = collected + 1
+            end
+            if entry.collected or self.showUncollected then
+                results[#results + 1] = entry
+            end
+        end
+    end
+
+    -- The orders of the native query.
+    local mode = self.sortMode or "default"
+    table.sort(results, function(a, b)
+        if mode == "itemId" and a.itemId ~= b.itemId then
+            return a.itemId < b.itemId
+        elseif mode == "quality" and a.quality ~= b.quality then
+            return a.quality > b.quality
+        elseif (mode == "default" or mode == "collected") and a.collected ~= b.collected then
+            return a.collected
+        elseif mode == "uncollected" and a.collected ~= b.collected then
+            return b.collected
+        end
+        local an, bn = a.name or "", b.name or ""
+        if an ~= bn then
+            return an < bn
+        elseif a.itemId ~= b.itemId then
+            return a.itemId < b.itemId
+        end
+        return a.inventoryType < b.inventoryType
+    end)
+    return results, total, collected
+end
+
 function Wardrobe:BuildAppearanceList()
     local defsRev = (type(DC.GetDefinitionsRevision) == "function") and
         (DC:GetDefinitionsRevision("transmog") or 0) or 0
@@ -987,6 +1099,21 @@ function Wardrobe:BuildAppearanceList()
         return cacheEntry.results
     end
 
+    if self:_ExpansionUsesLookList() then
+        local looks, total, collected = self:_BuildLookListAppearances(subtypeClass, subtypeLookup)
+        if looks then
+            self.totalCount = total
+            self.collectedCount = collected
+            self._appearanceListCache.transmog = {
+                key = cacheKey,
+                results = looks,
+                totalCount = total,
+                collectedCount = collected,
+            }
+            return looks
+        end
+    end
+
     -- Native catalog: the DLL does the filter/dedup/sort and returns just the
     -- matched appearances, so the whole catalog never lives in Lua tables.
     if type(DC.HasNativeTransmogCatalog) == "function" and
@@ -1011,7 +1138,7 @@ function Wardrobe:BuildAppearanceList()
         if ok and type(qResults) == "table" then
             self.totalCount = tonumber(qTotal) or 0
             self.collectedCount = tonumber(qCollected) or 0
-            if not nativeExpansion then
+            if not nativeExpansion or self:_ExpansionUsesLookList() then
                 qResults = self:_ApplyExpansionFilterToResults(qResults)
             end
             if not nativeSubtype then
@@ -1198,7 +1325,7 @@ function Wardrobe:BuildAppearanceList()
         end
 
         -- Expansion filtering (stock WotLK entries vs retail downports).
-        if valid and not self:_ItemPassesExpansionFilter(itemId) then
+        if valid and not self:_ItemPassesExpansionFilter(itemId, displayId, invType) then
             valid = false
         end
 
@@ -1407,7 +1534,7 @@ function Wardrobe:_UpdateFavoriteMark(btn, item)
 end
 
 -- The grid's filters (slot, quality, armor/weapon type, expansion, search) for
--- one favorite, as BuildAppearanceList applies them.
+-- one favorite or one look of a look list, as BuildAppearanceList applies them.
 function Wardrobe:_FavoriteEntryPassesFilters(entry, search, searchNum, subtypeClass, subtypeLookup)
     local invType = tonumber(entry.inventoryType) or 0
     if self.selectedSlotFilter and type(self.selectedSlotFilter.invTypes) == "table" then
@@ -1432,7 +1559,7 @@ function Wardrobe:_FavoriteEntryPassesFilters(entry, search, searchNum, subtypeC
         end
     end
 
-    if not self:_ItemPassesExpansionFilter(entry.itemId) then
+    if not self:_ItemPassesExpansionFilter(entry.itemId, entry.displayId, entry.inventoryType) then
         return false
     end
 
@@ -1878,11 +2005,12 @@ function Wardrobe:UpdateSlotButtons()
 
     for _, btn in ipairs(self.frame.slotButtons) do
         local slotDef = btn.slotDef
-        local invSlotId = GetInventorySlotInfo(slotDef.key)
+        local invSlotId, occupied = self:GetSlotOccupancy(slotDef.key)
 
         local eqSlot = invSlotId and (invSlotId - 1)
         local state = DC.transmogState or {}
-        local applied = eqSlot and state[tostring(eqSlot)] and tonumber(state[tostring(eqSlot)]) ~= 0
+        -- An empty slot keeps its look on the server, but shows nothing until an item is worn.
+        local applied = occupied and state[tostring(eqSlot)] and tonumber(state[tostring(eqSlot)]) ~= 0
         local staged = eqSlot and self:IsSlotStaged(eqSlot)
 
         -- Show what the slot will look like once Apply is pressed, so the

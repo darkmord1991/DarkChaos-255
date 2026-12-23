@@ -1916,27 +1916,72 @@ function DC:_ThrottleDrain()
     end
 end
 
+-- One piece of a chunked message: "INDEX|TOTAL|data". Whole messages start with
+-- the module name.
+local function IsChunk(msg)
+    return string.find(msg, "^%d+|%d+|") ~= nil
+end
+
+-- True when `count` pieces can be sent or queued without losing one of them.
+-- Whole messages in the queue give way to them, other chunks do not.
+function DC:_ThrottleHasRoomFor(count)
+    local t = self._throttle
+    if not t.enabled then
+        return true
+    end
+
+    self:_ThrottleRefill()
+
+    local direct = (#t.queue == 0) and math.floor(t.tokens or 0) or 0
+    local waitingChunks = 0
+    for i = 1, #t.queue do
+        if IsChunk(t.queue[i]) then
+            waitingChunks = waitingChunks + 1
+        end
+    end
+    return count - direct + waitingChunks <= (t.maxQueue or 64)
+end
+
 -- Queue a payload the bucket could not afford right now.
 function DC:_ThrottleEnqueue(msg)
     local t = self._throttle
+    local isChunk = IsChunk(msg)
 
     -- Coalesce byte-identical payloads still waiting: they have NOT been
     -- delivered, so collapsing them changes nothing the server would observe.
     -- Rare in practice (RIDs make most messages unique -- see the _throttle
     -- comment); this only catches true identical re-sends. Never collapses
-    -- payloads that differ, so a distinct request is never lost.
-    for i = 1, #t.queue do
-        if t.queue[i] == msg then
-            t.stats.coalesced = t.stats.coalesced + 1
-            return true
+    -- payloads that differ, so a distinct request is never lost. Chunks are left
+    -- alone: two messages can share a piece, and each needs its own.
+    if not isChunk then
+        for i = 1, #t.queue do
+            if t.queue[i] == msg then
+                t.stats.coalesced = t.stats.coalesced + 1
+                return true
+            end
         end
     end
 
     if #t.queue >= (t.maxQueue or 64) then
         -- Sustained overproduction: shed the oldest so the freshest state still
-        -- gets through, and make the loss loud rather than silent.
-        table.remove(t.queue, 1)
+        -- gets through, and make the loss loud rather than silent. A chunk is
+        -- never shed, one missing piece makes the whole message useless.
+        local oldest
+        for i = 1, #t.queue do
+            if not IsChunk(t.queue[i]) then
+                oldest = i
+                break
+            end
+        end
         t.stats.dropped = t.stats.dropped + 1
+        if not oldest then
+            self:LogNetEvent("warn", "send", "Outbound throttle queue full of chunks; message refused", {
+                queued = #t.queue,
+                dropped = t.stats.dropped,
+            })
+            return false
+        end
+        table.remove(t.queue, oldest)
         self:LogNetEvent("warn", "send", "Outbound throttle queue full; dropped oldest message", {
             queued = #t.queue,
             dropped = t.stats.dropped,
@@ -2820,34 +2865,46 @@ function DC:Send(module, opcode, a1, a2, a3, a4, a5)
         DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[DC]|r Sending: " .. msg)
     end
     self:_NoteHandshakeSent(module, opcode)
-    return self:_SendAddonWhisper(msg, self:_IsUrgentMessage(module, opcode))
+    return self:SendChunked(msg, self:_IsUrgentMessage(module, opcode))
 end
 
--- WoW 3.3.5a addon message size limit is 255 bytes
--- We use smaller chunks to leave room for chunk headers (INDEX|TOTAL|)
-local MAX_ADDON_MSG_SIZE = 255
-local CHUNK_HEADER_SIZE = 10  -- Reserve space for "99|99|" worst case
+-- The server drops a chat text over 255 bytes, and the "DC" prefix with its tab
+-- is part of that text: 252 bytes are left for the payload.
+local MAX_ADDON_MSG_SIZE = 255 - 3
 
--- Send a raw message with chunking support for messages > 255 bytes
-function DC:SendChunked(msg)
+-- Send a raw message, split into "INDEX|TOTAL|data" pieces when it is too long
+-- for one addon message.
+function DC:SendChunked(msg, urgent)
     if type(msg) ~= "string" then
         self:LogNetEvent("error", "send", "SendChunked received non-string payload")
         return false
     end
 
-    local maxChunkDataSize = MAX_ADDON_MSG_SIZE - CHUNK_HEADER_SIZE
-    
     if string.len(msg) <= MAX_ADDON_MSG_SIZE then
         -- No chunking needed for small messages
         if self._debug then
             DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[DC]|r Sending (no chunk): " .. string.sub(msg, 1, 80))
         end
-        return self:_SendAddonWhisper(msg)
+        return self:_SendAddonWhisper(msg, urgent)
     end
-    
-    -- Split into chunks
-    local totalChunks = math.ceil(string.len(msg) / maxChunkDataSize)
-    
+
+    -- Split into chunks. Both header numbers have at most as many digits as the
+    -- total, which itself depends on the room the header leaves.
+    local digits, maxChunkDataSize, totalChunks = 0, 0, 0
+    repeat
+        digits = digits + 1
+        maxChunkDataSize = MAX_ADDON_MSG_SIZE - 2 * (digits + 1)
+        totalChunks = math.ceil(string.len(msg) / maxChunkDataSize)
+    until string.len(tostring(totalChunks)) <= digits
+
+    if not urgent and not self:_ThrottleHasRoomFor(totalChunks) then
+        self:LogNetEvent("error", "send", "Message too large for the outbound queue", {
+            size = string.len(msg),
+            chunks = totalChunks,
+        })
+        return false
+    end
+
     if self._debug then
         DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[DC]|r Chunking message: " .. string.len(msg) .. " bytes -> " .. totalChunks .. " chunks")
     end
@@ -2862,7 +2919,7 @@ function DC:SendChunked(msg)
             DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[DC]|r   Chunk " .. i .. "/" .. totalChunks .. ": " .. string.len(chunk) .. " bytes")
         end
         
-        if not self:_SendAddonWhisper(chunk) then
+        if not self:_SendAddonWhisper(chunk, urgent) then
             return false
         end
     end
@@ -3053,6 +3110,9 @@ end
 -- used). Verified byte-for-byte identical to the previous per-call version.
 -- ============================================================
 local _jstr, _jpos, _jlen
+-- Where the next backslash is (past the end when there is none left). Looking for
+-- it again from every string made long payloads without one quadratic.
+local _jescape
 local _jbyte, _jsub, _jfind = string.byte, string.sub, string.find
 local J_SPACE, J_TAB, J_NL, J_CR = 32, 9, 10, 13
 local J_QUOTE, J_COMMA, J_MINUS, J_COLON = 34, 44, 45, 58
@@ -3085,13 +3145,13 @@ local function JsonParseValue(depth)
         _jpos = _jpos + 1
         local startPos = _jpos
         local endPos = _jfind(_jstr, '"', _jpos, true)
-        local hasEscape = _jfind(_jstr, '\\', startPos, true)
-        if not hasEscape or (endPos and hasEscape > endPos) then
-            if endPos then
-                local result = _jsub(_jstr, startPos, endPos - 1)
-                _jpos = endPos + 1
-                return result
-            end
+        if _jescape < startPos then
+            _jescape = _jfind(_jstr, '\\', startPos, true) or (_jlen + 1)
+        end
+        if endPos and _jescape > endPos then
+            local result = _jsub(_jstr, startPos, endPos - 1)
+            _jpos = endPos + 1
+            return result
         end
         local parts = {}
         local partStart = _jpos
@@ -3105,6 +3165,8 @@ local function JsonParseValue(depth)
                 elseif nextC == J_n then parts[#parts + 1] = '\n'
                 elseif nextC == J_t then parts[#parts + 1] = '\t'
                 elseif nextC == 114 then parts[#parts + 1] = '\r'
+                elseif nextC == 98 then parts[#parts + 1] = '\b'
+                elseif nextC == J_f then parts[#parts + 1] = '\f'
                 else parts[#parts + 1] = _jsub(_jstr, _jpos + 1, _jpos + 1) end
                 _jpos = _jpos + 2
                 partStart = _jpos
@@ -3210,6 +3272,7 @@ function DC:_DecodeJSONLua(str)
     _jstr = str
     _jpos = 1
     _jlen = #str
+    _jescape = 0
 
     -- Malformed or hostile input (nesting past JSON_MAX_DECODE_DEPTH) must not
     -- raise out of the CHAT_MSG_ADDON handler: a failed parse is "no data",

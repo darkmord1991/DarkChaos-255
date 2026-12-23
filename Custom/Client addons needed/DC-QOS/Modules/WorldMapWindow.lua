@@ -344,7 +344,17 @@ local function OnRegenDisabled()
 end
 
 local function OnRegenEnabled()
-    if not state.active or not WorldMapBlobFrame then return end
+    if not state.active then return end
+
+    -- A login or /reload in combat could not set the window up.
+    if not state.setup then
+        SetupWindow()
+        if state.setup and WorldMapFrame:IsShown() then
+            Reapply()
+        end
+    end
+
+    if not WorldMapBlobFrame then return end
     WorldMapBlobFrame:SetParent(WorldMapFrame)
     WorldMapBlobFrame:ClearAllPoints()
     if WorldMapDetailFrame then

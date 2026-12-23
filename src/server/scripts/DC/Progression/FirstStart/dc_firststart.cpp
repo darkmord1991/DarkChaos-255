@@ -329,8 +329,8 @@ namespace DCFirstStart
         {
             if (!sSpellMgr->GetSpellInfo(profId))
             {
-                if (debug)
-                    LOG_WARN("module.dc", "[DCFirstStart] Profession spell {} not found", profId);
+                LOG_WARN("module.dc", "[DCFirstStart] {}: {} is not a spell. The list takes the spell that teaches "
+                    "the profession, not the skill id", Config::PROF_LIST, profId);
                 continue;
             }
 
@@ -701,11 +701,13 @@ namespace DCFirstStart
 
         if (tokenItemId > 0)
         {
-            DarkChaos::CrossSystem::Rewards::AwardItemOrSeasonalCurrency(
-                player, tokenItemId, amount,
-                DarkChaos::CrossSystem::SystemId::Welcome,
-                DarkChaos::CrossSystem::EventType::PlayerLogin,
-                "firststart_tokens");
+            if (!DarkChaos::CrossSystem::Rewards::AwardItemOrSeasonalCurrency(
+                    player, tokenItemId, amount,
+                    DarkChaos::CrossSystem::SystemId::Welcome,
+                    DarkChaos::CrossSystem::EventType::PlayerLogin,
+                    "firststart_tokens"))
+                return;
+
             if (debug)
                 LOG_INFO("module.dc", "[DCFirstStart] Granted {} seasonal tokens (item {}) to {}",
                          amount, tokenItemId, player->GetName());

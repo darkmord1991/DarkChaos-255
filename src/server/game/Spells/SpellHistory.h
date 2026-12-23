@@ -22,6 +22,7 @@
 #include "GameTime.h"
 #include "Optional.h"
 #include "SharedDefines.h"
+#include <algorithm>
 #include <map>
 #include <unordered_map>
 #include <vector>
@@ -170,6 +171,8 @@ private:
     [[nodiscard]] CooldownStorageType::iterator FirstCooldownOfSpell(uint32 spellId);
     [[nodiscard]] CooldownStorageType::const_iterator FirstCooldownOfSpell(uint32 spellId) const;
     static uint64 CategoryKey(uint32 categoryId, uint32 spellId, uint32 itemId);
+    // Every end time that Update can wait for goes through here
+    void NoteEnd(Clock::time_point end) { _nextEnd = std::min(_nextEnd, end); }
     void LinkCategoryCooldown(CooldownEntry& entry);
     void UnlinkCategoryCooldown(CooldownEntry const& entry);
     CooldownStorageType::iterator EraseCooldown(CooldownStorageType::iterator itr)
@@ -179,6 +182,9 @@ private:
     }
 
     Unit* _owner;
+    // No cooldown and no linked category cooldown ends before this. Update runs for every unit on every tick, and a
+    // look at each entry to find that nothing ended is expensive (cold memory).
+    Clock::time_point _nextEnd = Clock::time_point::max();
     CooldownStorageType _spellCooldowns;
     CooldownStorageType _spellCooldownsBeforeDuel;
     CategoryCooldownStorageType _categoryCooldowns;

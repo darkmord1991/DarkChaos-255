@@ -36,6 +36,7 @@ namespace DarkChaos
             TIER_HEIRLOOM           = 3,  // T3: Heirlooms (80 levels, scales with player level)
             TIER_HYJAL_PROGRESSION  = 4,  // T4: Hyjal Frontier leveling gear (10 levels, +5% each)
             TIER_HYJAL_ENDGAME      = 5,  // T5: Hyjal Frontier endgame gear (15 levels, +4% each)
+            TIER_PANDARIA_ENDGAME   = 6,  // T6: level 230 gear (15 levels, +4% each), paid in Upgrade Tokens
             TIER_INVALID            = 0
         };
 
@@ -146,15 +147,6 @@ namespace DarkChaos
                                  first_upgraded_at(0), last_upgraded_at(0),
                                  season(1), has_persisted_state(false) {}
 
-            // Persistence helpers
-            bool LoadFromDatabase(uint32 item_guid);
-            bool SaveToDatabase() const;
-
-            // Convenience helpers (used by mechanics/UI)
-            uint32 GetTotalCostInvested() const;
-            uint8 GetProgressPercentage() const;
-            bool IsFullyUpgraded() const;
-
             // The refund ledger only holds what the player named on the row paid. An item that
             // changed hands keeps its level but starts an empty ledger under its new upgrader.
             void TakeOwnershipForUpgrade(uint32 upgrader_guid)
@@ -238,13 +230,6 @@ namespace DarkChaos
             virtual bool AddCurrency(uint32 player_guid, CurrencyType currency, uint32 amount, uint32 season = 1) = 0;
             virtual bool RemoveCurrency(uint32 player_guid, CurrencyType currency, uint32 amount, uint32 season = 1) = 0;
             virtual uint32 GetCurrency(uint32 player_guid, CurrencyType currency, uint32 season = 1) = 0;
-            // Sync inventory to DB - optimized version with optional parameters
-            // Pass Player* to avoid lookup, pass currency amounts to avoid re-querying DB
-            // Pass specific currency type to sync only what changed
-            // Returns true if sync completed successfully
-            virtual bool SyncInventoryToDB(uint32 player_guid, uint32 season = 1, Player* player = nullptr,
-                                          CurrencyType specific_currency = CURRENCY_UPGRADE_TOKEN,
-                                          uint32 db_amount = 0, bool sync_both = true) = 0;
             // Check if an item can be upgraded for a player
             virtual bool CanUpgradeItem(uint32 item_guid, uint32 player_guid) = 0;
 
@@ -318,8 +303,7 @@ namespace DarkChaos
         uint32 GetUpgradeTokenItemId();
         uint32 GetArtifactEssenceItemId();
 
-        // Player map context helpers for map-scoped lookups
-        void CachePlayerMapContext(Player* player);
+        // Connected player by low guid, also while teleporting; nullptr when offline
         Player* FindPlayerWithContext(uint32 player_guid);
 
         // =====================================================================

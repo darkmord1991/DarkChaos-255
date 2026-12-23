@@ -54,7 +54,7 @@ void HandleHardcoreDeath(Player* victim, uint32 killerEntry, std::string const& 
         return;
 
     // Mark character as permanently dead
-    victim->UpdatePlayerSetting("mod-challenge-modes", HARDCORE_DEAD, 1);
+    victim->UpdatePlayerSetting(DCChallengeModes::SETTINGS_SOURCE, HARDCORE_DEAD, 1);
     sChallengeModes->RefreshChallengeAuras(victim);
 
     // Persist in challenge mode DB tracking (authoritative lock)
@@ -115,7 +115,7 @@ public:
             return;
 
         // If we already processed the death (e.g., creature/PvP callbacks), don't run twice.
-        if (player->GetPlayerSetting("mod-challenge-modes", HARDCORE_DEAD).value == 1)
+        if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, HARDCORE_DEAD).value == 1)
             return;
 
         // This hook carries no killer, but ResolveDeathContext() recovers one from the attacker
@@ -135,7 +135,7 @@ public:
             return;
 
         // If we already processed the death (e.g., OnPlayerJustDied/PvP callbacks), don't run twice.
-        if (victim->GetPlayerSetting("mod-challenge-modes", HARDCORE_DEAD).value == 1)
+        if (victim->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, HARDCORE_DEAD).value == 1)
             return;
 
         DCAddon::DeathMarkers::DeathContext ctx = DCAddon::DeathMarkers::ResolveDeathContext(victim, killer);
@@ -156,7 +156,7 @@ public:
             return;
 
         // If we already processed the death (e.g., OnPlayerJustDied/creature callbacks), don't run twice.
-        if (victim->GetPlayerSetting("mod-challenge-modes", HARDCORE_DEAD).value == 1)
+        if (victim->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, HARDCORE_DEAD).value == 1)
             return;
 
         // A self-inflicted death (e.g. falling) also fires this hook with killer == victim;
@@ -200,7 +200,7 @@ public:
 
         // The legacy player-setting flag lives in memory and is synced from the
         // DB lock below, so once set it kicks with no DB round-trip.
-        if (player->GetPlayerSetting("mod-challenge-modes", HARDCORE_DEAD).value == 1)
+        if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, HARDCORE_DEAD).value == 1)
         {
             NotifyAndKickDeceased(player);
             return;
@@ -222,7 +222,7 @@ public:
             if (!player || !player->GetSession())
                 return;
 
-            player->UpdatePlayerSetting("mod-challenge-modes", HARDCORE_DEAD, 1);
+            player->UpdatePlayerSetting(DCChallengeModes::SETTINGS_SOURCE, HARDCORE_DEAD, 1);
             NotifyAndKickDeceased(player);
         }));
     }

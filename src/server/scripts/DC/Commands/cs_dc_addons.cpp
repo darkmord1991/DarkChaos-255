@@ -42,6 +42,7 @@
 #include "DC/CrossSystem/CrossSystemCommon.h"
 #include "DC/MythicPlus/dc_mythicplus_difficulty_scaling.h"
 #include "DC/Progression/FirstStart/dc_firststart_learnspells.h"
+#include <limits>
 
 // forward declaration of helpers implemented in DC_AddonHelpers.cpp
 void SendXPAddonToPlayer(Player* player, uint32 xp, uint32 xpMax, uint32 level, char const* context = "XP");
@@ -315,7 +316,7 @@ public:
             std::string amountStr((*it).data(), (*it).size());
             uint64 amount = 0;
             try { amount = std::stoull(amountStr); } catch (...) { amount = 0; }
-            if (amount == 0)
+            if (amount == 0 || amount > std::numeric_limits<uint32>::max())
             {
                 handler->PSendSysMessage("Invalid amount '{}'", amountStr);
                 handler->SetSentErrorMessage(true);
@@ -360,7 +361,7 @@ public:
             std::string amountStr((*it).data(), (*it).size());
             uint64 amount = 0;
             try { amount = std::stoull(amountStr); } catch (...) { amount = 0; }
-            if (amount == 0)
+            if (amount == 0 || amount > std::numeric_limits<uint32>::max())
             {
                 handler->PSendSysMessage("Invalid amount '{}'", amountStr);
                 handler->SetSentErrorMessage(true);

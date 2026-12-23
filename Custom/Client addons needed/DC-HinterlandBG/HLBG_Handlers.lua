@@ -1,15 +1,5 @@
 ﻿-- HLBG_Handlers.lua
 local HLBG = _G.HLBG or {}; _G.HLBG = HLBG
--- Routes to the shared formatter. Forwarding straight to HLBG.Debug was wrong
--- for the printf-style call sites in this file: HLBG.Debug space-joins its
--- arguments, so a format string and its values printed with the %s placeholders
--- still in place.
-local function DebugPrint(fmt, ...)
-    if HLBG and type(HLBG.DebugF) == 'function' then
-        HLBG.DebugF(fmt, ...)
-    end
-end
-
 -- Call an optional HLBG entry point.
 --
 -- The real hazard in a multi-file addon is load order: a function may not exist
@@ -276,7 +266,7 @@ local function ApplyNativeHLBGLiveSnapshot(payload)
     end
     if timeRemaining ~= nil then
         RES.END = timeRemaining
-        HLBG._lastStatus.DURATION = timeRemaining
+        HLBG.SetStatusDuration(timeRemaining)
         HLBG._lastStatus.timeRemaining = timeRemaining
     end
 
@@ -697,12 +687,45 @@ function HLBG.OnSpectateEnded(data)
 end
 
 function HLBG.OnSpectateData(data)
-    if HLBG._spectating then
-        ApplySpectatorPayload(data)
+    local decoded = TryDecodeHLBGJson(data)
+    if type(decoded) ~= 'table' or decoded.system ~= 'hlbg' then
+        return
     end
+
+    -- A /reload forgets the session here, but the server keeps sending it.
+    if not HLBG._spectating then
+        HLBG.OnSpectateStarted(decoded)
+    end
+    ApplySpectatorPayload(decoded)
+end
+
+-- The native snapshot is polled only during a session, so after a /reload ask
+-- for one: the server answers only a player who is still spectating.
+local function ResumeSpectating()
+    local requestFn = rawget(_G, 'RequestNativeSpectatorLiveSnapshot')
+    if HLBG._spectating or type(requestFn) ~= 'function' or not ShouldUseNativeSpectatorBridge() then
+        return
+    end
+
+    local ok, before = pcall(rawget(_G, 'GetNativeSpectatorLiveSnapshot'))
+    before = ok and tonumber(before) or 0
+    pcall(requestFn, 'hlbg-resume')
+    HLBG.After(2, function()
+        local readOk, revision, payload = pcall(rawget(_G, 'GetNativeSpectatorLiveSnapshot'))
+        if not HLBG._spectating and readOk and (tonumber(revision) or 0) > 0 and tonumber(revision) ~= before then
+            HLBG.OnSpectateData(payload)
+        end
+    end)
 end
 
 do
+    local resumeFrame = CreateFrame('Frame')
+    resumeFrame:RegisterEvent('PLAYER_ENTERING_WORLD')
+    resumeFrame:SetScript('OnEvent', function(self)
+        self:UnregisterEvent('PLAYER_ENTERING_WORLD')
+        HLBG.After(5, ResumeSpectating)
+    end)
+
     local protocol = GetHLBGProtocol()
     if protocol and type(protocol.RegisterHandler) == 'function' then
         protocol:RegisterHandler('GRPF', GRPF_SMSG_SPECTATE_STARTED, function(data)
@@ -860,51 +883,12 @@ zoneWatcher:RegisterEvent("ZONE_CHANGED_INDOORS")
 zoneWatcher:SetScript("OnEvent", function()
     if InHinterlands() then
         CallIfPresent(HLBG.UpdateHUD)
-        if DCHLBGDB and DCHLBGDB.useAddonHud and type(HLBG.HideBlizzHUDDeep) == 'function' then CallIfPresent(HLBG.HideBlizzHUDDeep) end
-    else
-        if HLBG.UI and HLBG.UI.HUD then HLBG.UI.HUD:Hide() end
-        if HLBG.UI and HLBG.UI.Affix then HLBG.UI.Affix:Hide() end
-        CallIfPresent(HLBG.UnhideBlizzHUDDeep)
     end
 end)
 
 -- =====================================================================
 -- Unified request helpers (DCAddonProtocol)
 -- =====================================================================
-
-function HLBG.RequestHistoryUI(page, per, season, sortKey, sortDir)
-    page = tonumber(page) or 1
-    per = tonumber(per) or 25
-    if page < 1 then page = 1 end
-    if per < 1 then per = 1 end
-    if per > 20 then per = 20 end
-
-    season = tonumber(season) or 0
-    sortKey = tostring(sortKey or "id")
-    sortDir = tostring(sortDir or "DESC")
-
-    -- Keep UI state in sync so response handlers can render correctly
-    HLBG.UI = HLBG.UI or {}
-    HLBG.UI.History = HLBG.UI.History or {}
-    HLBG.UI.History.page = page
-    HLBG.UI.History.per = per
-    HLBG.UI.History.sortKey = sortKey
-    HLBG.UI.History.sortDir = sortDir
-
-    -- Deprecated: history UI moved to DC-Leaderboards
-    if type(HLBG.OpenLeaderboards) == 'function' then
-        return HLBG.OpenLeaderboards()
-    end
-    return false
-end
-
--- Backwards-compatible alias used by some UI code
-HLBG.RequestHistory = HLBG.RequestHistory or function()
-    if type(HLBG.OpenLeaderboards) == 'function' then
-        return HLBG.OpenLeaderboards()
-    end
-    return false
-end
 
 local function OpenHLBGFromPVP()
     if PVPFrameLeft then PVPFrameLeft:Hide() end
@@ -917,7 +901,7 @@ local function OpenHLBGFromPVP()
         if HLBG.UI and HLBG.UI.Frame then
             HLBG.UI.Frame:Show()
         end
-        local showFn = HLBG.ShowTab or _G.HLBG_ShowTab or ShowTab
+        local showFn = HLBG.ShowTab
         if type(showFn) == 'function' then
             pcall(showFn, targetTab)
         end
@@ -1260,22 +1244,6 @@ do
         end
     end)
 end
-    -- Slash command to dump last sanitized TSV (client-side debug)
-    SLASH_HLBGSANIT1 = '/hlbgsanitize'
-    SLASH_HLBGSANIT2 = '.hlbgsanitize'
-    SlashCmdList['HLBGSANIT'] = function(msg)
-        local s = (HLBG and HLBG._lastSanitizedTSV) or nil
-        if not s or s == '' then
-            if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r No sanitized TSV available') end
-            return
-        end
-        -- Print a trimmed preview and store full content in debug buffer
-        local preview = (string.len(s) > 400) and (s:sub(1,400) .. '...[truncated]') or s
-        if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG sanitized TSV preview:|r ' .. preview) end
-    DCHLBG_DebugLog = DCHLBG_DebugLog or {}
-    table.insert(DCHLBG_DebugLog, 1, string.format('[HLBG_SANITIZED] %s', s))
-    while #DCHLBG_DebugLog > 500 do table.remove(DCHLBG_DebugLog) end
-    end
 -- Filter raw HLBG payload spam from chat (system/say/etc). Parsing is handled separately.
 local function _ShouldFilterHLBGChatMessage(msg)
     if type(msg) ~= 'string' then return false end
@@ -1345,8 +1313,11 @@ chatFrame:SetScript('OnEvent', function(_, ev, msg)
     end
     -- Warmup
     local warm = msg:match('^%[HLBG_WARMUP%]%s*(.*)')
-    if warm then if type(HLBG.Warmup) == 'function' then CallIfPresent(HLBG.Warmup, warm) end return end
-    CaptureLog('CHAT_WARMUP', warm)
+    if warm then
+        CaptureLog('CHAT_WARMUP', warm)
+        CallIfPresent(HLBG.Warmup, warm)
+        return
+    end
     -- Results JSON
     local rj = msg:match('^%[HLBG_RESULTS_JSON%]%s*(.*)')
     if rj then
@@ -1356,647 +1327,7 @@ chatFrame:SetScript('OnEvent', function(_, ev, msg)
         if ok and type(decoded) == 'table' and type(HLBG.Results) == 'function' then CallIfPresent(HLBG.Results, decoded) end
         return
     end
-    -- History TSV
-    local htsv = msg:match('^%[HLBG_HISTORY_TSV%]%s*(.*)')
-    if htsv then
-    CaptureLog('CHAT_HISTORY_TSV_RAW', htsv)
-        local total = tonumber((htsv:match('^TOTAL=(%d+)%s*%|%|') or 0)) or 0
-        if HLBG.UI and HLBG.UI.History and total and total > 0 then HLBG.UI.History.total = total end
-        -- Strip TOTAL prefix
-        htsv = htsv:gsub('^TOTAL=%d+%s*%|%|', '')
-    -- If multi-row separator exists, convert to newlines for HistoryStr
-    -- Dev-only: report pipe/newline state before conversion
-        pcall(function()
-            local dev = IsDevMode()
-        if dev and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-            local foundNl = htsv:find('\n') and true or false
-            local pipeCount = 0
-            for _ in htsv:gmatch('%|') do pipeCount = pipeCount + 1 end
-            DebugPrint('|cFF33FF99HLBG Debug|r Chat handler before conv: pipeCount=%d foundNewline=%s', pipeCount, tostring(foundNl))
-        end
-    end)
-    htsv = htsv:gsub('%|%|','\n')
-    if htsv:find('%|') and not htsv:find('\n') then htsv = htsv:gsub('%|','\n') end
-    -- Dev-only: report pipe/newline state after conversion
-    pcall(function()
-        local dev = IsDevMode()
-        if dev and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-            local foundNl = htsv:find('\n') and true or false
-            local pipeCount = 0
-            for _ in htsv:gmatch('%|') do pipeCount = pipeCount + 1 end
-            DebugPrint('|cFF33FF99HLBG Debug|r Chat handler after conv: pipeCount=%d foundNewline=%s', pipeCount, tostring(foundNl))
-        end
-    end)
-        local hasTabs = htsv:find('\t') and true or false
-        local hasNL   = htsv:find('\n') and true or false
-        pcall(function()
-            local dev = IsDevMode()
-            if dev and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-                DebugPrint('|cFF33FF99HLBG Debug|r Chat handler deciding: hasTabs=%s hasNL=%s len=%d', tostring(hasTabs), tostring(hasNL), #htsv)
-            end
-        end)
-        pcall(function()
-            DebugPrint('|cFF33FF99HLBG Debug|r HistoryStr function available: %s', type(HLBG.HistoryStr))
-        end)
-        if hasTabs and type(HLBG.HistoryStr) == 'function' then
-            pcall(function()
-                DebugPrint('|cFF33FF99HLBG Debug|r About to call HistoryStr')
-            end)
-            -- Store the sanitized TSV for debugging
-            HLBG._lastSanitizedTSV = htsv
-            local lines = {}
-            for line in htsv:gmatch('[^\n]+') do
-                if line and line:trim() ~= '' then
-                    table.insert(lines, line)
-                end
-            end
-            pcall(function()
-                DebugPrint('|cFF33FF99HLBG Debug|r HistoryStr sanitized lines=%d preview=%s', #lines, htsv:sub(1,200))
-            end)
-            local ok, err = pcall(HLBG.HistoryStr, htsv, 1, (HLBG.UI and HLBG.UI.History and HLBG.UI.History.per) or 25, total, 'id', 'DESC')
-            if ok then
-                pcall(function()
-                    DebugPrint('|cFF33FF99HLBG Debug|r HistoryStr call succeeded!')
-                end)
-            else
-                pcall(function()
-                    DebugPrint('|cFFFF5555HLBG Debug|r HistoryStr error: '..tostring(err))
-                end)
-            end
-        else
-            -- Tabs missing (some servers strip them in chat). Try flexible single-line parser per row.
-            local rows = {}
-            for line in htsv:gmatch('[^\n]+') do
-                if type(HLBG._parseHistLineFlexible) == 'function' then
-                    local row = HLBG._parseHistLineFlexible(line)
-                    if row then table.insert(rows, row) end
-                end
-            end
-            if #rows > 0 and type(HLBG.History) == 'function' then
-                CallIfPresent(HLBG.History, rows, 1, (HLBG.UI and HLBG.UI.History and HLBG.UI.History.per) or #rows, total, 'id', 'DESC')
-            elseif type(HLBG.HistoryStr) == 'function' then
-                -- Fall back to whatever the UI parser can do
-                CallIfPresent(HLBG.HistoryStr, htsv, 1, (HLBG.UI and HLBG.UI.History and HLBG.UI.History.per) or 25, total, 'id', 'DESC')
-            end
-        end
-        return
-    end
-    -- Stats JSON - FIXED to properly handle incoming JSON and display stats
-    local sj = msg:match('^%[HLBG_STATS_JSON%]%s*(.*)')
-    if sj then
-        pcall(function()
-            DebugPrint('|cFF33FF99HLBG Debug:|r Processing STATS_JSON, length: ' .. #sj)
-        end)
-        local ok, decoded = pcall(function()
-            -- First try built-in JSON decoder if available
-            if HLBG.json_decode and type(HLBG.json_decode) == 'function' then
-                return HLBG.json_decode(sj)
-            elseif type(json_decode) == 'function' then
-                return json_decode(sj)
-            else
-                -- Fallback: Simple JSON parsing for known structure
-                local stats = {}
-                -- Extract key values from JSON string manually
-                stats.draws = tonumber(sj:match('"draws":(%d+)')) or 0
-                stats.avgDuration = tonumber(sj:match('"avgDuration":(%d+)')) or 0
-                stats.season = tonumber(sj:match('"season":(%d+)')) or 1
-                stats.seasonName = sj:match('"seasonName":"([^"]+)"') or "Season 1"
-                -- Extract counts object
-                local allianceCount = tonumber(sj:match('"Alliance":(%d+)')) or 0
-                local hordeCount = tonumber(sj:match('"Horde":(%d+)')) or 0
-                stats.counts = { Alliance = allianceCount, Horde = hordeCount }
-                -- Calculate total battles
-                stats.totalBattles = allianceCount + hordeCount + stats.draws
-                return stats
-            end
-        end)
-        if ok and type(decoded) == 'table' then
-            -- Extract win counts from byAffix structure (sum across all affixes)
-            local allianceWins = 0
-            local hordeWins = 0
-            local draws = tonumber(decoded.draws) or 0
-            if decoded.byAffix and type(decoded.byAffix) == 'table' then
-                for affixId, affixData in pairs(decoded.byAffix) do
-                    if type(affixData) == 'table' then
-                        allianceWins = allianceWins + (tonumber(affixData.Alliance) or 0)
-                        hordeWins = hordeWins + (tonumber(affixData.Horde) or 0)
-                    end
-                end
-            end
-            -- Also check top-level counts if present (fallback)
-            if decoded.counts and type(decoded.counts) == 'table' then
-                allianceWins = allianceWins + (tonumber(decoded.counts.Alliance) or 0)
-                hordeWins = hordeWins + (tonumber(decoded.counts.Horde) or 0)
-            end
-            local totalBattles = tonumber(decoded.total) or (allianceWins + hordeWins + draws)
-            pcall(function()
-                DebugPrint('|cFF33FF99HLBG Debug:|r JSON decoded: A=%d H=%d D=%d Total=%d', allianceWins, hordeWins, draws, totalBattles)
-            end)
-            -- Store total if present
-            if decoded.total and HLBG.UI and HLBG.UI.History then
-                HLBG.UI.History.total = totalBattles
-            end
-            -- Build normalized stats object
-            local normalizedStats = {
-                counts = { Alliance = allianceWins, Horde = hordeWins },
-                draws = draws,
-                totalBattles = totalBattles,
-                avgDuration = tonumber(decoded.avgDuration) or 0,
-                season = tonumber(decoded.season) or 1,
-                seasonName = decoded.seasonName or "Season 1"
-            }
-            -- Call stats display function with normalized data
-            if type(HLBG.Stats) == 'function' then
-                CallIfPresent(HLBG.Stats, normalizedStats)
-                pcall(function()
-                    DebugPrint('|cFF33FF99HLBG Debug:|r Called HLBG.Stats with normalized data')
-                end)
-            end
-            if type(HLBG.OnServerStats) == 'function' then
-                CallIfPresent(HLBG.OnServerStats, normalizedStats)
-                pcall(function()
-                    DebugPrint('|cFF33FF99HLBG Debug:|r Called HLBG.OnServerStats with normalized data')
-                end)
-            end
-            -- Force update stats display if UI exists
-            if HLBG.UI and HLBG.UI.Stats and HLBG.UI.Stats.Text then
-                pcall(function()
-                    local lines = {}
-                    table.insert(lines, "|cFFFFD700=== Hinterland BG Statistics ===|r")
-                    table.insert(lines, "")
-                    table.insert(lines, string.format("|cFFFFD700Season:|r %s (#%d)", normalizedStats.seasonName or "Season 1", normalizedStats.season or 1))
-                    table.insert(lines, "")
-                    -- Battle counts
-                    table.insert(lines, "|cFFFFD700Battle Summary:|r")
-                    table.insert(lines, string.format("  |cFFFFFFFFTotal Battles:|r %d", totalBattles))
-                    table.insert(lines, string.format("  |cFF0099FFAlliance Wins:|r %d  |cFFAAAA00(%.1f%%)|r",
-                        allianceWins,
-                        totalBattles > 0 and (allianceWins / totalBattles * 100) or 0))
-                    table.insert(lines, string.format("  |cFFFF0000Horde Wins:|r %d  |cFFAAAA00(%.1f%%)|r",
-                        hordeWins,
-                        totalBattles > 0 and (hordeWins / totalBattles * 100) or 0))
-                    table.insert(lines, string.format("  |cFFAAAA00Draws:|r %d  |cFFAAAA00(%.1f%%)|r",
-                        draws,
-                        totalBattles > 0 and (draws / totalBattles * 100) or 0))
-                    table.insert(lines, "")
-                    -- Duration stats
-                    table.insert(lines, "|cFFFFD700Performance:|r")
-                    table.insert(lines, string.format("  |cFF00FF00Average Duration:|r %.1f seconds", normalizedStats.avgDuration or 0))
-                    if normalizedStats.avgDuration and normalizedStats.avgDuration > 0 then
-                        local minutes = math.floor(normalizedStats.avgDuration / 60)
-                        local seconds = normalizedStats.avgDuration % 60
-                        table.insert(lines, string.format("  |cFFAAAA00(~%d min %d sec)|r", minutes, seconds))
-                    end
-                    table.insert(lines, "")
-                    -- Per-affix breakdown if available
-                    if decoded.byAffix and type(decoded.byAffix) == 'table' then
-                        table.insert(lines, "|cFFFFD700Stats by Affix:|r")
-                        for affixId, affixData in pairs(decoded.byAffix) do
-                            if type(affixData) == 'table' then
-                                local affixName = HLBG.GetAffixName and HLBG.GetAffixName(tonumber(affixId)) or ("Affix " .. affixId)
-                                local aWins = tonumber(affixData.Alliance) or 0
-                                local hWins = tonumber(affixData.Horde) or 0
-                                local affixTotal = aWins + hWins
-                                if affixTotal > 0 then
-                                    table.insert(lines, string.format("  |cFFFFFFFF%s:|r A:%d H:%d (Total: %d)",
-                                        affixName, aWins, hWins, affixTotal))
-                                end
-                            end
-                        end
-                        table.insert(lines, "")
-                    end
-                    -- Win reasons if available
-                    if decoded.reasons and type(decoded.reasons) == 'table' then
-                        table.insert(lines, "|cFFFFD700Win Reasons:|r")
-                        for reason, count in pairs(decoded.reasons) do
-                            if tonumber(count) and tonumber(count) > 0 then
-                                table.insert(lines, string.format("  |cFFFFFFFF%s:|r %d",
-                                    tostring(reason):gsub("^%l", string.upper), count))
-                            end
-                        end
-                        table.insert(lines, "")
-                    end
-                    table.insert(lines, "|cFFAAAA00Click 'Refresh' to update statistics|r")
-                    HLBG.UI.Stats.Text:SetText(table.concat(lines, "\n"))
-                    DebugPrint('|cFF33FF99HLBG Debug:|r Updated Stats UI with improved formatted layout')
-                end)
-            end
-        else
-            pcall(function()
-                DebugPrint('|cFFFF5555HLBG Debug:|r JSON decode failed: ' .. tostring(decoded))
-            end)
-        end
-        return
-    end
-    -- Config info response
-    if msg:match("^CONFIG_INFO") then
-        pcall(function()
-            if type(HLBG.ParseConfigInfo) == 'function' then
-                HLBG.ParseConfigInfo(msg)
-                if DEFAULT_CHAT_FRAME then
-                    DebugPrint('|cFF33FF99HLBG Debug:|r Config info received and processed')
-                end
-            else
-                if DEFAULT_CHAT_FRAME then
-                    DebugPrint('|cFFFFAA00HLBG Debug:|r ParseConfigInfo function not available (will be loaded from HLBG_Info.lua)')
-                end
-            end
-        end)
-        return
-    end
 end)
--- Slash command to force reparse last sanitized TSV (dev aid)
-SLASH_HLBGREPARSE1 = '/hlbgreparse'
-SlashCmdList['HLBGREPARSE'] = function()
-    local tsv = HLBG._lastSanitizedTSV
-    if not tsv or tsv == '' then
-        if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r No last sanitized TSV to reparse') end
-        return
-    end
-    if type(HLBG.HistoryStr) == 'function' then
-        local ok, err = pcall(HLBG.HistoryStr, tsv, 1, (HLBG.UI and HLBG.UI.History and HLBG.UI.History.per) or 15, (HLBG.UI and HLBG.UI.History and HLBG.UI.History.total) or 0, 'id', 'DESC')
-        if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-            if ok then
-                DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Reparse invoked')
-            else
-                DEFAULT_CHAT_FRAME:AddMessage('|cFFFF5555HLBG:|r Reparse error '..tostring(err))
-            end
-        end
-    end
-end
--- Simple emergency window
-SLASH_HLBGTABS1 = '/hlbgtabs'
-SlashCmdList['HLBGTABS'] = function()
-    local ok, err = pcall(function()
-        DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Creating emergency window...')
-        -- Singleton check: reuse existing frame if present
-        local frame = _G["HLBG_Emergency"]
-        if frame then
-            frame:Show()
-            return
-        end
-        -- Simple basic frame
-        frame = CreateFrame("Frame", "HLBG_Emergency", UIParent)
-        frame:SetSize(500, 300)
-        frame:SetPoint("CENTER")
-        frame:SetBackdrop({
-            bgFile = "Interface/Tooltips/UI-Tooltip-Background",
-            edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
-            tile = true, tileSize = 16, edgeSize = 16,
-            insets = { left = 4, right = 4, top = 4, bottom = 4 }
-        })
-        frame:SetBackdropColor(0, 0, 0, 0.9)
-        frame:EnableMouse(true)
-        frame:SetMovable(true)
-        frame:RegisterForDrag("LeftButton")
-        frame:SetScript("OnDragStart", function() frame:StartMoving() end)
-        frame:SetScript("OnDragStop", function() frame:StopMovingOrSizing() end)
-        -- Title
-        local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        title:SetPoint("TOP", frame, "TOP", 0, -15)
-        title:SetText("HLBG History Data")
-        -- Close button
-        local close = CreateFrame("Button", nil, frame)
-        close:SetSize(20, 20)
-        close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -10)
-        close:SetNormalTexture("Interface/Buttons/UI-Panel-MinimizeButton-Up")
-        close:SetScript("OnClick", function() frame:Hide() end)
-        -- Content area
-        local scroll = CreateFrame("ScrollFrame", nil, frame)
-        scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 15, -40)
-        scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -15, 15)
-        local content = CreateFrame("Frame", nil, scroll)
-        content:SetSize(460, 1000)
-        scroll:SetScrollChild(content)
-        -- Show stored data
-        local rowCount = HLBG and HLBG.UI and HLBG.UI.History and HLBG.UI.History.lastRows and #HLBG.UI.History.lastRows or 0
-        local y = -10
-        local info = content:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        info:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
-        info:SetText(string.format("Stored History Rows: %d", rowCount))
-        y = y - 25
-        if rowCount > 0 and HLBG.UI.History and HLBG.UI.History.lastRows then
-            for i, row in ipairs(HLBG.UI.History.lastRows) do
-                local rowText = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                rowText:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
-                rowText:SetWidth(450)
-                rowText:SetJustifyH("LEFT")
-                rowText:SetText(string.format("#%s: %s - %s vs %s (%s)",
-                    row.id or '?',
-                    row.seasonName or '?',
-                    row.winner or '?',
-                    row.affix or '?',
-                    row.reason or '?'
-                ))
-                y = y - 18
-                if i >= 20 then break end -- Limit display
-            end
-        else
-            local noData = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            noData:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
-            noData:SetText("No history data found in HLBG.UI.History.lastRows")
-        end
-        frame:Show()
-        DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Emergency window created and shown!')
-    end)
-    if not ok then
-        DEFAULT_CHAT_FRAME:AddMessage('|cFFFF5555HLBG:|r Emergency window error: ' .. tostring(err))
-    end
-end
--- Fix main addon window
-SLASH_HLBGFIX1 = '/hlbgfix'
-SlashCmdList['HLBGFIX'] = function()
-    DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Attempting to fix main addon window...')
-    -- Check main addon state
-    local hasMainFrame = HLBG and HLBG.UI and HLBG.UI.Frame
-    local hasHistoryFrame = hasMainFrame and HLBG.UI.History
-    local hasData = hasHistoryFrame and HLBG.UI.History.lastRows and #HLBG.UI.History.lastRows > 0
-    local hasUpdateFunction = type(HLBG.UpdateHistoryDisplay) == 'function'
-    DEFAULT_CHAT_FRAME:AddMessage(string.format('|cFF33FF99HLBG:|r Main frame: %s, History frame: %s, Data: %s (%d rows), Update function: %s',
-        hasMainFrame and "YES" or "NO",
-        hasHistoryFrame and "YES" or "NO",
-        hasData and "YES" or "NO",
-        hasData and #HLBG.UI.History.lastRows or 0,
-        hasUpdateFunction and "YES" or "NO"
-    ))
-    if hasMainFrame then
-        -- Show main frame and focus history tab
-        HLBG.UI.Frame:Show()
-        if HLBG.UI.Tabs and HLBG.UI.Tabs[1] then
-            -- Click first tab (History)
-            if HLBG.UI.Tabs[1]:GetScript("OnClick") then
-                HLBG.UI.Tabs[1]:GetScript("OnClick")(HLBG.UI.Tabs[1])
-                DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Clicked History tab')
-            end
-        end
-        -- Force update display if we have data
-        if hasData and hasUpdateFunction then
-            pcall(function()
-                HLBG.UpdateHistoryDisplay()
-                DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Called UpdateHistoryDisplay()')
-            end)
-        end
-    else
-        DEFAULT_CHAT_FRAME:AddMessage('|cFFFF5555HLBG:|r Main frame not found - addon may not be loaded properly')
-    end
-end
--- Complete UI System Fix
-SLASH_HLBGFULLFIX1 = '/hlbgfullfix'
-SlashCmdList['HLBGFULLFIX'] = function()
-    DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Performing complete UI system fix...')
-    -- Step 1: AGGRESSIVELY disable ALL Modern UI functions
-    if HLBG.ApplyModernStyling then
-        HLBG.ApplyModernStyling = function()
-            DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Modern styling blocked!')
-        end
-    end
-    if HLBG.ModernizeContentAreas then
-        HLBG.ModernizeContentAreas = function()
-            DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r ModernizeContentAreas blocked!')
-        end
-    end
-    if HLBG.UpdateModernTabStyling then
-        HLBG.UpdateModernTabStyling = function() end
-    end
-    if HLBG.CreateModernStatsCards then
-        HLBG.CreateModernStatsCards = function() end
-    end
-    DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Disabled ALL Modern UI systems aggressively')
-    -- Step 2: Hide any conflicting HUD/windows
-    if _G["HLBG_Rebuilt"] then _G["HLBG_Rebuilt"]:Hide() end
-    if _G["HLBG_ModernHUD"] then _G["HLBG_ModernHUD"]:Hide() end
-    -- Step 3: Ensure main frame exists and is properly configured
-    -- Singleton check: reuse existing frame if present
-    local existingFrame = _G["HLBG_Fixed"]
-    if existingFrame and HLBG.UI and HLBG.UI.Frame then
-        HLBG.UI.Frame:Show()
-        return
-    end
-    if not (HLBG and HLBG.UI and HLBG.UI.Frame) then
-        DEFAULT_CHAT_FRAME:AddMessage('|cFFFF5555HLBG:|r Creating main frame - original was missing')
-        HLBG.UI = HLBG.UI or {}
-        HLBG.UI.Frame = CreateFrame("Frame", "HLBG_Fixed", UIParent)
-        HLBG.UI.Frame:SetSize(600, 400)
-        HLBG.UI.Frame:SetBackdrop({
-            bgFile = "Interface/Tooltips/UI-Tooltip-Background",
-            edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
-            tile = true, tileSize = 16, edgeSize = 16,
-            insets = { left = 4, right = 4, top = 4, bottom = 4 }
-        })
-        HLBG.UI.Frame:SetBackdropColor(0, 0, 0, 0.8)
-    end
-    WatchNativeHLBGLiveView(HLBG.UI.Frame)
-    -- Step 4: Fix frame positioning and show it
-    HLBG.UI.Frame:ClearAllPoints()
-    HLBG.UI.Frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    HLBG.UI.Frame:SetFrameStrata("HIGH")
-    HLBG.UI.Frame:SetFrameLevel(100)
-    HLBG.UI.Frame:Show()
-    -- Step 5: Create or fix tabs with proper positioning INSIDE the frame
-    HLBG.UI.Tabs = HLBG.UI.Tabs or {}
-    local tabNames = {"History", "Stats", "Info", "Settings", "Queue"}
-    for i = 1, 5 do
-        -- Create tab if it doesn't exist
-        if not HLBG.UI.Tabs[i] then
-            HLBG.UI.Tabs[i] = CreateFrame("Button", "HLBG_Tab"..i, HLBG.UI.Frame)
-        end
-        local tab = HLBG.UI.Tabs[i]
-        tab:ClearAllPoints()
-        -- Position INSIDE the frame, not below it
-        if i == 1 then
-            tab:SetPoint("TOPLEFT", HLBG.UI.Frame, "TOPLEFT", 20, -40)
-        else
-            tab:SetPoint("LEFT", HLBG.UI.Tabs[i-1], "RIGHT", 5, 0)
-        end
-        tab:SetSize(80, 25)
-        tab:SetText(tabNames[i])
-        tab:SetNormalFontObject("GameFontNormal")
-        -- Clear any existing backdrop and add a simple visible one
-        tab:SetBackdrop(nil)
-        tab:SetBackdrop({bgFile = "Interface/Tooltips/UI-Tooltip-Background"})
-        tab:SetBackdropColor(0.2, 0.2, 0.2, 0.9)
-        -- Ensure tab is visible and clickable
-        tab:SetFrameStrata("HIGH")
-        tab:SetFrameLevel(101)
-        tab:EnableMouse(true)
-        tab:Show()
-        -- Set click handler
-        if i == 1 then -- History tab
-            tab:SetScript("OnClick", function()
-                -- Highlight this tab
-                tab:SetBackdropColor(0.4, 0.4, 0.4, 0.9)
-                -- Dim other tabs
-                for j = 2, 5 do
-                    if HLBG.UI.Tabs[j] then
-                        HLBG.UI.Tabs[j]:SetBackdropColor(0.2, 0.2, 0.2, 0.9)
-                    end
-                end
-                -- Show history content
-                if HLBG.UI.History then
-                    HLBG.UI.History:Show()
-                    -- Call original update function if it exists
-                    if type(HLBG.UpdateHistoryDisplay) == 'function' then
-                        CallIfPresent(HLBG.UpdateHistoryDisplay)
-                    end
-                    DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r History tab activated')
-                end
-                -- Hide other content
-                if HLBG.UI.Stats then HLBG.UI.Stats:Hide() end
-                if HLBG.UI.Info then HLBG.UI.Info:Hide() end
-                if HLBG.UI.Settings then HLBG.UI.Settings:Hide() end
-                if HLBG.UI.Queue then HLBG.UI.Queue:Hide() end
-            end)
-        elseif i == 2 then -- Stats tab
-            tab:SetScript("OnClick", function()
-                tab:SetBackdropColor(0.4, 0.4, 0.4, 0.9)
-                HLBG.UI.Tabs[1]:SetBackdropColor(0.2, 0.2, 0.2, 0.9)
-                for j = 3, 5 do
-                    if HLBG.UI.Tabs[j] then HLBG.UI.Tabs[j]:SetBackdropColor(0.2, 0.2, 0.2, 0.9) end
-                end
-                if HLBG.UI.Stats then HLBG.UI.Stats:Show() end
-                if HLBG.UI.History then HLBG.UI.History:Hide() end
-                DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Stats tab activated')
-            end)
-        else -- Other tabs
-            tab:SetScript("OnClick", function()
-                DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r '..tabNames[i]..' tab clicked (content not implemented yet)')
-            end)
-        end
-    end
-    DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Fixed all 5 tabs with proper positioning and visibility')
-    -- Step 6: Activate History tab by default
-    if HLBG.UI.Tabs[1] then
-        HLBG.UI.Tabs[1]:GetScript("OnClick")(HLBG.UI.Tabs[1])
-    end
-    -- Step 7: Add close button if missing
-    if not HLBG.UI.Frame.closeBtn then
-        local close = CreateFrame("Button", nil, HLBG.UI.Frame)
-        close:SetSize(20, 20)
-        close:SetPoint("TOPRIGHT", HLBG.UI.Frame, "TOPRIGHT", -10, -10)
-        close:SetNormalTexture("Interface/Buttons/UI-Panel-MinimizeButton-Up")
-        close:SetScript("OnClick", function() HLBG.UI.Frame:Hide() end)
-        HLBG.UI.Frame.closeBtn = close
-    end
-    DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Complete UI fix applied - tabs should now be visible and functional!')
-end
--- Nuclear option: Show absolutely minimal working UI
-SLASH_HLBGNUCLEAR1 = '/hlbgnuclear'
-SlashCmdList['HLBGNUCLEAR'] = function()
-    DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r NUCLEAR OPTION: Creating completely isolated UI...')
-    -- Singleton check: reuse existing frame if present
-    local existingFrame = _G["HLBG_Nuclear"]
-    if existingFrame then
-        existingFrame:Show()
-        return
-    end
-    -- Disable everything that might interfere
-    HLBG.ApplyModernStyling = function() end
-    HLBG.ModernizeContentAreas = function() end
-    HLBG.UpdateModernTabStyling = function() end
-    HLBG.CreateModernStatsCards = function() end
-    -- Hide any existing conflicting frames
-    for _, frameName in ipairs({"HLBG_Main", "HLBG_Fixed", "HLBG_Rebuilt", "HLBG_ModernHUD"}) do
-        local frame = _G[frameName]
-        if frame and frame.Hide then frame:Hide() end
-    end
-    -- Create completely new, isolated frame
-    local frame = CreateFrame("Frame", "HLBG_Nuclear", UIParent)
-    frame:SetSize(600, 400)
-    frame:SetPoint("CENTER")
-    frame:SetFrameStrata("DIALOG")
-    frame:SetFrameLevel(1000) -- Very high level to ensure visibility
-    -- Bright, obvious background so we can see it
-    frame:SetBackdrop({
-        bgFile = "Interface/Tooltips/UI-Tooltip-Background",
-        edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
-        tile = true, tileSize = 16, edgeSize = 16,
-        insets = { left = 4, right = 4, top = 4, bottom = 4 }
-    })
-    frame:SetBackdropColor(0.1, 0.1, 0.5, 0.9) -- Dark blue so we can see it
-    frame:SetBackdropBorderColor(1, 1, 1, 1) -- White border
-    -- Title
-    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOP", frame, "TOP", 0, -15)
-    title:SetText("HLBG - Nuclear Mode")
-    title:SetTextColor(1, 1, 1, 1) -- White text
-    -- Close button
-    local close = CreateFrame("Button", nil, frame)
-    close:SetSize(20, 20)
-    close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -10)
-    close:SetNormalTexture("Interface/Buttons/UI-Panel-MinimizeButton-Up")
-    close:SetScript("OnClick", function() frame:Hide() end)
-    -- Create super simple tabs
-    local tabs = {}
-    local tabNames = {"History", "Stats"}
-    local currentContent = nil
-    for i = 1, 2 do
-        local tab = CreateFrame("Button", nil, frame)
-        tab:SetSize(100, 30)
-        tab:SetPoint("TOPLEFT", frame, "TOPLEFT", 20 + ((i-1) * 105), -50)
-        tab:SetText(tabNames[i])
-        tab:SetNormalFontObject("GameFontNormal")
-        -- Very visible tab background
-        tab:SetBackdrop({bgFile = "Interface/Tooltips/UI-Tooltip-Background"})
-        tab:SetBackdropColor(0.3, 0.3, 0.3, 1)
-        tab:SetFrameLevel(1001)
-        tab:SetScript("OnClick", function()
-            -- Clear previous content
-            if currentContent then currentContent:Hide() end
-            -- Highlight clicked tab
-            for j, t in ipairs(tabs) do
-                t:SetBackdropColor(j == i and 0.5 or 0.3, j == i and 0.5 or 0.3, j == i and 0.5 or 0.3, 1)
-            end
-            -- Create content area for this tab
-            currentContent = CreateFrame("Frame", nil, frame)
-            currentContent:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -90)
-            currentContent:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -20, 20)
-            currentContent:SetBackdrop({bgFile = "Interface/Tooltips/UI-Tooltip-Background"})
-            currentContent:SetBackdropColor(0.05, 0.05, 0.2, 0.9) -- Dark blue content area
-            currentContent:SetFrameLevel(1002)
-            if i == 1 then -- History tab
-                local text = currentContent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                text:SetPoint("TOPLEFT", currentContent, "TOPLEFT", 10, -10)
-                text:SetText("Battle History:")
-                text:SetTextColor(1, 1, 1, 1)
-                -- Show actual data from memory if available
-                local rowCount = HLBG and HLBG.UI and HLBG.UI.History and HLBG.UI.History.lastRows and #HLBG.UI.History.lastRows or 0
-                local dataText = currentContent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                dataText:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -10)
-                dataText:SetWidth(550)
-                dataText:SetJustifyH("LEFT")
-                dataText:SetTextColor(0.8, 0.8, 1, 1)
-                if rowCount > 0 then
-                    local lines = {string.format("Found %d stored battle entries:", rowCount)}
-                    for j, row in ipairs(HLBG.UI.History.lastRows) do
-                        if j > 10 then break end -- Limit display
-                        table.insert(lines, string.format("#%s: %s (%s)", row.id or '?', row.winner or '?', row.reason or '?'))
-                    end
-                    dataText:SetText(table.concat(lines, "\n"))
-                else
-                    dataText:SetText("No battle history found in memory")
-                end
-            elseif i == 2 then -- Stats tab
-                local text = currentContent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                text:SetPoint("TOPLEFT", currentContent, "TOPLEFT", 10, -10)
-                text:SetText("Statistics: Stats tab functionality not implemented in nuclear mode")
-                text:SetTextColor(1, 1, 1, 1)
-            end
-            currentContent:Show()
-            DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Nuclear mode - '..tabNames[i]..' tab activated')
-        end)
-        tabs[i] = tab
-    end
-    -- Show frame and activate History tab
-    frame:Show()
-    frame:EnableMouse(true)
-    frame:SetMovable(true)
-    frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", function() frame:StartMoving() end)
-    frame:SetScript("OnDragStop", function() frame:StopMovingOrSizing() end)
-    -- Auto-click History tab
-    tabs[1]:GetScript("OnClick")(tabs[1])
-    DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r Nuclear mode activated - completely isolated UI should now be visible!')
-end
 -- Request full history data from server
 SLASH_HLBGREFRESH1 = '/hlbgrefresh'
 SlashCmdList['HLBGREFRESH'] = function()
@@ -2022,12 +1353,7 @@ SlashCmdList['HLBGPROTO'] = function(msg)
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")  -- trim
     DCHLBGDB = DCHLBGDB or {}
     
-    if msg == "json" then
-        -- Toggle JSON mode for DC protocol
-        DCHLBGDB.useDCProtocolJSON = not (DCHLBGDB.useDCProtocolJSON == true)
-        DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG:|r DC Protocol JSON mode: ' .. 
-            (DCHLBGDB.useDCProtocolJSON and "|cFF00FF00ON|r" or "|cFFFF0000OFF|r"))
-    elseif msg == "status" then
+    if msg == "status" then
         -- Request status via DC protocol
         if HLBG.RequestStatus then
             HLBG.RequestStatus()
@@ -2061,7 +1387,6 @@ SlashCmdList['HLBGPROTO'] = function(msg)
         end
     elseif msg == "help" then
         DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG Protocol Commands:|r')
-        DEFAULT_CHAT_FRAME:AddMessage('  /hlbgproto json - Toggle JSON protocol mode')
         DEFAULT_CHAT_FRAME:AddMessage('  /hlbgproto status - Request BG status')
         HLBG.QueueMessage('proto_help_queue')
         HLBG.QueueMessage('proto_help_leave')
@@ -2071,109 +1396,16 @@ SlashCmdList['HLBGPROTO'] = function(msg)
         local dcAvail = rawget(_G, "DCAddonProtocol") and "|cFF00FF00YES|r" or "|cFFFF0000NO|r"
         DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG Protocol Status:|r')
         DEFAULT_CHAT_FRAME:AddMessage('  DCAddonProtocol: ' .. dcAvail)
-        DEFAULT_CHAT_FRAME:AddMessage('  JSON mode: ' .. 
-            (DCHLBGDB.useDCProtocolJSON and "|cFF00FF00ON|r" or "|cFFFF0000OFF|r"))
         DEFAULT_CHAT_FRAME:AddMessage('  Type /hlbgproto help for commands')
     end
 end
 
--- Emergency: Enhanced HistoryStr function to properly handle TSV data and display
-HLBG.HistoryStr = HLBG.HistoryStr or function(tsv, page, per, total, sortKey, sortDir)
-    pcall(function()
-        DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG Emergency:|r HistoryStr called with TSV length: ' .. (tsv and #tsv or 0))
-    end)
-    local rows = {}
-    if type(tsv) == 'string' and tsv ~= '' then
-        -- Enhanced sanitization: convert pipes to newlines if needed
-        tsv = tsv:gsub('%|%|', '\n')
-        if tsv:find('|') and not tsv:find('\n') then
-            tsv = tsv:gsub('|', '\n')
-        end
-        -- Parse TSV lines with better error handling
-        for line in tsv:gmatch('[^\n]+') do
-            line = line:gsub('^%s+',''):gsub('%s+$','') -- trim whitespace
-            if line ~= '' and not line:match('^%s*$') then -- skip empty lines
-                local cols = {}
-                -- Handle both tab and space-separated values
-                if line:find('\t') then
-                    for col in line:gmatch('[^\t]+') do
-                        local trimmed = col:gsub('^%s+',''):gsub('%s+$','')
-                        if trimmed ~= '' then
-                            cols[#cols + 1] = trimmed
-                        end
-                    end
-                else
-                    -- Fallback: split on multiple spaces
-                    for col in line:gmatch('%S+') do
-                        cols[#cols + 1] = col
-                    end
-                end
-                -- Create row if we have enough columns
-                if #cols >= 4 then
-                    rows[#rows + 1] = {
-                        id = cols[1] or '',
-                        season = cols[2] or '1',
-                        seasonName = cols[3] or 'Season 1',
-                        ts = cols[4] or '',
-                        winner = cols[5] or 'Unknown',
-                        affix = cols[6] or '0',
-                        reason = cols[7] or 'unknown'
-                    }
-                end
-            end
-        end
-    end
-    pcall(function()
-        DEFAULT_CHAT_FRAME:AddMessage(string.format('|cFF33FF99HLBG Emergency:|r Parsed %d rows from TSV', #rows))
-        if #rows > 0 then
-            DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG Emergency:|r First row: ID=' .. (rows[1].id or 'nil') .. ', Winner=' .. (rows[1].winner or 'nil') .. ', Season=' .. (rows[1].seasonName or 'nil'))
-        end
-    end)
-    -- Store rows in UI system
-    HLBG.UI = HLBG.UI or {}
-    HLBG.UI.History = HLBG.UI.History or {}
-    HLBG.UI.History.lastRows = rows
-    HLBG.UI.History.page = tonumber(page) or 1
-    HLBG.UI.History.per = tonumber(per) or 15
-    HLBG.UI.History.total = tonumber(total) or #rows
-    -- Try calling the real History function if available
-    if type(HLBG.History) == 'function' then
-        pcall(function()
-            HLBG.History(rows, page, per, total, sortKey, sortDir)
-            DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG Emergency:|r Called HLBG.History with parsed rows')
-        end)
-    end
-    -- Try to render/update display
-    if type(HLBG.UpdateHistoryDisplay) == 'function' then
-        pcall(function()
-            HLBG.UpdateHistoryDisplay()
-            DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG Emergency:|r Called UpdateHistoryDisplay')
-        end)
-    end
-    -- Force show main UI if available and populated
-    if #rows > 0 and HLBG.UI and HLBG.UI.Frame then
-        pcall(function()
-            HLBG.UI.Frame:Show()
-            -- Click history tab if available
-            if HLBG.UI.Tabs and HLBG.UI.Tabs[1] and HLBG.UI.Tabs[1]:GetScript("OnClick") then
-                HLBG.UI.Tabs[1]:GetScript("OnClick")(HLBG.UI.Tabs[1])
-            end
-            DEFAULT_CHAT_FRAME:AddMessage('|cFF33FF99HLBG Emergency:|r Attempted to show UI with ' .. #rows .. ' history rows')
-        end)
-    end
-    return rows -- Return parsed data for any caller that needs it
-end
--- expose helpers for other files
 HLBG.EnsurePvPTab = EnsurePvPTab
 HLBG.EnsurePvPHeaderButton = EnsurePvPHeaderButton
 
 -- =====================================================================
 -- DC ADDON PROTOCOL HANDLERS
 -- =====================================================================
-
--- Settings toggle for JSON vs pipe-delimited
-DCHLBGDB = DCHLBGDB or {}
-DCHLBGDB.useDCProtocolJSON = DCHLBGDB.useDCProtocolJSON or true  -- Prefer JSON by default
 
 -- DCAddonProtocol reference
 local DC = rawget(_G, "DCAddonProtocol")
@@ -2255,7 +1487,7 @@ if DC then
             HLBG._lastStatus.H = RES.H
             HLBG._lastStatus.allianceResources = RES.A
             HLBG._lastStatus.hordeResources = RES.H
-            HLBG._lastStatus.DURATION = RES.END
+            HLBG.SetStatusDuration(RES.END)
             HLBG._lastStatus.status = tonumber(statusValue) or statusValue
             HLBG._lastStatus.mapId = tonumber(mapId) or mapId
             if type(HLBG.TrackStatusSignal) == 'function' then
@@ -2297,7 +1529,7 @@ if DC then
                 HLBG._lastStatus.H = RES.H
                 HLBG._lastStatus.allianceResources = RES.A
                 HLBG._lastStatus.hordeResources = RES.H
-                HLBG._lastStatus.DURATION = RES.END
+                HLBG.SetStatusDuration(RES.END)
                 HLBG._lastStatus.allianceBases = json.allianceBases or 0
                 HLBG._lastStatus.hordeBases = json.hordeBases or 0
                 HLBG._lastStatus.affix = json.affix
@@ -2334,7 +1566,7 @@ if DC then
             RES = RES or {}
             RES.END = tonumber(timeRemaining) or 0
             HLBG._lastStatus = HLBG._lastStatus or {}
-            HLBG._lastStatus.DURATION = RES.END
+            HLBG.SetStatusDuration(RES.END)
             HLBG._lastStatus.status = tonumber(status) or status
             HLBG._lastStatus.mapId = tonumber(mapId) or mapId
             if type(HLBG.TrackStatusSignal) == 'function' then
@@ -2509,7 +1741,7 @@ if DC then
                 RES.END = json.max or 0
                 HLBG._lastStatus = HLBG._lastStatus or {}
                 HLBG._lastStatus.elapsed = json.elapsed or 0
-                HLBG._lastStatus.DURATION = json.max or 0
+                HLBG.SetStatusDuration(json.max or 0)
                 HLBG._lastStatus.isWarmup = json.warmup or false
                 HLBG._lastStatusTime = GetTime()
                 
@@ -2579,10 +1811,6 @@ if DC then
                     avgDuration = json.avgDuration or 0
                 }
                 
-                if type(HLBG.Stats) == 'function' then
-                    CallIfPresent(HLBG.Stats, stats)
-                end
-                
                 HLBGPrint(string.format("Season %d: %d matches, %d wins, %d losses, %d draws",
                     stats.season, stats.totalBattles, stats.counts.Alliance, stats.counts.Horde, stats.draws))
             end
@@ -2593,23 +1821,6 @@ if DC then
         end
     end)
 
-    -- SMSG_HISTORY_TSV (0x33) - Match history UI
-    DC:RegisterHandler("HLBG", 0x33, function(...)
-        local args = {...}
-        local total = tonumber(args[1]) or 0
-        local tsv = args[2] or ""
-
-        local hist = (HLBG and HLBG.UI and HLBG.UI.History) or {}
-        local page = hist.page or 1
-        local per = hist.per or 25
-        local sortKey = hist.sortKey or "id"
-        local sortDir = hist.sortDir or "DESC"
-
-        if type(HLBG.HistoryStr) == 'function' then
-            CallIfPresent(HLBG.HistoryStr, tsv, page, per, total, sortKey, sortDir)
-        end
-    end)
-    
     -- SMSG_AFFIX_INFO (0x17) - Affix information
     DC:RegisterHandler("HLBG", 0x17, function(...)
         local args = {...}
@@ -2692,9 +1903,16 @@ if DC then
             end
         else
             local victory, personalScore, honor, rep, tokens = args[1], args[2], args[3], args[4], args[5]
-            local winText = (victory == "1" or victory == 1) and "Victory!" or "Defeat"
-            HLBGPrint(string.format("%s Score: %d, Honor: %d", winText,
-                tonumber(personalScore) or 0, tonumber(honor) or 0))
+            honor, tokens = tonumber(honor) or 0, tonumber(tokens) or 0
+            local winText = "Defeat"
+            if victory == "1" or victory == 1 then
+                winText = "Victory!"
+            elseif honor == 0 and RES.A and RES.A == RES.H then
+                -- The message knows only victory or not; equal resources end in a draw.
+                winText = "Draw"
+            end
+            HLBGPrint(string.format("%s Score: %d, Honor: %d%s", winText, tonumber(personalScore) or 0, honor,
+                tokens > 0 and (", Tokens: " .. tokens) or ""))
         end
     end)
     

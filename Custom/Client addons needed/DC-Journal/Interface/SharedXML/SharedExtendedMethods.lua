@@ -123,28 +123,6 @@ local function Method_SetSubTexCoord( self, left, right, top, bottom )
     self:SetTexCoord(ULx, ULy, LLx, LLy, URx, URy, LRx, LRy)
 end
 
-local function Method_SetTransmogrifyItem( self, Entry )
-	if not self.TransmogText1:IsShown() and not self.TransmogText2:IsShown() then
-		local name = GetItemInfo(Entry)
-
-		if not name then
-			return
-		end
-
-		self.TransmogText1:Show()
-		self.TransmogText2:Show()
-
-		self.TransmogText1:SetText(TRANSMOGRIFIED2)
-		self.TransmogText2:SetText(name)
-
-		self.TextLeft2:ClearAllPoints()
-		self.TextLeft2:SetPoint("TOPLEFT", self.TransmogText2, "BOTTOMLEFT", 0, -2)
-		self:SetHeight(self:GetHeight() + (self.TransmogText1:GetHeight() + self.TransmogText2:GetHeight()) + 6)
-
-		Hook:FireEvent("TRANSMOGRIFY_ITEM_UPDATE", self, Entry)
-	end
-end
-
 local function Method_SetPortrait( self, displayID )
 	local portrait = "Interface\\PORTRAITS\\Portrait_model_"..tonumber(displayID)
 	self:SetTexture(portrait)
@@ -403,16 +381,6 @@ if WorldFrame then
 	local GameTooltip = getmetatable(CreateFrame("GameTooltip"))
 	local PlayerModel = getmetatable(CreateFrame("PlayerModel"))
 
-	local _SetUnitDebuff = _SetUnitDebuff or GameTooltip.__index.SetUnitDebuff
-	function GameTooltip.__index.SetUnitDebuff(self, unit, index, filter)
-		if AURA_CACHE and AURA_CACHE[unit] and AURA_CACHE[unit][index] then
-			_SetUnitDebuff(self, unit, AURA_CACHE[unit][index], filter)
-		else
-			_SetUnitDebuff(self, unit, index, filter)
-		end
-	end
-
-	function GameTooltip.__index:SetTransmogrifyItem( Entry ) Method_SetTransmogrifyItem( self, Entry ) end
 	function GameTooltip.__index:GetScaledRect() return Method_GetScaledRect(self) end
 	function GameTooltip.__index:RegisterCustomEvent(event) return Method_RegisterCustomEvent(self, event) end
 	function GameTooltip.__index:UnregisterCustomEvent(event) return Method_UnregisterCustomEvent(self, event) end

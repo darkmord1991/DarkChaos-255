@@ -31,7 +31,6 @@ local VendorPlus = {
             reagentStackSize = 20,
             junkList = {},
             neverSellList = {},
-            confirmJunkSale = false,
             showTotalJunkValue = true,
         },
     },
@@ -120,9 +119,9 @@ local function GetBagSlotJunkInfo(bag, slot, itemLink)
     local _, count, _, quality = GetContainerItemInfo(bag, slot)
     local itemId = tonumber(itemLink:match("item:(%d+)"))
 
-    -- Some clients/slots can return nil quality from GetContainerItemInfo.
+    -- GetContainerItemInfo answers -1 for every item without an equipment slot, so for most grey junk.
     -- Fall back to GetItemInfo rarity to avoid false "No junk items" states.
-    if quality == nil then
+    if quality == nil or quality < 0 then
         local _, _, rarity = GetItemInfo(itemLink)
         quality = rarity
     end
@@ -172,6 +171,8 @@ local function IsTooltipMoneyFrameSellPrice(tooltipName, index)
         or string.find(normalized, "sell price", 1, true) ~= nil
 end
 
+-- Hides the client's own sell price line and returns the amount it showed: the value of the whole stack, less wear.
+-- The second value is true when the client shows a price range (minimum and maximum) instead; that stays.
 local function HideTooltipSellPriceMoneyFrame(tooltip)
     local tooltipName = tooltip and tooltip.GetName and tooltip:GetName()
     if not tooltipName then
@@ -184,17 +185,18 @@ local function HideTooltipSellPriceMoneyFrame(tooltip)
         return
     end
 
-    for i = 1, 3 do
-        if IsTooltipMoneyFrameSellPrice(tooltipName, i) then
-            local moneyFrame = _G[tooltipName .. "MoneyFrame" .. i]
-            if moneyFrame and moneyFrame.Hide then
-                moneyFrame:Hide()
-            end
-            local prefixText = _G[tooltipName .. "MoneyFrame" .. i .. "PrefixText"]
-            if prefixText and prefixText.SetText then
-                prefixText:SetText("")
-            end
-            return
+    for i = 1, tooltip.shownMoneyFrames or 0 do
+        local moneyFrame = _G[tooltipName .. "MoneyFrame" .. i]
+        local prefixText = _G[tooltipName .. "MoneyFrame" .. i .. "PrefixText"]
+        if moneyFrame and IsTooltipMoneyFrameSellPrice(tooltipName, i) then
+            moneyFrame:Hide()
+            prefixText:SetText("")
+            return moneyFrame.staticMoney
+        end
+
+        local prefix = prefixText and NormalizeLabel(prefixText:GetText())
+        if prefix and MINIMUM and prefix == NormalizeLabel(MINIMUM) then
+            return nil, true
         end
     end
 end
@@ -212,11 +214,13 @@ local function AddSellPriceToTooltip(tooltip, itemLink)
         -- Prevent duplicate: the default UI renders SELL_PRICE as a money frame
         -- that appears below/outside the tooltip.
         -- Hide that external money frame first, then add the in-tooltip line.
-        HideTooltipSellPriceMoneyFrame(tooltip)
+        local shownPrice, isRange = HideTooltipSellPriceMoneyFrame(tooltip)
+        tooltip._dcVendorPriceShown = true
+        if isRange then return end
 
         tooltip:AddLine(" ")
-        tooltip:AddDoubleLine(SELL_PRICE or "Sell Price:", GetCoinTextureString(sellPrice), 0.8, 0.8, 0.8, 1, 1, 1)
-        tooltip._dcVendorPriceShown = true
+        tooltip:AddDoubleLine(SELL_PRICE or "Sell Price:", GetCoinTextureString(shownPrice or sellPrice),
+            0.8, 0.8, 0.8, 1, 1, 1)
     end
 end
 
@@ -228,7 +232,7 @@ local function GetTooltipItemQuality(itemLink, bag, slot)
         quality = bagQuality
     end
 
-    if quality == nil and itemLink then
+    if (quality == nil or quality < 0) and itemLink then
         local _, _, rarity = GetItemInfo(itemLink)
         quality = rarity
     end
@@ -448,7 +452,8 @@ local function CreateRepairCostFrame()
     repairCostFrame:Hide()
 end
 
-local function UpdateRepairCostFrame()
+-- Callers that have just scanned the bags pass the result on.
+local function UpdateRepairCostFrame(junkValue, junkCount)
     local settings = addon.settings.vendorPlus
     if not settings.enabled or not settings.showRepairCost then
         if repairCostFrame then repairCostFrame:Hide() end
@@ -458,7 +463,9 @@ local function UpdateRepairCostFrame()
     if not repairCostFrame then CreateRepairCostFrame() end
 
     local repairCost = GetRepairAllCost() or 0
-    local junkValue, junkCount = CalculateJunkValue()
+    if settings.showTotalJunkValue and not junkValue then
+        junkValue, junkCount = CalculateJunkValue()
+    end
     local showJunk = settings.showTotalJunkValue and junkValue > 0
 
     if repairCost <= 0 and not showJunk then
@@ -497,43 +504,33 @@ end
 -- ============================================================
 -- Auto-Buy Reagents
 -- ============================================================
-local COMMON_REAGENTS = {
-    -- Mage
-    [17020] = true,  -- Arcane Powder
-    [17031] = true,  -- Rune of Teleportation
-    [17032] = true,  -- Rune of Portals
-    
-    -- Warlock
-    [6265] = true,   -- Soul Shard (can't buy, but for reference)
-    
-    -- Paladin
-    [21177] = true,  -- Symbol of Kings
-    [17033] = true,  -- Symbol of Divinity
-    
-    -- Priest
-    [17028] = true,  -- Holy Candle
-    [17029] = true,  -- Sacred Candle
-    
-    -- Shaman
-    [17030] = true,  -- Ankh
-    
-    -- Druid
-    [17034] = true,  -- Maple Seed
-    [17035] = true,  -- Stranglethorn Seed
-    [17036] = true,  -- Ashwood Seed
-    [17037] = true,  -- Hornbeam Seed
-    [17038] = true,  -- Ironwood Seed
-    [22147] = true,  -- Flintweed Seed
-    [22148] = true,  -- Wild Quillvine
-    [44605] = true,  -- Wild Spineleaf
-    [44614] = true,  -- Starleaf Seed
-    
-    -- Rogue
-    [5140] = true,   -- Flash Powder
-    [5530] = true,   -- Blinding Powder (deprecated)
-    
-    -- Death Knight
-    [37201] = true,  -- Corpse Dust
+-- [itemId] = class that uses it
+local CLASS_REAGENTS = {
+    [17020] = "MAGE",     -- Arcane Powder
+    [17031] = "MAGE",     -- Rune of Teleportation
+    [17032] = "MAGE",     -- Rune of Portals
+
+    [21177] = "PALADIN",  -- Symbol of Kings
+    [17033] = "PALADIN",  -- Symbol of Divinity
+
+    [17028] = "PRIEST",   -- Holy Candle
+    [17029] = "PRIEST",   -- Sacred Candle
+
+    [17030] = "SHAMAN",   -- Ankh
+
+    [17034] = "DRUID",    -- Maple Seed
+    [17035] = "DRUID",    -- Stranglethorn Seed
+    [17036] = "DRUID",    -- Ashwood Seed
+    [17037] = "DRUID",    -- Hornbeam Seed
+    [17038] = "DRUID",    -- Ironwood Seed
+    [22147] = "DRUID",    -- Flintweed Seed
+    [22148] = "DRUID",    -- Wild Quillvine
+    [44605] = "DRUID",    -- Wild Spineleaf
+    [44614] = "DRUID",    -- Starleaf Seed
+
+    [5140] = "ROGUE",     -- Flash Powder
+
+    [37201] = "DEATHKNIGHT", -- Corpse Dust
 }
 
 local function AutoBuyReagents()
@@ -542,13 +539,14 @@ local function AutoBuyReagents()
     
     local numItems = GetMerchantNumItems()
     local stackSize = settings.reagentStackSize or 20
-    
+    local _, playerClass = UnitClass("player")
+
     for i = 1, numItems do
         local itemLink = GetMerchantItemLink(i)
         if itemLink then
             local itemId = tonumber(itemLink:match("item:(%d+)"))
             
-            if COMMON_REAGENTS[itemId] then
+            if CLASS_REAGENTS[itemId] == playerClass then
                 -- Check current stack in bags
                 local currentCount = GetItemCount(itemId)
                 
@@ -711,7 +709,7 @@ local function InstallMerchantLayoutHooks()
     end)
 end
 
-local function UpdateSellJunkPreview()
+local function UpdateSellJunkPreview(junkCount)
     if not sellJunkButton then return end
 
     local settings = addon.settings.vendorPlus
@@ -721,7 +719,10 @@ local function UpdateSellJunkPreview()
         return
     end
 
-    local _, junkCount = CalculateJunkValue()
+    if not junkCount then
+        local _
+        _, junkCount = CalculateJunkValue()
+    end
     -- Grey icon when there is nothing to sell, as on retail. The button stays clickable
     -- so a click without junk still explains how to mark items.
     sellJunkButton:Enable()
@@ -816,8 +817,9 @@ function VendorPlus.OnEnable()
             CreateSellJunkButton()
         elseif event == "BAG_UPDATE" then
             if MerchantFrame and MerchantFrame:IsShown() then
-                UpdateRepairCostFrame()
-                UpdateSellJunkPreview()
+                local junkValue, junkCount = CalculateJunkValue()
+                UpdateRepairCostFrame(junkValue, junkCount)
+                UpdateSellJunkPreview(junkCount)
             end
         elseif event == "UPDATE_INVENTORY_DURABILITY" or event == "PLAYER_MONEY" then
             -- After a repair, or when money changes whether the repair is affordable.

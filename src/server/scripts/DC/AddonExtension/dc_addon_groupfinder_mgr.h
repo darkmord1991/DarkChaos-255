@@ -277,7 +277,6 @@ namespace DCAddon
         void CancelCachedEvent(uint32 eventId);
 
         // Player Rating
-        uint16 GetPlayerMythicRating(uint32 playerGuid);
         uint16 GetPlayerItemLevel(Player* player);
 
         // Notifications

@@ -1,7 +1,7 @@
 #include "GreatVault.h"
 #include "DC/CrossSystem/CrossSystemItemClassFilter.h"
 #include "DC/CrossSystem/CrossSystemVaultUtils.h"
-#include "DC/MythicPlus/dc_mythicplus_constants.h"
+#include "DC/MythicPlus/dc_mythicplus_difficulty_scaling.h"
 #include "DC/MythicPlus/dc_mythicplus_run_manager.h"
 #include "DC/Seasons/DCWeeklyResetHub.h"
 #include "Config.h"
@@ -46,8 +46,6 @@ namespace
         TRACK_MPLUS = 1,
         TRACK_PVP   = 2
     };
-
-    using DarkChaos::Seasons::SECONDS_PER_WEEK;
 
     // Chat needs a real |Hitem:...|h link, not coloured plain text, or the
     // player cannot shift-click or hover what the vault just handed them.
@@ -133,6 +131,67 @@ namespace GreatVault
             "(SELECT COALESCE(SUM(wins), 0) FROM dc_vault_pvp_wins WHERE character_guid = {} AND week_start = {})",
             guidLow, weekStart);
     }
+
+    // The week alone selects the runs. Filtering on the current season as well dropped every run of the week
+    // before a season change, which is the claim week right after it.
+    std::string FinishedKeyRowsSql(uint32 guidLow, uint32 weekStart, uint32 weekEnd)
+    {
+        return Acore::StringFormat(
+            "map_id, keystone_level, COUNT(*) FROM dc_mplus_runs WHERE character_guid = {} AND success = 1 "
+            "AND completed_at >= FROM_UNIXTIME({}) AND completed_at < FROM_UNIXTIME({}) "
+            "GROUP BY map_id, keystone_level",
+            guidLow, weekStart, weekEnd);
+    }
+
+    std::string RaidBossRowsSql(uint32 guidLow, uint32 weekStart)
+    {
+        if (!HasVaultProgressTable(RAID_KILLS_TABLE))
+            return "";
+
+        return Acore::StringFormat(
+            "map_id, difficulty, COUNT(*) FROM dc_vault_raid_kills WHERE character_guid = {} AND week_start = {} "
+            "GROUP BY map_id, difficulty",
+            guidLow, weekStart);
+    }
+
+    void AddFinishedKeys(std::vector<WeekReward>& rewards, uint32 mapId, uint8 keystoneLevel, uint32 count)
+    {
+        // More of one kind than the vault looks at cannot change a slot.
+        count = std::min<uint32>(count, MAX_VAULT_KEYS);
+        uint32 const itemLevel = sMythicScaling->GetMythicItemLevel(mapId, keystoneLevel);
+        rewards.insert(rewards.end(), count, { itemLevel, keystoneLevel });
+    }
+
+    void AddRaidBosses(std::vector<WeekReward>& rewards, uint32 mapId, uint8 difficulty, uint32 count)
+    {
+        uint32 const fallback = sConfigMgr->GetOption<uint32>("MythicPlus.Vault.Raid.ItemLevel", 264);
+        uint32 const itemLevel = sMythicScaling->GetRaidVaultItemLevel(mapId, difficulty, fallback);
+        rewards.insert(rewards.end(), count, { itemLevel, 0 });
+    }
+
+    void SortBestFirst(std::vector<WeekReward>& rewards)
+    {
+        std::sort(rewards.begin(), rewards.end(), [](WeekReward const& left, WeekReward const& right)
+        {
+            if (left.itemLevel != right.itemLevel)
+                return left.itemLevel > right.itemLevel;
+
+            return left.keystoneLevel > right.keystoneLevel;
+        });
+    }
+
+    WeekReward const* GetSlotReward(std::vector<WeekReward> const& sortedRewards, uint32 needed)
+    {
+        std::size_t const index = needed ? needed - 1 : 0;
+        return index < sortedRewards.size() ? &sortedRewards[index] : nullptr;
+    }
+
+    std::string ClaimWeekSql(uint32 weekStart)
+    {
+        constexpr uint32 TOLERANCE_SECONDS = 2u * 60u * 60u;
+        return Acore::StringFormat("week_start BETWEEN {} AND {}",
+            weekStart > TOLERANCE_SECONDS ? weekStart - TOLERANCE_SECONDS : 0u, weekStart + TOLERANCE_SECONDS);
+    }
 }
 }
 
@@ -161,20 +220,31 @@ uint8 GreatVaultMgr::GetVaultThreshold(uint8 slotIndex) const
     }
 }
 
-// Unique raid bosses the character killed in the week. The old reader took
+// Unique raid bosses the character killed in the week, best reward first. The old reader took
 // instance.completedEncounters for saves whose resettime fell inside the week,
 // but the core stores resettime 0 for every raid save
 // (InstanceSave::GetResetTimeForDB), and a stored value would be the next reset,
 // not the kill time - so the raid row never unlocked.
-static uint32 GetRaidBossProgressForWeek(ObjectGuid::LowType playerGuid, uint32 weekStart)
+static std::vector<DarkChaos::GreatVault::WeekReward> GetRaidBossesForWeek(ObjectGuid::LowType playerGuid,
+    uint32 weekStart)
 {
-    QueryResult result = CharacterDatabase.Query("SELECT " +
-        DarkChaos::GreatVault::RaidBossCountSql(playerGuid, weekStart));
+    std::vector<DarkChaos::GreatVault::WeekReward> bosses;
+    std::string const rowsSql = DarkChaos::GreatVault::RaidBossRowsSql(playerGuid, weekStart);
+    if (rowsSql.empty())
+        return bosses;
 
-    if (!result)
-        return 0;
+    if (QueryResult result = CharacterDatabase.Query("SELECT " + rowsSql))
+    {
+        do
+        {
+            Field* fields = result->Fetch();
+            DarkChaos::GreatVault::AddRaidBosses(bosses, fields[0].Get<uint32>(), fields[1].Get<uint8>(),
+                fields[2].Get<uint32>());
+        } while (result->NextRow());
+    }
 
-    return (*result)[0].Get<uint32>();
+    DarkChaos::GreatVault::SortBestFirst(bosses);
+    return bosses;
 }
 
 // Battleground, arena and HLBG wins in the week. pvpstats_* is only filled
@@ -190,52 +260,35 @@ static uint32 GetPvpWinsForWeek(ObjectGuid::LowType playerGuid, uint32 weekStart
     return (*result)[0].Get<uint32>();
 }
 
-struct WeeklyMPlusSummary
+// The best finished keys of the week, best reward first.
+static std::vector<DarkChaos::GreatVault::WeekReward> GetFinishedKeysForWeek(ObjectGuid::LowType playerGuid,
+    uint32 weekStart)
 {
-    uint8 runs = 0;
-    uint8 slotKeyLevel[4] = { 0, 0, 0, 0 }; // 1..3
-};
-
-// The week alone selects the runs. Filtering on the current season as well
-// dropped every run of the week before a season change, which is the claim
-// week right after it.
-static WeeklyMPlusSummary GetMPlusSummaryForWeek(ObjectGuid::LowType playerGuid, uint32 weekStart)
-{
-    WeeklyMPlusSummary out;
-    uint32 weekEnd = weekStart + SECONDS_PER_WEEK;
-
-    QueryResult result = CharacterDatabase.Query(
-        "SELECT keystone_level FROM dc_mplus_runs "
-        "WHERE character_guid = {} AND success = 1 "
-        "AND completed_at >= FROM_UNIXTIME({}) AND completed_at < FROM_UNIXTIME({}) "
-        "ORDER BY keystone_level DESC LIMIT 8",
-        playerGuid, weekStart, weekEnd);
-
-    if (!result)
-        return out;
-
-    std::vector<uint8> levels;
-    do
+    std::vector<DarkChaos::GreatVault::WeekReward> keys;
+    if (QueryResult result = CharacterDatabase.Query("SELECT " + DarkChaos::GreatVault::FinishedKeyRowsSql(playerGuid,
+            weekStart, DarkChaos::Seasons::GetNextVaultWeekStart(weekStart))))
     {
-        levels.push_back((*result)[0].Get<uint8>());
-    } while (result->NextRow());
+        do
+        {
+            Field* fields = result->Fetch();
+            DarkChaos::GreatVault::AddFinishedKeys(keys, fields[0].Get<uint32>(), fields[1].Get<uint8>(),
+                fields[2].Get<uint32>());
+        } while (result->NextRow());
+    }
 
-    out.runs = static_cast<uint8>(levels.size());
-    if (levels.size() >= 1)
-        out.slotKeyLevel[1] = levels[0]; // Highest run
-    if (levels.size() >= 4)
-        out.slotKeyLevel[2] = levels[3]; // 4th highest run
-    if (levels.size() >= 8)
-        out.slotKeyLevel[3] = levels[7]; // 8th highest run
+    DarkChaos::GreatVault::SortBestFirst(keys);
+    if (keys.size() > DarkChaos::GreatVault::MAX_VAULT_KEYS)
+        keys.resize(DarkChaos::GreatVault::MAX_VAULT_KEYS);
 
-    return out;
+    return keys;
 }
 
 bool GreatVaultMgr::GenerateVaultRewardPool(ObjectGuid::LowType playerGuid, uint32 seasonId, uint32 weekStart)
 {
     // Compute weekly progress for all 3 tracks
-    WeeklyMPlusSummary mplus = GetMPlusSummaryForWeek(playerGuid, weekStart);
-    uint32 raidBosses = GetRaidBossProgressForWeek(playerGuid, weekStart);
+    using DarkChaos::GreatVault::WeekReward;
+    std::vector<WeekReward> const finishedKeys = GetFinishedKeysForWeek(playerGuid, weekStart);
+    std::vector<WeekReward> const raidBosses = GetRaidBossesForWeek(playerGuid, weekStart);
     uint32 pvpWins = GetPvpWinsForWeek(playerGuid, weekStart);
 
     // Get config for vault reward mode
@@ -275,7 +328,6 @@ bool GreatVaultMgr::GenerateVaultRewardPool(ObjectGuid::LowType playerGuid, uint
         static_cast<uint8>(sConfigMgr->GetOption<uint32>("MythicPlus.Vault.PvP.Threshold3", 8))
     };
 
-    uint32 raidItemLevel = sConfigMgr->GetOption<uint32>("MythicPlus.Vault.Raid.ItemLevel", 264);
     uint32 pvpItemLevel = sConfigMgr->GetOption<uint32>("MythicPlus.Vault.PvP.ItemLevel", 264);
 
     struct Candidate
@@ -414,7 +466,7 @@ bool GreatVaultMgr::GenerateVaultRewardPool(ObjectGuid::LowType playerGuid, uint
     for (uint8 slotInTrack = 1; slotInTrack <= 3; ++slotInTrack)
     {
         // --- RAID TRACK ---
-        if (raidBosses >= raidThresholds[slotInTrack])
+        if (WeekReward const* boss = DarkChaos::GreatVault::GetSlotReward(raidBosses, raidThresholds[slotInTrack]))
         {
             uint8 globalSlot = slotInTrack;
             if (existingSlots.find(globalSlot) != existingSlots.end())
@@ -425,7 +477,7 @@ bool GreatVaultMgr::GenerateVaultRewardPool(ObjectGuid::LowType playerGuid, uint
                 itemId = DarkChaos::ItemUpgrade::GetUpgradeTokenItemId();
             else
             {
-                auto candidates = fetchCandidates(raidItemLevel);
+                auto candidates = fetchCandidates(boss->itemLevel);
                 itemId = pickWeighted(candidates, usedItems);
                 if (!itemId)
                     itemId = DarkChaos::ItemUpgrade::GetUpgradeTokenItemId();
@@ -434,24 +486,23 @@ bool GreatVaultMgr::GenerateVaultRewardPool(ObjectGuid::LowType playerGuid, uint
             if (itemId)
             {
                 usedItems.insert(itemId);
-                insertReward(globalSlot, itemId, raidItemLevel);
+                insertReward(globalSlot, itemId, boss->itemLevel);
             }
         }
 
 mythic_track:
         // --- MYTHIC+ TRACK ---
-        if (mplus.runs >= mplusThresholds[slotInTrack])
+        if (WeekReward const* key = DarkChaos::GreatVault::GetSlotReward(finishedKeys, mplusThresholds[slotInTrack]))
         {
             uint8 globalSlot = static_cast<uint8>(3 + slotInTrack);
             if (existingSlots.find(globalSlot) != existingSlots.end())
                 goto pvp_track;
 
-            uint8 keyLevel = mplus.slotKeyLevel[slotInTrack];
-            // Canonical keystone -> item level mapping (239/252/264/277+), the
-            // same one dungeon loot uses. The old placeholder (200 + key * 3)
-            // landed below dc_vault_loot_table's lowest band for every key
-            // under +13, so every M+ slot silently fell back to a token.
-            uint32 mplusIlvl = MythicPlusConstants::GetItemLevelForKeystoneLevel(keyLevel);
+            // The item level the run itself paid (MythicDifficultyScaling::GetMythicItemLevel).
+            // The old placeholder (200 + key * 3) landed below dc_vault_loot_table's
+            // lowest band for every key under +13, so every M+ slot silently fell
+            // back to a token.
+            uint32 const mplusIlvl = key->itemLevel;
 
             uint32 itemId = 0;
             if (rewardMode == VAULT_MODE_TOKENS)
@@ -463,7 +514,7 @@ mythic_track:
                 if (!itemId)
                 {
                     LOG_WARN("mythic.vault", "GreatVault: no M+ loot candidate for player {} at ilvl {} (key {}, spec '{}', armor '{}'); falling back to a token",
-                        playerGuid, mplusIlvl, keyLevel, playerSpec, armorType);
+                        playerGuid, mplusIlvl, key->keystoneLevel, playerSpec, armorType);
                     itemId = DarkChaos::ItemUpgrade::GetUpgradeTokenItemId();
                 }
             }
@@ -503,7 +554,7 @@ pvp_track:
     }
 
     LOG_INFO("mythic.vault", "Generated weekly vault pool for player {} (season {}, week {}): raidBosses={}, mplusRuns={}, pvpWins={}, rewardMode={}",
-        playerGuid, seasonId, weekStart, raidBosses, mplus.runs, pvpWins, uint32(rewardMode));
+        playerGuid, seasonId, weekStart, raidBosses.size(), finishedKeys.size(), pvpWins, uint32(rewardMode));
 
     return true;
 }
@@ -545,7 +596,7 @@ bool GreatVaultMgr::ClaimVaultItemReward(Player* player, uint8 slot, uint32 item
     uint32 seasonId = sMythicRuns->GetCurrentSeasonId();
     // Retail-like grace window: claim LAST week's rewards during the current week.
     uint32 currentWeekStart = sMythicRuns->GetWeekStartTimestamp();
-    uint32 weekStart = currentWeekStart >= SECONDS_PER_WEEK ? (currentWeekStart - SECONDS_PER_WEEK) : 0;
+    uint32 weekStart = DarkChaos::Seasons::GetPreviousVaultWeekStart(currentWeekStart);
     if (weekStart == 0)
         return false;
 
@@ -558,8 +609,8 @@ bool GreatVaultMgr::ClaimVaultItemReward(Player* player, uint8 slot, uint32 item
     // week's rows carry the previous season id, and a claim recorded under
     // either id must count.
     QueryResult claimRow = CharacterDatabase.Query(
-        "SELECT COALESCE(MAX(reward_claimed), 0) FROM dc_weekly_vault WHERE character_guid = {} AND week_start = {}",
-        guidLow, weekStart);
+        "SELECT COALESCE(MAX(reward_claimed), 0) FROM dc_weekly_vault WHERE character_guid = {} AND {}",
+        guidLow, DarkChaos::GreatVault::ClaimWeekSql(weekStart));
     if (claimRow && (*claimRow)[0].Get<uint8>() != 0)
     {
         ChatHandler(player->GetSession()).SendSysMessage("You have already claimed your Great Vault reward.");
@@ -632,9 +683,9 @@ bool GreatVaultMgr::ClaimVaultItemReward(Player* player, uint8 slot, uint32 item
 // Records every raid encounter credit for each character in the raid map.
 // A row is one boss (map + encounter index) per character per week; the 10-
 // and 25-player versions of a boss share an index, so a boss counts once a
-// week, as the retail vault counts it. Duplicates are dropped by the key, so
-// credit is not tied to `updated` (a raid without an instance script never
-// sets it).
+// week, as the retail vault counts it. A second kill only raises the difficulty
+// (heroic pays more than normal in the vault), so credit is not tied to
+// `updated` (a raid without an instance script never sets it).
 class GreatVaultRaidProgressScript : public GlobalScript
 {
 public:
@@ -686,8 +737,9 @@ public:
         if (values.empty())
             return;
 
-        CharacterDatabase.Execute("INSERT IGNORE INTO dc_vault_raid_kills "
-            "(character_guid, week_start, map_id, encounter_index, difficulty) VALUES " + values);
+        CharacterDatabase.Execute("INSERT INTO dc_vault_raid_kills "
+            "(character_guid, week_start, map_id, encounter_index, difficulty) VALUES " + values +
+            " ON DUPLICATE KEY UPDATE difficulty = GREATEST(difficulty, VALUES(difficulty))");
     }
 };
 

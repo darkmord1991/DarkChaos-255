@@ -113,6 +113,9 @@ struct ButlerContentItem
 class GuildHouseManager
 {
 public:
+    static constexpr uint8 STARTING_LEVEL = 1; // a new house; the first butler and decoration offers need it
+    static constexpr uint8 HIGHEST_LEVEL = 5;  // the highest level with a decoration budget
+
     static bool TeleportToGuildHouse(Player* player, uint32 guildId);
     // Returns the persistent instance id for this guild's private guild-house
     // map, minting (and persisting) a fresh one if none exists or the previous
@@ -151,6 +154,10 @@ public:
         bool* outRefundedToBank = nullptr);
 
     static bool RemoveGuildHouse(Guild* guild);
+    // Drop what else belongs to a guild that disbands: rank permissions and its instance. Guild ids are given out
+    // again after a restart, so a new guild would inherit both. Not part of RemoveGuildHouse: a guild that only sells
+    // its house keeps them.
+    static void ForgetGuild(uint32 guildId);
 
     // Cache & Data Access
     static GuildHouseData* GetGuildHouseData(uint32 guildId);

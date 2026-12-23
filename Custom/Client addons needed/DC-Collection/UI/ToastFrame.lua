@@ -241,7 +241,7 @@ function ToastFrame:ShowSingleToast(toast, data)
 
     -- Play sound. 3.3.5 PlaySound takes a sound NAME, not a numeric kit id —
     -- PlaySound(8959) resolves to nothing and plays silence.
-    if DC:GetSetting("notificationSound") ~= false then
+    if DC:GetSetting("playSounds") ~= false then
         PlaySound("igMainMenuOpen")
     end
 
@@ -252,9 +252,11 @@ function ToastFrame:ShowSingleToast(toast, data)
 end
 
 function ToastFrame:DismissToast(toast)
-    if not toast or not toast.active then
+    -- A second click during the fade must not start a second hide timer: it would hide the next toast early.
+    if not toast or not toast.active or toast.fading then
         return
     end
+    toast.fading = true
 
     if toast.dismissTimer then
         toast.dismissTimer:Cancel()
@@ -267,6 +269,7 @@ function ToastFrame:DismissToast(toast)
     C_Timer.After(TOAST_FADE_OUT, function()
         toast:Hide()
         toast.active = false
+        toast.fading = nil
 
         -- Reposition remaining toasts
         ToastFrame:RepositionToasts()

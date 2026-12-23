@@ -51,7 +51,7 @@ namespace
         ScriptTypeInfo<AccountScript,             ACCOUNTHOOK_END>,
         ScriptTypeInfo<AchievementCriteriaScript, 0,                       true,      true>,
         ScriptTypeInfo<AchievementScript,         ACHIEVEMENTHOOK_END,     false,     true>,
-        ScriptTypeInfo<AllCreatureScript>,
+        ScriptTypeInfo<AllCreatureScript,         ALLCREATUREHOOK_END>,
         ScriptTypeInfo<AllGameObjectScript>,
         ScriptTypeInfo<AllItemScript>,
         ScriptTypeInfo<AllMapScript,              ALLMAPHOOK_END>,
@@ -105,7 +105,7 @@ namespace
     // 48 upstream at the merge base, +1 PlayerbotScript (fork) +1 SessionScript (upstream):
     // both sides bumped this to 49 independently, so the merge silently lost one.
     static_assert(Acore::size_v<ScriptRegistryTypes> == 50, "Update count when adding a script registry type");
-    static_assert(Acore::count_if<ScriptRegistryTypes>([]<typename Info>() { return Info::HasEnabledHooks; }) == 28, "Enabled-hook script type count changed");
+    static_assert(Acore::count_if<ScriptRegistryTypes>([]<typename Info>() { return Info::HasEnabledHooks; }) == 29, "Enabled-hook script type count changed");
     static_assert(Acore::count_if<ScriptRegistryTypes>([]<typename Info>() { return Info::PromotedAfterDbLoad; }) == 14, "After-load script type count changed");
     static_assert(Acore::count_if<ScriptRegistryTypes>([]<typename Info>() { return Info::LegacyDbValidationCandidate; }) == 35, "Database-check script type count changed");
 }

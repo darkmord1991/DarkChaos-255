@@ -6,6 +6,7 @@ http://rochet2.github.io/
 */
 
 #include "GOMove.h"
+#include <G3D/Matrix3.h>
 #include <math.h>
 #include <set>
 #include <sstream>
@@ -175,11 +176,16 @@ GameObject * GOMove::MoveGameObject(Player* player, float x, float y, float z, f
     if (!MapMgr::IsValidMapCoord(object->GetMapId(), x, y, z))
         return nullptr;
 
-    // copy paste .gob move command
-    // copy paste .gob turn command
+    // .gob turn, but only the heading changes: an object placed with a pitch or roll keeps it
+    float yaw, pitch, roll;
+    G3D::Matrix3(object->GetWorldRotation()).toEulerAnglesZYX(yaw, pitch, roll);
     object->Relocate(x, y, z, o);
-    object->SetWorldRotationAngles(o, 0.0f, 0.0f);
+    object->SetWorldRotationAngles(o, pitch, roll);
+
+    // .gob move: update which cell has this gameobject registered for loading
+    sObjectMgr->RemoveGameobjectFromGrid(lowguid, object->GetGameObjectData());
     object->SaveToDB();
+    sObjectMgr->AddGameobjectToGrid(lowguid, object->GetGameObjectData());
 
     // Generate a completely new spawn with new guid
     // 3.3.5a client caches recently deleted objects and brings them back to life

@@ -117,6 +117,9 @@ public:
         delete[] dat.indices;
     }
     [[nodiscard]] uint32 primCount() const { return objects.size(); }
+
+    // DarkChaos: all primitives, in the order in which intersectPoint visits them
+    [[nodiscard]] std::vector<uint32> const& GetVisitOrder() const { return objects; }
     G3D::AABox const& bound() const { return bounds; }
 
     template<typename RayCallback>

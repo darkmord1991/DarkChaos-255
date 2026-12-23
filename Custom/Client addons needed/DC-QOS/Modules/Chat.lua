@@ -49,16 +49,6 @@ local Chat = {
 addon:MergeModuleDefaults(Chat.defaults)
 
 -- Use shared CLASS_COLORS from Core.lua (addon.CLASS_COLORS)
--- Cache for player class lookups
-local playerClassCache = {}
-
--- Event frames storage for cleanup
-local eventFrames = {}
-
-local function GetClassColorCode(classToken)
-    return addon:GetClassColorCode(classToken)
-end
-
 -- Ensure missing channel notice globalstrings exist to prevent ChatFrame format errors
 local function EnsureChannelNoticeStrings()
     local notInLfgText = "You are not in Looking For Group channel."
@@ -92,25 +82,18 @@ local channelReplacements = {
     ["Торговля"] = "Т",
 }
 
--- ============================================================
--- URL Detection Patterns
--- ============================================================
-local URL_PATTERNS = {
-    -- http/https URLs
-    "(https?://[%w%.%-_/&?=%%+#@:]+)",
-    -- www URLs
-    "(www%.[%w%.%-_/&?=%%+#@:]+)",
-    -- IP addresses with port
-    "(%d+%.%d+%.%d+%.%d+:%d+)",
-    -- IP addresses
-    "(%d+%.%d+%.%d+%.%d+)",
-    -- Common domains
-    "([%w%-_]+%.com[/%w%.%-_?=&]*)",
-    "([%w%-_]+%.org[/%w%.%-_?=&]*)",
-    "([%w%-_]+%.net[/%w%.%-_?=&]*)",
-    "([%w%-_]+%.io[/%w%.%-_?=&]*)",
-    "([%w%-_]+%.gg[/%w%.%-_?=&]*)",
-}
+local function ShortenNumberedChannel(number, name)
+    if channelReplacements[name] then
+        return "[" .. number .. "]"
+    end
+end
+
+local function ShortenChannel(name)
+    local short = channelReplacements[name]
+    if short then
+        return "[" .. short .. "]"
+    end
+end
 
 -- ============================================================
 -- Timestamp Formatting
@@ -122,14 +105,106 @@ end
 -- ============================================================
 -- URL Highlighting
 -- ============================================================
-local function HighlightURLs(msg)
-    if not msg then return msg end
-    
-    for _, pattern in ipairs(URL_PATTERNS) do
-        msg = msg:gsub(pattern, "|cff00ffff|Hurl:%1|h[%1]|h|r")
+local URL_CHARACTERS = "[%w%.%-_/&?=%%+#@:~]"
+local URL_TLDS = {
+    com = true,
+    org = true,
+    net = true,
+    io = true,
+    gg = true,
+}
+
+-- An address after the scheme or host: an optional port, then an optional path.
+local function ExtendOverPath(word, last)
+    local _, portEnd = word:find("^:%d+", last + 1)
+    last = portEnd or last
+    local _, pathEnd = word:find("^[/?]" .. URL_CHARACTERS .. "*", last + 1)
+    return pathEnd or last
+end
+
+-- Returns the first and last character of the address inside one word, if any.
+local function FindURL(word)
+    local first, last = word:find("https?://" .. URL_CHARACTERS .. "+")
+    if not first then
+        first, last = word:find("%f[%w][wW][wW][wW]%." .. URL_CHARACTERS .. "+")
     end
-    
-    return msg
+    if first then
+        return first, last
+    end
+
+    local ipFirst, ipLast, a, b, c, d = word:find("%f[%w](%d+)%.(%d+)%.(%d+)%.(%d+)%f[%W]")
+    if ipFirst and tonumber(a) <= 255 and tonumber(b) <= 255 and tonumber(c) <= 255 and tonumber(d) <= 255
+        and not word:find("^%.%d", ipLast + 1) then
+        return ipFirst, ExtendOverPath(word, ipLast)
+    end
+
+    local init = 1
+    while true do
+        local hostFirst, hostLast = word:find("%w[%w%-_%.]*", init)
+        if not hostFirst then
+            return nil
+        end
+
+        local host = word:sub(hostFirst, hostLast):gsub("%.+$", "")
+        local tld = host:match("[%w%-_]%.(%a+)$")
+        -- "name@host.com" is a mail address, not a page.
+        if tld and URL_TLDS[tld:lower()] and word:sub(hostFirst - 1, hostFirst - 1) ~= "@" then
+            return hostFirst, ExtendOverPath(word, hostFirst + #host - 1)
+        end
+        init = hostLast + 1
+    end
+end
+
+local function LinkWord(word)
+    local first, last = FindURL(word)
+    if not first then
+        return nil
+    end
+
+    local url = word:sub(first, last):gsub("[%.%?:]+$", "")
+    return word:sub(1, first - 1) .. "|cff00ffff|Hurl:" .. url .. "|h[" .. url .. "]|h|r" .. word:sub(first + #url)
+end
+
+-- Turns addresses in the plain text of a message into links. Links, colours
+-- and textures the message already carries are copied as they are.
+local function HighlightURLs(msg)
+    if not msg:find("%w%.%w") and not msg:find("://", 1, true) then
+        return msg
+    end
+
+    local out = {}
+    local pos, length = 1, #msg
+    while pos <= length do
+        local bar = msg:find("|", pos, true)
+        local plainEnd = bar and (bar - 1) or length
+        if plainEnd >= pos then
+            local plain = msg:sub(pos, plainEnd):gsub("%S+", LinkWord)
+            out[#out + 1] = plain
+        end
+        if not bar then
+            break
+        end
+
+        local code = msg:sub(bar + 1, bar + 1)
+        local stop = bar + 1
+        if code == "c" then
+            stop = bar + 9
+        elseif code == "H" then
+            local _, labelStart = msg:find("|h", bar + 2, true)
+            local linkEnd
+            if labelStart then
+                _, linkEnd = msg:find("|h", labelStart + 1, true)
+            end
+            stop = linkEnd or length
+        elseif code == "T" then
+            local _, textureEnd = msg:find("|t", bar + 2, true)
+            stop = textureEnd or length
+        end
+        out[#out + 1] = msg:sub(bar, stop)
+        pos = stop + 1
+    end
+
+    return table.concat(out)
 end
 
 local function GetInlineTextureTargetSize(frame)
@@ -215,7 +290,11 @@ local function StripInlineTextureTags(msg)
 end
 
 -- URL Click Handler
+local urlHandlerInstalled = false
 local function SetupURLHandler()
+    if urlHandlerInstalled then return end
+    urlHandlerInstalled = true
+
     -- Hook SetItemRef to handle our custom url links
     local origSetItemRef = SetItemRef
     SetItemRef = function(link, text, button, chatFrame)
@@ -232,105 +311,42 @@ end
 -- ============================================================
 -- Class-Colored Player Names
 -- ============================================================
-local function ColorPlayerName(msg, playerName, ...)
-    if not msg or not playerName then return msg end
-    
-    local settings = addon.settings.chat
-    if not settings.classColoredNames then return msg end
-    
-    -- Try to get cached class
-    local classToken = playerClassCache[playerName]
-    
-    if not classToken then
-        -- Try to get from guild/friends/raid/party
-        if UnitExists(playerName) then
-            local _, class = UnitClass(playerName)
-            classToken = class
-        end
-        
-        -- Cache it (even nil to avoid repeated lookups)
-        playerClassCache[playerName] = classToken or false
-    end
-    
-    if classToken and classToken ~= false then
-        local colorCode = GetClassColorCode(classToken)
-        -- Replace player name with colored version
-        msg = msg:gsub("|Hplayer:" .. playerName .. "(.-)|h%[(.-)%]|h", 
-            "|Hplayer:" .. playerName .. "%1|h[" .. colorCode .. "%2|r]|h")
-    end
-    
-    return msg
-end
+-- The client colours the names itself, from the sender's GUID in the message.
+-- It only needs the option set for each kind of message.
+local CLASS_COLOR_CHAT_TYPES = {
+    "SAY", "YELL", "EMOTE", "WHISPER",
+    "PARTY", "PARTY_LEADER",
+    "RAID", "RAID_LEADER", "RAID_WARNING",
+    "BATTLEGROUND", "BATTLEGROUND_LEADER",
+    "GUILD", "OFFICER",
+}
 
--- Update class cache from events
-local function SetupClassCaching()
-    local frame = CreateFrame("Frame")
-    table.insert(eventFrames, frame)
-    
-    -- Cache guild members
-    frame:RegisterEvent("GUILD_ROSTER_UPDATE")
-    -- Cache party/raid members
-    frame:RegisterEvent("PARTY_MEMBERS_CHANGED")
-    frame:RegisterEvent("RAID_ROSTER_UPDATE")
-    -- Cache friends
-    frame:RegisterEvent("FRIENDLIST_UPDATE")
-    -- Cache from who results
-    frame:RegisterEvent("WHO_LIST_UPDATE")
-    
-    frame:SetScript("OnEvent", function(self, event)
-        if event == "GUILD_ROSTER_UPDATE" then
-            for i = 1, GetNumGuildMembers() do
-                local name, _, _, _, _, _, _, _, _, _, classToken = GetGuildRosterInfo(i)
-                if name and classToken then
-                    playerClassCache[name:match("([^%-]+)")] = classToken
-                end
-            end
-        elseif event == "PARTY_MEMBERS_CHANGED" or event == "RAID_ROSTER_UPDATE" then
-            local maxMembers = GetNumRaidMembers() > 0 and GetNumRaidMembers() or GetNumPartyMembers()
-            local prefix = GetNumRaidMembers() > 0 and "raid" or "party"
-            for i = 1, maxMembers do
-                local unit = prefix .. i
-                if UnitExists(unit) then
-                    local name = UnitName(unit)
-                    local _, classToken = UnitClass(unit)
-                    if name and classToken then
-                        playerClassCache[name] = classToken
-                    end
-                end
-            end
-        elseif event == "FRIENDLIST_UPDATE" then
-            for i = 1, GetNumFriends() do
-                local name, _, class = GetFriendInfo(i)
-                if name and class then
-                    -- Convert localized class name to token
-                    for token, info in pairs(addon.CLASS_COLORS) do
-                        local localizedName = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[token]
-                        if localizedName == class then
-                            playerClassCache[name] = token
-                            break
-                        end
-                    end
-                end
-            end
-        elseif event == "WHO_LIST_UPDATE" then
-            for i = 1, GetNumWhoResults() do
-                local name, _, _, _, _, _, classToken = GetWhoInfo(i)
-                if name and classToken then
-                    playerClassCache[name] = classToken
-                end
-            end
-        end
-    end)
+local function ApplyClassColoredNames(enabled)
+    if type(SetChatColorNameByClass) ~= "function" then return end
+
+    enabled = enabled and true or false
+    for _, chatType in ipairs(CLASS_COLOR_CHAT_TYPES) do
+        SetChatColorNameByClass(chatType, enabled)
+    end
+    for channel = 1, (MAX_WOW_CHAT_CHANNELS or 10) do
+        SetChatColorNameByClass("CHANNEL" .. channel, enabled)
+    end
 end
 
 -- ============================================================
 -- Chat Frame Message Hook
 -- ============================================================
 local function SetupChatFrameHooks()
-    local settings = addon.settings.chat
-
     local function IsDcDebugLine(msg)
-        if type(msg) ~= "string" then return false end
+        -- Every pattern below needs one of these words, and most lines have none.
+        if not (msg:find("DC", 1, true) or msg:find("HLBG", 1, true)
+            or msg:find("Looter Pet", 1, true) or msg:find("Mythic+ HUD", 1, true)) then
+            return false
+        end
+        -- What a player writes about an addon is chat, not addon output.
+        if msg:find("|Hplayer:", 1, true) then
+            return false
+        end
 
         -- DC addon informational spam (non-[Debug] lines)
         if msg:find("%[DC AoE Loot%]", 1, false) then
@@ -415,7 +431,6 @@ local function SetupChatFrameHooks()
 
     local dcDebugCaptureUntil = 0
     local function IsDcDebugContinuationLine(msg)
-        if type(msg) ~= "string" then return false end
         if GetTime and GetTime() > (dcDebugCaptureUntil or 0) then
             return false
         end
@@ -442,23 +457,19 @@ local function SetupChatFrameHooks()
     local hotspotLastShownAt = 0
     local hotspotFlushInProgress = false
 
+    -- Only entering and leaving is debounced. The other hotspot lines (a new
+    -- hotspot, results, bonus XP) each say something of their own.
     local function GetHotspotKind(msg)
-        if type(msg) ~= "string" then return nil end
-        if not msg:find("%[Hotspot", 1, false) then
+        if not msg:find("[Hotspot", 1, true) then
             return nil
         end
-
-        if msg:find("%[Hotspot%]", 1, true) and msg:find("entered an XP Hotspot", 1, true) then
+        if msg:find("entered an XP Hotspot", 1, true) then
             return "enter"
         end
-        if (msg:find("%[Hotspot Notice%]", 1, true) or msg:find("%[Hotspot%]", 1, true)) and msg:find("left the XP Hotspot", 1, true) then
+        if msg:find("left the XP Hotspot", 1, true) then
             return "leave"
         end
-        if msg:find("%[Hotspot Results%]", 1, true) then
-            return "results"
-        end
-
-        return "other"
+        return nil
     end
 
     local function IsOppositeHotspotKind(a, b)
@@ -566,107 +577,61 @@ local function SetupChatFrameHooks()
             local origAddMessage = chatFrame.AddMessage
             chatFrame._dcOrigAddMessage = origAddMessage
             chatFrame.AddMessage = function(self, msg, r, g, b, ...)
-                if msg then
-                    -- Optional: capture DC-related debug spam into a dedicated chat tab
-                    local comm = addon.settings and addon.settings.communication
-                    if comm and comm.routeDcDebugToTab and comm.captureDcDebugFromOtherAddons and type(msg) == "string" then
-                        if IsDcDebugLine(msg) then
-                            -- Open a short window to capture follow-up lines that don't repeat the prefix.
-                            if GetTime then
-                                dcDebugCaptureUntil = GetTime() + 2.0
-                            else
-                                dcDebugCaptureUntil = 0
-                            end
-                            local debugFrame = addon:EnsureChatWindow(comm.dcDebugTabName or "DCDebug")
-                            if debugFrame and debugFrame ~= self and debugFrame.AddMessage then
-                                debugFrame:AddMessage(msg, r, g, b, ...)
-                                return
-                            end
-                        elseif IsDcDebugContinuationLine(msg) then
-                            local debugFrame = addon:EnsureChatWindow(comm.dcDebugTabName or "DCDebug")
-                            if debugFrame and debugFrame ~= self and debugFrame.AddMessage then
-                                debugFrame:AddMessage(msg, r, g, b, ...)
-                                return
-                            end
-                        end
-                    end
-
-                    -- Debounce XP Hotspot enter/leave spam while running around.
-                    if type(msg) == "string" and MaybeDebounceHotspotMessage(self, msg, r, g, b, ...) then
-                        return
-                    end
-
-                    local settings = addon.settings.chat
-                    if not settings.enabled then
-                        return origAddMessage(self, msg, r, g, b, ...)
-                    end
-                    
-                    -- Add timestamps
-                    if settings.showTimestamps then
-                        local timestamp = GetTimestamp(settings.timestampFormat)
-                        if not msg:find("^|cff%x%x%x%x%x%x%[%d%d:%d%d") then  -- Don't double-timestamp
-                            msg = "|cff888888" .. timestamp .. "|r" .. msg
-                        end
-                    end
-                    
-                    -- Shorten channel names
-                    if settings.hideChannelNames then
-                        for long, short in pairs(channelReplacements) do
-                            msg = msg:gsub("%[" .. long .. "%]", "[" .. short .. "]")
-                            msg = msg:gsub("%[(%d+)%. " .. long .. "%]", "[%1]")
-                        end
-                    end
-                    
-                    -- Highlight URLs
-                    if settings.detectURLs then
-                        msg = HighlightURLs(msg)
-                    end
-
-                    msg = NormalizeInlineTextureTags(msg, GetInlineTextureTargetSize(self))
+                -- The combat log writes far more lines than any other window and needs none of this.
+                if type(msg) ~= "string" or (IsCombatLog and IsCombatLog(self)) then
+                    return origAddMessage(self, msg, r, g, b, ...)
                 end
-                
+
+                -- Optional: capture DC-related debug spam into a dedicated chat tab
+                local comm = addon.settings and addon.settings.communication
+                if comm and comm.routeDcDebugToTab and comm.captureDcDebugFromOtherAddons then
+                    local isDebugLine = IsDcDebugLine(msg)
+                    if isDebugLine then
+                        -- Open a short window to capture follow-up lines that don't repeat the prefix.
+                        dcDebugCaptureUntil = GetTime() + 2.0
+                    end
+                    if isDebugLine or IsDcDebugContinuationLine(msg) then
+                        local debugFrame = addon:EnsureChatWindow(comm.dcDebugTabName or "DCDebug")
+                        if debugFrame and debugFrame ~= self and debugFrame.AddMessage then
+                            debugFrame:AddMessage(msg, r, g, b, ...)
+                            return
+                        end
+                    end
+                end
+
+                -- Debounce XP Hotspot enter/leave spam while running around.
+                if MaybeDebounceHotspotMessage(self, msg, r, g, b, ...) then
+                    return
+                end
+
+                local settings = addon.settings.chat
+                if not settings.enabled then
+                    return origAddMessage(self, msg, r, g, b, ...)
+                end
+
+                -- Shorten channel names
+                if settings.hideChannelNames and msg:find("[", 1, true) then
+                    msg = msg:gsub("%[(%d+)%. ([^%]|]+)%]", ShortenNumberedChannel)
+                    msg = msg:gsub("%[([^%]|]+)%]", ShortenChannel)
+                end
+
+                -- Highlight URLs
+                if settings.detectURLs then
+                    msg = HighlightURLs(msg)
+                end
+
+                -- Add timestamps
+                if settings.showTimestamps
+                    and not msg:find("^|cff%x%x%x%x%x%x%[%d%d:%d%d") then  -- Don't double-timestamp
+                    msg = "|cff888888" .. GetTimestamp(settings.timestampFormat) .. "|r" .. msg
+                end
+
+                msg = NormalizeInlineTextureTags(msg, GetInlineTextureTargetSize(self))
+
                 return origAddMessage(self, msg, r, g, b, ...)
             end
         end
     end
-end
-
--- ============================================================
--- Class Colors via Chat Filter
--- ============================================================
-local function SetupClassColorFilter()
-    local settings = addon.settings.chat
-    if not settings.classColoredNames then return end
-    
-    -- Chat event filter for class coloring
-    local function ClassColorFilter(self, event, msg, author, ...)
-        if not addon.settings.chat.classColoredNames then
-            return false, msg, author, ...
-        end
-        
-        local playerName = author:match("([^%-]+)")
-        local classToken = playerClassCache[playerName]
-        
-        if classToken then
-            local colorCode = GetClassColorCode(classToken)
-            -- The chat frame will handle the player link coloring
-        end
-        
-        return false, msg, author, ...
-    end
-    
-    -- Register filter for various chat types
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_SAY", ClassColorFilter)
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_YELL", ClassColorFilter)
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_PARTY", ClassColorFilter)
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_PARTY_LEADER", ClassColorFilter)
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_RAID", ClassColorFilter)
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_RAID_LEADER", ClassColorFilter)
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_RAID_WARNING", ClassColorFilter)
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_GUILD", ClassColorFilter)
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_OFFICER", ClassColorFilter)
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_WHISPER", ClassColorFilter)
-    ChatFrame_AddMessageEventFilter("CHAT_MSG_CHANNEL", ClassColorFilter)
 end
 
 -- ============================================================
@@ -785,17 +750,34 @@ end
 -- ============================================================
 -- Max Chat Lines
 -- ============================================================
-local function SetupChatLines()
-    local settings = addon.settings.chat
-    local maxLines = tonumber(settings.maxLines) or 1000
-    
+-- SetMaxLines empties the window, so it is only called for a real change.
+local function ApplyMaxLines(maxLines)
+    maxLines = tonumber(maxLines) or 1000
     for i = 1, NUM_CHAT_WINDOWS do
         local chatFrame = _G["ChatFrame" .. i]
-        if chatFrame then
+        if chatFrame and chatFrame:GetMaxLines() ~= maxLines then
             chatFrame:SetMaxLines(maxLines)
         end
     end
 end
+
+local function SetupChatLines()
+    ApplyMaxLines(addon.settings.chat.maxLines)
+end
+
+-- The settings are loaded half a second after the addon, when the messages of
+-- the login are already in the window. The saved value is applied before them.
+local linesFrame = CreateFrame("Frame")
+linesFrame:RegisterEvent("ADDON_LOADED")
+linesFrame:SetScript("OnEvent", function(self, _, addonName)
+    if addonName ~= "DC-QOS" then return end
+    self:UnregisterEvent("ADDON_LOADED")
+
+    local saved = addon:PeekSavedSettings("chat")
+    if not saved or saved.enabled ~= false then
+        ApplyMaxLines(saved and saved.maxLines)
+    end
+end)
 
 -- ============================================================
 -- Hide Social Buttons
@@ -939,10 +921,8 @@ local function ShowChatCopy(chatFrame)
     CreateCopyFrame()
     
     -- Get chat messages
-    local numMessages = chatFrame:GetNumMessages()
-    local text = ""
-    
-    for i = 1, numMessages do
+    local lines = {}
+    for i = 1, chatFrame:GetNumMessages() do
         local line = chatFrame:GetMessageInfo(i)
         if line then
             -- Strip color codes for cleaner copy
@@ -950,12 +930,11 @@ local function ShowChatCopy(chatFrame)
             line = line:gsub("|r", "")
             line = line:gsub("|H.-|h", "")
             line = line:gsub("|h", "")
-            line = StripInlineTextureTags(line)
-            text = text .. line .. "\n"
+            lines[#lines + 1] = StripInlineTextureTags(line)
         end
     end
-    
-    copyEditBox:SetText(text)
+
+    copyEditBox:SetText(table.concat(lines, "\n"))
     copyFrame:Show()
     copyEditBox:HighlightText()
     copyEditBox:SetFocus()
@@ -1049,8 +1028,9 @@ function Chat.OnEnable()
     -- Setup all features
     SetupChatFrameHooks()
     SetupURLHandler()
-    SetupClassCaching()
-    SetupClassColorFilter()
+    if addon.settings.chat.classColoredNames then
+        ApplyClassColoredNames(true)
+    end
     SetupStickyChannels()
     SetupLootRewardsChatRouting()
     SetupLootRewardsRoutingWatcher()
@@ -1064,13 +1044,6 @@ end
 function Chat.OnDisable()
     addon:Debug("Chat module disabling")
     RestoreLootRewardsToDefaultChat()
-    -- Unregister all event frames to clean up
-    for _, frame in ipairs(eventFrames) do
-        if frame and frame.UnregisterAllEvents then
-            frame:UnregisterAllEvents()
-            frame:SetScript("OnEvent", nil)
-        end
-    end
 end
 
 -- ============================================================
@@ -1144,7 +1117,7 @@ function Chat.CreateSettings(parent)
     classColorCb:SetChecked(settings.classColoredNames)
     classColorCb:SetScript("OnClick", function(self)
         addon:SetSetting("chat.classColoredNames", self:GetChecked())
-        addon:Print("Requires /reload to take effect", true)
+        ApplyClassColoredNames(self:GetChecked())
     end)
     yOffset = yOffset - 35
     

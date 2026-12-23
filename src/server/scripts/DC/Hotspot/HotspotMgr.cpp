@@ -227,8 +227,9 @@ void HotspotMgr::LoadFromDB()
         Field* fields = result->Fetch();
         Hotspot h;
         h.id = fields[0].Get<uint32>();
-        h.mapId = fields[1].Get<uint32>();
-        h.zoneId = fields[2].Get<uint32>();
+        // smallint columns: a prepared result hands out the raw bytes, so the type has to match the column.
+        h.mapId = fields[1].Get<uint16>();
+        h.zoneId = fields[2].Get<uint16>();
         h.x = fields[3].Get<float>();
         h.y = fields[4].Get<float>();
         h.z = fields[5].Get<float>();
@@ -769,6 +770,9 @@ static bool EvaluateCandidateTerrain(Map* map, uint32 mapId, float cx, float cy,
     return true;
 }
 
+// Points kept per sampled band: the floor RefillSpawnPool fills up to and the number loaded from the cache.
+constexpr size_t SPAWN_POINTS_PER_BAND = 20;
+
 void HotspotMgr::LoadSpawnPointsFromDB()
 {
     _spawnPool.clear();
@@ -781,14 +785,18 @@ void HotspotMgr::LoadSpawnPointsFromDB()
         return;
     }
 
+    // Every band keeps the same small number of points, drawn at random from all of its rows: a restart does not
+    // bring back the same spots, and an oversized cache neither skews the split between maps nor slows the picks.
+    std::unordered_map<uint32, std::vector<HotspotSpawnPoint>> pointsPerBand;
+    std::unordered_map<uint32, uint32> seenPerBand;
     uint32 stale = 0;
     do
     {
         Field* fields = result->Fetch();
         HotspotSpawnPoint p;
         p.dbId   = fields[0].Get<uint32>();
-        p.mapId  = fields[1].Get<uint32>();
-        p.zoneId = fields[2].Get<uint32>();
+        p.mapId  = fields[1].Get<uint16>();
+        p.zoneId = fields[2].Get<uint16>();
         p.x      = fields[3].Get<float>();
         p.y      = fields[4].Get<float>();
         p.z      = fields[5].Get<float>();
@@ -809,12 +817,21 @@ void HotspotMgr::LoadSpawnPointsFromDB()
             continue;
         }
 
-        _spawnPool.push_back(p);
+        std::vector<HotspotSpawnPoint>& points = pointsPerBand[p.zoneId];
+        uint32 const seen = ++seenPerBand[p.zoneId];
+        if (points.size() < SPAWN_POINTS_PER_BAND)
+            points.push_back(p);
+        else if (uint32 const slot = urand(0, seen - 1); slot < points.size())
+            points[slot] = p;
     } while (result->NextRow());
 
+    for (auto const& [zoneId, points] : pointsPerBand)
+        _spawnPool.insert(_spawnPool.end(), points.begin(), points.end());
+
     LOG_INFO("server.loading",
-        "Hotspots: Loaded {} cached spawn point(s); skipped {} cached for a level band they no longer resolve to.",
-        _spawnPool.size(), stale);
+        "Hotspots: Loaded {} cached spawn point(s) for {} level band(s); skipped {} cached for a level band they no "
+        "longer resolve to.",
+        _spawnPool.size(), pointsPerBand.size(), stale);
 }
 
 void HotspotMgr::SaveSpawnPointToDB(HotspotSpawnPoint const& p)
@@ -831,12 +848,11 @@ void HotspotMgr::SaveSpawnPointToDB(HotspotSpawnPoint const& p)
 void HotspotMgr::RefillSpawnPool()
 {
     // Target variety so spawns rarely repeat the same spot.
+    // Every sampled band has a floor of its own as well (SPAWN_POINTS_PER_BAND).
+    // The pool total alone stops being a signal once other maps have cached
+    // thousands of points: a band added later (map 751 went from one band to
+    // eight) was then never probed, so it could never host a hotspot.
     constexpr size_t POOL_TARGET = 100;
-    // ...and a floor for every sampled band. The pool total alone stops being
-    // a signal once other maps have cached thousands of points: a band added
-    // later (map 751 went from one band to eight) was then never probed, so it
-    // could never host a hotspot.
-    constexpr size_t BAND_TARGET = 20;
 
     if (sHotspotsConfig.enabledMaps.empty())
         return;
@@ -863,7 +879,7 @@ void HotspotMgr::RefillSpawnPool()
     if (usable >= POOL_TARGET)
     {
         for (HotspotZoneSampleBox const& box : _zoneSampleBoxes)
-            if (usablePerZone[box.zoneId] < BAND_TARGET)
+            if (usablePerZone[box.zoneId] < SPAWN_POINTS_PER_BAND)
                 starvedBoxes.push_back(&box);
 
         if (starvedBoxes.empty())
@@ -1047,7 +1063,7 @@ static ObjectGuid CreateHotspotMarker(Map* map, Hotspot const& h)
 
     GameObject* go = new GameObject();
     if (!go->Create(map->GenerateLowGuid<HighGuid::GameObject>(),
-        sHotspotsConfig.markerGameObjectEntry, map, 0,
+        sHotspotsConfig.markerGameObjectEntry, map, PHASEMASK_NORMAL,
         h.x, h.y, h.z + 0.5f, 0.0f, G3D::Quat(), 255, GO_STATE_READY))
     {
         delete go;

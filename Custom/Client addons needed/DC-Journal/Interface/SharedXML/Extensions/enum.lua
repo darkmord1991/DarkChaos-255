@@ -48,4 +48,4 @@ function mt2.__call( t, k, v )
     end
 end
 
-Enum = {}
+Enum = Enum or {}

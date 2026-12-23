@@ -43,6 +43,18 @@ inline float GetChaseRange(Unit const* owner, Unit const* target)
     return hitboxSum;
 }
 
+namespace
+{
+    // DarkChaos: how often a chase without a real player looks for a new path (part of the 400 ms distance check)
+    constexpr int32 CHASE_STEP = 200;
+
+    bool BelongsToRealPlayer(Unit const* unit)
+    {
+        Player const* player = unit->GetCharmerOrOwnerPlayerOrPlayerItself();
+        return player && player->GetSession() && !player->GetSession()->IsBot();
+    }
+}
+
 template<class T>
 bool ChaseMovementGenerator<T>::PositionOkay(T* owner, Unit* target, Optional<float> maxDistance, Optional<ChaseAngle> angle)
 {
@@ -273,9 +285,12 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
     }
 
     // periodically check if we're already in the expected range...
+    int32 const expiryBefore = i_recheckDistance.GetExpiry();
     i_recheckDistance.Update(time_diff);
+    bool chaseStepDue = expiryBefore / CHASE_STEP != i_recheckDistance.GetExpiry() / CHASE_STEP;
     if (i_recheckDistance.Passed())
     {
+        chaseStepDue = true;
         i_recheckDistance.Reset(400); // Sniffed value
 
         if (m_currentMode != CHASE_MODE_DISTANCING)
@@ -318,6 +333,14 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
     }
 
     if (m_currentMode == CHASE_MODE_DISTANCING)
+        return true;
+
+    // DarkChaos: a new path needs a path search, and a target that stands needs a line of sight test on each update. In
+    // the open world a chase without a real player does both once per step, and at once when the owner stands and the
+    // target moved.
+    if (!chaseStepDue && _lastTargetPosition && mutualChase == _mutualChase && !owner->GetMap()->Instanceable()
+        && (!owner->movespline->Finalized() || target->GetPosition() == _lastTargetPosition.value())
+        && !BelongsToRealPlayer(target) && !BelongsToRealPlayer(owner))
         return true;
 
     // if the target moved, we have to consider whether to adjust
@@ -477,18 +500,15 @@ void ChaseMovementGenerator<T>::MovementInform(T* owner)
 // Sniffed: a pet catching up to its owner tops out at 2.6x the owner's current run speed.
 constexpr float FOLLOW_CATCHUP_MAX_MULTIPLIER = 2.6f;
 
-// A bot's companion pet gets a new follow path at most this often while it still walks its last one.
-constexpr int32 BOT_COMPANION_REPATH_MS = 400;
+// A pet, guardian or companion that follows a bot gets a new follow path at most this often while it still walks
+// its last one. Bots move almost all the time, and a follower of a moving owner gets a new path on almost every
+// update: with 5,000 bots these paths were about 30% of all path search time.
+constexpr int32 BOT_FOLLOWER_REPATH_MS = 400;
 
-// Bots move almost all the time, and a companion that follows a moving owner gets a new path on every
-// update. On maps with many bots these paths cost more than all other work of the companions.
-static bool IsBotCompanion(Unit const* owner, Unit const* target)
+static bool IsBot(Unit const* unit)
 {
-    if (!target->IsPlayer() || owner->GetGUID() != target->GetCritterGUID())
-        return false;
-
-    WorldSession const* session = target->ToPlayer()->GetSession();
-    return session && session->IsBot();
+    Player const* player = unit->ToPlayer();
+    return player && player->GetSession() && player->GetSession()->IsBot();
 }
 
 static float GetTargetSpeedInMotion(Unit* target)
@@ -661,13 +681,15 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
 
     bool targetIsMoving = false;
     // A bot's companion follows like a pet: it aims ahead of the moving bot and runs faster when it is behind.
-    bool const botCompanion = IsBotCompanion(owner, target);
+    bool const followsBot = IsBot(target);
+    bool const botCompanion = followsBot && owner->GetGUID() == target->GetCritterGUID();
     bool const guardianLike = owner->IsGuardian() || botCompanion;
+    bool const limitRepath = followsBot && guardianLike;
     bool isPlayerPet = guardianLike && target->IsPlayer();
     bool isFollowingPlayer = target->IsPlayer();
 
-    if (!_botCompanionRepathTimer.Passed())
-        _botCompanionRepathTimer.Update(time_diff);
+    if (!_botFollowerRepathTimer.Passed())
+        _botFollowerRepathTimer.Update(time_diff);
 
     if (PositionOkay(target, isPlayerPet, targetIsMoving, time_diff))
     {
@@ -687,8 +709,8 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
     }
     else
     {
-        // A bot's companion walks on along its last path for a short time, unless that path came to its end.
-        if (botCompanion && !_botCompanionRepathTimer.Passed() && owner->HasUnitState(UNIT_STATE_FOLLOW_MOVE) &&
+        // A bot's pet or companion walks on along its last path for a short time, unless that path came to its end.
+        if (limitRepath && !_botFollowerRepathTimer.Passed() && owner->HasUnitState(UNIT_STATE_FOLLOW_MOVE) &&
             !owner->movespline->Finalized())
             return true;
 
@@ -772,8 +794,8 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
                 init.SetVelocity(*velocity);
         init.Launch();
 
-        if (botCompanion)
-            _botCompanionRepathTimer.Reset(BOT_COMPANION_REPATH_MS);
+        if (limitRepath)
+            _botFollowerRepathTimer.Reset(BOT_FOLLOWER_REPATH_MS);
     }
 
     return true;
@@ -784,7 +806,7 @@ void FollowMovementGenerator<T>::DoInitialize(T* owner)
 {
     i_path = nullptr;
     _lastTargetPosition.reset();
-    _botCompanionRepathTimer.Reset(0);
+    _botFollowerRepathTimer.Reset(0);
     owner->AddUnitState(UNIT_STATE_FOLLOW);
 }
 

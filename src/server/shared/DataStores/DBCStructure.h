@@ -2307,7 +2307,10 @@ typedef std::map<uint32, TaxiPathSetForSource> TaxiPathSetBySource;
 typedef std::vector<TaxiPathNodeEntry const*> TaxiPathNodeList;
 typedef std::vector<TaxiPathNodeList> TaxiPathNodesByPath;
 
-static constexpr std::size_t TaxiMaskSize = 14;
+// Node ids 1 .. TaxiMaskSize * 32. Stock 3.3.5 needs 14 words (448 nodes); DC uses 32 (1024 nodes) for the
+// Pandaria and later networks. The client sizes its own mask from the highest id in its TaxiNodes.dbc and
+// ignores the rest of SMSG_SHOWTAXINODES, and saved masks with fewer words still load (PlayerTaxi::LoadTaxiMask).
+static constexpr std::size_t TaxiMaskSize = 32;
 typedef std::array<uint32, TaxiMaskSize> TaxiMask;
 
 #endif

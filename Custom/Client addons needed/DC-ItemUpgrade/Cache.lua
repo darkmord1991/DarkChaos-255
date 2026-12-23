@@ -14,21 +14,13 @@ DC.itemStatePool = DC.itemStatePool or {};
 DC.itemStatePoolSize = DC.itemStatePoolSize or 0;
 DC.maxPoolSize = DC.maxPoolSize or 50;
 
--- Optimized item scanning cache
-DC.itemScanCache = DC.itemScanCache or {};
-DC.itemScanCacheTime = DC.itemScanCacheTime or 0;
-DC.itemScanCacheLifetime = DC.itemScanCacheLifetime or 5; -- 5 seconds cache lifetime
-
 -- Runtime caches
--- NOTE: itemUpgradeCache is split into two identity-scoped tables to avoid
--- entry-ID-keyed data (standard items) colliding with GUID-keyed data
--- (heirloom items sharing the same base item entry). See dc_script_loader
--- audit notes; do not resurrect a single shared itemUpgradeCache table.
-DC.itemUpgradeCache = DC.itemUpgradeCache or {};
+-- Both tables are keyed by the item's GUID counter; the name of the first one is older
+-- than that and other addons read it. It holds the item info answers (0x10), the
+-- second one the maximum level and stat package of heirlooms (0x16).
 DC.itemUpgradeCacheByEntry = DC.itemUpgradeCacheByEntry or {};
 DC.itemUpgradeCacheByGuid = DC.itemUpgradeCacheByGuid or {};
 DC.itemLocationCache = DC.itemLocationCache or {};
-DC.itemTooltipCache = DC.itemTooltipCache or {};
 
 --[[=====================================================
 	BAG CONSTANTS
@@ -173,95 +165,12 @@ function DC.ReturnPooledItemState(state)
 end
 
 --[[=====================================================
-	ITEM SCANNING WITH CACHING
-=======================================================]]
-
-function DC.GetScannedItems()
-	local now = GetTime and GetTime() or 0;
-	
-	-- Return cached results if still valid
-	if DC.itemScanCacheTime and (now - DC.itemScanCacheTime) < DC.itemScanCacheLifetime then
-		return DC.itemScanCache;
-	end
-	
-	-- Clear old cache
-	DC.itemScanCache = {};
-	
-	-- Scan equipped items
-	for _, slotID in ipairs(EQUIPMENT_SLOTS) do
-		local link = GetInventoryItemLink("player", slotID);
-		if link then
-			local name, _, quality, _, _, _, _, _, equipLoc = GetItemInfo(link);
-			-- Include common+ equipment (tier-1 items can be common). Avoid caching non-equippable items.
-			if quality and quality >= 1 and equipLoc and equipLoc ~= "" then
-				local serverBag = DC.GetServerBagFromClient(BAG_EQUIPPED);
-				local serverSlot = DC.GetServerSlotFromClient(BAG_EQUIPPED, slotID);
-				local key = DC.BuildLocationKey(serverBag, serverSlot);
-				
-				DC.itemScanCache[key] = {
-					bag = BAG_EQUIPPED,
-					serverBag = serverBag,
-					slot = slotID,
-					serverSlot = serverSlot,
-					link = link,
-					name = name,
-					quality = quality,
-					isEquipped = true,
-					lastSeen = now,
-				};
-			end
-		end
-	end
-	
-	-- Scan bag items
-	for bag = BAG_BACKPACK, NUM_BAG_SLOTS do
-		for slot = 1, GetContainerNumSlots(bag) do
-			local link = GetContainerItemLink(bag, slot);
-			if link then
-				local name, _, quality, _, _, _, _, _, equipLoc = GetItemInfo(link);
-				-- Include common+ equipment (tier-1 items can be common). Avoid caching non-equippable items.
-				if quality and quality >= 1 and equipLoc and equipLoc ~= "" then
-					local serverBag = DC.GetServerBagFromClient(bag);
-					local serverSlot = DC.GetServerSlotFromClient(bag, slot);
-					local key = DC.BuildLocationKey(serverBag, serverSlot);
-					
-					DC.itemScanCache[key] = {
-						bag = bag,
-						serverBag = serverBag,
-						slot = slot,
-						serverSlot = serverSlot,
-						link = link,
-						name = name,
-						quality = quality,
-						isEquipped = false,
-						lastSeen = now,
-					};
-				end
-			end
-		end
-	end
-	
-	DC.itemScanCacheTime = now;
-	return DC.itemScanCache;
-end
-
---[[=====================================================
 	CACHE MANAGEMENT
 =======================================================]]
 
-function DC.InvalidateCachedItemData()
-	DC.itemTooltipCache = {};
-	DC.itemScanCache = {};
-	DC.itemScanCacheTime = 0;
-end
-
 function DC.ClearAllCaches()
-	DC.itemUpgradeCache = {};
 	DC.itemUpgradeCacheByEntry = {};
 	DC.itemUpgradeCacheByGuid = {};
 	DC.itemLocationCache = {};
-	DC.itemTooltipCache = {};
-	DC.itemScanCache = {};
-	DC.itemScanCacheTime = 0;
 	DC.Debug("All caches cleared");
 end

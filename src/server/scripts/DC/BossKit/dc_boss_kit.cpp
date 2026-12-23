@@ -501,7 +501,8 @@ public:
 class dc_boss_kit_creature : public AllCreatureScript
 {
 public:
-    dc_boss_kit_creature() : AllCreatureScript("dc_boss_kit_creature") { }
+    dc_boss_kit_creature() : AllCreatureScript("dc_boss_kit_creature",
+        { ALLCREATUREHOOK_ON_ALL_CREATURE_UPDATE }) { }
 
     // Runs for every creature on every update. A creature without kit rows leaves on the bounds compare or one
     // hash lookup; per-creature state is created only for kit entries, and only once they fight.
@@ -529,8 +530,8 @@ public:
         { UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN }) { }
 
     // Called from Unit::CalculateSpellDamageTaken for direct spell damage, before armor, resistances and absorbs,
-    // and before the Heroic, Mythic and keystone multipliers (applied later in DealDamage), so the threshold is
-    // compared with the creature's own spell amount.
+    // and before the Heroic, Mythic and keystone multipliers (the ScaleSpellDamage hook right after this one), so
+    // the threshold is compared with the creature's own spell amount.
     void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* /*spellInfo*/) override
     {
         if (damage <= 0 || !attacker || !target)

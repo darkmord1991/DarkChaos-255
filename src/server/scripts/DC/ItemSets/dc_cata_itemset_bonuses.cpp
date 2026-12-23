@@ -162,6 +162,8 @@ namespace
 
             Unit* actor = eventInfo.GetActor();
             Unit* target = eventInfo.GetProcTarget();
+            if (!target->IsAlive())     // the hit that triggered this may have killed it
+                return;
 
             SpellNonMeleeDamage damageLog(actor, target, GetSpellInfo(), SPELL_SCHOOL_MASK_FIRE);
             damageLog.damage = uint32(amount);
@@ -345,11 +347,13 @@ namespace
             PreventDefaultAction();
 
             Unit* healer = eventInfo.GetActor();
-            if (!healer)
+            Unit* healed = eventInfo.GetProcTarget();
+            if (!healer || !healed)
                 return;
 
-            Unit* second = healer->GetNextRandomRaidMemberOrPet(15.0f);
-            if (!second || second == eventInfo.GetProcTarget() || !second->IsAlive())
+            // Around the healed target, which this search leaves out itself.
+            Unit* second = healed->GetNextRandomRaidMemberOrPet(15.0f);
+            if (!second || !second->IsAlive())
                 return;
 
             if (second->IsFullHealth())

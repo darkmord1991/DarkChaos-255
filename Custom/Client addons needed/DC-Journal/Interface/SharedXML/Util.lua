@@ -350,7 +350,7 @@ end
 function toBits(num)
     local t = {}
     while num > 0 do
-        rest = math.fmod(num, 2)
+        local rest = math.fmod(num, 2)
         t[#t + 1] = rest
         num = (num - rest) / 2
     end
@@ -462,15 +462,11 @@ function utf8len(s)
     local bytes = string.len(s)
     local len = 0
 
-    while pos <= bytes and len ~= chars do
+    while pos <= bytes do
         local c = string.byte(s,pos)
         len = len + 1
 
         pos = pos + utf8charbytes(s, pos)
-    end
-
-    if chars ~= nil then
-        return pos - 1
     end
 
     return len
@@ -761,7 +757,7 @@ function SecondsToClock(seconds, displayZeroHours)
 	local hours = math.floor(seconds / 3600);
 	local minutes = math.floor(seconds / 60);
 	if hours > 0 or displayZeroHours then
-		return format(HOURS_MINUTES_SECONDS, hours, minutes, seconds % 60);
+		return format(HOURS_MINUTES_SECONDS, hours, minutes % 60, seconds % 60);
 	else
 		return format(MINUTES_SECONDS, minutes, seconds % 60);
 	end
@@ -1014,30 +1010,4 @@ function inRealmScourge()
 	-- end
 
 	return true
-end
-
-function SendPacket( opcode, ... )
-    local val = {...}
-    local size = 4
-
-    -- printc("SendPacket", opcode, ..., time())
-
-    SetRealmSplitState(2)
-    SetRealmSplitState(2)
-    for o = 1, string.len(opcode) do
-        local subs = tostring(opcode):sub(o, o)
-        SetRealmSplitState(tonumber(subs))
-    end
-    SetRealmSplitState(2)
-
-    for v = 1, #val do
-        local bits = toBits(val[v])
-        for i = 0, size - #bits - 1 do
-            SetRealmSplitState(0)
-        end
-
-        for s = 1, #bits do
-            SetRealmSplitState(bits[s])
-        end
-    end
 end

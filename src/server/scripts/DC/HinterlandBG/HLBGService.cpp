@@ -67,15 +67,14 @@ void HLBGService::ReloadConfig()
         return;
 
     std::lock_guard<std::mutex> lock(_mutex);
-    _season = DarkChaos::GetActiveSeasonId();
     _statsIncludeManualResets = sConfigMgr->GetOption<bool>(
         "HinterlandBG.Stats.IncludeManual", _statsIncludeManualResets);
 }
 
 uint32 HLBGService::GetSeason() const
 {
-    std::lock_guard<std::mutex> lock(_mutex);
-    return _season;
+    // Not kept here: the season can change while the server runs, and the shared helper caches it.
+    return DarkChaos::GetActiveSeasonId();
 }
 
 bool HLBGService::GetStatsIncludeManualResets() const

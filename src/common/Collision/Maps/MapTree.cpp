@@ -18,15 +18,21 @@
 #include "MapTree.h"
 #include "Errors.h"
 #include "Log.h"
+#include "MapDefines.h"
 #include "Metric.h"
 #include "ModelInstance.h"
 #include "VMapDefinitions.h"
 #include "VMapMgr2.h"
 #include "WorldModelStore.h"
+#include <array>
+#include <atomic>
+#include <deque>
 #include <iomanip>
 #include <limits>
 #include <sstream>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 using G3D::Vector3;
 
@@ -72,6 +78,116 @@ namespace VMAP
         bool result;
     };
 
+    // DarkChaos: lists the buildings (all models that are not M2) of each square of a tiled map. GetLocationInfo needs
+    // only buildings, but the tree also holds every tree and rock of the map (68,000 on map 750, with 757 buildings).
+    // The grid lock of the base map serializes Add. The instances of the map share this tree and can read at the same
+    // time: a square changes by one store of its list head, and an entry never changes after that.
+    // The lists keep the visit order of the tree. It decides between two buildings with the same ground height.
+    class BuildingSquares
+    {
+    public:
+        struct Entry
+        {
+            ModelInstance const* building;
+            Entry const* next;
+            uint32 order;
+        };
+
+        explicit BuildingSquares(std::vector<uint32> const& visitOrder) : _orders(visitOrder.size())
+        {
+            for (uint32 i = 0; i < visitOrder.size(); ++i)
+                _orders[visitOrder[i]] = i;
+        }
+
+        // The building must stay at its address. Its bounds use the internal coordinates of the tree.
+        void Add(ModelInstance const& building, uint32 treeValue)
+        {
+            uint32 const order = _orders[treeValue];
+            G3D::AABox const& bounds = building.GetBounds();
+            uint32 const highX = GetSquare(bounds.high().x);
+            uint32 const highY = GetSquare(bounds.high().y);
+
+            // Squares with the same list share the new list
+            std::unordered_map<Entry const*, Entry const*> newHeads;
+            for (uint32 x = GetSquare(bounds.low().x); x <= highX; ++x)
+            {
+                for (uint32 y = GetSquare(bounds.low().y); y <= highY; ++y)
+                {
+                    std::atomic<Entry const*>& head = GetOrCreateHead(x, y);
+                    Entry const* const oldHead = head.load(std::memory_order_relaxed);
+                    Entry const*& newHead = newHeads[oldHead];
+                    if (!newHead)
+                        newHead = Insert(oldHead, building, order);
+
+                    head.store(newHead, std::memory_order_release);
+                }
+            }
+        }
+
+        // All buildings whose bounds can hold the position, or nullptr
+        Entry const* Find(Vector3 const& pos) const
+        {
+            uint32 const x = GetSquare(pos.x);
+            uint32 const y = GetSquare(pos.y);
+            Tile const* const tile = _tiles[GetTileIndex(x, y)].load(std::memory_order_acquire);
+            return tile ? (*tile)[GetIndexInTile(x, y)].load(std::memory_order_acquire) : nullptr;
+        }
+
+    private:
+        static constexpr uint32 SQUARES_PER_TILE = 32; // 16.7 yd
+        static constexpr uint32 SQUARES_PER_MAP = MAX_NUMBER_OF_GRIDS * SQUARES_PER_TILE;
+
+        using Tile = std::array<std::atomic<Entry const*>, SQUARES_PER_TILE * SQUARES_PER_TILE>;
+
+        // Positions off the map (and NaN) use the squares at the edge: the bounds of a building decide in the end
+        static uint32 GetSquare(float coordinate)
+        {
+            float const square = coordinate * (SQUARES_PER_TILE / SIZE_OF_GRIDS);
+            if (!(square > 0.0f))
+                return 0;
+
+            return square < SQUARES_PER_MAP ? static_cast<uint32>(square) : SQUARES_PER_MAP - 1;
+        }
+
+        static uint32 GetTileIndex(uint32 x, uint32 y)
+        {
+            return x / SQUARES_PER_TILE * MAX_NUMBER_OF_GRIDS + y / SQUARES_PER_TILE;
+        }
+
+        static uint32 GetIndexInTile(uint32 x, uint32 y)
+        {
+            return x % SQUARES_PER_TILE * SQUARES_PER_TILE + y % SQUARES_PER_TILE;
+        }
+
+        // Copies the entries before the new building, because a reader can be in the old list
+        Entry const* Insert(Entry const* list, ModelInstance const& building, uint32 order)
+        {
+            if (!list || order < list->order)
+                return &_entries.emplace_back(Entry{&building, list, order});
+
+            Entry const* const next = Insert(list->next, building, order);
+            return &_entries.emplace_back(Entry{list->building, next, list->order});
+        }
+
+        std::atomic<Entry const*>& GetOrCreateHead(uint32 x, uint32 y)
+        {
+            std::atomic<Tile*>& slot = _tiles[GetTileIndex(x, y)];
+            Tile* tile = slot.load(std::memory_order_relaxed);
+            if (!tile)
+            {
+                tile = _ownedTiles.emplace_back(std::make_unique<Tile>()).get();
+                slot.store(tile, std::memory_order_release);
+            }
+
+            return (*tile)[GetIndexInTile(x, y)];
+        }
+
+        std::array<std::atomic<Tile*>, MAX_NUMBER_OF_GRIDS * MAX_NUMBER_OF_GRIDS> _tiles{};
+        std::vector<std::unique_ptr<Tile>> _ownedTiles;
+        std::deque<Entry> _entries;   // addresses stay valid
+        std::vector<uint32> _orders;  // place of each tree value in the visit order
+    };
+
     //=========================================================
 
     std::string StaticMapTree::getTileFileName(uint32 mapID, uint32 tileX, uint32 tileY)
@@ -86,6 +202,16 @@ namespace VMAP
 
     bool StaticMapTree::GetLocationInfo(Vector3 const& pos, LocationInfo& info) const
     {
+        if (_buildingSquares)
+        {
+            bool result = false;
+            for (BuildingSquares::Entry const* entry = _buildingSquares->Find(pos); entry; entry = entry->next)
+                if (entry->building->GetLocationInfo(pos, info))
+                    result = true;
+
+            return result;
+        }
+
         LocationInfoCallback intersectionCallBack(iTreeValues, info);
         iTree.intersectPoint(pos, intersectionCallBack);
         return intersectionCallBack.result;
@@ -290,6 +416,8 @@ namespace VMAP
         iTreeValues = new ModelInstance[iNTreeValues];
 
         iIsTiled = bool(tiled);
+        if (iIsTiled)
+            _buildingSquares = std::make_unique<BuildingSquares>(iTree.GetVisitOrder());
 
         // global model spawns
         // only non-tiled maps have them, and if so exactly one (so far at least...)
@@ -389,6 +517,8 @@ namespace VMAP
                         if (!iTreeValues[referencedVal].getWorldModel())
                         {
                             iTreeValues[referencedVal] = ModelInstance(spawn, model);
+                            if (model && !(spawn.flags & MOD_M2))
+                                _buildingSquares->Add(iTreeValues[referencedVal], referencedVal);
                         }
 #if defined(VMAP_DEBUG)
                         else

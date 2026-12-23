@@ -1,8 +1,8 @@
 ## Interface: 30300
 ## Title: |cffFFCC00DC|r GM
-## Notes: DarkChaos GM addon based on AzerothAdmin v23 + GOMove
+## Notes: DarkChaos GM addon based on AzerothAdmin v24 + GOMove
 ## Author: SuperStyro Dev team + Manground Dev Team + Rochet2
-## Version: 23
+## Version: 24
 ## X-License: GPLv3
 ## OptionalDeps: Ace3,DC-AddonProtocol,AzerothAdmin_Models
 ## DefaultState: Enabled

@@ -231,7 +231,7 @@ function DCWelcome:SearchFAQ(query)
         local qLower = string.lower(entry.question)
         local aLower = string.lower(entry.answer)
         
-        if string.find(qLower, query) or string.find(aLower, query) then
+        if string.find(qLower, query, 1, true) or string.find(aLower, query, 1, true) then
             table.insert(results, entry)
         end
     end
@@ -381,23 +381,31 @@ function DCWelcome:CreateFAQPanel()
     -- Entry frames storage
     faqFrame.entryFrames = {}
     
-    -- Populate FAQ (defined as local for dropdown callback reference)
-    local function PopulateFAQEntries(entries)
-        -- Clear existing
+    local function LayoutFAQEntries()
+        local height = 0
         for _, entryFrame in ipairs(faqFrame.entryFrames) do
-            entryFrame:Hide()
-            entryFrame:SetParent(nil)
+            if entryFrame:IsShown() then
+                height = height + entryFrame:GetHeight() + 5
+            end
         end
-        faqFrame.entryFrames = {}
-        
-        local yOffset = 0
-        
-        for _, entry in ipairs(entries) do
-            local entryHeight = DCWelcome:CreateCollapsibleFAQEntry(scrollChild, entry, yOffset)
-            yOffset = yOffset - entryHeight - 5
+        scrollChild:SetHeight(math.max(1, height))
+    end
+
+    -- Populate FAQ (defined as local for dropdown callback reference). The
+    -- entry frames are reused: a search runs this for every key pressed.
+    local function PopulateFAQEntries(entries)
+        local frames = faqFrame.entryFrames
+        for index, entry in ipairs(entries) do
+            if not frames[index] then
+                frames[index] = DCWelcome:CreateCollapsibleFAQEntry(scrollChild, frames[index - 1], LayoutFAQEntries)
+            end
+            frames[index]:SetEntry(entry)
+            frames[index]:Show()
         end
-        
-        scrollChild:SetHeight(math.max(1, math.abs(yOffset)))
+        for index = #entries + 1, #frames do
+            frames[index]:Hide()
+        end
+        LayoutFAQEntries()
     end
     
     -- Store reference for external access
@@ -426,8 +434,8 @@ function DCWelcome:CreateFAQPanel()
                 results = {}
                 local queryLower = string.lower(query)
                 for _, entry in ipairs(catResults) do
-                    if string.find(string.lower(entry.question), queryLower) or 
-                       string.find(string.lower(entry.answer), queryLower) then
+                    if string.find(string.lower(entry.question), queryLower, 1, true) or 
+                       string.find(string.lower(entry.answer), queryLower, 1, true) then
                         table.insert(results, entry)
                     end
                 end
@@ -454,8 +462,8 @@ function DCWelcome:CreateFAQPanel()
                 results = {}
                 local queryLower = string.lower(query)
                 for _, entry in ipairs(catResults) do
-                    if string.find(string.lower(entry.question), queryLower) or 
-                       string.find(string.lower(entry.answer), queryLower) then
+                    if string.find(string.lower(entry.question), queryLower, 1, true) or 
+                       string.find(string.lower(entry.answer), queryLower, 1, true) then
                         table.insert(results, entry)
                     end
                 end
@@ -471,13 +479,17 @@ function DCWelcome:CreateFAQPanel()
     return faqFrame
 end
 
-function DCWelcome:CreateCollapsibleFAQEntry(parent, entry, yOffset)
+-- Each entry hangs below the one before it, so an opened answer moves the rest.
+function DCWelcome:CreateCollapsibleFAQEntry(parent, previous, onResize)
     local ENTRY_WIDTH = 430
     
     local container = CreateFrame("Frame", nil, parent)
-    container:SetSize(ENTRY_WIDTH, 60)  -- Height adjusted later
-    container:SetPoint("TOPLEFT", 0, yOffset)
-    table.insert(parent:GetParent():GetParent().entryFrames or {}, container)
+    container:SetSize(ENTRY_WIDTH, 28)
+    if previous then
+        container:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -5)
+    else
+        container:SetPoint("TOPLEFT", 0, 0)
+    end
     
     -- Question header (clickable)
     local header = CreateFrame("Button", nil, container)
@@ -500,7 +512,6 @@ function DCWelcome:CreateCollapsibleFAQEntry(parent, entry, yOffset)
     qText:SetPoint("LEFT", 25, 0)
     qText:SetWidth(ENTRY_WIDTH - 35)
     qText:SetJustifyH("LEFT")
-    qText:SetText(entry.question)
     
     -- Answer text (initially hidden)
     local answerFrame = CreateFrame("Frame", nil, container)
@@ -516,18 +527,13 @@ function DCWelcome:CreateCollapsibleFAQEntry(parent, entry, yOffset)
     aText:SetPoint("TOPLEFT", 10, -8)
     aText:SetWidth(ENTRY_WIDTH - 40)
     aText:SetJustifyH("LEFT")
-    aText:SetText(entry.answer)
-    
-    -- Calculate answer height
-    local answerHeight = aText:GetStringHeight() + 20
-    answerFrame:SetHeight(answerHeight)
     
     -- State
     local isExpanded = false
+    local answerHeight = 20
     
-    -- Toggle function
-    local function ToggleAnswer()
-        isExpanded = not isExpanded
+    local function SetExpanded(expanded)
+        isExpanded = expanded
         
         if isExpanded then
             answerFrame:Show()
@@ -542,7 +548,18 @@ function DCWelcome:CreateCollapsibleFAQEntry(parent, entry, yOffset)
         end
     end
     
-    header:SetScript("OnClick", ToggleAnswer)
+    function container:SetEntry(entry)
+        qText:SetText(entry.question)
+        aText:SetText(entry.answer)
+        answerHeight = aText:GetStringHeight() + 20
+        answerFrame:SetHeight(answerHeight)
+        SetExpanded(false)
+    end
+    
+    header:SetScript("OnClick", function()
+        SetExpanded(not isExpanded)
+        onResize()
+    end)
     
     header:SetScript("OnEnter", function(self)
         self.bg:SetTexture(0.18, 0.25, 0.18, 0.95)
@@ -556,10 +573,7 @@ function DCWelcome:CreateCollapsibleFAQEntry(parent, entry, yOffset)
         end
     end)
     
-    -- Initial height (collapsed)
-    container:SetHeight(28)
-    
-    return 28  -- Return collapsed height for layout
+    return container
 end
 
 function DCWelcome:ShowFAQ()
@@ -612,11 +626,7 @@ SlashCmdList["DCFAQ"] = function(msg)
         if originalFaqHandler then
             originalFaqHandler(msg)
         else
-            DCWelcome:ShowWelcome(true)
-            -- Try to switch to FAQ tab
-            if DCWelcome.WelcomeFrame and DCWelcome.WelcomeFrame.SelectTab then
-                DCWelcome.WelcomeFrame:SelectTab("faq")
-            end
+            DCWelcome:ShowWelcomeTab("faq")
         end
     end
 end

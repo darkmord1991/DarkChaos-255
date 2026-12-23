@@ -304,6 +304,18 @@ Traits.IsEditable = IsEditable
 -- Ranks
 -- ----------------------------------------------------------------------------
 
+-- One refresh of the window asks for every talent many times (each button counts the points of the whole
+-- tree), so the client's answers are kept until the next frame or the next talent event.
+local rankCache = {}
+local rankCacheFrame = G.CreateFrame("Frame")
+rankCacheFrame:Hide()
+
+local function ForgetRanks()
+	wipe(rankCache)
+	rankCacheFrame:Hide()
+end
+rankCacheFrame:SetScript("OnUpdate", ForgetRanks)
+
 -- Committed rank of a node: what the client currently knows (server state).
 local function CommittedRank(config, node)
 	if config.kind == "view" then
@@ -312,8 +324,23 @@ local function CommittedRank(config, node)
 		local loadout = ns.Loadouts and ns.Loadouts.Get(config.loadoutID)
 		return loadout and loadout.ranks and loadout.ranks[node.id] or 0
 	end
-	local _, _, _, _, rank = G.GetTalentInfo(node.tab, node.index, config.inspect or false, config.isPet or false, config.group)
-	return rank or 0
+	if config.inspect then
+		local _, _, _, _, rank = G.GetTalentInfo(node.tab, node.index, true, false, config.group)
+		return rank or 0
+	end
+	local ranks = rankCache[config]
+	if not ranks then
+		ranks = {}
+		rankCache[config] = ranks
+		rankCacheFrame:Show()
+	end
+	local rank = ranks[node]
+	if rank == nil then
+		local _, _, _, _, known = G.GetTalentInfo(node.tab, node.index, false, config.isPet or false, config.group)
+		rank = known or 0
+		ranks[node] = rank
+	end
+	return rank
 end
 Traits.CommittedRank = CommittedRank
 
@@ -413,9 +440,6 @@ local function NotifyTreeChanged(configID, treeID)
 			EventsFire("TRAIT_NODE_CHANGED", nodeID)
 		end
 		EventsFire("TRAIT_TREE_CURRENCY_INFO_UPDATED", treeID)
-	end
-	if ns.OnTraitsChanged then
-		ns.SafeCall(ns.OnTraitsChanged, configID, treeID)
 	end
 end
 Traits.NotifyTreeChanged = NotifyTreeChanged
@@ -1003,7 +1027,7 @@ local function FinishCommit(config, success, message)
 	if success then
 		wipe(config.staged)
 		if pending.savedConfigID and ns.Loadouts then
-			ns.Loadouts.OnCommitted(pending.savedConfigID, pending.ranks)
+			ns.Loadouts.OnCommitted(pending.savedConfigID, pending.ranks, pending.isLoad)
 		end
 		NotifyTreeChanged(config.id, pending.treeID)
 		EventsFire("TRAIT_CONFIG_UPDATED", config.id)
@@ -1037,7 +1061,8 @@ local function SortedForLearning(tree, nodes)
 	return nodes
 end
 
-function Traits.Commit(configID, savedConfigID)
+-- `isLoad`: the build comes from the saved loadout itself (choosing it), not from the player's changes.
+function Traits.Commit(configID, savedConfigID, isLoad)
 	local config = GetConfig(configID)
 	local treeID = config and TreeIDForConfig(config)
 	local tree = treeID and Traits.GetTree(treeID)
@@ -1047,7 +1072,7 @@ function Traits.Commit(configID, savedConfigID)
 
 	if next(config.staged) == nil then
 		-- Nothing to learn: committing an unchanged build just (re)selects the loadout.
-		config.pendingCommit = { treeID = treeID, savedConfigID = savedConfigID, ranks = Traits.GetTargetRanks(config, tree) }
+		config.pendingCommit = { treeID = treeID, savedConfigID = savedConfigID, isLoad = isLoad, ranks = Traits.GetTargetRanks(config, tree) }
 		FinishCommit(config, true)
 		return true
 	end
@@ -1070,7 +1095,7 @@ function Traits.Commit(configID, savedConfigID)
 		end
 	end
 
-	config.pendingCommit = { treeID = treeID, savedConfigID = savedConfigID, ranks = target, started = G.GetTime() }
+	config.pendingCommit = { treeID = treeID, savedConfigID = savedConfigID, isLoad = isLoad, ranks = target, started = G.GetTime() }
 
 	if ns.Server and ns.Server.IsAvailable() then
 		local sent = ns.Server.ApplyBuild(config, target, function(ok, message)
@@ -1099,12 +1124,20 @@ function Traits.Commit(configID, savedConfigID)
 		end
 	end
 	G.LearnPreviewTalents(isPet)
-	config.pendingCommit.previewPath = true
+	local pending = config.pendingCommit
+	pending.previewPath = true
+	-- A refused packet raises no talent event: look at the result once more by the clock.
+	G.C_Timer.After(2.5, function()
+		if config.pendingCommit == pending then
+			Traits.OnTalentDataChanged()
+		end
+	end)
 	return true
 end
 
 -- Called when the client's talent data changed (PLAYER_TALENT_UPDATE and friends).
 function Traits.OnTalentDataChanged()
+	ForgetRanks()
 	for configID, config in pairs(configs) do
 		local pending = config.pendingCommit
 		if pending and pending.previewPath then
@@ -1141,6 +1174,14 @@ function Traits.OnTalentDataChanged()
 	local playerTree = Traits.GetPlayerTreeID()
 	if playerTree then
 		NotifyTreeChanged(ActiveGroup(), playerTree)
+	end
+end
+
+-- The server said what it allows (free respec, pet builds): an open window shows other buttons then.
+function ns.OnServerCapabilitiesChanged()
+	Traits.OnTalentDataChanged()
+	if ns.OnPetTalentsChanged then
+		ns.SafeCall(ns.OnPetTalentsChanged)
 	end
 end
 
@@ -1339,7 +1380,7 @@ function C_ClassTalents.LoadConfig(configID, autoApply)
 	end
 
 	if autoApply then
-		if Traits.Commit(activeID, configID) then
+		if Traits.Commit(activeID, configID, true) then
 			return Enum.LoadConfigResult.LoadInProgress, nil, newlyLearned
 		end
 		return Enum.LoadConfigResult.Error, nil
@@ -1535,6 +1576,7 @@ eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
 eventFrame:RegisterEvent("PET_TALENT_UPDATE")
 eventFrame:RegisterEvent("UNIT_PET")
 eventFrame:SetScript("OnEvent", function(self, event, arg1, arg2)
+	ForgetRanks()
 	if event == "ACTIVE_TALENT_GROUP_CHANGED" then
 		for _, config in pairs(configs) do
 			if config.kind == "live" then

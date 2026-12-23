@@ -45,13 +45,46 @@ local SLOT_KEYS = {
 -- Upgrade cache access
 -- ---------------------------------------------------------------------------
 
+local function SlotItemId(slotId)
+    local link = GetInventoryItemLink("player", slotId)
+    return link and tonumber(string.match(link, "item:(%d+)")) or nil
+end
+
+-- Nothing fills the upgrade cache for worn items unless the player hovers them.
+-- Ask for the slots without data when the character frame opens or the gear
+-- changes; the answers refresh the badges and the pane (BuildUpgrades).
+local ASK_AGAIN_SEC = 60
+local askedItem, askedAt = {}, {}
+
+function DCCF:RequestMissingUpgradeInfo()
+    local iu = IU()
+    if not iu or type(DarkChaos_ItemUpgrade_QueueQuery) ~= "function" then
+        return
+    end
+    local now = GetTime()
+    for _, slot in ipairs(PANE_SLOTS) do
+        local itemId = SlotItemId(slot.id)
+        if itemId and not self:GetSlotUpgradeInfo(slot.id)
+            and (askedItem[slot.id] ~= itemId or now - askedAt[slot.id] >= ASK_AGAIN_SEC) then
+            askedItem[slot.id] = itemId
+            askedAt[slot.id] = now
+            DarkChaos_ItemUpgrade_QueueQuery(iu.BAG_EQUIPPED or BAG_EQUIPPED, slot.id - 1, {})
+        end
+    end
+end
+
 function DCCF:GetSlotUpgradeInfo(slotId)
     local iu = IU()
     if not iu or type(DarkChaos_ItemUpgrade_GetCachedDataForLocation) ~= "function" then
         return nil
     end
-    local data = DarkChaos_ItemUpgrade_GetCachedDataForLocation(iu.BAG_EQUIPPED or BAG_EQUIPPED, slotId - 1)
+    local data = DarkChaos_ItemUpgrade_GetCachedDataForLocation(iu.BAG_EQUIPPED or BAG_EQUIPPED, slotId - 1, true)
     if not data then
+        return nil
+    end
+    -- The cache belongs to the slot; after a gear change it still holds the old item.
+    local entry = tonumber(data.itemEntry) or 0
+    if entry > 0 and entry ~= SlotItemId(slotId) then
         return nil
     end
     return {

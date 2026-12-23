@@ -556,7 +556,7 @@ namespace MapPOIs
         return pois;
     }
 
-    // Built on first request (world thread), immutable afterwards.
+    // Built at startup (DCMapPOIWorldScript), immutable afterwards.
     static std::vector<MapPOI> const& GetPOIs()
     {
         static std::vector<MapPOI> const pois = BuildPOIList();
@@ -787,7 +787,20 @@ namespace MapPOIs
 } // namespace MapPOIs
 } // namespace DCAddon
 
+// Walking every spawn is not cheap, and the first map opened after a start used to pay for it.
+class DCMapPOIWorldScript : public WorldScript
+{
+public:
+    DCMapPOIWorldScript() : WorldScript("DCMapPOIWorldScript", { WORLDHOOK_ON_STARTUP }) { }
+
+    void OnStartup() override
+    {
+        DCAddon::MapPOIs::GetPOIs();
+    }
+};
+
 void AddSC_dc_addon_mappois()
 {
     DCAddon::MapPOIs::RegisterHandlers();
+    new DCMapPOIWorldScript();
 }

@@ -34,6 +34,7 @@
 #include "DC/CrossSystem/CrossSystemItemClassFilter.h"
 #include "DC/CrossSystem/CrossSystemVaultUtils.h"
 #include "dc_mythicplus_constants.h"
+#include "dc_mythicplus_difficulty_scaling.h"
 
 namespace
 {
@@ -315,8 +316,10 @@ void MythicPlusRunManager::LoadLootTable()
     // Mythic+ and the Great Vault; dc_heroic_loot_pool covers 200-219 for
     // Heroic and plain Mythic on the Classic/TBC maps, which have no
     // heroic creature templates of their own and would otherwise drop
-    // their stock level-20 greens. The bands are disjoint, so a row can
-    // only ever be reached by the tier it was authored for.
+    // their stock level-20 greens. Dungeons with a reward band use both the
+    // same way at their own item levels (738-742 and 746-761). The bands are
+    // disjoint, so a row can only ever be reached by the tier it was
+    // authored for.
     //
     // The two tables stay separate on purpose: the Great Vault reads
     // dc_vault_loot_table directly and must not start handing out ilvl
@@ -426,6 +429,11 @@ void MythicPlusRunManager::LoadLootTable()
     {
         targetItemLevels.push_back(itemLevel);
     }
+
+    // Plus the item levels of the reward bands. The profiles are loaded before this (MythicPlusWorldScript), and
+    // like the pools themselves a changed band item level needs a restart.
+    std::vector<uint32> const bandItemLevels = sMythicScaling->GetRewardBandItemLevels();
+    targetItemLevels.insert(targetItemLevels.end(), bandItemLevels.begin(), bandItemLevels.end());
 
     for (uint32 targetItemLevel : targetItemLevels)
     {
@@ -543,7 +551,7 @@ void MythicPlusRunManager::GenerateBossLoot(Creature* boss, Map* map, InstanceSt
         return;
     }
 
-    uint32 targetItemLevel = MythicPlusConstants::GetItemLevelForKeystoneLevel(state->keystoneLevel);
+    uint32 targetItemLevel = sMythicScaling->GetMythicItemLevel(state->mapId, state->keystoneLevel);
 
     // Randomize selection order so winners are unpredictable
     std::vector<Player*> shuffled = participants;

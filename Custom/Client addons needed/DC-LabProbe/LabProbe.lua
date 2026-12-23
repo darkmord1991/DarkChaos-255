@@ -253,9 +253,11 @@ local function DescribeFrame(name)
     end
 
     if type(f.GetRegions) == "function" then
-        local regions = { Try(f, "GetRegions") }
+        -- Not through Try, which hands on five values at most.
+        local regions = { pcall(f.GetRegions, f) }
         local texts = {}
-        for _, region in ipairs(regions) do
+        for i = 2, regions[1] and #regions or 0 do
+            local region = regions[i]
             if #texts >= MAX_REGIONS then
                 break
             end

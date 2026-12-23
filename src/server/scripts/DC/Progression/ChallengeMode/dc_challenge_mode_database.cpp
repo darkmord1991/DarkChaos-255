@@ -29,8 +29,8 @@ void ChallengeModeDatabase::UpdateActiveModes(ObjectGuid guid, uint32 activeMode
 {
     CharacterDatabase.Execute(
         "INSERT INTO dc_character_challenge_modes (guid, active_modes, activated_at) VALUES ({}, {}, NOW()) "
-        "ON DUPLICATE KEY UPDATE active_modes = {}, activated_at = NOW()",
-        guid.GetCounter(), activeModes, activeModes
+        "ON DUPLICATE KEY UPDATE activated_at = IF(({} & ~active_modes) <> 0, NOW(), activated_at), active_modes = {}",
+        guid.GetCounter(), activeModes, activeModes, activeModes
     );
 }
 
@@ -164,31 +164,31 @@ uint32 ChallengeModeDatabase::ComputeActiveModesFromSettings(Player* player)
     uint32 activeModes = 0;
 
     // Check each challenge mode setting and build bitfield
-    if (player->GetPlayerSetting("mod-challenge-modes", SETTING_HARDCORE).value == 1)
+    if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, SETTING_HARDCORE).value == 1)
         activeModes |= CHALLENGE_FLAG_HARDCORE;
 
-    if (player->GetPlayerSetting("mod-challenge-modes", SETTING_SEMI_HARDCORE).value == 1)
+    if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, SETTING_SEMI_HARDCORE).value == 1)
         activeModes |= CHALLENGE_FLAG_SEMI_HARDCORE;
 
-    if (player->GetPlayerSetting("mod-challenge-modes", SETTING_SELF_CRAFTED).value == 1)
+    if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, SETTING_SELF_CRAFTED).value == 1)
         activeModes |= CHALLENGE_FLAG_SELF_CRAFTED;
 
-    if (player->GetPlayerSetting("mod-challenge-modes", SETTING_ITEM_QUALITY_LEVEL).value == 1)
+    if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, SETTING_ITEM_QUALITY_LEVEL).value == 1)
         activeModes |= CHALLENGE_FLAG_ITEM_QUALITY;
 
-    if (player->GetPlayerSetting("mod-challenge-modes", SETTING_SLOW_XP_GAIN).value == 1)
+    if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, SETTING_SLOW_XP_GAIN).value == 1)
         activeModes |= CHALLENGE_FLAG_SLOW_XP_GAIN;
 
-    if (player->GetPlayerSetting("mod-challenge-modes", SETTING_VERY_SLOW_XP_GAIN).value == 1)
+    if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, SETTING_VERY_SLOW_XP_GAIN).value == 1)
         activeModes |= CHALLENGE_FLAG_VERY_SLOW_XP_GAIN;
 
-    if (player->GetPlayerSetting("mod-challenge-modes", SETTING_IRON_MAN).value == 1)
+    if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, SETTING_IRON_MAN).value == 1)
         activeModes |= CHALLENGE_FLAG_IRON_MAN;
 
-    if (player->GetPlayerSetting("mod-challenge-modes", SETTING_IRON_MAN_PLUS).value == 1)
+    if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, SETTING_IRON_MAN_PLUS).value == 1)
         activeModes |= CHALLENGE_FLAG_IRON_MAN_PLUS;
 
-    if (player->GetPlayerSetting("mod-challenge-modes", SETTING_QUEST_XP_ONLY).value == 1)
+    if (player->GetPlayerSetting(DCChallengeModes::SETTINGS_SOURCE, SETTING_QUEST_XP_ONLY).value == 1)
         activeModes |= CHALLENGE_FLAG_QUEST_ONLY;
 
     return activeModes;

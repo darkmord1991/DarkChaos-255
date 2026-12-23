@@ -8,7 +8,6 @@ DCHLBGDB = DCHLBGDB or {}
 if DCHLBGDB.hudEnabled == nil then DCHLBGDB.hudEnabled = true end
 if DCHLBGDB.hudScale == nil then DCHLBGDB.hudScale = 1.0 end
 if DCHLBGDB.hudAlpha == nil then DCHLBGDB.hudAlpha = 0.9 end
-if DCHLBGDB.showHudInWarmup == nil then DCHLBGDB.showHudInWarmup = true end
 if DCHLBGDB.showHudEverywhere == nil then DCHLBGDB.showHudEverywhere = false end
 if DCHLBGDB.enableTelemetry == nil then DCHLBGDB.enableTelemetry = false end -- Disabled by default
 HLBG.UI = HLBG.UI or {}
@@ -77,10 +76,8 @@ function HLBG.Warmup(payload)
     local n = tonumber(s:match("(%d+)") or s)
     if not n then return end
 
-    HLBG._lastStatus = HLBG._lastStatus or {}
-    HLBG._lastStatus.phase = "WARMUP"
-    HLBG._lastStatus.DURATION = n
-    HLBG._timeLeft = n
+    HLBG.BattleState = "WARMUP"
+    HLBG.SetStatusDuration(n)
 
     if type(HLBG.UpdateHUD) == 'function' then
         pcall(HLBG.UpdateHUD)
@@ -269,18 +266,19 @@ local function NormalizeHUDPhaseToken(phase)
     return "IDLE"
 end
 
-local function ResolveHUDPhase(hudPhase, statusPhase, battleState)
-    local normalizedHudPhase = NormalizeHUDPhaseToken(hudPhase)
-    if normalizedHudPhase ~= "IDLE" then
-        return normalizedHudPhase
+-- Seconds left now, from the last status the server sent.
+local function StatusTimeLeft(status)
+    local seconds = tonumber(status.DURATION)
+    if not seconds then
+        return nil
     end
 
-    local normalizedStatusPhase = NormalizeHUDPhaseToken(statusPhase)
-    if normalizedStatusPhase ~= "IDLE" then
-        return normalizedStatusPhase
+    local receivedAt = tonumber(status.durationAt)
+    if receivedAt then
+        seconds = seconds - (time() - receivedAt)
     end
 
-    return NormalizeHUDPhaseToken(battleState)
+    return seconds > 0 and seconds or 0
 end
 
 local function ComputeSyncedTimeLeft(currentTime)
@@ -358,8 +356,6 @@ local function StartHUDTimerTicker()
 end
 -- Update HUD data with throttling to prevent blinking
 function HLBG.UpdateModernHUD(data)
-    -- Debug: Log function entry (only when devMode enabled)
-    DebugPrint("|cFFFF00FF[UpdateModernHUD]|r FUNCTION CALLED! HUD=%s data=%s", tostring(HUD ~= nil), tostring(data ~= nil))
     if not HUD then
         if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
             DEFAULT_CHAT_FRAME:AddMessage("|cFFFF0000[UpdateModernHUD ERROR]|r HUD frame is nil!")
@@ -368,27 +364,8 @@ function HLBG.UpdateModernHUD(data)
     end
     -- Emergency freeze check - can be enabled via /hlbgdebug freezehud
     if HLBG._freezeHUD then return end
-    -- Check if this is manual test data (bypass throttling for test data)
-    local isTestData = data and (data.allianceResources == 450 and data.hordeResources == 450 and data.timeLeft == 2243)
-    -- Debug: After freeze check
-    DebugPrint("|cFFFF00FF[UpdateModernHUD]|r After freeze check, isTestData=" .. tostring(isTestData))
-    -- CRITICAL FIX: REMOVED internal throttle - UpdateHUD already throttles!
-    -- This was causing the HUD to never update because UpdateHUD throttles at 1s
-    -- and UpdateModernHUD was throttling at 2s, so updates were blocked forever
-    DebugPrint("|cFFFF00FF[UpdateModernHUD]|r Internal throttle removed, proceeding with update")
     -- allow updates even when HUD hidden so telemetry and internal state stay consistent
     data = data or {}
-    DebugPrint("|cFFFF00FF[UpdateModernHUD]|r Data initialized")
-    -- Prefer authoritative worldstate when available
-    local auth = nil
-    if type(HLBG.GetAuthoritativeStatus) == 'function' then
-        pcall(function() auth = HLBG.GetAuthoritativeStatus() end)
-    end
-    if auth and type(auth) == 'table' then
-        -- prefer auth values but allow explicit data to override when provided
-        for k,v in pairs(auth) do if data[k] == nil then data[k] = v end end
-    end
-    DebugPrint("|cFFFF00FF[UpdateModernHUD]|r After auth check")
     -- Update resources
     local allianceRes = tonumber(data.allianceResources or data.A or 0) or 0
     local hordeRes = tonumber(data.hordeResources or data.H or 0) or 0
@@ -524,7 +501,6 @@ function HLBG.UpdateModernHUD(data)
             affixName = tostring(data.affixId)
         end
     end
-    if not affixName and auth and auth.affixName then affixName = auth.affixName end
     if not affixName then affixName = "None" end
     HUD.affixText:SetText("Affix: " .. affixName)
 
@@ -599,8 +575,14 @@ function HLBG.ApplyHUDSettings()
     -- Apply alpha
     HUD:SetAlpha(DCHLBGDB.hudAlpha or 0.9)
     -- Apply position
-    if DCHLBGDB.hudPosition then
-        local pos = DCHLBGDB.hudPosition
+    local pos = DCHLBGDB.hudPosition
+    if type(pos) == "string" then
+        -- One of the places of the options dropdown; dragging stores a table.
+        HUD:ClearAllPoints()
+        HUD:SetPoint(pos, UIParent, pos,
+            (pos:find("LEFT") and 20) or (pos:find("RIGHT") and -20) or 0,
+            pos:find("BOTTOM") and 100 or -100)
+    elseif type(pos) == "table" then
         HUD:ClearAllPoints()
         HUD:SetPoint(pos.point or "TOP", UIParent, pos.relativePoint or "TOP", pos.x or 0, pos.y or -100)
     end
@@ -688,68 +670,6 @@ function HLBG.InitializeModernHUD()
     -- Show initial data
     HLBG.UpdateModernHUD()
 end
--- Improved worldstate reader to fix 0 values and blinking
-function HLBG.ReadWorldstateData()
-    local data = {}
-    -- Read all worldstates and map known IDs
-    if type(GetNumWorldStateUI) == 'function' and type(GetWorldStateUIInfo) == 'function' then
-        local numWS = GetNumWorldStateUI()
-        for i = 1, numWS do
-            local wsType, state, text, icon, dynamicIcon, tooltip, dynamicTooltip, extendedUI, extendedUIState1, extendedUIState2, extendedUIState3 = GetWorldStateUIInfo(i)
-            -- Map known worldstate IDs for HLBG (using correct server worldstate IDs)
-            if wsType then
-                if wsType == 3680 then -- Alliance Resources (WORLD_STATE_BATTLEFIELD_WG_VEHICLE_A)
-                    data.allianceResources = tonumber(state) or tonumber(text) or data.allianceResources or 0
-                elseif wsType == 3490 then -- Horde Resources (WORLD_STATE_BATTLEFIELD_WG_VEHICLE_H)
-                    data.hordeResources = tonumber(state) or tonumber(text) or data.hordeResources or 0
-                elseif wsType == 3681 then -- Alliance Players (estimated based on pattern)
-                    data.alliancePlayers = tonumber(state) or tonumber(text) or data.alliancePlayers or 0
-                elseif wsType == 3491 then -- Horde Players (estimated based on pattern)
-                    data.hordePlayers = tonumber(state) or tonumber(text) or data.hordePlayers or 0
-                elseif wsType == 3781 then -- Time Left (WORLD_STATE_BATTLEFIELD_WG_CLOCK)
-                    -- This is epoch time, convert to remaining seconds
-                    local currentTime = time()
-                    local endTime = tonumber(state) or tonumber(text) or currentTime
-                    data.timeLeft = math.max(0, endTime - currentTime)
-                elseif wsType == 4354 then -- Clock text (WORLD_STATE_BATTLEFIELD_WG_CLOCK_TEXTS)
-                    -- Alternative time source
-                    local currentTime = time()
-                    local endTime = tonumber(state) or tonumber(text) or currentTime
-                    data.timeLeft = math.max(0, endTime - currentTime)
-                elseif wsType == 3695 then -- Custom affix worldstate (if implemented)
-                    data.affixId = tonumber(state) or tonumber(text) or data.affixId
-                elseif wsType == 3674 then -- WG Active state (can indicate phase)
-                    local v = tonumber(state) or tonumber(text)
-                    -- Server seeds WG_ACTIVE=0 during wartime (active battle).
-                    data.phase = (v == 0 and "BATTLE") or "IDLE"
-                end
-            end
-        end
-    end
-    -- Fallback to the shared resource table if worldstates are empty.
-    -- HLBG.RES, not _G.RES: HLBG_Handlers owns it and no longer leaks it
-    -- into the global namespace.
-    if not data.allianceResources and HLBG.RES then
-        data.allianceResources = tonumber(HLBG.RES.A) or 0
-        data.hordeResources = tonumber(HLBG.RES.H) or 0
-    end
-    -- Store last known good data to prevent showing 0s
-    HLBG._lastKnownData = HLBG._lastKnownData or {}
-    for k, v in pairs(data) do
-        if v and v ~= 0 and v ~= "" then
-            HLBG._lastKnownData[k] = v
-        end
-    end
-    -- Use last known good values if current values are 0/empty
-    for k, v in pairs(HLBG._lastKnownData) do
-        if not data[k] or data[k] == 0 or data[k] == "" then
-            data[k] = v
-        end
-    end
-    return data
-end
--- Improved HUD update with worldstate-first approach (no more blinking)
-local oldUpdateHUD = HLBG.UpdateHUD
 HLBG.UpdateHUD = function()
     local dev = (HLBG and HLBG._devMode) or (DCHLBGDB and DCHLBGDB.devMode)
     if dev then DebugPrint("|cFFAA00FF[UpdateHUD]|r Called") end
@@ -787,48 +707,28 @@ HLBG.UpdateHUD = function()
     end
     HLBG._lastHUDUpdate = now
     if dev then DebugPrint("|cFF00FFAA[UpdateHUD]|r Proceeding (throttle passed)") end
-    -- Primary: Use improved worldstate reader (server-driven, real-time)
-    local hudData = HLBG.ReadWorldstateData()
-    -- Secondary: Use HLBG._lastStatus as fallback and sync source
+    -- The shared resource table (HLBG_Handlers) and the last status message.
     local status = HLBG._lastStatus or {}
     local res = HLBG.RES or {}
-    if dev then
-        DebugPrint("|cFFAA00FF[UpdateHUD DATA]|r hudData.A=%s status.A=%s res.A=%s",
-                tostring(hudData.allianceResources), tostring(status.A), tostring(res.A))
-    end
-    -- Combine data with worldstates taking priority (server-authoritative)
     local finalData = {
-        allianceResources = hudData.allianceResources or status.A or status.allianceResources or res.A or 450,
-        hordeResources = hudData.hordeResources or status.H or status.hordeResources or res.H or 450,
-        timeLeft = hudData.timeLeft or status.DURATION or status.timeLeft or HLBG._timeLeft or res.END or 1800,
+        allianceResources = tonumber(res.A) or tonumber(status.A) or 0,
+        hordeResources = tonumber(res.H) or tonumber(status.H) or 0,
+        timeLeft = StatusTimeLeft(status) or tonumber(res.END) or 1800,
         -- Player counts are optional; do not default to 0.
-        alliancePlayers = hudData.alliancePlayers or status.APC or status.APlayers,
-        hordePlayers = hudData.hordePlayers or status.HPC or status.HPlayers,
+        alliancePlayers = status.APC or status.APlayers,
+        hordePlayers = status.HPC or status.HPlayers,
         alliancePlayerKills = status.alliancePlayerKills or status.allianceKills,
         hordePlayerKills = status.hordePlayerKills or status.hordeKills,
         allianceNpcKills = status.allianceNpcKills,
         hordeNpcKills = status.hordeNpcKills,
-        affixName = hudData.affixName or status.AFF or status.affixName or HLBG._affixText or "None",
-        -- Resolve to a renderer token, falling back to the queue state when
-        -- worldstates do not expose warmup explicitly.
-        phase = ResolveHUDPhase(hudData.phase, status.phase, HLBG.BattleState)
+        affixName = status.AFF or status.affixName or HLBG._affixText or "None",
+        phase = NormalizeHUDPhaseToken(HLBG.BattleState)
     }
     -- EXTENSIVE DEBUG: Log final combined data
     if dev then
         DebugPrint("|cFF00FFAA[UpdateHUD FINAL]|r A=%d H=%d Time=%d",
             finalData.allianceResources, finalData.hordeResources, finalData.timeLeft)
     end
-    -- Update HLBG._lastStatus to keep status command in sync
-    HLBG._lastStatus = HLBG._lastStatus or {}
-    HLBG._lastStatus.A = finalData.allianceResources
-    HLBG._lastStatus.H = finalData.hordeResources
-    HLBG._lastStatus.DURATION = finalData.timeLeft
-    if finalData.alliancePlayers ~= nil then HLBG._lastStatus.APC = finalData.alliancePlayers end
-    if finalData.hordePlayers ~= nil then HLBG._lastStatus.HPC = finalData.hordePlayers end
-    if finalData.alliancePlayerKills ~= nil then HLBG._lastStatus.alliancePlayerKills = finalData.alliancePlayerKills end
-    if finalData.hordePlayerKills ~= nil then HLBG._lastStatus.hordePlayerKills = finalData.hordePlayerKills end
-    if finalData.allianceNpcKills ~= nil then HLBG._lastStatus.allianceNpcKills = finalData.allianceNpcKills end
-    if finalData.hordeNpcKills ~= nil then HLBG._lastStatus.hordeNpcKills = finalData.hordeNpcKills end
     -- Update the HUD with stable, non-blinking data
     if type(HLBG.UpdateModernHUD) == 'function' then
         if dev then DebugPrint("|cFF00FFAA[UpdateHUD]|r Calling UpdateModernHUD with finalData") end
@@ -887,88 +787,16 @@ wsFrame:SetScript("OnEvent", function(self, event)
         end
     end
 end)
--- Initialize when addon loads
-if HLBG.UI and HLBG.UI.Frame then
-    HLBG.InitializeModernHUD()
-else
-    -- Wait for main UI to load
+-- The saved settings exist only once the addon has loaded: start at login.
+do
     local initFrame = CreateFrame("Frame")
-    initFrame:RegisterEvent("ADDON_LOADED")
-    initFrame:SetScript("OnEvent", function(self, event, addonName)
-        if event == "ADDON_LOADED" then
-            HLBG.After(2, function()
-                if HLBG.UI then
-                    HLBG.InitializeModernHUD()
-                    self:UnregisterEvent("ADDON_LOADED")
-                end
-            end)
+    initFrame:RegisterEvent("PLAYER_LOGIN")
+    initFrame:SetScript("OnEvent", function(self)
+        self:UnregisterEvent("PLAYER_LOGIN")
+        if type(HLBG.LoadSettings) == "function" then
+            HLBG.LoadSettings()
         end
+        HLBG.InitializeModernHUD()
     end)
 end
 _G.HLBG = HLBG
--- Ensure only the modern HUD remains visible: hide legacy HUDs if present
-pcall(function()
-    if HLBG.UI and HLBG.UI.HUD and HLBG.UI.HUD ~= HLBG.UI.ModernHUD then
-        HLBG.UI.HUD:Hide()
-        HLBG.UI.HUD:SetScript('OnUpdate', nil)
-    end
-    -- legacy global reference removed; prefer the modern HUD and explicitly hide known legacy frames below
-    local worldstate = _G["WorldStateAlwaysUpFrame"]
-    if worldstate and worldstate.Hide then worldstate:Hide() end
-    if _G['HLBG_HUD'] and type(_G['HLBG_HUD'].Hide) == 'function' then
-        pcall(function() _G['HLBG_HUD']:Hide(); _G['HLBG_HUD']:SetScript('OnUpdate', nil) end)
-    end
-    if _G['HLBG_AffixChip'] and type(_G['HLBG_AffixChip'].Hide) == 'function' then
-        pcall(function() _G['HLBG_AffixChip']:Hide(); _G['HLBG_AffixChip']:SetScript('OnUpdate', nil) end)
-    end
-    if HLBG.UI and HLBG.UI.Affix and type(HLBG.UI.Affix.Hide) == 'function' then pcall(function() HLBG.UI.Affix:Hide(); HLBG.UI.Affix:SetScript('OnUpdate', nil) end) end
-end)
--- Create a reference so HLBG.HUD points to the modern HUD for compatibility
-HLBG.HUD = {
-    frame = HLBG.UI.ModernHUD,
-    enabled = function() return DCHLBGDB and DCHLBGDB.hudEnabled end,
-    Update = function() if HLBG.UI.ModernHUD and HLBG.UI.ModernHUD.Update then HLBG.UI.ModernHUD:Update() end end
-}
--- Function to manually update HUD with provided data (for testing/debugging) - FIXED
-function HLBG.UI.ModernHUD.UpdateWithData(data)
-    if not HLBG.UI.ModernHUD or not data then
-        DebugPrint("|cFFFF5555HLBG:|r UpdateWithData failed - no HUD or data")
-        return
-    end
-    DebugPrint("|cFF33FF99HLBG Debug:|r UpdateWithData called with: Alliance=" .. (data.allianceResources or 'nil') .. ", Horde=" .. (data.hordeResources or 'nil') .. ", Time=" .. (data.timeLeft or 'nil'))
-    -- Update Alliance resources using correct text element
-    if HUD.allianceText and data.allianceResources then
-        HUD.allianceText:SetText("Alliance: " .. tostring(data.allianceResources))
-        DebugPrint("|cFF33FF99HLBG Debug:|r Set Alliance text to: " .. tostring(data.allianceResources))
-    end
-    -- Update Horde resources using correct text element
-    if HUD.hordeText and data.hordeResources then
-        HUD.hordeText:SetText("Horde: " .. tostring(data.hordeResources))
-        DebugPrint("|cFF33FF99HLBG Debug:|r Set Horde text to: " .. tostring(data.hordeResources))
-    end
-    -- Update timer using correct text element
-    if HUD.timerText and data.timeLeft then
-        local minutes = math.floor(data.timeLeft / 60)
-        local seconds = data.timeLeft % 60
-        HUD.timerText:SetText(string.format("Time: %d:%02d", minutes, seconds))
-        DebugPrint("|cFF33FF99HLBG Debug:|r Set timer to: " .. string.format("%d:%02d", minutes, seconds))
-    end
-    -- Update phase using correct text element
-    if HUD.phaseText and data.phase then
-        HUD.phaseText:SetText(data.phase)
-        DebugPrint("|cFF33FF99HLBG Debug:|r Set phase to: " .. data.phase)
-    end
-    -- Update affix using correct text element
-    if HUD.affixText and data.affixName then
-        HUD.affixText:SetText("Affix: " .. data.affixName)
-        DebugPrint("|cFF33FF99HLBG Debug:|r Set affix to: " .. data.affixName)
-    end
-    -- Force HUD visibility and proper settings
-    HLBG.UI.ModernHUD:Show()
-    HLBG.UI.ModernHUD:SetAlpha(1.0)
-    HLBG.UI.ModernHUD:SetFrameStrata("HIGH")
-    -- Also call the main update function to ensure consistency
-    HLBG.UpdateModernHUD(data)
-    DebugPrint("|cFF00FF00HLBG:|r HUD updated with manual data - should be visible now!")
-end
-

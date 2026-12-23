@@ -252,9 +252,13 @@ namespace DarkChaos
         if (_timePlayers)
             ++_timedTicks;
 
-        _timeObjects = fullTick && _timePlayers && GetSummaryConfig().Objects;
-        if (_timeObjects)
-            ++_objectTicks;
+        // Light ticks keep the choice of the full tick before them: they can update the rest of its objects.
+        if (fullTick)
+        {
+            _timeObjects = _timePlayers && GetSummaryConfig().Objects;
+            if (_timeObjects)
+                ++_objectTicks;
+        }
 
         _tickCpuStart = GetThreadCpuTimeNs();
         _tickStart = Clock::now();

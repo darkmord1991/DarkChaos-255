@@ -17,6 +17,8 @@
 #include "DBCStores.h"
 #include "DCItemUpgradeApi.h"
 #include "GameObject.h"
+#include "InstanceSaveMgr.h"
+#include "InstanceScript.h"
 #include "Item.h"
 #include "ItemPackets.h"
 #include "Log.h"
@@ -27,6 +29,7 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "QuestDef.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
@@ -70,6 +73,10 @@ namespace DC::GameplayTest
             static std::unordered_map<std::string, ActionSpec> const actions =
             {
                 { "teleport",          { {} } },
+                { "world_phase",       { {} } },
+                { "set_difficulty",    { {} } },
+                { "clear_instances",   { {} } },
+                { "fight",             { { "entries", "stages" } } },
                 { "set_level",         { { "level" } } },
                 { "set_skill",         { { "skill", "value" } } },
                 { "learn",             { { "spell" } } },
@@ -139,6 +146,7 @@ namespace DC::GameplayTest
                 { "xp", "" }, { "rest_bonus", "" }, { "skill", "skill" }, { "skill_max", "skill" },
                 { "has_title", "title" }, { "mail_count", "" }, { "mail_items", "item" }, { "mail_money", "" },
                 { "orders_open", "" }, { "order_open", "order" }, { "masterworks", "" }, { "prof_week", "board" },
+                { "log_count", "" },
             };
             return metrics;
         }
@@ -432,6 +440,7 @@ namespace DC::GameplayTest
             std::set<std::string> vars;
             bool destructive = false;
             uint32 spawnCount = 0;
+            uint8 logLevel = 0;                 // LogLevel the run will capture, 0: capture off
         };
 
         bool CheckUnitRef(ValidationContext const& ctx, JsonValue const& step, char const* key, bool actorOnly,
@@ -615,6 +624,46 @@ namespace DC::GameplayTest
                 }
             }
 
+            if (metric == "log_count")
+            {
+                if (!ctx.logLevel)
+                {
+                    error = "log_count needs the run's log capture: DC.GameplayTest.LogCapture = 1 and a scenario "
+                        "\"log_capture\" other than \"off\"";
+                    return false;
+                }
+
+                uint8 severity = LOG_LEVEL_ERROR;
+                if (JsonValue const* name = spec.Find("severity"))
+                {
+                    if (!name->IsString() || !ParseLogLevel(name->AsString(), severity))
+                    {
+                        error = "\"severity\" must be fatal, error, warn, info or debug";
+                        return false;
+                    }
+                }
+
+                if (severity > ctx.logLevel)
+                {
+                    error = Acore::StringFormat("\"severity\": this run captures '{}' lines and worse only; set the "
+                        "scenario's \"log_capture\" to \"{}\"", LogLevelName(ctx.logLevel), LogLevelName(severity));
+                    return false;
+                }
+
+                for (char const* key : { "category", "text" })
+                {
+                    JsonValue const* filter = spec.Find(key);
+                    if (filter && (!filter->IsString() || filter->AsString().empty()))
+                    {
+                        error = Acore::StringFormat("\"{}\" must be a non-empty string", key);
+                        return false;
+                    }
+                }
+
+                if (!CheckUnitRef(ctx, spec, "mentions", true, error))
+                    return false;
+            }
+
             if (metric == "order_open" && !ctx.vars.count(spec.GetString("order")))
             {
                 error = "\"order\" must name an order saved by an earlier order_post";
@@ -773,6 +822,35 @@ namespace DC::GameplayTest
                     return false;
                 }
             }
+            else if (action == "set_difficulty")
+            {
+                if (step.GetUInt("dungeon") >= MAX_DUNGEON_DIFFICULTY || step.GetUInt("raid") >= MAX_RAID_DIFFICULTY)
+                {
+                    error = "set_difficulty: \"dungeon\" must be 0-2 and \"raid\" 0-3";
+                    return false;
+                }
+            }
+            else if (action == "fight")
+            {
+                for (char const* key : { "entries", "stages" })
+                {
+                    JsonValue const* list = step.Find(key);
+                    if (!list->IsArray() || list->Items().empty())
+                    {
+                        error = Acore::StringFormat("fight: \"{}\" must be a non-empty array of numbers", key);
+                        return false;
+                    }
+                    for (JsonValue const& value : list->Items())
+                    {
+                        if (!value.IsNumber() || (std::string_view(key) == "entries" &&
+                            !sObjectMgr->GetCreatureTemplate(uint32(value.AsNumber()))))
+                        {
+                            error = Acore::StringFormat("fight: bad value {} in \"{}\"", value.Dump(false), key);
+                            return false;
+                        }
+                    }
+                }
+            }
             else if (action == "set_level")
             {
                 uint32 const level = step.GetUInt("level");
@@ -857,6 +935,19 @@ namespace DC::GameplayTest
                     return false;
                 }
             }
+            else if (action == "log")
+            {
+                if (JsonValue const* name = step.Find("severity"))
+                {
+                    uint8 severity = 0;
+                    if (!name->IsString() || !ParseLogLevel(name->AsString(), severity) ||
+                        severity == LOG_LEVEL_FATAL)
+                    {
+                        error = "\"severity\" must be error, warn, info or debug";
+                        return false;
+                    }
+                }
+            }
             else if (action == "skill_up")
             {
                 uint32 const points = step.GetUInt("points", 1);
@@ -932,7 +1023,18 @@ namespace DC::GameplayTest
             }
         }
 
-        ValidationContext ctx{ config, {}, {}, {}, scenario.GetBool("destructive", false), 0 };
+        if (JsonValue const* capture = scenario.Find("log_capture"))
+        {
+            uint8 level = 0;
+            if (!capture->IsString() || (capture->AsString() != "off" && !ParseLogLevel(capture->AsString(), level)))
+            {
+                error = "\"log_capture\" must be off, fatal, error, warn, info or debug";
+                return false;
+            }
+        }
+
+        ValidationContext ctx{ config, {}, {}, {}, scenario.GetBool("destructive", false), 0,
+            ScenarioLogLevel(scenario, config) };
 
         JsonValue const* actors = scenario.Find("actors");
         if (!actors || !actors->IsArray() || actors->Items().empty())
@@ -1012,6 +1114,18 @@ namespace DC::GameplayTest
         return true;
     }
 
+    uint8 ScenarioLogLevel(JsonValue const& scenario, Config const& config)
+    {
+        if (!config.logCapture)
+            return 0;
+
+        uint8 level = LOG_LEVEL_ERROR;
+        std::string const capture = scenario.GetString("log_capture", "error");
+        if (capture == "off" || !ParseLogLevel(capture, level))
+            return 0;
+        return level;
+    }
+
     namespace
     {
         // One override at a time: set and cleared around UpdateEntry within one world-thread call.
@@ -1041,6 +1155,10 @@ namespace DC::GameplayTest
     {
         std::string const metric = spec.GetString("metric");
         std::string const unitRef = spec.GetString("unit", DefaultActorId(run));
+
+        // About the server, not about a unit.
+        if (metric == "log_count")
+            return LogCountMetric(run, spec);
 
         // These two answer "no" for a unit that is gone instead of waiting for it.
         if (metric == "exists")
@@ -1367,6 +1485,34 @@ namespace DC::GameplayTest
         return MetricError("unknown metric '" + metric + "'");
     }
 
+    // Server log lines captured since the run started that pass the filters. The observer sees a line the moment
+    // it is logged, on the logging thread; a line a database or map worker writes later arrives later, so an
+    // "equals 0" check belongs after a wait, and a "this was logged" check takes within_ms.
+    MetricResult Runner::LogCountMetric(Run& run, JsonValue const& spec)
+    {
+        if (!run.logLevel)
+            return MetricError("log_count needs the run's log capture, which is off");
+
+        uint8 severity = LOG_LEVEL_ERROR;
+        if (!ParseLogLevel(spec.GetString("severity", "error"), severity) || severity > run.logLevel)
+            return MetricError("\"severity\" is not one the run captures");
+
+        std::string mention;
+        if (JsonValue const* ref = spec.Find("mentions"))
+        {
+            ActorState const* actor = ref->IsString() ? FindActor(run, ref->AsString()) : nullptr;
+            if (!actor)
+                return MetricError("\"mentions\" must name an actor");
+            mention = actor->name;
+        }
+
+        std::string const category = spec.GetString("category");
+        std::string const text = spec.GetString("text");
+        LogCapture::Tally const tally = LogCapture::Instance().Count(severity, category, text, mention);
+        return MetricOk(tally.matched, tally.dropped ? Acore::StringFormat("{} line(s) past the capture limit were "
+            "not kept and are not counted", tally.dropped) : std::string());
+    }
+
     Outcome Runner::EvaluateAssertion(Run& run, JsonValue const& spec, StepRecord& record, bool lastChance)
     {
         MetricResult const result = EvaluateMetric(run, spec);
@@ -1417,6 +1563,9 @@ namespace DC::GameplayTest
                 timeout = TELEPORT_TIMEOUT_MS;
             else if (action == "item_upgrade")
                 timeout = 10000;
+            else if (action == "fight")
+                timeout = FIGHT_FIND_MS + uint32(step.Find("stages")->Items().size() + 1) *
+                    (step.GetUInt("stage_ms", FIGHT_STAGE_MS) + FIGHT_CLOSED_MS);
             else if (action == "wait")
                 timeout = step.Has("until") ? UNTIL_TIMEOUT_MS : step.GetUInt("ms") + 2000;
             else if (action == "assert")
@@ -1437,12 +1586,39 @@ namespace DC::GameplayTest
             return StepWait(run, step, record);
         if (action == "log")
         {
+            // A marker: written to its own category at the step's severity, so the run's log capture keeps it
+            // (when it captures that severity) and it shows between the server's own lines in the report.
             record.message = step.GetString("message");
-            LOG_INFO(LOG_CATEGORY, "GameplayTest: run {} log: {}", run.runId, record.message);
+            uint8 severity = LOG_LEVEL_INFO;
+            ParseLogLevel(step.GetString("severity", "info"), severity);
+            std::string const line = Acore::StringFormat("GameplayTest: run {} log: {}", run.runId, record.message);
+            switch (severity)
+            {
+                case LOG_LEVEL_ERROR:
+                    LOG_ERROR(LOG_MARK_CATEGORY, "{}", line);
+                    break;
+                case LOG_LEVEL_WARN:
+                    LOG_WARN(LOG_MARK_CATEGORY, "{}", line);
+                    break;
+                case LOG_LEVEL_DEBUG:
+                    LOG_DEBUG(LOG_MARK_CATEGORY, "{}", line);
+                    break;
+                default:
+                    LOG_INFO(LOG_MARK_CATEGORY, "{}", line);
+                    break;
+            }
             return Outcome::Pass;
         }
         if (action == "teleport")
             return StepTeleport(run, step, record);
+        if (action == "world_phase")
+            return StepWorldPhase(run, step, record);
+        if (action == "set_difficulty")
+            return StepSetDifficulty(run, step, record);
+        if (action == "clear_instances")
+            return StepClearInstances(run, step, record);
+        if (action == "fight")
+            return StepFight(run, step, record);
         if (action == "set_level")
             return StepSetLevel(run, step, record);
         if (action == "set_skill")
@@ -1666,6 +1842,306 @@ namespace DC::GameplayTest
         EnforcePhase(run, player);
         Location const& destination = run.scratch.destination;
         record.values.Set("arrived_distance", player->GetDistance(destination.x, destination.y, destination.z));
+        return Outcome::Pass;
+    }
+
+    // ------------------------------------------------------------------
+    // Dungeon steps: world_phase, set_difficulty, clear_instances, fight
+    // ------------------------------------------------------------------
+
+    // The spawns of the world stand in phase 1, the harness's actors in a phase of their own. An actor in a dungeon
+    // is alone in its copy anyway, so a scenario may switch the private phase off for that part of the run.
+    Outcome Runner::StepWorldPhase(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        Player* player = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
+        if (!player)
+            return StepError(record, "actor is not in the world");
+
+        run.worldPhase = step.GetBool("enabled", true);
+        if (run.worldPhase)
+            player->ClearPhaseLayer(PHASE_LAYER_GAMEPLAY_TEST);
+        else
+            EnforcePhase(run, player);
+        record.values.Set("phase_mask", player->GetPhaseMask());
+        return Outcome::Pass;
+    }
+
+    Outcome Runner::StepSetDifficulty(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        Player* player = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
+        if (!player)
+            return StepError(record, "actor is not in the world");
+
+        player->SetDungeonDifficulty(Difficulty(step.GetUInt("dungeon", DUNGEON_DIFFICULTY_NORMAL)));
+        player->SetRaidDifficulty(Difficulty(step.GetUInt("raid", RAID_DIFFICULTY_10MAN_NORMAL)));
+        record.values.Set("dungeon", uint32(player->GetDungeonDifficulty()));
+        record.values.Set("raid", uint32(player->GetRaidDifficulty()));
+        return Outcome::Pass;
+    }
+
+    // Gives up the actor's instance copies, so that the next entry makes a new one (as `.instance unbind all`).
+    Outcome Runner::StepClearInstances(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        Player* player = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
+        if (!player)
+            return StepError(record, "actor is not in the world");
+
+        uint32 count = 0;
+        for (uint8 difficulty = 0; difficulty < MAX_RAID_DIFFICULTY; ++difficulty)
+        {
+            std::vector<uint32> maps;
+            for (auto const& bound : sInstanceSaveMgr->PlayerGetBoundInstances(player->GetGUID(),
+                Difficulty(difficulty)))
+                if (bound.first != player->GetMapId())
+                    maps.push_back(bound.first);
+
+            for (uint32 mapId : maps)
+            {
+                sInstanceSaveMgr->PlayerUnbindInstance(player->GetGUID(), mapId, Difficulty(difficulty), true, player);
+                ++count;
+            }
+        }
+        record.values.Set("cleared", count);
+        return Outcome::Pass;
+    }
+
+    // Fights the creatures of "entries" in the actor's own dungeon copy: starts the fight, holds each health step of
+    // "stages" for "stage_ms", then kills them. The actor gets "health" points of health back every tick, so what it
+    // loses is the damage the encounter does. Reports what the creatures cast, what they put on the actor, who joined,
+    // the damage taken, and whether they evaded, died, credited the encounter and left loot.
+    Outcome Runner::StepFight(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        Player* player = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
+        if (!player)
+            return StepError(record, "actor is not in the world");
+
+        Map* map = player->GetMap();
+        if (!map->IsDungeon())
+            return StepError(record, "fight only runs inside a dungeon or raid");
+
+        FightState& fight = run.fight;
+        uint32 const health = step.GetUInt("health", 100000000);
+        uint32 const stageMs = step.GetUInt("stage_ms", FIGHT_STAGE_MS);
+
+        auto const refill = [player, health]()
+        {
+            if (player->GetMaxHealth() != health)
+                player->SetMaxHealth(health);
+            player->SetHealth(health);
+        };
+
+        auto const targets = [&fight, map]()
+        {
+            std::vector<Creature*> list;
+            for (ObjectGuid const& guid : fight.targets)
+                if (Creature* creature = map->GetCreature(guid))
+                    if (creature->IsAlive())
+                        list.push_back(creature);
+            return list;
+        };
+
+        auto const openToAttack = [](Creature const* creature)
+        {
+            return !creature->HasUnitFlag(UnitFlags(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_IMMUNE_TO_PC |
+                UNIT_FLAG_NOT_SELECTABLE));
+        };
+
+        auto const idList = [](std::map<uint32, uint32> const& ids)
+        {
+            JsonValue list = JsonValue::MakeArray();
+            for (auto const& [id, count] : ids)
+                list.Push(JsonValue(Acore::StringFormat("{} x{}", id, count)));
+            return list;
+        };
+
+        auto const report = [&]()
+        {
+            uint64 const seconds = std::max<uint64>((run.NowMs() - run.scratch.startMs) / IN_MILLISECONDS, 1);
+            record.values.Set("seconds", uint32(seconds));
+            record.values.Set("casts", idList(fight.casts));
+            record.values.Set("auras_on_actor", idList(fight.auras));
+            record.values.Set("attackers", idList(fight.attackers));
+            record.values.Set("damage_taken", double(fight.damage));
+            record.values.Set("damage_per_second", double(fight.damage / seconds));
+            record.values.Set("damage_largest_tick", double(fight.largestTick));
+            record.values.Set("actor_deaths", fight.deaths);
+            record.values.Set("evades", fight.evades);
+            record.values.Set("refused_damage", fight.refused);
+
+            uint32 alive = 0;
+            uint32 loot = 0;
+            for (ObjectGuid const& guid : fight.targets)
+            {
+                Creature* creature = map->GetCreature(guid);
+                if (creature && creature->IsAlive())
+                    ++alive;
+                else if (creature)
+                    loot += uint32(creature->loot.items.size());
+            }
+            record.values.Set("targets", uint32(fight.targets.size()));
+            record.values.Set("targets_alive", alive);
+            record.values.Set("loot_items", loot);
+
+            uint32 done = 0;
+            if (InstanceMap* instanceMap = map->ToInstanceMap())
+                if (InstanceScript* script = instanceMap->GetInstanceScript())
+                    for (uint32 boss = 0; boss < MAX_FIGHT_BOSS_IDS; ++boss)
+                        if (script->IsBossDone(boss))
+                            ++done;
+            record.values.Set("encounters_done", done);
+            if (player->GetMaxHealth() == health)
+            {
+                player->UpdateAllStats();
+                player->SetFullHealth();
+            }
+        };
+
+        if (!run.scratch.issued)
+        {
+            fight = FightState();
+            for (JsonValue const& entry : step.Find("entries")->Items())
+                if (Creature* creature = player->FindNearestCreature(uint32(entry.AsNumber()),
+                    float(step.GetNumber("range", 150.0)), true))
+                    fight.targets.push_back(creature->GetGUID());
+
+            // The grid around a fresh arrival may need a moment.
+            if (fight.targets.size() < step.Find("entries")->Items().size() &&
+                run.NowMs() < run.scratch.startMs + FIGHT_FIND_MS)
+                return Outcome::Running;
+
+            if (fight.targets.empty())
+                return StepFail(record, "none of the creatures is there and alive");
+
+            refill();
+            for (Creature* creature : targets())
+            {
+                if (!openToAttack(creature))
+                {
+                    ++fight.closed;
+                    continue;
+                }
+
+                creature->EngageWithTarget(player);
+                if (creature->IsAIEnabled && !creature->GetVictim())
+                    creature->AI()->AttackStart(player);
+            }
+
+            record.values.Set("found", uint32(fight.targets.size()));
+            record.values.Set("not_attackable_at_start", fight.closed);
+            fight.stageStartMs = run.NowMs();
+            run.scratch.issued = true;
+            return Outcome::Running;
+        }
+
+        // What happened since the last tick
+        if (!player->IsAlive())
+        {
+            ++fight.deaths;
+            player->ResurrectPlayer(1.0f);
+            player->SpawnCorpseBones();
+        }
+        else if (player->GetHealth() < health)
+        {
+            uint32 const lost = player->GetMaxHealth() == health ? health - player->GetHealth() : 0;
+            fight.damage += lost;
+            fight.largestTick = std::max(fight.largestTick, lost);
+        }
+        refill();
+
+        std::vector<Creature*> const alive = targets();
+        bool engaged = false;
+        bool evading = false;
+        for (Creature* creature : alive)
+        {
+            engaged = engaged || creature->IsInCombat();
+            evading = evading || creature->IsInEvadeMode();
+
+            uint32 cast = 0;
+            for (CurrentSpellTypes type : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
+                if (Spell* spell = creature->GetCurrentSpell(type))
+                    cast = spell->GetSpellInfo()->Id;
+            uint32& last = fight.lastCast[creature->GetGUID()];
+            if (cast && cast != last)
+                ++fight.casts[cast];
+            last = cast;
+        }
+        if (evading && !fight.evading)
+            ++fight.evades;
+        fight.evading = evading;
+
+        if (run.NowMs() >= fight.nextSampleMs)
+        {
+            fight.nextSampleMs = run.NowMs() + FIGHT_SAMPLE_MS;
+            for (auto const& [spellId, application] : player->GetAppliedAuras())
+                if (application->GetBase()->GetCasterGUID().IsCreatureOrVehicle())
+                    ++fight.auras[spellId];
+            for (Unit* attacker : player->getAttackers())
+                if (attacker->IsCreature())
+                    ++fight.attackers[attacker->GetEntry()];
+        }
+
+        // Nobody fights any more (or ever did): the encounter reset itself or cannot be started this way.
+        if (engaged || alive.empty())
+            fight.idleSinceMs = 0;
+        else if (!fight.idleSinceMs)
+            fight.idleSinceMs = run.NowMs();
+        else if (run.NowMs() > fight.idleSinceMs + FIGHT_IDLE_MS)
+        {
+            report();
+            return StepFail(record, Acore::StringFormat("no fight any more in stage {}, {} evade(s), {} target(s) "
+                "could not be attacked at the start", fight.stage, fight.evades, fight.closed));
+        }
+
+        // Next health step; the last one kills
+        std::vector<JsonValue> const& stages = step.Find("stages")->Items();
+        if (alive.empty() && fight.stage < stages.size())
+        {
+            fight.stage = stages.size();
+            fight.stageStartMs = run.NowMs();
+        }
+
+        if (run.NowMs() < fight.stageStartMs + (fight.stage < stages.size() ? stageMs : FIGHT_END_MS))
+            return Outcome::Running;
+
+        if (fight.stage < stages.size())
+        {
+            double const pct = std::clamp(stages[fight.stage].AsNumber(), 0.0, 100.0);
+            bool waiting = false;
+            for (Creature* creature : alive)
+            {
+                if (!openToAttack(creature))
+                {
+                    waiting = true;
+                    continue;
+                }
+
+                uint32 const wanted = uint32(double(creature->GetMaxHealth()) * pct / 100.0);
+                if (creature->GetHealth() <= wanted)
+                    continue;
+
+                uint32 const before = creature->GetHealth();
+                creature->LowerPlayerDamageReq(creature->GetMaxHealth());
+                Unit::DealDamage(player, creature, before - wanted, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL,
+                    nullptr, false);
+                if (creature->IsAlive() && creature->GetHealth() >= before)
+                    ++fight.refused;
+            }
+
+            // A phase in which nothing can be hit gets some time to end.
+            if (waiting && run.NowMs() < fight.stageStartMs + stageMs + FIGHT_CLOSED_MS)
+                return Outcome::Running;
+
+            ++fight.stage;
+            fight.stageStartMs = run.NowMs();
+            return Outcome::Running;
+        }
+
+        report();
+        if (fight.casts.empty() && fight.auras.empty() && !fight.damage)
+            return StepFail(record, "nothing was cast and nothing hit the actor");
+        if (!alive.empty())
+            return StepFail(record, Acore::StringFormat("{} of {} still stand at the end", alive.size(),
+                fight.targets.size()));
         return Outcome::Pass;
     }
 

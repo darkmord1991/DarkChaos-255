@@ -47,7 +47,7 @@ local state = {
     selectedSlot = nil, -- numeric token slot
     choices = nil,
     filteredChoices = nil,
-    purchaseInFlight = false,
+    purchaseInFlight = nil, -- GetTime() of the request
 }
 
 local function trim(str)
@@ -371,7 +371,7 @@ local function ensureFrame()
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText("Item Level Tier " .. i)
             if self.cost then
-                GameTooltip:AddLine("Cost: " .. self.cost .. " Tokens", 1, 1, 1)
+                GameTooltip:AddLine("Cost: " .. self.cost .. " " .. (state.currencyName or "Tokens"), 1, 1, 1)
             end
             GameTooltip:Show()
             for _, t in pairs(self.border) do t:SetColorTexture(1, 1, 1, 1) end
@@ -405,7 +405,7 @@ local function ensureFrame()
     UIDropDownMenu_SetWidth(frame.slotDrop, 180)
     UIDropDownMenu_SetText(frame.slotDrop, "Select a slot")
     UIDropDownMenu_Initialize(frame.slotDrop, function(self, level)
-        for slotId, label in pairs(SLOT_LABELS) do
+        for slotId, label in ipairs(SLOT_LABELS) do
             local info = UIDropDownMenu_CreateInfo()
             info.text = label
             info.func = function()
@@ -472,11 +472,12 @@ local function ensureFrame()
         b.highlight:SetAlpha(0.3)
 
         b:SetScript("OnClick", function()
-            if state.purchaseInFlight then return end
+            -- A lost answer must not lock the vendor for the session.
+            if state.purchaseInFlight and GetTime() - state.purchaseInFlight < 5 then return end
             if not state.filteredChoices or not state.filteredChoices[i] then return end
             local it = state.filteredChoices[i]
             if not state.selectedTier or not state.selectedSlot then return end
-            state.purchaseInFlight = true
+            state.purchaseInFlight = GetTime()
             DC:Request(MPLUS, 0x83, { itemId = it.itemId, itemLevel = state.selectedTier, slot = state.selectedSlot })
         end)
         b:SetScript("OnEnter", function(self)
@@ -605,10 +606,10 @@ function UI:Refresh()
         end
     end
 
-    if state.choices and raw and #raw > 0 and #filtered == 0 then
+    -- The line below the items keeps the answer to the last purchase; it is
+    -- cleared when the player picks another tier or slot (RequestChoices).
+    if raw and #raw > 0 and #filtered == 0 then
         frame.result:SetText("No compatible items found for your spec.")
-    else
-        frame.result:SetText("")
     end
 end
 
@@ -619,6 +620,7 @@ function UI:RequestChoices()
     if not EnsureProtocol() then
         return
     end
+    frame.result:SetText("")
     DC:Request(MPLUS, 0x81, { itemLevel = state.selectedTier, slot = state.selectedSlot })
 end
 
@@ -639,13 +641,19 @@ local function RegisterProtocolHandlers()
     state.currencyItemId = tonumber(payload.currencyItemId) or state.currencyItemId
     state.currencyName = payload.currencyName or state.currencyName
 
-    -- Default selections
-    if not state.selectedTier and state.tiers[1] and state.tiers[1].itemLevel then
-        state.selectedTier = state.tiers[1].itemLevel
+    -- Another vendor may have other tiers, and the items shown are the last one's.
+    state.choices = nil
+    local tierOffered = false
+    for _, tier in ipairs(state.tiers) do
+        if tier.itemLevel == state.selectedTier then tierOffered = true end
+    end
+    if not tierOffered then
+        state.selectedTier = state.tiers[1] and state.tiers[1].itemLevel or nil
     end
 
-    ensureFrame()
+    ensureFrame().result:SetText("")
     UI:Show()
+    UI:RequestChoices()
     end)
 
     DC:RegisterHandler(MPLUS, 0x82, function(payload)
@@ -660,7 +668,7 @@ local function RegisterProtocolHandlers()
     end)
 
     DC:RegisterHandler(MPLUS, 0x84, function(payload)
-    state.purchaseInFlight = false
+    state.purchaseInFlight = nil
     if type(payload) == "table" then
         if payload.message then
             ensureFrame()

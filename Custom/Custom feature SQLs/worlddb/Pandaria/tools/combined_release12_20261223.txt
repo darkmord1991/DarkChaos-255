@@ -1,0 +1,13 @@
+# Pandaria release 12 (Siege of Orgrimmar): apply order
+Pandaria/SiegeOfOrgrimmar/01_spell_dbc.sql
+Pandaria/SiegeOfOrgrimmar/02_creature_model_info.sql
+Pandaria/SiegeOfOrgrimmar/03_creature_templates.sql
+Pandaria/SiegeOfOrgrimmar/04_spawns.sql
+Pandaria/SiegeOfOrgrimmar/05_side_tables.sql
+Pandaria/SiegeOfOrgrimmar/06_loot.sql
+Pandaria/SiegeOfOrgrimmar/07_instance.sql
+Pandaria/SiegeOfOrgrimmar/08_quests.sql
+Pandaria/SiegeOfOrgrimmar/09_spell_scripts.sql
+Pandaria/SiegeOfOrgrimmar/11_band_loot_items.sql
+Pandaria/Endgame230/05_vault_raids.sql
+Pandaria/Achievements/14_soo.sql

@@ -126,6 +126,40 @@ ParticipantPresence GetParticipantPresence(
     return presence;
 }
 
+// Spectators stand inside the run's instance but take no part in it. The pending id covers the moment of
+// arrival, before the spectator session is visible to every caller.
+bool StandsAsSpectator(Player* player)
+{
+    return sMythicSpectator.IsSpectating(player) || player->HasPendingSpectatorForBG(player->GetInstanceId());
+}
+
+bool HasParticipantInside(MythicPlusRunManager::InstanceState const& state)
+{
+    for (ObjectGuid::LowType const guidLow : state.participants)
+        if (Player* player = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(guidLow)))
+            if (player->GetMapId() == state.mapId && player->GetInstanceId() == state.instanceId &&
+                !StandsAsSpectator(player))
+                return true;
+
+    return false;
+}
+
+// Ends the root of ApplyCountdownRoot. A root from an aura stays (SetControlled checks that).
+void LiftCountdownRoot(Player* player)
+{
+    if (player && player->HasUnitState(UNIT_STATE_ROOT))
+        player->SetControlled(false, UNIT_STATE_ROOT);
+}
+
+void LiftCountdownRoot(Map* map)
+{
+    if (!map)
+        return;
+
+    for (auto const& ref : map->GetPlayers())
+        LiftCountdownRoot(ref.GetSource());
+}
+
 uint32 GetCountdownRemainingSeconds(uint64 countdownStartedMs,
     uint32 countdownDurationSeconds, uint64 nowMs)
 {
@@ -233,8 +267,9 @@ namespace
         uint32 creditEntry;
     };
 
-    constexpr std::array<BossStandIn, 1> BOSS_STAND_INS = { {
+    constexpr std::array<BossStandIn, 2> BOSS_STAND_INS = { {
         { MAP_THE_NEXUS, 26798, 26796 }, // Commander Kolurg -> Commander Stoutbeard
+        { 960, 58826, 59051 }, // Temple of the Jade Serpent: Zao Sunseeker -> Strife, one of its two tales
     } };
 
     uint32 GetStandInCredit(uint32 mapId, uint32 entry)
@@ -855,7 +890,27 @@ void MythicPlusRunManager::RegisterPlayerEnter(Player* player)
 
     AddParticipant(state, player);
 
+    // Somebody is back in the run: stop the timer that InitiateCancellation started.
+    if (state->cancellationPending && state->participants.count(player->GetGUID().GetCounter()) &&
+        !StandsAsSpectator(player))
+    {
+        state->cancellationPending = false;
+        state->abandonedAt = 0;
+    }
+
     SyncHudToPlayer(state, player);
+}
+
+void MythicPlusRunManager::ReleaseCountdownRoot(Map* map, Player* player)
+{
+    if (!map || !player)
+        return;
+
+    std::lock_guard<std::recursive_mutex> guard(_stateMutex);
+
+    InstanceState const* state = GetState(map);
+    if (state && state->countdownActive)
+        LiftCountdownRoot(player);
 }
 
 void MythicPlusRunManager::HandlePlayerDeath(Player* player, Creature* killer)
@@ -871,6 +926,10 @@ void MythicPlusRunManager::HandlePlayerDeath(Player* player, Creature* killer)
 
     InstanceState* state = GetState(map);
     if (!state || state->completed)
+        return;
+
+    // Not a death of the run: the timer has not started yet, or somebody who takes no part in it.
+    if (state->countdownActive || !state->startedAt || player->IsGameMaster() || StandsAsSpectator(player))
         return;
 
     AddParticipant(state, player);
@@ -1286,7 +1345,7 @@ void MythicPlusRunManager::ResetWeeklyVaultProgress(Player* player)
         return;
     uint32 nowWeek = GetWeekStartTimestamp();
     uint32 guidLow = player->GetGUID().GetCounter();
-    uint32 keepFrom = nowWeek - (7 * 24 * 60 * 60);
+    uint32 keepFrom = DarkChaos::Seasons::GetPreviousVaultWeekStart(nowWeek);
     // Async: the confirmation below does not depend on the delete landing.
     CharacterDatabase.Execute("DELETE FROM dc_weekly_vault WHERE character_guid = {} AND week_start < {}", guidLow, keepFrom);
     CharacterDatabase.Execute("DELETE FROM dc_vault_reward_pool WHERE character_guid = {} AND week_start < {}", guidLow, keepFrom);
@@ -1370,10 +1429,8 @@ void MythicPlusRunManager::AddParticipant(InstanceState* state, Player* player)
     if (!state || !player)
         return;
 
-    // Spectators stand inside the run's instance but take no part in it: no
-    // deaths, loot, tokens or records. The pending id covers the moment of
-    // arrival, before the spectator session is visible to every caller.
-    if (sMythicSpectator.IsSpectating(player) || player->HasPendingSpectatorForBG(player->GetInstanceId()))
+    // No deaths, loot, tokens or records for a spectator.
+    if (StandsAsSpectator(player))
         return;
 
     ObjectGuid::LowType guidLow = player->GetGUID().GetCounter();
@@ -1413,6 +1470,10 @@ std::unordered_set<ObjectGuid::LowType> MythicPlusRunManager::GetCreditedPartici
         if (!state->participants.count(guidLow))
             continue;
 
+        // Left the run and came back only to watch it.
+        if (StandsAsSpectator(player))
+            continue;
+
         auto const joined = state->joinedAt.find(guidLow);
         if (lateJoinLimit && joined != state->joinedAt.end() && joined->second > lateJoinLimit)
             continue;
@@ -1440,10 +1501,10 @@ std::unordered_set<ObjectGuid::LowType> MythicPlusRunManager::GetCreditedPartici
     return credited;
 }
 
-bool MythicPlusRunManager::LoadPlayerKeystone(Player* player, uint32 expectedMap, KeystoneDescriptor& outDescriptor)
+uint8 MythicPlusRunManager::GetCarriedKeystoneLevel(Player* player)
 {
     if (!player)
-        return false;
+        return 0;
 
     // If multiple keystones exist, select the highest level one so the run
     // matches player intent and does not silently fall back to a lower key.
@@ -1462,6 +1523,12 @@ bool MythicPlusRunManager::LoadPlayerKeystone(Player* player, uint32 expectedMap
         selectedLevel = level;
     }
 
+    return selectedLevel;
+}
+
+bool MythicPlusRunManager::LoadPlayerKeystone(Player* player, uint32 expectedMap, KeystoneDescriptor& outDescriptor)
+{
+    uint8 const selectedLevel = GetCarriedKeystoneLevel(player);
     if (!selectedLevel)
         return false;
 
@@ -1579,25 +1646,6 @@ void MythicPlusRunManager::AnnounceToInstance(Map* map, std::string_view message
     {
         if (Player* player = ref.GetSource())
             ChatHandler(player->GetSession()).SendSysMessage(text.c_str());
-    }
-}
-
-void MythicPlusRunManager::ApplyEntryBarrier(Map* map) const
-{
-    if (!map || sMythicScaling->ResolveDungeonDifficulty(map) != DUNGEON_DIFFICULTY_EPIC)
-        return;
-
-    // This is now handled during countdown - just apply the physical barrier spell
-    Map::PlayerList const& players = map->GetPlayers();
-    for (auto const& ref : players)
-    {
-        Player* player = ref.GetSource();
-        if (!player || !player->GetSession())
-            continue;
-
-        // Countdown uses a unit root state, so ensure it is cleared at run start.
-        if (player->HasUnitState(UNIT_STATE_ROOT))
-            player->SetControlled(false, UNIT_STATE_ROOT);
     }
 }
 
@@ -1797,6 +1845,8 @@ void MythicPlusRunManager::HandleFailState(InstanceState* state, std::string_vie
 
     Map* map = sMapMgr->FindMap(state->mapId, state->instanceId);
     DespawnCountdownBarrier(state, map);
+    if (state->countdownActive)
+        LiftCountdownRoot(map);
 
     if (map)
     {
@@ -1926,7 +1976,8 @@ void MythicPlusRunManager::RecordRunResult(InstanceState const* state, bool succ
             "INSERT INTO dc_mplus_runs (character_guid, season_id, map_id, keystone_level, score, deaths, wipes, completion_time, success, group_members, is_bot, completed_at) "
             "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, '{}', {}, FROM_UNIXTIME({}))",
             guidLow, seasonId, state->mapId, state->keystoneLevel,
-            unsignedScore, state->deaths, state->wipes, duration, success ? 1 : 0, groupBlob,
+            unsignedScore, std::min<uint32>(state->deaths, 255), std::min<uint32>(state->wipes, 255), // TINYINT
+            duration, success ? 1 : 0, groupBlob,
             state->bots.count(guidLow) ? 1 : 0, now);
 
         // dc_mplus_scores feeds every ranked Mythic+ board. Every run counts toward total_runs; only a
@@ -2159,11 +2210,6 @@ uint8 MythicPlusRunManager::GetVaultThreshold(uint8 slot) const
         return 0;
 
     return sGreatVault->GetVaultThreshold(slot);
-}
-
-void MythicPlusRunManager::SendVaultError(Player* player, std::string_view text)
-{
-    SendGenericError(player, text);
 }
 
 void MythicPlusRunManager::SendGenericError(Player* player, std::string_view text)
@@ -2593,24 +2639,6 @@ void MythicPlusRunManager::PersistKeystoneLevel(ObjectGuid::LowType playerGuid, 
         "VALUES ({}, {}, UNIX_TIMESTAMP()) "
         "ON DUPLICATE KEY UPDATE current_keystone_level = {}, last_updated = UNIX_TIMESTAMP()",
         playerGuid, level, level);
-}
-
-void MythicPlusRunManager::UpgradeKeystone(ObjectGuid::LowType playerGuid)
-{
-    uint8 currentLevel = GetPlayerKeystoneLevel(playerGuid);
-    uint8 newLevel = std::min<uint8>(MythicPlusConstants::MAX_KEYSTONE_LEVEL, static_cast<uint8>(currentLevel + 1));
-
-    PersistKeystoneLevel(playerGuid, newLevel);
-    GenerateNewKeystone(playerGuid, newLevel);
-}
-
-void MythicPlusRunManager::DowngradeKeystone(ObjectGuid::LowType playerGuid)
-{
-    uint8 currentLevel = GetPlayerKeystoneLevel(playerGuid);
-    uint8 newLevel = std::max<uint8>(MythicPlusConstants::MIN_KEYSTONE_LEVEL, static_cast<uint8>(currentLevel - 1));
-
-    PersistKeystoneLevel(playerGuid, newLevel);
-    GenerateNewKeystone(playerGuid, newLevel);
 }
 
 void MythicPlusRunManager::GenerateNewKeystone(ObjectGuid::LowType playerGuid, uint8 level)
@@ -3124,14 +3152,7 @@ void MythicPlusRunManager::ProcessAchievements(InstanceState* state, Player* pla
     if (!state || !player || !success)
         return;
 
-    // Use available achievement criteria types from WotLK (3.3.5a)
-    // ACHIEVEMENT_CRITERIA_TYPE_KILL_CREATURE = 0 (for boss kills)
-    // ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_RAID = 19 (closest to dungeon completion)
-
-    // Track boss kills for achievement criteria
-    if (state->bossesKilled > 0)
-        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_KILL_CREATURE, state->mapId, state->bossesKilled);
-
+    // Boss kills count through the normal kill credit; KILL_CREATURE takes a creature entry, not a map id.
     // Track dungeon completion (using raid completion as proxy for mythic dungeons)
     player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_RAID, state->mapId);
 
@@ -3189,21 +3210,7 @@ void MythicPlusRunManager::InitiateCancellation(Map* map)
     if (!state || state->completed || state->failed)
         return;
 
-    // Check if all players have left
-    bool allLeft = true;
-    for (auto guid : state->participants)
-    {
-        if (Player* player = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(guid)))
-        {
-            if (player->GetMapId() == state->mapId && player->GetInstanceId() == state->instanceId)
-            {
-                allLeft = false;
-                break;
-            }
-        }
-    }
-
-    if (allLeft && !state->cancellationPending)
+    if (!state->cancellationPending && !HasParticipantInside(*state))
     {
         state->cancellationPending = true;
         state->abandonedAt = GameTime::GetGameTime().count();
@@ -3224,10 +3231,18 @@ void MythicPlusRunManager::ProcessCancellationTimers()
     {
         if (state.cancellationPending && !state.completed && !state.failed)
         {
-            if (now - state.abandonedAt >= cancelTimeout)
+            if (now - state.abandonedAt < cancelTimeout)
+                continue;
+
+            // Never fail a run that somebody is playing.
+            if (HasParticipantInside(state))
             {
-                toCancel.push_back(key);
+                state.cancellationPending = false;
+                state.abandonedAt = 0;
+                continue;
             }
+
+            toCancel.push_back(key);
         }
     }
 
@@ -3272,6 +3287,31 @@ void MythicPlusRunManager::ProcessCountdowns()
             continue;
         }
 
+        Player* starter = nullptr;
+        if (remaining == 0 && nowMs >= state.countdownStarted + countdownDurationMs)
+        {
+            // Prefer the keystone owner, but fall back to any present participant.
+            starter = ObjectAccessor::GetPlayer(map, state.ownerGuid);
+            if (!starter)
+            {
+                for (auto const& ref : map->GetPlayers())
+                {
+                    Player* candidate = ref.GetSource();
+                    if (candidate && state.participants.count(candidate->GetGUID().GetCounter()) &&
+                        !StandsAsSpectator(candidate))
+                    {
+                        starter = candidate;
+                        break;
+                    }
+                }
+            }
+
+            // Everybody is outside or on a loading screen. Keep the countdown open, so the run starts as soon as
+            // one of them is back; ending it here left a run that could never start with the key already spent.
+            if (!starter)
+                continue;
+        }
+
         // Re-apply root as needed in case players join late or lose root unexpectedly.
         ApplyCountdownRoot(map);
 
@@ -3284,7 +3324,7 @@ void MythicPlusRunManager::ProcessCountdowns()
 
         // The activation routine already announces the initial countdown duration.
         // Skip re-broadcasting the same value so the 10-second warning is not duplicated.
-        if (remaining == countdownDuration)
+        if (remaining && remaining == countdownDuration)
             continue;
 
         // Announce at specific intervals: 10, 5, 4, 3, 2, 1
@@ -3296,35 +3336,11 @@ void MythicPlusRunManager::ProcessCountdowns()
         }
 
         // Start the run when countdown completes
-        if (remaining == 0 && nowMs >= state.countdownStarted + countdownDurationMs)
+        if (starter)
         {
             state.countdownActive = false;
             state.announcedCountdownSeconds.clear();
-
-            // Prefer the keystone owner, but fall back to any present participant.
-            Player* owner = ObjectAccessor::GetPlayer(map, state.ownerGuid);
-            if (!owner)
-            {
-                Map::PlayerList const& players = map->GetPlayers();
-                for (auto const& ref : players)
-                {
-                    Player* candidate = ref.GetSource();
-                    if (!candidate)
-                        continue;
-
-                    if (state.participants.find(candidate->GetGUID().GetCounter()) == state.participants.end())
-                        continue;
-
-                    owner = candidate;
-                    break;
-                }
-            }
-
-            if (owner)
-                StartRunAfterCountdown(&state, map, owner);
-            else
-                LOG_WARN("mythic.run", "Countdown finished for instance {} (map {}) but no participant was online to start the run",
-                    state.instanceId, state.mapId);
+            StartRunAfterCountdown(&state, map, starter);
         }
     }
 }
@@ -3614,19 +3630,7 @@ void MythicPlusRunManager::StartRunAfterCountdown(InstanceState* state, Map* map
     state->timePenaltyTotal = 0;
     BuildEnemyForcesRoster(state, map);
 
-    // Remove root spell from all players to allow movement
-    Map::PlayerList const& players = map->GetPlayers();
-    for (auto const& ref : players)
-    {
-        Player* player = ref.GetSource();
-        if (player)
-        {
-            if (player->HasUnitState(UNIT_STATE_ROOT))
-                player->SetControlled(false, UNIT_STATE_ROOT);
-        }
-    }
-
-    ApplyEntryBarrier(map);
+    LiftCountdownRoot(map);
 
     // Mark the run as started only after reset/scaling prep completes so
     // timer math and boss-evade wipe checks do not include setup work.
@@ -4775,18 +4779,6 @@ bool MythicPlusRunManager::AbortRun(Map* map, std::string_view reason)
     if (!state || state->keystoneLevel == 0 || state->completed || state->failed)
         return false;
 
-    // HandleFailState does not lift the countdown root.
-    if (state->countdownActive)
-    {
-        Map::PlayerList const& players = map->GetPlayers();
-        for (auto const& ref : players)
-        {
-            Player* player = ref.GetSource();
-            if (player && player->HasUnitState(UNIT_STATE_ROOT))
-                player->SetControlled(false, UNIT_STATE_ROOT);
-        }
-    }
-
     // Same outcome as a group cancel vote. HandleFailState erases the state.
     HandleFailState(state, reason, true);
     ResetDungeonForRunStart(map);
@@ -4845,9 +4837,7 @@ namespace DCMythicPlusBots
     // GreatVaultMgr::ClaimVaultItemReward uses. 0 when there is none.
     static uint32 GetVaultClaimWeekStart()
     {
-        uint32 const currentWeekStart = sMythicRuns->GetWeekStartTimestamp();
-        return currentWeekStart >= DarkChaos::Seasons::SECONDS_PER_WEEK
-            ? currentWeekStart - DarkChaos::Seasons::SECONDS_PER_WEEK : 0;
+        return DarkChaos::Seasons::GetPreviousVaultWeekStart(sMythicRuns->GetWeekStartTimestamp());
     }
 
     void GetBotVaultCandidates(std::vector<uint32>& outGuids)
@@ -4864,11 +4854,12 @@ namespace DCMythicPlusBots
         QueryResult result = CharacterDatabase.Query(
             "SELECT DISTINCT r.character_guid FROM dc_mplus_runs r "
             "LEFT JOIN (SELECT character_guid, MAX(reward_claimed) AS claimed FROM dc_weekly_vault "
-            "WHERE week_start = {} GROUP BY character_guid) v ON v.character_guid = r.character_guid "
+            "WHERE {} GROUP BY character_guid) v ON v.character_guid = r.character_guid "
             "WHERE r.is_bot = 1 AND r.success = 1 "
             "AND r.completed_at >= FROM_UNIXTIME({}) AND r.completed_at < FROM_UNIXTIME({}) "
             "AND (v.claimed IS NULL OR v.claimed = 0)",
-            weekStart, weekStart, weekStart + DarkChaos::Seasons::SECONDS_PER_WEEK);
+            DarkChaos::GreatVault::ClaimWeekSql(weekStart), weekStart,
+            DarkChaos::Seasons::GetNextVaultWeekStart(weekStart));
 
         if (!result)
             return;

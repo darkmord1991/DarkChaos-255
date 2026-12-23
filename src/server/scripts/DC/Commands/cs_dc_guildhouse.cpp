@@ -8,6 +8,7 @@
 #include "DC/GuildHousing/dc_guildhouse.h"
 #include "Maps/MapMgr.h"
 #include "Map.h"
+#include "StringConvert.h"
 #include "Tokenize.h"
 
 using namespace Acore::ChatCommands;
@@ -301,12 +302,13 @@ public:
 
     static bool HandleAdminLevelCommand(ChatHandler* handler, char const* args)
     {
-        if (!handler || !handler->GetSession() || !handler->GetSession()->GetPlayer())
+        // Works from the console too: neither the guild nor the house comes from the caller.
+        if (!handler)
             return false;
 
         if (!args || !*args)
         {
-            handler->SendSysMessage("Usage: .gh admin level <guildName|guildId> [level 0-4]");
+            handler->SendSysMessage("Usage: .gh admin level <guildName|guildId> [level 0-5]");
             return false;
         }
 
@@ -318,7 +320,7 @@ public:
         uint32 guildId = 0;
         Guild* guild = nullptr;
         bool hasLevel = false;
-        // Held as uint32 so the "must be 0..4" check below sees the value the user typed.
+        // Held as uint32 so the "must be 0..5" check below sees the value the user typed.
         // Narrowing to uint8 at parse time let 256 wrap to 0 and pass validation.
         uint32 level = 1;
 
@@ -389,9 +391,9 @@ public:
             return true;
         }
 
-        if (level > 4)
+        if (level > GuildHouseManager::HIGHEST_LEVEL)
         {
-            handler->SendSysMessage("Level must be between 0 and 4.");
+            handler->PSendSysMessage("Level must be between 0 and {}.", uint32(GuildHouseManager::HIGHEST_LEVEL));
             handler->SetSentErrorMessage(true);
             return false;
         }
@@ -443,7 +445,8 @@ public:
 
     static bool HandleAdminBuyCommand(ChatHandler* handler, char const* args)
     {
-        if (!handler || !handler->GetSession() || !handler->GetSession()->GetPlayer())
+        // Works from the console too: neither the guild nor the house comes from the caller.
+        if (!handler)
             return false;
 
         if (!args || !*args)
@@ -540,11 +543,12 @@ public:
         float ori = fields[5].Get<float>();
 
         // phase column is a legacy artifact; isolation is per-instance now.
-        CharacterDatabase.Query("INSERT INTO `dc_guild_house` (guild, phase, map, positionX, positionY, positionZ, orientation, guildhouse_level) VALUES ({}, {}, {}, {}, {}, {}, {}, 0)",
-            guildId, PHASEMASK_NORMAL, map, posX, posY, posZ, ori);
+        CharacterDatabase.Query("INSERT INTO `dc_guild_house` (guild, phase, map, positionX, positionY, positionZ, orientation, guildhouse_level) VALUES ({}, {}, {}, {}, {}, {}, {}, {})",
+            guildId, PHASEMASK_NORMAL, map, posX, posY, posZ, ori, uint32(GuildHouseManager::STARTING_LEVEL));
 
         // Update Cache
-        GuildHouseManager::UpdateGuildHouseData(guildId, GuildHouseData(PHASEMASK_NORMAL, map, posX, posY, posZ, ori, 0));
+        GuildHouseManager::UpdateGuildHouseData(guildId,
+            GuildHouseData(PHASEMASK_NORMAL, map, posX, posY, posZ, ori, GuildHouseManager::STARTING_LEVEL));
 
         handler->PSendSysMessage("Purchased Guild House for guild '{}' at location {} (no cost).", guild->GetName(), locationId);
         return true;
@@ -577,7 +581,14 @@ public:
              return false;
         }
 
-        uint8 rankId = (uint8)atoi(std::string(tokens[0]).c_str());
+        Optional<uint8> const rank = Acore::StringTo<uint8>(tokens[0]);
+        if (!rank)
+        {
+            handler->SendSysMessage("Usage: .gh rank <rankId> <add/remove> <spawn/delete/move/admin>");
+            return false;
+        }
+
+        uint8 const rankId = *rank;
         std::string_view action = tokens[1];
         std::string_view flagName = tokens[2];
 

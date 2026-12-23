@@ -1,0 +1,26 @@
+# Pandaria release 5 (Dread Wastes, Gate of the Setting Sun): apply order
+Pandaria/05_spell_dbc.sql
+Pandaria/DreadWastes/02_templates.sql
+Pandaria/DreadWastes/03_items.sql
+Pandaria/DreadWastes/04_spawns.sql
+Pandaria/DreadWastes/05_quests.sql
+Pandaria/DreadWastes/06_loot.sql
+Pandaria/DreadWastes/07_gossip_texts_vendors.sql
+Pandaria/DreadWastes/08_smartai.sql
+Pandaria/DreadWastes/09_conditions.sql
+Pandaria/DreadWastes/10_band_quest_rewards.sql
+Pandaria/DreadWastes/13_treasures.sql
+Pandaria/DreadWastes/15_trinket_procs.sql
+Pandaria/DreadWastes/16_band_loot_items.sql
+Pandaria/22_rare_families.sql
+Pandaria/GateOfTheSettingSun/01_spell_dbc.sql
+Pandaria/GateOfTheSettingSun/02_creature_model_info.sql
+Pandaria/GateOfTheSettingSun/03_creature_templates.sql
+Pandaria/GateOfTheSettingSun/04_spawns.sql
+Pandaria/GateOfTheSettingSun/05_scripts.sql
+Pandaria/GateOfTheSettingSun/06_loot.sql
+Pandaria/GateOfTheSettingSun/07_instance.sql
+Pandaria/GateOfTheSettingSun/08_quests.sql
+Pandaria/GateOfTheSettingSun/09_cpp_port_bindings.sql
+Pandaria/GateOfTheSettingSun/11_band_loot_items.sql
+Pandaria/GateOfTheSettingSun/12_dungeon_quest_master.sql

@@ -61,7 +61,6 @@ public:
         greetingText << "|cffff9900Artifact Essence:|r " << DarkChaos::ItemUpgrade::UI::FormatCurrency(artifactEssence);
 
         // Add menu options
-        AddGossipItemFor(player, GOSSIP_ICON_CHAT, "|cff99ccffArtifact Collection|r - View my artifacts", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "|cffffff00Discovery Info|r - Learn about artifacts", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
         AddGossipItemFor(player, GOSSIP_ICON_VENDOR, "|cff66ff66Cosmetics|r - Apply artifact cosmetics", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "|cffffffffStatistics|r - View collection stats", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4);
@@ -78,39 +77,6 @@ public:
 
         switch (action)
         {
-            case GOSSIP_ACTION_INFO_DEF + 1: // Artifact collection
-            {
-                try
-                {
-                    // Query discovered artifacts
-                    QueryResult result = CharacterDatabase.Query(
-                        "SELECT COUNT(*) FROM dc_player_artifact_discoveries WHERE player_guid = {}",
-                        player->GetGUID().GetCounter());
-
-                    uint32 discoveredCount = result ? result->Fetch()[0].Get<uint32>() : 0;
-
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT,
-                        "You have discovered " + std::to_string(discoveredCount) + " artifacts so far.",
-                        GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                }
-                catch (std::exception const& e)
-                {
-                    LOG_DEBUG("scripts.dc", "ItemUpgrade: Curator artifact query failed: {}", e.what());
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT,
-                        "Database not configured yet. Import SQL files first.",
-                        GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                }
-                catch (...)
-                {
-                    LOG_DEBUG("scripts.dc", "ItemUpgrade: Curator artifact query failed (unknown error)");
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT,
-                        "Database not configured yet. Import SQL files first.",
-                        GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                }
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Back", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 20);
-                player->PlayerTalkClass->SendGossipMenu(1, creature->GetGUID());
-                break;
-            }
             case GOSSIP_ACTION_INFO_DEF + 2: // Discovery info
             {
                 AddGossipItemFor(player, GOSSIP_ICON_CHAT,

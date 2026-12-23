@@ -118,11 +118,11 @@ namespace DCAddon
         namespace Core
         {
             constexpr uint8 CMSG_HANDSHAKE         = 0x01;  // Client says hello
-            constexpr uint8 CMSG_VERSION_CHECK     = 0x02;  // Client sends version
+            constexpr uint8 CMSG_VERSION_CHECK     = 0x02;  // Reserved, no handler
             constexpr uint8 CMSG_FEATURE_QUERY     = 0x03;  // Client asks what's enabled
 
             constexpr uint8 SMSG_HANDSHAKE_ACK     = 0x10;  // Server acknowledges
-            constexpr uint8 SMSG_VERSION_RESULT    = 0x11;  // Server version check result
+            constexpr uint8 SMSG_VERSION_RESULT    = 0x11;  // Reserved, never sent
             constexpr uint8 SMSG_FEATURE_LIST      = 0x12;  // Server sends enabled features
             constexpr uint8 SMSG_RELOAD_UI         = 0x13;  // Server tells client to reload
             constexpr uint8 SMSG_SERVER_CONTEXT    = 0x14;  // Season/phase server context
@@ -568,7 +568,6 @@ namespace DCAddon
         {
             constexpr uint8 CMSG_RETURN         = 0x01; // Client: teleport my released ghost to nearest graveyard
             constexpr uint8 CMSG_REQUEST_CORPSE = 0x02; // {} Client asks for its corpse location (login/reload while ghost)
-            constexpr uint8 SMSG_RESULT         = 0x10; // Server: optional result/ack (JSON)
             constexpr uint8 SMSG_CORPSE         = 0x11; // {m,x,y,z} corpse world position; {clear:1} when gone (JSON)
         }
 
@@ -834,7 +833,7 @@ namespace DCAddon
         {
             constexpr uint32 NONE           = 0x00000000;
             constexpr uint32 JSON_MESSAGES  = 0x00000001;  // JSON payload support
-            constexpr uint32 BATCH_MESSAGES = 0x00000002;  // Batch message support
+            constexpr uint32 BATCH_MESSAGES = 0x00000002;  // Reserved: client addons know this bit, nothing batches
             // The native x64 client shows the reagent bag (Player.h REAGENT_BAG_SLOT)
             // as container 12 from SMSG_DC_REAGENT_BAG. Advertised by the DLL
             // through GetDCClientCapabilities; it was the never-used COMPRESSION
@@ -1337,77 +1336,6 @@ namespace DCAddon
     };
 
     // ========================================================================
-    // BATCH MESSAGE SUPPORT (DC|BATCH|count|MOD1|op|data|MOD2|op|data|...)
-    // ========================================================================
-
-    namespace Batch
-    {
-        constexpr char const* MODULE = "BATCH";
-        constexpr size_t MAX_MESSAGES_PER_BATCH = 10;
-
-        // Batch message is parsed as: BATCH|count|MOD|op|...|MOD|op|...
-        struct BatchEntry
-        {
-            std::string module;
-            uint8 opcode;
-            std::vector<std::string> data;
-        };
-
-        // Parse a batch message into individual entries
-        // Format: BATCH|count|MOD|op|d1|d2|...|MOD|op|d1|...
-        // Each sub-message ends when next MOD is found or end of data
-        inline std::vector<BatchEntry> ParseBatch(ParsedMessage const& msg)
-        {
-            std::vector<BatchEntry> entries;
-
-            // First data field is the count
-            if (msg.GetDataCount() < 1)
-                return entries;
-
-            uint32 declaredCount = msg.GetUInt32(0);
-            if (declaredCount == 0 || declaredCount > MAX_MESSAGES_PER_BATCH)
-                return entries;
-
-            // Parse remaining fields as sub-messages
-            size_t idx = 1;  // Start after count
-            while (idx < msg.GetDataCount() && entries.size() < declaredCount)
-            {
-                BatchEntry entry;
-
-                // Module
-                if (idx >= msg.GetDataCount()) break;
-                entry.module = msg.GetString(idx++);
-
-                // Opcode
-                if (idx >= msg.GetDataCount()) break;
-                entry.opcode = static_cast<uint8>(msg.GetUInt32(idx++));
-
-                // Data fields until next module keyword or end
-                // We detect a new sub-message when we see a known module ID
-                while (idx < msg.GetDataCount())
-                {
-                    std::string val = msg.GetString(idx);
-                    // Check if this looks like a module identifier (3-5 uppercase chars)
-                    bool isModule = (val.length() >= 3 && val.length() <= 5);
-                    if (isModule)
-                    {
-                        bool allUpper = true;
-                        for (char c : val) if (!isupper(c)) { allUpper = false; break; }
-                        if (allUpper && entries.size() < declaredCount - 1)
-                            break;  // Start of next sub-message
-                    }
-                    entry.data.push_back(val);
-                    idx++;
-                }
-
-                entries.push_back(entry);
-            }
-
-            return entries;
-        }
-    }
-
-    // ========================================================================
     // MESSAGE UTILITIES
     // ========================================================================
 
@@ -1790,6 +1718,13 @@ namespace DCAddon
             LOG_DEBUG("module.dc", "[MessageRouter] Route: player={}, module={}, opcode=0x{:02X}",
                 player ? player->GetName() : "NULL", msg.GetModule(), msg.GetOpcode());
 
+            // Set current request context so SendError can echo request ID
+            struct RequestContextScope
+            {
+                RequestContextScope(std::string const& reqId) { DCAddon::SetCurrentRequestContext(reqId); }
+                ~RequestContextScope() { DCAddon::ClearCurrentRequestContext(); }
+            } scope(msg.GetRequestId());
+
             ModuleEntry const* entry = FindModule(msg.GetModule());
 
             // Unknown or disabled module: send a structured addon error.
@@ -1809,13 +1744,6 @@ namespace DCAddon
 
             if (handlerItr == entry->handlers.end())
                 return false;  // No handler registered
-
-            // Set current request context so SendError can echo request ID
-            struct RequestContextScope
-            {
-                RequestContextScope(std::string const& reqId) { DCAddon::SetCurrentRequestContext(reqId); }
-                ~RequestContextScope() { DCAddon::ClearCurrentRequestContext(); }
-            } scope(msg.GetRequestId());
 
             if (player && player->GetSession() && player->GetSession()->GetSecurity() < entry->minSecurity)
             {
@@ -2249,6 +2177,13 @@ namespace DCAddon
                 case Number: {
                     // IMPORTANT: Preserve integer fidelity for large IDs (e.g. spawnId ~= 9,000,000).
                     // Default iostream precision (6) would round 9000189/9000191 to 9.00019e+06.
+                    // JSON has no nan or inf; one of them would make the whole message unreadable.
+                    if (!std::isfinite(_number))
+                    {
+                        out += "null";
+                        return;
+                    }
+
                     long long integralValue = 0;
                     if (TryGetIntegralValue(_number, integralValue))
                     {

@@ -29,7 +29,7 @@ local defaults = {
         -- Draw an upgrade-aware "If you replace this item..." block on compare
         -- tooltips in place of the client's (needs WotLK-Extensions).
         replaceCompareDelta = true,
-        currentSpec = nil,  -- Auto-detect if nil
+        specByClass = {},   -- class -> chosen spec; none = the talent tree with most points
         arrowColor = { r = 0.0, g = 1.0, b = 0.0 },
         downgradeColor = { r = 1.0, g = 0.0, b = 0.0 },
         sideGradeColor = { r = 1.0, g = 1.0, b = 0.0 },
@@ -298,6 +298,10 @@ local function ParseTooltipStatLines(tooltip)
     end
 
     local function parse(text)
+        -- Every pattern reads a number
+        if not text:find("%d") then
+            return
+        end
         for _, patternInfo in ipairs(STAT_PATTERNS) do
             local value = tonumber(text:match(patternInfo.pattern))
             if value then
@@ -703,27 +707,55 @@ end
 -- ============================================================
 -- Score Calculation
 -- ============================================================
-local function GetPlayerWeights()
+-- Weights per talent tab; feral tanks pick FeralTank by hand.
+local SPEC_BY_TAB = {
+    WARRIOR = { "Arms", "Fury", "Tank" },
+    PALADIN = { "Holy", "Tank", "Retribution" },
+    HUNTER = { "BeastMastery", "Marksman", "Survival" },
+    ROGUE = { "Assassination", "Combat", "Subtlety" },
+    PRIEST = { "Discipline", "Holy", "Shadow" },
+    DEATHKNIGHT = { "BloodTank", "FrostDPS", "UnholyDPS" },
+    SHAMAN = { "Elemental", "Enhancement", "Restoration" },
+    MAGE = { "Arcane", "Fire", "Frost" },
+    WARLOCK = { "Affliction", "Demonology", "Destruction" },
+    DRUID = { "Balance", "FeralDPS", "Restoration" },
+}
+
+-- The spec chosen for a class, nil = automatic. The profile is shared by the
+-- account, so one choice for all classes scored alts with a wrong spec.
+local function GetChosenSpec(class)
+    local settings = addon.settings.itemScore
+    local spec = settings.specByClass and settings.specByClass[class] or settings.currentSpec
+    if spec and StatWeights[class] and StatWeights[class][spec] then
+        return spec
+    end
+    return nil
+end
+
+local function GetActiveSpec()
     local _, class = UnitClass("player")
-    local classWeights = StatWeights[class]
-    if not classWeights then return StatWeights.WARRIOR.Arms end
-    
-    -- Default to first spec found or a specific one if we could detect it
-    -- For now, we'll just pick the first one or "Arms"/"Holy"/etc if available
-    -- A real implementation would let the user choose via settings
-    
-    -- Simple heuristic: Check if we have a saved spec preference
-    local spec = addon.settings.itemScore.currentSpec
-    if spec and classWeights[spec] then
-        return classWeights[spec]
+    local specs = SPEC_BY_TAB[class]
+    if not specs then
+        return "Arms", StatWeights.WARRIOR.Arms
     end
-    
-    -- Fallback: Return the first table found
-    for _, weights in pairs(classWeights) do
-        return weights
+
+    local spec = GetChosenSpec(class)
+    if not spec then
+        local bestTab, bestPoints = 1, 0
+        for tab = 1, #specs do
+            local _, _, points = GetTalentTabInfo(tab)
+            if (tonumber(points) or 0) > bestPoints then
+                bestTab, bestPoints = tab, tonumber(points)
+            end
+        end
+        spec = specs[bestTab]
     end
-    
-    return classWeights -- Should be nil if we got here
+    return spec, StatWeights[class][spec]
+end
+
+local function GetPlayerWeights()
+    local _, weights = GetActiveSpec()
+    return weights
 end
 
 local function CalculateScore(itemStats)
@@ -743,7 +775,7 @@ local function CalculateScore(itemStats)
 end
 
 local function GetEquippedScore(slot)
-    local spec = (addon.settings and addon.settings.itemScore and addon.settings.itemScore.currentSpec) or "auto"
+    local spec = GetActiveSpec()
     if equippedScoreCache.spec ~= spec then
         equippedScoreCache.spec = spec
         equippedScoreCache.scores = {}
@@ -1235,22 +1267,6 @@ local function HookTooltips()
 end
 
 -- ============================================================
--- Server Integration
--- ============================================================
--- Server can send custom stat weights per character
-function ItemScore:SetCustomWeights(class, weights)
-    if class and weights then
-        StatWeights[class] = weights
-    end
-end
-
-local function OnStatWeightsReceived(data)
-    if data and data.class and data.weights then
-        ItemScore:SetCustomWeights(data.class, data.weights)
-    end
-end
-
--- ============================================================
 -- Module Callbacks
 -- ============================================================
 function ItemScore.OnInitialize()
@@ -1305,10 +1321,8 @@ function ItemScore.OnEnable()
     itemScoreModuleEnabled = true
     ApplyCompareDeltaSetting()
     
-    -- Listen for server-sent weights
     if not itemScoreEventRegistered then
         itemScoreEventRegistered = true
-        addon:RegisterEvent("STAT_WEIGHTS_RECEIVED", OnStatWeightsReceived)
         addon:RegisterEvent("SETTING_CHANGED", function(path)
             if type(path) == "string" and path:sub(1, 10) == "itemScore." then
                 ApplyCompareDeltaSetting()
@@ -1422,21 +1436,25 @@ function ItemScore.CreateSettings(parent)
     yOffset = yOffset - 20
     
     local _, playerClass = UnitClass("player")
-    local weights = GetPlayerWeights()
     
     local classInfo = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     classInfo:SetPoint("TOPLEFT", 16, yOffset)
     
-    local weightText = "Class: " .. (playerClass or "Unknown") .. "\nPrimary Stats: "
-    local primaryStats = {}
-    for stat, weight in pairs(weights) do
-        if weight >= 2.0 then
-            table.insert(primaryStats, stat)
+    local function ShowClassInfo()
+        local spec, weights = GetActiveSpec()
+        local primaryStats = {}
+        for stat, weight in pairs(weights) do
+            if weight >= 2.0 then
+                table.insert(primaryStats, stat)
+            end
         end
+        table.sort(primaryStats)
+        classInfo:SetText("Class: " .. (playerClass or "Unknown") .. " (" .. spec .. ")\nPrimary Stats: "
+            .. table.concat(primaryStats, ", "))
     end
-    weightText = weightText .. table.concat(primaryStats, ", ")
     
-    classInfo:SetText(weightText)
+    ShowClassInfo()
+    parent:HookScript("OnShow", ShowClassInfo)
     classInfo:SetPoint("RIGHT", parent, "RIGHT", -16, 0)
     classInfo:SetJustifyH("LEFT")
     yOffset = yOffset - 40
@@ -1450,30 +1468,33 @@ function ItemScore.CreateSettings(parent)
     local specDropdown = CreateFrame("Frame", "DCQoSItemScoreSpecDropdown", parent, "UIDropDownMenuTemplate")
     specDropdown:SetPoint("TOPLEFT", 0, yOffset)
     UIDropDownMenu_SetWidth(specDropdown, 150)
-    UIDropDownMenu_SetText(specDropdown, settings.currentSpec or "Auto")
+    UIDropDownMenu_SetText(specDropdown, GetChosenSpec(playerClass) or "Auto")
 
-    UIDropDownMenu_Initialize(specDropdown, function(self, level, menuList)
+    local function AddSpecButton(specName, label)
         local info = UIDropDownMenu_CreateInfo()
-        local classWeights = StatWeights[playerClass]
-        if classWeights then
-            for specName, _ in pairs(classWeights) do
-                info.text = specName
-                info.func = function()
-                    addon:SetSetting("itemScore.currentSpec", specName)
-                    UIDropDownMenu_SetText(specDropdown, specName)
-                    -- Refresh weights display
-                    local newWeights = GetPlayerWeights()
-                    local newPrimaryStats = {}
-                    for stat, weight in pairs(newWeights) do
-                        if weight >= 2.0 then
-                            table.insert(newPrimaryStats, stat)
-                        end
-                    end
-                    classInfo:SetText("Class: " .. playerClass .. "\nPrimary Stats: " .. table.concat(newPrimaryStats, ", "))
-                end
-                info.checked = (settings.currentSpec == specName)
-                UIDropDownMenu_AddButton(info)
+        info.text = label
+        info.func = function()
+            addon:SetSetting("itemScore.specByClass." .. playerClass, specName)
+            if addon.settings.itemScore.currentSpec then
+                addon:SetSetting("itemScore.currentSpec", nil)
             end
+            UIDropDownMenu_SetText(specDropdown, label)
+            ShowClassInfo()
+        end
+        info.checked = GetChosenSpec(playerClass) == specName
+        UIDropDownMenu_AddButton(info)
+    end
+
+    UIDropDownMenu_Initialize(specDropdown, function()
+        local specs = {}
+        for specName in pairs(StatWeights[playerClass] or {}) do
+            table.insert(specs, specName)
+        end
+        table.sort(specs)
+
+        AddSpecButton(nil, "Auto")
+        for _, specName in ipairs(specs) do
+            AddSpecButton(specName, specName)
         end
     end)
     

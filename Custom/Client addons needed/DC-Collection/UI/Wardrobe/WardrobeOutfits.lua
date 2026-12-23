@@ -102,6 +102,21 @@ local function GetPreviewOutfitSlotValue(invSlotId, equippedItemId)
     return equippedItemId
 end
 
+-- Slot key of a saved outfit ("HeadSlot", or a 0-based equipment slot number) -> inventory slot id, or nil.
+-- Outfits come from other players, and GetInventorySlotInfo raises an error for a name it does not know.
+function Wardrobe:ResolveOutfitInvSlot(slotKey)
+    local slotNum = tonumber(slotKey)
+    if slotNum then
+        return slotNum + 1
+    end
+    for _, slotDef in ipairs(self.EQUIPMENT_SLOTS or {}) do
+        if slotDef.key == slotKey then
+            return (GetInventorySlotInfo(slotKey))
+        end
+    end
+    return nil
+end
+
 local function GetSavedOutfitSlotValue(invSlotId)
     if not invSlotId then
         return nil
@@ -249,7 +264,8 @@ local function IsOutfitAppearanceCompatibleWithEquipped(invSlotId, equipmentSlot
 
     local equippedItemId = GetInventoryItemID("player", invSlotId)
     if not equippedItemId then
-        return false
+        -- Upgraded items have no entry the client can resolve. Something is worn, so let the server decide.
+        return GetInventoryItemTexture("player", invSlotId) ~= nil
     end
 
     local aInvType, aClass, aSub = GetAppearanceType(displayId)
@@ -279,10 +295,6 @@ local function IsOutfitAppearanceCompatibleWithEquipped(invSlotId, equipmentSlot
     end
 
     return true
-end
-
-function Wardrobe:IsOutfitAppearanceCompatibleWithEquipped(invSlotId, equipmentSlot, displayId)
-    return IsOutfitAppearanceCompatibleWithEquipped(invSlotId, equipmentSlot, displayId)
 end
 
 -- Update slot buttons immediately from an outfit's slots table (used for instant feedback)
@@ -897,6 +909,8 @@ function Wardrobe:SaveCurrentOutfit(name, overwriteId)
             
             if match then
                 DC:Print("Error: An outfit with these exact items already exists: " .. (saved.name or "Unknown"))
+                -- "Save, then close": nothing was saved, so a later save must not run the action either.
+                self._afterSaveAction = nil
                 return
             end
         end
@@ -1097,21 +1111,8 @@ function Wardrobe:LoadOutfit(outfit)
         lastUpdateAt = (GetTime and GetTime()) or 0,
     }
 
-    local appliedSlots = {}
-
     for slotKey, appearanceId in pairs(slots) do
-        local invSlotId
-
-        -- Support both string keys ("HeadSlot") and numeric keys (0-based equipment slot,
-        -- matching the transmog/equipment-state convention used elsewhere in this addon).
-        if type(slotKey) == "number" or (type(slotKey) == "string" and tonumber(slotKey)) then
-            local slotNum = tonumber(slotKey)
-            if slotNum then
-                invSlotId = slotNum + 1
-            end
-        else
-            invSlotId = GetInventorySlotInfo(slotKey)
-        end
+        local invSlotId = self:ResolveOutfitInvSlot(slotKey)
 
         -- Only apply if the player has an item equipped in that slot. Texture
         -- fallback covers upgrade-clone items whose entry the client can't resolve.
@@ -1184,11 +1185,8 @@ function Wardrobe:LoadOutfit(outfit)
             else
 
                 if canBatch then
-                    if n and n <= 0 then
-                        table.insert(batchEntries, { slot = equipmentSlot, clear = true })
-                    else
-                        table.insert(batchEntries, { slot = equipmentSlot, appearanceId = n, clear = false })
-                    end
+                    -- 0 was saved for a hidden slot; clearing it would show the real item.
+                    table.insert(batchEntries, { slot = equipmentSlot, appearanceId = n, clear = false })
                 else
                     -- Fallback: per-slot apply (older servers)
                     if DC and DC.RequestSetTransmogByEquipmentSlot then
@@ -1212,14 +1210,8 @@ function Wardrobe:LoadOutfit(outfit)
 
                 self._pendingApplyOutfit.expectedByEquipSlot[equipmentSlot] = tonumber(n) or 0
                 self._pendingApplyOutfit.slotLabelByEquipSlot[equipmentSlot] = tostring(slotKey)
-
-                appliedSlots[tostring(equipmentSlot)] = tonumber(n) or 0
             end
         end
-    end
-
-    if DC and type(DC.StoreLastAppliedOutfit) == "function" and next(appliedSlots) ~= nil then
-        DC:StoreLastAppliedOutfit(appliedSlots, outfit.name or "", "wardrobe")
     end
 
     if canBatch and batchEntries and #batchEntries > 0 then
@@ -1277,7 +1269,19 @@ function Wardrobe:RandomizeOutfit()
     local originalSlot = self.selectedSlot
     local originalFilter = self.selectedSlotFilter
     local originalQuality = self.selectedQualityFilter
-    
+    local originalExpansion = self.selectedExpansionFilter
+    local originalSubtype = self.selectedSubtypeFilter
+    local originalSearch = self.searchText
+    local originalUncollected = self.showUncollected
+    local originalTotal, originalCollected = self.totalCount, self.collectedCount
+
+    -- The pools hold every collected look, whatever the grid is filtered to at the moment.
+    self.selectedQualityFilter = 0
+    self.selectedExpansionFilter = "all"
+    self.selectedSubtypeFilter = "all"
+    self.searchText = ""
+    self.showUncollected = false
+
     if DC and DC.Debug then DC:Debug("Randomizing outfit...") end
 
     local collectedBySlot = {}
@@ -1330,6 +1334,11 @@ function Wardrobe:RandomizeOutfit()
     -- Restore state
     self.selectedSlotFilter = originalFilter
     self.selectedQualityFilter = originalQuality
+    self.selectedExpansionFilter = originalExpansion
+    self.selectedSubtypeFilter = originalSubtype
+    self.searchText = originalSearch
+    self.showUncollected = originalUncollected
+    self.totalCount, self.collectedCount = originalTotal, originalCollected
     self.currentTab = originalTab
     self.selectedSlot = originalSlot
     
@@ -1870,15 +1879,7 @@ function Wardrobe:RefreshOutfitsGrid()
                         if type(slots) == "table" then
                             local state = {}
                             for slotKey, appearanceId in pairs(slots) do
-                                local invSlotId
-                                if type(slotKey) == "number" or (type(slotKey) == "string" and tonumber(slotKey)) then
-                                    local slotNum = tonumber(slotKey)
-                                    if slotNum then
-                                        invSlotId = slotNum + 1
-                                    end
-                                else
-                                    invSlotId = GetInventorySlotInfo(slotKey)
-                                end
+                                local invSlotId = Wardrobe:ResolveOutfitInvSlot(slotKey)
 
                                 local n = tonumber(appearanceId) or 0
                                 if invSlotId and n and n > 0 then

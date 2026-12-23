@@ -130,6 +130,7 @@ namespace DCAddon
                         } break;
                     }
                     if (newObject) SendGOMoveSuccessMessage(player, newObject);
+                    else if (ID != DELET && ID != GOTO) SendMoveResult("Object could not be placed there");
                 }
                 else
                 {
@@ -189,6 +190,7 @@ namespace DCAddon
                         case PHASE: newObject = ::GOMove::MoveGameObject(player, x, y, z, o, ARG, lowguid); break;
                     }
                     if (newObject) SendGOMoveSuccessMessage(player, newObject);
+                    else SendMoveResult("Object could not be moved");
                 }
                 else
                 {
@@ -202,6 +204,8 @@ namespace DCAddon
                                 ::GOMove::Store.SpawnQueAdd(player->GetGUID(), ARG);
                                 SendGOMoveSuccessMessage(player, newObject);
                             }
+                            else
+                                SendMoveResult("Object could not be spawned");
                         } break;
                         case SPAWNSPELL:
                         {

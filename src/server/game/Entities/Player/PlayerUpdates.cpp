@@ -180,7 +180,14 @@ void Player::Update(uint32 p_time)
         }
     }
 
-    m_achievementMgr->Update(p_time);
+    // DarkChaos: two timers below only count down, but each step reads achievement and item data from slow memory.
+    // A bot takes one step per second. A real player keeps the step of each tick.
+    uint32 countdown = p_time;
+    if (GetSession()->IsBot())
+        countdown = now > lastTick ? uint32(now - lastTick) * IN_MILLISECONDS : 0;
+
+    if (countdown)
+        m_achievementMgr->Update(countdown);
 
     if (HasUnitState(UNIT_STATE_MELEE_ATTACKING) && !HasUnitState(UNIT_STATE_CASTING) && !HasUnitState(UNIT_STATE_CHARGING))
     {
@@ -314,6 +321,10 @@ void Player::Update(uint32 p_time)
                 }
             }
 
+            // DarkChaos: a travelling bot skips the terrain search at most of its steps (Map::PlayerRelocation).
+            if (GetSession()->IsBot())
+                UpdatePositionData();
+
             uint32 newzone, newarea;
             GetZoneAndAreaId(newzone, newarea);
 
@@ -401,7 +412,9 @@ void Player::Update(uint32 p_time)
             m_deathTimer -= p_time;
     }
 
-    UpdateEnchantTime(p_time);
+    if (countdown)
+        UpdateEnchantTime(countdown);
+
     UpdateHomebindTime(p_time);
 
     if (!_instanceResetTimes.empty())

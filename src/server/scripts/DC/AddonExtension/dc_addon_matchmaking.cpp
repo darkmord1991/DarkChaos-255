@@ -35,6 +35,7 @@
 #include "Chat.h"
 #include "SpellAuras.h"
 #include "AchievementMgr.h"
+#include "InstanceSaveMgr.h"
 #include "InstanceScript.h"
 
 #include <algorithm>
@@ -218,6 +219,18 @@ namespace Matchmaking
                     outMaxLevel = LfgMaxLevelForMap(mapId, difficulty);
             }
 
+            // A finished match teleports to the map's entrance trigger. Without one the group was
+            // formed, the cooldown applied and nobody moved, so such a map is not offered at all.
+            bool HasEntrance(MapEntry const* m)
+            {
+                if (sObjectMgr->GetMapEntranceTrigger(m->MapID))
+                    return true;
+
+                LOG_INFO("dc.groupfinder", "Matchmaking catalog: map {} ({}) has no entrance in areatrigger_teleport, "
+                    "not offered", m->MapID, MapName(m));
+                return false;
+            }
+
             void Build()
             {
                 if (g_built)
@@ -236,7 +249,7 @@ namespace Matchmaking
                     if (m->IsNonRaidDungeon())
                     {
                         // Mythic-capable 5-man = has an EPIC (2) MapDifficulty row.
-                        if (GetMapDifficultyData(m->MapID, DUNGEON_DIFFICULTY_EPIC))
+                        if (GetMapDifficultyData(m->MapID, DUNGEON_DIFFICULTY_EPIC) && HasEntrance(m))
                         {
                             DungeonEntry d;
                             d.mapId = m->MapID;
@@ -259,7 +272,7 @@ namespace Matchmaking
                             g_dungeonMapIds.push_back(m->MapID);
                         }
                     }
-                    else if (m->IsRaid())
+                    else if (m->IsRaid() && HasEntrance(m))
                     {
                         RaidEntry r;
                         r.mapId = m->MapID;
@@ -497,6 +510,112 @@ namespace Matchmaking
             _queue.end());
     }
 
+    // (caller holds _mutex) Takes a player out of the queue together with the party they queued
+    // with. Returns everyone who held an entry.
+    std::vector<ObjectGuid> MatchmakingQueue::RemoveWithParty(uint32 guidLow)
+    {
+        std::set<uint32> parties;
+        for (QueueEntry const& e : _queue)
+            if (e.guid.GetCounter() == guidLow && e.groupId != 0)
+                parties.insert(e.groupId);
+
+        std::vector<ObjectGuid> removed;
+        for (QueueEntry const& e : _queue)
+            if (e.guid.GetCounter() == guidLow || (e.groupId != 0 && parties.count(e.groupId)))
+                if (std::find(removed.begin(), removed.end(), e.guid) == removed.end())
+                    removed.push_back(e.guid);
+
+        for (ObjectGuid guid : removed)
+            RemoveEntry(guid.GetCounter());
+
+        return removed;
+    }
+
+    // (caller holds _mutex) The ready check a player is part of, or 0.
+    uint32 MatchmakingQueue::FindProposalOf(uint32 guidLow) const
+    {
+        for (auto const& [pid, prop] : _proposals)
+            if (prop.responses.count(guidLow))
+                return pid;
+
+        return 0;
+    }
+
+    void MatchmakingQueue::NotifyRemoved(std::vector<ObjectGuid> const& guids, char const* reason) const
+    {
+        for (ObjectGuid guid : guids)
+        {
+            Player* p = ObjectAccessor::FindConnectedPlayer(guid);
+            if (!p)
+                continue;
+
+            JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_QUEUE_LEFT)
+                .Set("success", true)
+                .Send(p);
+            JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_ERROR)
+                .Set("error", reason)
+                .Send(p);
+        }
+    }
+
+    // Stock LFGGroupScript takes a party out of the queue when its roster changes, and a solo player
+    // who joins one. Called from group hooks, on any thread and in the middle of a group operation:
+    // only noted here, Update() does the work.
+    void MatchmakingQueue::OnGroupChanged(Group* group, ObjectGuid changed)
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        if (_queue.empty())
+            return;
+
+        if (FindEntry(changed.GetCounter()))
+            _groupChanges.insert(changed.GetCounter());
+
+        if (group)
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (FindEntry(slot.guid.GetCounter()))
+                    _groupChanges.insert(slot.guid.GetCounter());
+    }
+
+    void MatchmakingQueue::ProcessGroupChanges()
+    {
+        std::set<uint32> changed;
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            if (_groupChanges.empty())
+                return;
+
+            changed.swap(_groupChanges);
+        }
+
+        for (uint32 guidLow : changed)
+        {
+            uint32 proposalId = 0;
+            uint8 category = QUEUE_CAT_DUNGEON;
+            std::vector<ObjectGuid> removed;
+            {
+                std::lock_guard<std::mutex> lock(_mutex);
+                QueueEntry const* entry = FindEntry(guidLow);
+                if (!entry)
+                    continue;   // left with an earlier one of the same party
+
+                category = entry->category;
+                proposalId = FindProposalOf(guidLow);
+                if (!proposalId)
+                    removed = RemoveWithParty(guidLow);
+            }
+
+            // During a ready check: call it off. No cooldown, nobody declined.
+            if (proposalId)
+            {
+                DissolveProposal(proposalId, false, "A group in this match has changed.", { guidLow });
+                continue;
+            }
+
+            NotifyRemoved(removed, "Your group has changed, so it has left the queue.");
+            BroadcastStatus(category);
+        }
+    }
+
     // ========================================================================
     // PLAYER ACTIONS
     // ========================================================================
@@ -580,6 +699,12 @@ namespace Matchmaking
 
         if (player->HasAura(lfg::LFG_SPELL_DUNGEON_DESERTER))
             return "Dungeon Deserter";
+
+        // A permanent save beats the group's instance at the door: the saved player would arrive
+        // alone in their own old copy.
+        if ((isRaidMap || difficulty != DUNGEON_DIFFICULTY_NORMAL)
+            && sInstanceSaveMgr->PlayerIsPermBoundToInstance(player->GetGUID(), mapId, Difficulty(difficulty)))
+            return "Already saved to this instance";
 
         DungeonProgressionRequirements const* req =
             sObjectMgr->GetAccessRequirement(mapId, Difficulty(difficulty));
@@ -770,6 +895,25 @@ namespace Matchmaking
         else
         {
             members.push_back(player);
+        }
+
+        // The open ready check first: a second entry made while it runs could be matched as well, and
+        // both groups would then claim the player.
+        bool answerPending = false;
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            for (Player* m : members)
+                if (FindProposalOf(m->GetGUID().GetCounter()))
+                    answerPending = true;
+        }
+        if (answerPending)
+        {
+            JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_ERROR)
+                .Set("error", members.size() > 1
+                    ? "Your group still has a ready check to answer."
+                    : "You still have a ready check to answer.")
+                .Send(player);
+            return;
         }
 
         // Entry requirements. The client greys locked rows out, but that is a
@@ -976,40 +1120,42 @@ namespace Matchmaking
 
         uint32 guidLow = player->GetGUID().GetCounter();
         uint8 category = QUEUE_CAT_DUNGEON;
-        bool removed = false;
+        uint32 proposalId = 0;
+        std::vector<ObjectGuid> removed;
 
         {
             std::lock_guard<std::mutex> lock(_mutex);
-            if (QueueEntry* e = FindEntry(guidLow))
+            proposalId = FindProposalOf(guidLow);
+            if (!proposalId)
             {
-                category = e->category;
-                removed = true;
+                if (QueueEntry const* e = FindEntry(guidLow))
+                    category = e->category;
 
                 // Leaving the queue pulls the whole party block, not just the
                 // player who clicked (the leader leaves -> the group leaves).
-                uint32 groupId = e->groupId;
-                if (groupId != 0)
-                {
-                    _queue.erase(std::remove_if(_queue.begin(), _queue.end(),
-                        [groupId](QueueEntry const& q) { return q.groupId == groupId; }),
-                        _queue.end());
-                }
-                else
-                {
-                    RemoveEntry(guidLow);
-                }
+                removed = RemoveWithParty(guidLow);
             }
         }
+
+        // Leaving during a ready check is a "no" to it. Dropping only the entry left an earlier
+        // "yes" standing, and the player was still grouped and teleported.
+        if (proposalId)
+            HandleProposalResponse(player, proposalId, false);
 
         if (notify)
         {
             JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_QUEUE_LEFT)
-                .Set("success", removed)
+                .Set("success", proposalId != 0 || !removed.empty())
                 .Send(player);
         }
 
-        if (removed)
-            BroadcastStatus(category);
+        if (removed.empty())
+            return;
+
+        // The rest of the party never clicked: tell them why their queue ended.
+        removed.erase(std::remove(removed.begin(), removed.end(), player->GetGUID()), removed.end());
+        NotifyRemoved(removed, "Your group has left the queue.");
+        BroadcastStatus(category);
     }
 
     bool MatchmakingQueue::IsQueued(Player* player)
@@ -1073,6 +1219,22 @@ namespace Matchmaking
             .Set("proposalPending", self->inProposal);
         AppendWaitEstimates(msg, self->category);
         msg.Send(player);
+
+        // A /reload closes the ready-check window: send it again while this player still has to answer.
+        if (!self->inProposal)
+            return;
+
+        for (auto const& [pid, prop] : _proposals)
+        {
+            auto response = prop.responses.find(guidLow);
+            if (response == prop.responses.end() || response->second != 0)
+                continue;
+
+            time_t const left = prop.createdAt + static_cast<time_t>(_proposalTimeoutSec) - now;
+            if (left > 0)
+                SendProposal(player, prop, static_cast<uint32>(left));
+            break;
+        }
     }
 
     // Per-role average wait (seconds, -1 = no data yet) -- the same "average
@@ -1126,16 +1288,7 @@ namespace Matchmaking
             rit->second = accept ? 1 : -1;
 
             if (!accept)
-            {
-                dissolve = true;
-
-                // Stock LFG: declining a ready-check puts a short (150s)
-                // dungeon cooldown on the decliner so serial decliners cannot
-                // keep burning everyone else's pops.
-                if (_applyRandomCooldown)
-                    if (Aura* aura = player->AddAura(lfg::LFG_SPELL_DUNGEON_COOLDOWN, player))
-                        aura->SetDuration(150 * IN_MILLISECONDS);
-            }
+                dissolve = true;    // DissolveProposal applies the decline cooldown
             else
             {
                 // All accepted?
@@ -1171,6 +1324,7 @@ namespace Matchmaking
     {
         // Treat logout during a proposal as a decline; otherwise just dequeue.
         uint32 declineProposal = 0;
+        std::vector<ObjectGuid> removed;
         {
             std::lock_guard<std::mutex> lock(_mutex);
             for (auto& [pid, prop] : _proposals)
@@ -1186,7 +1340,7 @@ namespace Matchmaking
             // In a proposal the entries stay until DissolveProposal has read the
             // party they belong to; it removes them together with that party.
             if (!declineProposal)
-                RemoveEntry(guidLow);
+                removed = RemoveWithParty(guidLow);
         }
 
         if (declineProposal)
@@ -1196,7 +1350,13 @@ namespace Matchmaking
             // Whatever happened to the proposal, a logged-out player holds no entry.
             std::lock_guard<std::mutex> lock(_mutex);
             RemoveEntry(guidLow);
+            return;
         }
+
+        // The party queued as one block and cannot be matched without this member.
+        removed.erase(std::remove_if(removed.begin(), removed.end(),
+            [guidLow](ObjectGuid guid) { return guid.GetCounter() == guidLow; }), removed.end());
+        NotifyRemoved(removed, "A group member logged out, so your group has left the queue.");
     }
 
     // ========================================================================
@@ -1208,6 +1368,7 @@ namespace Matchmaking
         // Ahead of the enabled gate: bots queued for eviction must not be stranded in an instance by a
         // runtime disable of the queue.
         ProcessPendingBotEvictions();
+        ProcessGroupChanges();
 
         if (!_enabled)
             return;
@@ -1914,15 +2075,6 @@ namespace Matchmaking
         uint32 pid = prop.id;
         _proposals[pid] = prop;
 
-        // Backfilled bots count as accepted from the start, so the ready-check
-        // must ship the current tally -- otherwise the client draws every mark
-        // as pending and they only ever flip on the LAST accept, which reads as
-        // "the check marks never appear".
-        uint8 alreadyAccepted = 0;
-        for (auto const& [g, resp] : prop.responses)
-            if (resp == 1)
-                ++alreadyAccepted;
-
         // Notify each member with the ready-check (bots are already accepted).
         for (ObjectGuid guid : prop.members)
         {
@@ -1933,23 +2085,40 @@ namespace Matchmaking
             if (!p)
                 continue;
 
-            JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_QUEUE_PROPOSAL)
-                .Set("proposalId", static_cast<int32>(pid))
-                .Set("category", static_cast<int32>(category))
-                .Set("dungeonId", static_cast<int32>(dungeonId))
-                .Set("difficulty", static_cast<int32>(difficulty))
-                .Set("raidSize", static_cast<int32>(raidSize))
-                .Set("role", RoleName(prop.assignedRoles[guid.GetCounter()]))
-                .Set("size", static_cast<int32>(prop.members.size()))
-                .Set("accepted", static_cast<int32>(alreadyAccepted))
-                .Set("timeout", static_cast<int32>(_proposalTimeoutSec))
-                .Send(p);
+            SendProposal(p, prop, _proposalTimeoutSec);
         }
 
         LOG_DEBUG("dc.groupfinder",
             "Matchmaking: proposal #{} formed ({} members, {} backfilled bots)",
             pid, prop.members.size(), prop.bots.size());
         return true;
+    }
+
+    void MatchmakingQueue::SendProposal(Player* player, MatchProposal const& proposal, uint32 timeoutSec) const
+    {
+        // (caller holds _mutex)
+        // Backfilled bots count as accepted from the start, so the ready-check
+        // must ship the current tally -- otherwise the client draws every mark
+        // as pending and they only ever flip on the LAST accept, which reads as
+        // "the check marks never appear".
+        uint32 accepted = 0;
+        for (auto const& [g, r] : proposal.responses)
+            if (r == 1)
+                ++accepted;
+
+        auto role = proposal.assignedRoles.find(player->GetGUID().GetCounter());
+
+        JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_QUEUE_PROPOSAL)
+            .Set("proposalId", static_cast<int32>(proposal.id))
+            .Set("category", static_cast<int32>(proposal.category))
+            .Set("dungeonId", static_cast<int32>(proposal.dungeonId))
+            .Set("difficulty", static_cast<int32>(proposal.difficulty))
+            .Set("raidSize", static_cast<int32>(proposal.raidSize))
+            .Set("role", RoleName(role != proposal.assignedRoles.end() ? role->second : static_cast<uint8>(QROLE_DPS)))
+            .Set("size", static_cast<int32>(proposal.members.size()))
+            .Set("accepted", static_cast<int32>(accepted))
+            .Set("timeout", static_cast<int32>(timeoutSec))
+            .Send(player);
     }
 
     void MatchmakingQueue::SendProposalUpdate(MatchProposal const& proposal)
@@ -1996,6 +2165,7 @@ namespace Matchmaking
         char const* reason, std::set<uint32> const& extraCulprits)
     {
         std::vector<ObjectGuid> toNotify;
+        std::vector<ObjectGuid> decliners;  // said no, or let the ready check run out
         std::set<uint32> requeue;     // members who go back to waiting
         std::set<uint32> remove;      // culprits and their queued party
         uint8 category = QUEUE_CAT_DUNGEON;
@@ -2025,9 +2195,10 @@ namespace Matchmaking
                 toNotify.push_back(guid);
                 auto const rit = prop.responses.find(g);
                 int8 resp = rit != prop.responses.end() ? rit->second : 0;
-                bool culprit = resp == -1 || (resp == 0 && pendingCountsAsDecline)
-                    || extraCulprits.count(g) != 0;
-                if (!culprit)
+                bool const declined = resp == -1 || (resp == 0 && pendingCountsAsDecline);
+                if (declined)
+                    decliners.push_back(guid);
+                if (!declined && !extraCulprits.count(g))
                     continue;
 
                 remove.insert(g);
@@ -2060,6 +2231,27 @@ namespace Matchmaking
             }
 
             _proposals.erase(it);
+        }
+
+        // Stock LFGMgr::RemoveProposal: a short dungeon cooldown for whoever declined or did not
+        // answer, so nobody can keep burning everyone else's pops. It never shortens the cooldown
+        // of a random run that is already on the player.
+        if (_applyRandomCooldown)
+        {
+            constexpr int32 DECLINE_COOLDOWN_MS = lfg::LFG_TIME_DECLINE_COOLDOWN * IN_MILLISECONDS;
+            for (ObjectGuid guid : decliners)
+            {
+                Player* p = ObjectAccessor::FindConnectedPlayer(guid);
+                if (!p || !p->IsInWorld())
+                    continue;
+
+                if (Aura* aura = p->GetAura(lfg::LFG_SPELL_DUNGEON_COOLDOWN))
+                    if (aura->GetDuration() >= DECLINE_COOLDOWN_MS)
+                        continue;
+
+                if (Aura* aura = p->AddAura(lfg::LFG_SPELL_DUNGEON_COOLDOWN, p))
+                    aura->SetDuration(DECLINE_COOLDOWN_MS);
+            }
         }
 
         for (ObjectGuid guid : toNotify)
@@ -2214,12 +2406,27 @@ namespace Matchmaking
             partyOf[p->GetGUID().GetCounter()] = p->GetGroup() ? p->GetGroup()->GetGUID() : ObjectGuid::Empty;
 
         // Remember where everyone came from, then dissolve any pre-existing
-        // party so one fresh group forms from the full matched roster.
+        // party so one fresh group forms from the full matched roster. Leaving a
+        // finder group of an earlier run must not send the player out of that
+        // dungeon now, nor count as deserting it: see OnGroupMemberRemoved.
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            for (Player* p : players)
+                _regrouping.insert(p->GetGUID().GetCounter());
+        }
+
         for (Player* p : players)
         {
-            p->SetEntryPoint();
+            // Stock LFGMgr::TeleportPlayer: inside a dungeon the entry point recorded before it stays.
+            if (!p->GetMap()->IsDungeon() || p->GetEntryPoint().GetMapId() == MAPID_INVALID)
+                p->SetEntryPoint();
             if (p->GetGroup())
                 p->RemoveFromGroup();
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            _regrouping.clear();
         }
 
         // A real player leads: handing lead to a bot would leave the group
@@ -2304,9 +2511,22 @@ namespace Matchmaking
                 && !p->HasAura(lfg::LFG_SPELL_DUNGEON_COOLDOWN))
                 p->AddAura(lfg::LFG_SPELL_DUNGEON_COOLDOWN, p);
 
-            if (at)
-                p->TeleportTo(at->target_mapId, at->target_X, at->target_Y,
-                              at->target_Z, at->target_Orientation);
+            // A new match starts in a fresh copy, as in the stock finder: the leader's temporary bind
+            // from an earlier run would lead the whole group into that old, cleared instance.
+            if (InstancePlayerBind const* bind = sInstanceSaveMgr->PlayerGetBoundInstance(p->GetGUID(),
+                proposal.dungeonId, Difficulty(proposal.difficulty)))
+                if (!bind->perm)
+                    sInstanceSaveMgr->PlayerUnbindInstance(p->GetGUID(), proposal.dungeonId,
+                        Difficulty(proposal.difficulty), true);
+
+            // newInstance when the player still is on the target map (or is leaving it right now):
+            // the plain same-map branch would only move them inside the old copy, and for a player
+            // already in transit it clears the far teleport, which hangs the loading screen.
+            // Leaving the old group inside a dungeon marks a player as uninvited there, and the core
+            // clears that only on the way to the open world: it must not follow them into the new run.
+            if (at && p->TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z,
+                at->target_Orientation, 0, nullptr, at->target_mapId == p->GetMapId()))
+                p->m_InstanceValid = true;
 
             if (isBot)
                 continue;
@@ -2386,6 +2606,7 @@ namespace Matchmaking
         FormedGroup snapshot;
         bool tracked = false;
         bool stillHasMembers = true;
+        bool regrouping = false;
         {
             std::lock_guard<std::mutex> lock(_mutex);
             FormedGroup* info = FindFormedGroup(group->GetGUID());
@@ -2393,6 +2614,7 @@ namespace Matchmaking
                 return;
             tracked = true;
             uint32 g = guid.GetCounter();
+            regrouping = _regrouping.count(g) != 0;
             info->members.erase(g);
             info->bots.erase(g);
             snapshot = *info;
@@ -2418,6 +2640,13 @@ namespace Matchmaking
         Player* player = ObjectAccessor::FindConnectedPlayer(guid);
         if (!player)
             return;
+
+        // On the way into the next match with the whole queued party: TeleportAndForm moves them.
+        if (regrouping)
+        {
+            player->RemoveAurasDueToSpell(lfg::LFG_SPELL_LUCK_OF_THE_DRAW);
+            return;
+        }
 
         bool isBot = PlayerIsBot(player);
 
@@ -2674,13 +2903,17 @@ namespace Matchmaking
                 return;
             boot = it->second;
             _boots.erase(it);
-
-            if (passed)
-                if (FormedGroup* info = FindFormedGroup(groupGuid))
-                    ++info->kicksUsed;
         }
 
         Group* group = sGroupMgr->GetGroupByGUID(groupGuid.GetCounter());
+
+        // A victim who left before the vote ended does not use up one of the group's kicks.
+        if (passed && group && group->IsMember(boot.victim))
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            if (FormedGroup* info = FindFormedGroup(groupGuid))
+                ++info->kicksUsed;
+        }
 
         if (group)
             for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
@@ -2728,6 +2961,10 @@ namespace Matchmaking
             return;
 
         Group* group = player->GetGroup();
+        // A stock Dungeon Finder group: LFGPlayerScript has just cast the buff in this same hook.
+        if (group && group->isLFGGroup())
+            return;
+
         FormedGroup snapshot;
         {
             std::lock_guard<std::mutex> lock(_mutex);
@@ -2942,16 +3179,20 @@ namespace Matchmaking
         std::string name = json["victim"].IsString() ? json["victim"].AsString() : "";
         std::string reason = json["reason"].IsString() ? json["reason"].AsString() : "";
         Group* group = player ? player->GetGroup() : nullptr;
-        if (!group || name.empty())
+        if (!group || !normalizePlayerName(name))
             return;
 
         for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
             if (Player* m = itr->GetSource())
                 if (m->GetName() == name)
                 {
-                    sMatchmakingQueue.StartBoot(group, player->GetGUID(), m->GetGUID(), reason);
+                    if (!sMatchmakingQueue.StartBoot(group, player->GetGUID(), m->GetGUID(), reason))
+                        ChatHandler(player->GetSession()).SendSysMessage(
+                            "A vote to kick is only possible against another player of a group the finder formed.");
                     return;
                 }
+
+        ChatHandler(player->GetSession()).SendSysMessage("Nobody in your group has that name.");
     }
 
     static void HandleQueueBootVote(Player* player, ParsedMessage const& msg)
@@ -3136,33 +3377,54 @@ class MatchmakingGroupScript : public GroupScript
 {
 public:
     MatchmakingGroupScript()
-        : GroupScript("MatchmakingGroupScript", { GROUPHOOK_ON_REMOVE_MEMBER, GROUPHOOK_ON_DISBAND }) {}
+        : GroupScript("MatchmakingGroupScript",
+            { GROUPHOOK_ON_ADD_MEMBER, GROUPHOOK_ON_REMOVE_MEMBER, GROUPHOOK_ON_DISBAND }) {}
+
+    void OnAddMember(Group* group, ObjectGuid guid) override
+    {
+        sMatchmakingQueue.OnGroupChanged(group, guid);
+    }
 
     void OnRemoveMember(Group* group, ObjectGuid guid, RemoveMethod method, ObjectGuid /*kicker*/,
         char const* /*reason*/) override
     {
+        sMatchmakingQueue.OnGroupChanged(group, guid);
         sMatchmakingQueue.OnGroupMemberRemoved(group, guid, method);
     }
 
     void OnDisband(Group* group) override
     {
+        sMatchmakingQueue.OnGroupChanged(group, ObjectGuid::Empty);
         sMatchmakingQueue.OnGroupDisband(group);
     }
 };
 
 // Completion detection: the core raises this after every encounter update and
 // passes the LFGDungeons id when the encounter was the instance's final boss.
+// For an encounter list borrowed from another difficulty (every Mythic run, the
+// classic dungeons at Heroic) it passes 0, to keep the STOCK finder from paying
+// for a run it did not queue. The matchmaker queues those difficulties itself,
+// so it reads the final boss from the list.
 class MatchmakingGlobalScript : public GlobalScript
 {
 public:
     MatchmakingGlobalScript()
         : GlobalScript("MatchmakingGlobalScript", { GLOBALHOOK_ON_AFTER_UPDATE_ENCOUNTER_STATE }) {}
 
-    void OnAfterUpdateEncounterState(Map* map, EncounterCreditType /*type*/, uint32 /*creditEntry*/,
+    void OnAfterUpdateEncounterState(Map* map, EncounterCreditType type, uint32 creditEntry,
         Unit* /*source*/, Difficulty /*difficulty_fixed*/,
-        std::list<DungeonEncounter const*> const* /*encounters*/, uint32 dungeonCompleted,
+        std::list<DungeonEncounter const*> const* encounters, uint32 dungeonCompleted,
         bool /*updated*/) override
     {
+        if (!dungeonCompleted && encounters)
+            for (DungeonEncounter const* encounter : *encounters)
+                if (encounter->lastEncounterDungeon && encounter->creditType == type
+                    && encounter->creditEntry == creditEntry)
+                {
+                    dungeonCompleted = encounter->lastEncounterDungeon;
+                    break;
+                }
+
         if (dungeonCompleted)
             sMatchmakingQueue.OnEncounterComplete(map, dungeonCompleted);
     }

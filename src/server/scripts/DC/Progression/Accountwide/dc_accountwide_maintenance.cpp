@@ -99,6 +99,7 @@ namespace
             return;
 
         auto known = std::make_shared<std::set<uint32>>();
+        auto failed = std::make_shared<bool>(false);
         auto remaining = std::make_shared<std::size_t>(
             (candidates.size() + ID_CHUNK - 1) / ID_CHUNK);
         auto all = std::make_shared<std::vector<uint32>>(std::move(candidates));
@@ -108,10 +109,14 @@ namespace
             std::size_t end = std::min(begin + ID_CHUNK, all->size());
 
             DCAddon::EnqueueQueryCallback(LoginDatabase.AsyncQuery(Acore::StringFormat(
-                "SELECT `id` FROM `account` WHERE `id` IN ({})", JoinIds(*all, begin, end)))
-                .WithCallback([known, remaining, all, mask](QueryResult result)
+                "SELECT 0 AS `id` UNION ALL SELECT `id` FROM `account` WHERE `id` IN ({})", JoinIds(*all, begin, end)))
+                .WithCallback([known, failed, remaining, all, mask](QueryResult result)
             {
-                if (result)
+                // The query always returns the 0 row. No rows means it failed, and then its accounts
+                // must not be taken for deleted ones.
+                if (!result)
+                    *failed = true;
+                else
                 {
                     do
                     {
@@ -121,6 +126,12 @@ namespace
 
                 if (--(*remaining) != 0)
                     return;
+
+                if (*failed)
+                {
+                    LOG_ERROR("module.dc", "[DCAccountWide] Orphan check stopped: an account query failed");
+                    return;
+                }
 
                 std::vector<uint32> orphans;
                 for (uint32 accountId : *all)

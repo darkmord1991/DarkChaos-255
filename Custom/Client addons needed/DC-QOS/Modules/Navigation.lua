@@ -940,8 +940,13 @@ local function GetNavStateName(navState)
     return tostring(navState or "n/a")
 end
 
+local function IsNavigationDebugOn()
+    local comm = addon.settings and addon.settings.communication
+    return comm ~= nil and comm.debugMode and true or false
+end
+
 local function DebugNavigationProjection(message, force, dedupeKey)
-    if not addon then
+    if not IsNavigationDebugOn() then
         return
     end
 
@@ -957,17 +962,7 @@ local function DebugNavigationProjection(message, force, dedupeKey)
     state.lastProjectionDebugAt = now
     state.lastProjectionDebugKey = dedupeKey
 
-    local line = "Navigation projection: " .. tostring(message)
-    local comm = addon.settings and addon.settings.communication
-
-    if comm and comm.debugMode == true and type(addon.Debug) == "function" then
-        addon:Debug(line)
-        return
-    end
-
-    if type(addon.Print) == "function" then
-        addon:Print("|cff888888[DC-QoS Debug]|r " .. line, true)
-    end
+    addon:Debug("Navigation projection: " .. tostring(message))
 end
 
 local function DebugNativeProjectionStats()
@@ -975,8 +970,7 @@ local function DebugNativeProjectionStats()
         return
     end
 
-    local comm = addon and addon.settings and addon.settings.communication
-    if not comm or comm.debugMode ~= true then
+    if not IsNavigationDebugOn() then
         return
     end
 
@@ -2850,7 +2844,7 @@ local function EnsureRetailNavigationApiShims()
                 end
             end
 
-            return EnsureFrame()
+            return Navigation._EnsureFrame()
         end
     end
 
@@ -2861,7 +2855,7 @@ local function EnsureRetailNavigationApiShims()
                 return screenX, screenY, navState or NAV_STATE_DISABLED, clamped == true
             end
 
-            local frame = EnsureFrame()
+            local frame = Navigation._EnsureFrame()
             local frameX, frameY = frame:GetCenter()
             if type(frameX) ~= "number" or type(frameY) ~= "number" then
                 return nil, nil, state.lastNavState or NAV_STATE_DISABLED, state.lastClamped == true
@@ -4234,15 +4228,20 @@ FindQuestLogIndexByQuestId = function(questId)
         return nil
     end
 
+    -- GetNumQuestLogEntries counts the shown lines only. Quests under a
+    -- collapsed header are sorted behind them and still have a title.
     local numEntries = GetNumQuestLogEntries() or 0
-    for i = 1, numEntries do
-        local _, _, _, _, isHeader = GetQuestLogTitle(i)
-        if not isHeader and GetQuestIdFromLogIndex(i) == questId then
+    local i = 1
+    while true do
+        local title, _, _, _, isHeader = GetQuestLogTitle(i)
+        if i > numEntries and (not title or title == "" or i > 200) then
+            return nil
+        end
+        if title and not isHeader and GetQuestIdFromLogIndex(i) == questId then
             return i
         end
+        i = i + 1
     end
-
-    return nil
 end
 
 local function GetQuestLogInfo(questLogIndex)
@@ -5018,8 +5017,10 @@ local function GetFollowedQuestTarget(playerX, playerY, mapId)
         state.followedQuestTitle = nil
     end
 
+    -- The index of a quest moves whenever the log changes above it.
     local questLogIndex = state.followedQuestLogIndex
-    if (not questLogIndex or questLogIndex <= 0) and state.followedQuestId then
+    if state.followedQuestId and (not questLogIndex or questLogIndex <= 0
+        or GetQuestIdFromLogIndex(questLogIndex) ~= state.followedQuestId) then
         questLogIndex = FindQuestLogIndexByQuestId(state.followedQuestId)
         state.followedQuestLogIndex = questLogIndex
     end
@@ -6068,22 +6069,7 @@ function Navigation.RequestQnavQuestResolve(questId)
     end
 end
 
-local function SelectTarget(playerX, playerY, mapId)
-    local corpseTarget = qnav.GetCorpseTarget(mapId)
-    if corpseTarget then
-        return corpseTarget
-    end
-
-    local manualTarget = GetManualTarget(mapId)
-    if manualTarget then
-        return manualTarget
-    end
-
-    local superTrackedNonQuestTarget = GetSuperTrackedNonQuestTarget(mapId)
-    if superTrackedNonQuestTarget then
-        return superTrackedNonQuestTarget
-    end
-
+local function SelectQuestTarget(playerX, playerY, mapId)
     local followedTarget = GetFollowedQuestTarget(playerX, playerY, mapId)
     if followedTarget then
         return followedTarget
@@ -6120,6 +6106,32 @@ local function SelectTarget(playerX, playerY, mapId)
     end
 
     return questLogTarget
+end
+
+-- Finding the quest target walks every objective area of the quest, or of all
+-- quests while none has a position here. An event or a player action (state.dirty)
+-- resolves it at once, otherwise once a second is enough: the marker is projected
+-- from the player's position on every update anyway.
+local QUEST_TARGET_MAX_AGE = 1.0
+
+local function SelectTarget(playerX, playerY, mapId)
+    local fixedTarget = qnav.GetCorpseTarget(mapId) or GetManualTarget(mapId) or GetSuperTrackedNonQuestTarget(mapId)
+    if fixedTarget then
+        state.questTargetAt = nil
+        return fixedTarget
+    end
+
+    local now = GetTime() or 0
+    if state.questTargetAt and now - state.questTargetAt < QUEST_TARGET_MAX_AGE
+        and state.questTargetMapId == mapId and state.questTargetFollowedId == state.followedQuestId then
+        return state.questTarget
+    end
+
+    state.questTarget = SelectQuestTarget(playerX, playerY, mapId)
+    state.questTargetAt = now
+    state.questTargetMapId = mapId
+    state.questTargetFollowedId = state.followedQuestId
+    return state.questTarget
 end
 
 local function EnsureLiveGroupMarkerContainer()
@@ -6313,6 +6325,8 @@ local function EnsureFrame()
     state.frame = frame
     return frame
 end
+-- C_Navigation.GetFrame and GetFrameState above reach it through this field.
+Navigation._EnsureFrame = EnsureFrame
 
 local function ClearPrimaryMarker()
     local frame = EnsureFrame()
@@ -6808,41 +6822,43 @@ local function UpdateMarker()
         end
     end
 
-    local projectionDebugKey = string.format(
-        "%s:%d:%d:%s",
-        tostring(targetKey or "n/a"),
-        math_floor((projectedX or 0) / 8),
-        math_floor((projectedY or 0) / 8),
-        clampedToEllipse and "1" or "0"
-    )
-
-    local dxDebug = tonumber(dxYards) or 0
-    local dyDebug = tonumber(dyYards) or 0
     local projectionState = nativeNavState
     if projectionState == nil then
         projectionState = clampedToEllipse and NAV_STATE_OCCLUDED or NAV_STATE_IN_RANGE
     end
 
-    DebugNavigationProjection(
-        string.format(
-            "target=%s src=%s dist=%s dx=%.2f dy=%.2f rel=%.1f radius=%s rawX=%.2f rawY=%.2f px=%.2f py=%.2f clamp=%s state=%s",
+    if IsNavigationDebugOn() then
+        local projectionDebugKey = string.format(
+            "%s:%d:%d:%s",
             tostring(targetKey or "n/a"),
-            tostring(usingNativeProjection and ((nativeUsedWorldProjection == true and "native-world") or "native-fallback") or (target.poiSource or target.source or "n/a")),
-            distanceYards and string.format("%.1f", distanceYards) or "nil",
-            dxDebug,
-            dyDebug,
-            math_deg(relative or 0),
-            fallbackRadius and string.format("%.2f", fallbackRadius) or "n/a",
-            rawX or 0,
-            rawY or 0,
-            projectedX or 0,
-            projectedY or 0,
-            tostring(clampedToEllipse == true),
-            GetNavStateName(projectionState)
-        ),
-        false,
-        projectionDebugKey
-    )
+            math_floor((projectedX or 0) / 8),
+            math_floor((projectedY or 0) / 8),
+            clampedToEllipse and "1" or "0"
+        )
+
+        local dxDebug = tonumber(dxYards) or 0
+        local dyDebug = tonumber(dyYards) or 0
+        DebugNavigationProjection(
+            string.format(
+                "target=%s src=%s dist=%s dx=%.2f dy=%.2f rel=%.1f radius=%s rawX=%.2f rawY=%.2f px=%.2f py=%.2f clamp=%s state=%s",
+                tostring(targetKey or "n/a"),
+                tostring(usingNativeProjection and ((nativeUsedWorldProjection == true and "native-world") or "native-fallback") or (target.poiSource or target.source or "n/a")),
+                distanceYards and string.format("%.1f", distanceYards) or "nil",
+                dxDebug,
+                dyDebug,
+                math_deg(relative or 0),
+                fallbackRadius and string.format("%.2f", fallbackRadius) or "n/a",
+                rawX or 0,
+                rawY or 0,
+                projectedX or 0,
+                projectedY or 0,
+                tostring(clampedToEllipse == true),
+                GetNavStateName(projectionState)
+            ),
+            false,
+            projectionDebugKey
+        )
+    end
 
     DebugNativeProjectionStats()
 
@@ -7193,7 +7209,7 @@ local function EnsureQuestIsWatched(questLogIndex)
     end
 
     if type(IsQuestWatched) == "function" then
-        return IsQuestWatched(questLogIndex) == true
+        return IsQuestWatched(questLogIndex) and true or false
     end
 
     local afterCount = (type(GetNumQuestWatches) == "function") and (GetNumQuestWatches() or 0) or nil
@@ -7259,6 +7275,10 @@ end
 Navigation._RefreshQuestTrackingVisuals = function()
     MaybeReloadMapForNavigation(false)
 
+    -- The stock client asks for new objective positions only while the map is open.
+    if type(QuestPOIUpdateIcons) == "function" then
+        pcall(QuestPOIUpdateIcons)
+    end
     if type(QuestLog_Update) == "function" then
         pcall(QuestLog_Update)
     end
@@ -8154,6 +8174,11 @@ Navigation._EnsureWatchFrameHooks = function()
         if not frame or frame._dcqosNavClickHooked or type(frame.HookScript) ~= "function" then
             return
         end
+        -- Quest item buttons use the item; they neither follow nor open the menu
+        local frameName = type(frame.GetName) == "function" and frame:GetName() or nil
+        if frameName and frameName:find("^WatchFrameItem%d") then
+            return
+        end
 
         local hooked = false
 
@@ -8218,18 +8243,6 @@ Navigation._EnsureSelectionHooks = function()
 
     local hookedAny = false
 
-    if type(WatchFrameItem_OnClick) == "function" then
-        hooksecurefunc("WatchFrameItem_OnClick", function(frame, button)
-            if Navigation._TryShowQuestContextMenu(frame, button) then
-                return
-            end
-            if not Navigation._TrySetFollowFromTrackerClickFrame(frame, false) then
-                Navigation._ScheduleFollowFromQuestLogSelection()
-            end
-        end)
-        hookedAny = true
-    end
-
     if type(QuestPOIButton_OnClick) == "function" then
         hooksecurefunc("QuestPOIButton_OnClick", function(frame, button)
             if Navigation._TryShowQuestContextMenu(frame, button) then
@@ -8282,13 +8295,6 @@ Navigation._EnsurePoiDisplayHook = function()
     if type(QuestPOI_DisplayButton) == "function" then
         hooksecurefunc("QuestPOI_DisplayButton", function(parentName, buttonType, buttonIndex, questId)
             CacheQuestPoiDisplayEntry(parentName, buttonType, buttonIndex, questId)
-        end)
-        hooked = true
-    end
-
-    if type(WorldMapFrame_DisplayQuestPOI) == "function" then
-        hooksecurefunc("WorldMapFrame_DisplayQuestPOI", function()
-            Navigation._PrimeQuestPoiButtonCacheFromVisibleButtons()
         end)
         hooked = true
     end
@@ -8866,6 +8872,7 @@ function Navigation.OnEnable()
                     state.followedQuestTitle = nil
                     state.followSource = nil
                 else
+                    state.followedQuestLogIndex = followedIndex
                     ClearQuestPoiCacheForQuest(state.followedQuestId)
                 end
             end
@@ -8878,10 +8885,9 @@ function Navigation.OnEnable()
                 or event == "QUEST_ACCEPTED"
                 or event == "QUEST_TURNED_IN"
                 or event == "QUEST_WATCH_LIST_CHANGED" then
-                if addon.EnsureQuestMinimapTrackingEnabled then
-                    addon:EnsureQuestMinimapTrackingEnabled(event)
-                end
-                Navigation._RequestQuestTrackingVisualRefreshSequence(0.05, true)
+                -- The stock handlers have updated the log, the tracker and an open
+                -- map for this event already; one delayed refresh covers a burst.
+                Navigation._RequestQuestTrackingVisualRefreshSettled(0.05)
             end
 
             state.dirty = true
@@ -8905,7 +8911,10 @@ function Navigation.OnEnable()
         end
 
         state.elapsed = 0
-        state.dirty = false
+        if state.dirty then
+            state.dirty = false
+            state.questTargetAt = nil
+        end
         UpdateMarker()
     end)
 

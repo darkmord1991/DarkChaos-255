@@ -112,6 +112,9 @@ function GF:QueueForCurrent()
             .. " - " .. (entry.dungeonName or entry.name or "this content") .. ".")
         return false
     end
+    -- What is queued already; a refused second join must not take its place (OnQueueError).
+    local previous = { category = self._queueCategory, label = self._queueLabel }
+
     if entry and entry.isQueueTarget and entry.queueCategory == QUEUE_CAT_RAID then
         self.queueRaidSelection = {
             mapId = entry.queueMapId,
@@ -182,7 +185,7 @@ function GF:QueueForCurrent()
     -- (cooldown, deserter, level, group too large), and showing it here left a
     -- "Finding Group... 0:37" timer ticking over a queue that was never joined.
     -- SMSG_QUEUE_JOINED is the confirmation; SMSG_ERROR clears the attempt.
-    self._queuePending = true
+    self._queuePending = previous
     self:SetStatusMessage("Joining the queue...")
     return true
 end
@@ -248,13 +251,18 @@ function GF:DescribeQueueSelection(kind, category, dungeonIds, difficulty, raidS
     return string.format("%d %s Dungeons", count, diffName)
 end
 
--- Request the full dynamic catalog (mythic dungeons + raids) from the server.
+-- Request the full dynamic catalog (mythic dungeons + raids) from the server. It carries this character's locks
+-- (level, item level, saved, deserter), so an old copy is asked for again; it stays on screen until the answer.
+local CATALOG_MAX_AGE = 30
+
 function GF:RequestQueueCatalog()
-    if self.queueCatalog then return end
     local DC = GetDC()
-    if DC and DC.GroupFinder and DC.GroupFinder.GetQueueCatalog then
-        DC.GroupFinder.GetQueueCatalog()
-    end
+    if not (DC and DC.GroupFinder and DC.GroupFinder.GetQueueCatalog) then return end
+
+    local wait = self.queueCatalog and CATALOG_MAX_AGE or 3
+    if self._catalogAskedAt and GetTime() - self._catalogAskedAt < wait then return end
+    self._catalogAskedAt = GetTime()
+    DC.GroupFinder.GetQueueCatalog()
 end
 
 -- Server pushed the catalog (dungeons + raids, sourced from MapDifficulty).
@@ -284,6 +292,7 @@ function GF:OnQueueCatalog(data)
 
     -- Refresh the picker if a finder list is currently shown.
     if self.compactMode and self.retailNavContext ~= "premade"
+        and self.compactListFrame and self.compactListFrame:IsShown()
         and (self.compactSelectedKind == "dungeons"
             or self.compactSelectedKind == "mythic"
             or self.compactSelectedKind == "raid") then
@@ -300,6 +309,7 @@ end
 -- Prefers the dynamic server catalog (all dungeons/raids, grouped by expansion);
 -- falls back to the older local lists and requests the catalog if not cached.
 function GF:GetQueueTargets(kind)
+    self:RequestQueueCatalog()
     local targets = {}
     local cat = self.queueCatalog
 
@@ -329,7 +339,6 @@ function GF:GetQueueTargets(kind)
                 return (a.queueSize or 0) < (b.queueSize or 0)
             end)
         else
-            self:RequestQueueCatalog()
             -- Fallback: the older RaidTab catalog (WotLK-centric).
             local catalog = (self.GetRaidCatalog and self:GetRaidCatalog()) or {}
             for _, raid in ipairs(catalog) do
@@ -450,7 +459,6 @@ function GF:GetQueueTargets(kind)
                 }, playerLevel, DungeonLockReason(d, queueDiff)))
             end
         else
-            self:RequestQueueCatalog()
             -- Fallback: the curated M+ dungeon list until the catalog arrives.
             -- It carries no requirement data, so nothing is locked here; the
             -- real list replaces it as soon as OnQueueCatalog lands.
@@ -572,6 +580,27 @@ function GF:CreateQueueStatusFrame()
     return frame
 end
 
+-- The panel covers the whole list, so it only belongs on the view of the queue it is about; the other finder
+-- views and the premade lists stay usable while queued.
+function GF:UpdateQueueStatusView()
+    local frame = self.queueStatusFrame
+    if not frame then return end
+
+    local kind = self.compactSelectedKind or "mythic"
+    local fits
+    if tonumber(self._queueCategory) == QUEUE_CAT_RAID then
+        fits = kind == "raid"
+    else
+        fits = kind == "dungeons" or kind == "mythic"
+    end
+
+    if self.queueActive and fits and self.retailNavContext ~= "premade" then
+        frame:Show()
+    else
+        frame:Hide()
+    end
+end
+
 function GF:ShowQueueStatus()
     local frame = self:CreateQueueStatusFrame()
     if not frame then return end
@@ -583,7 +612,7 @@ function GF:ShowQueueStatus()
     self:UpdateMinimapQueueEye()
     frame.title:SetText("Finding Group...")
     frame.roleLine:SetText("")
-    frame:Show()
+    self:UpdateQueueStatusView()
 
     -- Live tick: eye flipbook animation + wait timer.
     frame:SetScript("OnUpdate", function(self_, elapsed)
@@ -828,8 +857,13 @@ function GF:OnQueueError(err)
     if not self._queuePending then
         return
     end
+    local previous = self._queuePending
     self._queuePending = nil
-    self:HideQueueStatus()
+    if self.queueInProgress then
+        self._queueCategory, self._queueLabel = previous.category, previous.label
+    else
+        self:HideQueueStatus()
+    end
     if err and err ~= "" then
         self:SetStatusMessage(err)
     end
@@ -912,6 +946,12 @@ function GF:OnQueueStatus(data)
 end
 
 function GF:OnQueueProposal(data)
+    -- Comes again with each queue status while the answer is open, which brings the window back after a /reload.
+    local open = self.queueProposalFrame and self.queueProposalFrame:IsShown()
+    if open and self.currentProposalId and self.currentProposalId == tonumber(data.proposalId) then
+        return
+    end
+
     self.currentProposalId = tonumber(data.proposalId)
     self._proposalActive = true
     self._proposalAccepted = nil
@@ -1044,15 +1084,6 @@ function GF:OnQueueProposalFailed(data)
         self:SetStatusMessage(reason)
         self:HideQueueStatus()
     end
-end
-
--- Allow other tabs (raid finder) to set the queue target.
-function GF:SetQueueRaidSelection(mapId, size, difficulty)
-    self.queueRaidSelection = { mapId = mapId, size = size, difficulty = difficulty }
-end
-
-function GF:SetQueueDungeonSelection(mapId)
-    self.queueDungeonSelection = mapId or 0
 end
 
 -- =====================================================================
@@ -1205,7 +1236,12 @@ end
 do
     local restoreFrame = CreateFrame("Frame")
     restoreFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-    restoreFrame:SetScript("OnEvent", function(self_)
+    restoreFrame:RegisterEvent("PLAYER_LEVEL_UP")
+    restoreFrame:SetScript("OnEvent", function(self_, event)
+        if event == "PLAYER_LEVEL_UP" then
+            GF._catalogAskedAt = nil -- the locks in it depend on the level
+            return
+        end
         self_._delay = 3  -- give DC-AddonProtocol time to finish its handshake
         self_:SetScript("OnUpdate", function(f, elapsed)
             f._delay = f._delay - elapsed

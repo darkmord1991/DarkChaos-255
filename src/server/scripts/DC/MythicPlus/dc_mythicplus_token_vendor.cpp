@@ -420,19 +420,24 @@ char const* GetVendorCurrencyName(uint32 vendorEntry)
 // Read from item_template rather than hardcoded so it cannot drift from the
 // pool: the vendor's rungs are ItemLevels, but what gates a player is the
 // RequiredLevel those items happen to have (412 -> 130, 252 -> 80, ...).
+// World thread only (gossip select). Asked once per rung: item_template has no index on ItemLevel, so the query
+// reads all of its 200,000 rows (about 90 ms).
 uint32 GetTierRequiredLevel(uint32 itemLevel)
 {
-    QueryResult result = WorldDatabase.Query(
+    static std::unordered_map<uint32 /*itemLevel*/, uint32> s_requiredLevels;
+    if (auto const known = s_requiredLevels.find(itemLevel); known != s_requiredLevels.end())
+        return known->second;
+
+    uint32 requiredLevel = 0;
+    if (QueryResult result = WorldDatabase.Query(
         "SELECT MIN(RequiredLevel) FROM item_template "
         "WHERE ItemLevel BETWEEN {} AND {} AND class IN (2, 4) "
         "AND InventoryType > 0 AND Quality >= 3",
-        itemLevel - 2, itemLevel + 2);
+        itemLevel - 2, itemLevel + 2))
+        requiredLevel = (*result)[0].Get<uint32>();
 
-    if (result)
-        if (uint32 req = (*result)[0].Get<uint32>())
-            return req;
-
-    return 0;
+    s_requiredLevels.emplace(itemLevel, requiredLevel);
+    return requiredLevel;
 }
 
 // Price of one piece at `itemLevel` from `vendorEntry`.
@@ -539,6 +544,14 @@ namespace
 
         if (!player->IsWithinDistInMap(creature, float(VENDOR_UI_DISTANCE)))
             return false;
+
+        // Still at the vendor and using it: the time starts again.
+        {
+            std::lock_guard<std::mutex> lock(s_vendorUiSessionsLock);
+            auto it = s_vendorUiSessions.find(key);
+            if (it != s_vendorUiSessions.end())
+                it->second.expiresAt = time(nullptr) + VENDOR_UI_SESSION_SECONDS;
+        }
 
         if (outCreature)
             *outCreature = creature;
@@ -982,6 +995,13 @@ namespace
             return;
         }
 
+        // A unique item the player already owns could only be mailed, and never taken out of the mail.
+        if (player->CanTakeMoreSimilarItems(itemId, 1) != EQUIP_ERR_OK)
+        {
+            SendVendorResult(player, false, "You cannot carry any more of that item.");
+            return;
+        }
+
         player->DestroyItemCount(currencyId, cost, true);
 
         ItemPosCountVec dest;
@@ -991,7 +1011,8 @@ namespace
             if (Item* item = player->StoreNewItem(dest, itemId, true))
             {
                 player->SendNewItem(item, 1, true, false);
-                SendVendorResult(player, true, Acore::StringFormat("Purchased [{}] for {} tokens!", itemTemplate->Name1, cost));
+                SendVendorResult(player, true, Acore::StringFormat("Purchased [{}] for {} {}!",
+                    itemTemplate->Name1, cost, GetVendorCurrencyName(vendorEntry)));
                 return;
             }
         }
@@ -1527,6 +1548,15 @@ private:
             return;
         }
 
+        // A unique item the player already owns could only be mailed, and never taken out of the mail.
+        if (player->CanTakeMoreSimilarItems(itemId, 1) != EQUIP_ERR_OK)
+        {
+            ChatHandler(player->GetSession()).SendSysMessage(
+                "|cffff0000Error:|r You cannot carry any more of that item.");
+            CloseGossipMenuFor(player);
+            return;
+        }
+
         player->DestroyItemCount(currencyId, cost, true);
 
         // Give item
@@ -1538,8 +1568,9 @@ private:
             if (Item* item = player->StoreNewItem(dest, itemId, true))
             {
                 player->SendNewItem(item, 1, true, false);
-                std::string successMsg = "|cff00ff00Success:|r Purchased [" + std::string(itemTemplate->Name1) + "] for " + std::to_string(cost) + " tokens!";
-                ChatHandler(player->GetSession()).SendSysMessage(successMsg.c_str());
+                ChatHandler(player->GetSession()).SendSysMessage(Acore::StringFormat(
+                    "|cff00ff00Success:|r Purchased [{}] for {} {}!",
+                    itemTemplate->Name1, cost, GetVendorCurrencyName(vendorEntry)));
             }
         }
         else

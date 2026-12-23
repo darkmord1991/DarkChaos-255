@@ -72,7 +72,6 @@ private:
         std::vector<HLBGMatchParticipant> const& participants);
 
     mutable std::mutex _mutex;
-    uint32 _season = 1u;
     bool _statsIncludeManualResets = true;
     std::deque<TeamId> _recentWinners;
 

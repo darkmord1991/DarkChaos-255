@@ -84,9 +84,23 @@ namespace Decorations
             response).Send(player);
     }
 
+    // Where a decoration stands now. The client fills its position fields from this.
+    static void SetTransform(JsonValue& response, uint32 lowguid)
+    {
+        float x, y, z, o, scale;
+        if (!GHD::GetDecorationTransform(lowguid, x, y, z, o, scale))
+            return;
+
+        response.Set("x", JsonValue(x));
+        response.Set("y", JsonValue(y));
+        response.Set("z", JsonValue(z));
+        response.Set("o", JsonValue(o));
+        response.Set("scale", JsonValue(scale));
+    }
+
     static void SendOpResult(Player* player, uint8 opcode, bool success,
-        std::string const& error, uint32 lowguid = 0, uint32 refund = 0,
-        uint64 rawGuid = 0)
+        std::string const& error, uint32 lowguid = 0, uint64 rawGuid = 0,
+        uint32 entry = 0)
     {
         JsonValue response;
         response.SetObject();
@@ -95,8 +109,10 @@ namespace Decorations
             response.Set("error", error);
         if (lowguid)
             response.Set("lowguid", static_cast<int32>(lowguid));
-        if (refund)
-            response.Set("refund", static_cast<int32>(refund));
+        if (entry)
+            response.Set("entry", static_cast<int32>(entry));
+        if (success && opcode == Opcode::Decoration::SMSG_MOVE_RESULT)
+            SetTransform(response, lowguid);
         // Full 64-bit ObjectGuid as a hex string (does not fit the int32 Set
         // overload). The client strtoull's it (base 16, "0x" tolerated) to
         // auto-select the just-placed object - see HandleSelect.
@@ -146,7 +162,7 @@ namespace Decorations
             ? GHD::PlaceAt(player, entry, x, y, z, o, error, &lowguid, &rawGuid)
             : GHD::Place(player, entry, error, &lowguid, &rawGuid);
         SendOpResult(player, Opcode::Decoration::SMSG_PLACE_RESULT, success,
-            error, lowguid, 0, rawGuid);
+            error, lowguid, rawGuid, entry);
     }
 
     static void HandleMove(Player* player, ParsedMessage const& msg)
@@ -213,7 +229,7 @@ namespace Decorations
         else
             success = GHD::MoveHere(player, lowguid, error, &rawGuid);
         SendOpResult(player, Opcode::Decoration::SMSG_MOVE_RESULT, success,
-            error, lowguid, 0, rawGuid);
+            error, lowguid, rawGuid);
     }
 
     static void HandleSelect(Player* player, ParsedMessage const& msg)
@@ -283,15 +299,7 @@ namespace Decorations
             response.Set("weight", static_cast<int32>(item->budgetWeight));
         }
 
-        float dx, dy, dz, dori, dscale;
-        if (GHD::GetDecorationTransform(lowguid, dx, dy, dz, dori, dscale))
-        {
-            response.Set("x", JsonValue(dx));
-            response.Set("y", JsonValue(dy));
-            response.Set("z", JsonValue(dz));
-            response.Set("o", JsonValue(dori));
-            response.Set("scale", JsonValue(dscale));
-        }
+        SetTransform(response, lowguid);
 
         JsonMessage(Module::DECORATION,
             Opcode::Decoration::SMSG_SELECT_RESULT, response).Send(player);

@@ -2794,11 +2794,17 @@ end
 
 function DC:_MarkInflight(key, value)
     self._inflightRequests = self._inflightRequests or {}
-    self._inflightRequests[key] = value
+    self._inflightRequests[key] = value and ((type(GetTime) == "function" and GetTime()) or 0) or nil
 end
 
+-- A reply can get lost (the native bridge holds one per slot, the server drops a definitions request repeated
+-- within 30 s), so a request counts as open for 35 s at most.
 function DC:_IsInflight(key)
-    return self._inflightRequests and self._inflightRequests[key]
+    local since = self._inflightRequests and self._inflightRequests[key]
+    if not since then
+        return nil
+    end
+    return ((type(GetTime) == "function" and GetTime()) or 0) - since < 35
 end
 
 function DC:BeginSyncProgress(mode, plannedSteps)
@@ -4186,10 +4192,8 @@ function DC:OnMsg_SavedOutfits(data)
     if reqData then
         local reqOffset = tonumber(reqData.offset)
         local reqLimit = tonumber(reqData.limit)
+        -- An offset of 0 is a real page 0: the server pushes it after a save or delete, whatever was requested.
         if offset == nil and reqOffset ~= nil then
-            offset = reqOffset
-        elseif offset == 0 and reqOffset ~= nil and reqOffset > 0 then
-            -- Some servers incorrectly echo offset=0 for every page; prefer the requested offset.
             offset = reqOffset
         end
         if limit == nil and reqLimit ~= nil then
@@ -6779,13 +6783,7 @@ function DC:HandleError(data)
     self:Debug(string.format("Error received: code=%d, msg=%s", errorCode, errorMsg))
 
     local hasPerSlot = (type(data) == "table" and type(data.perSlot) == "table")
-    local droppedFromLoginOutfit = hasPerSlot and type(self.PruneLastOutfitAfterLoginApply) == "function" and
-        self:PruneLastOutfitAfterLoginApply(data.perSlot)
-    if droppedFromLoginOutfit and droppedFromLoginOutfit > 0 then
-        -- The automatic re-apply at login, not something the player asked for: say once what changed.
-        self:Print(string.format("Last outfit re-applied; %d slot(s) could not be applied and were removed from it.",
-            droppedFromLoginOutfit))
-    elseif hasPerSlot then
+    if hasPerSlot then
         -- Keep normal chat clean; detailed per-slot reasons go to dcdebug.
         self:Print("|cffff0000Error:|r " .. errorMsg .. " |cff888888(details in dcdebug)|r")
     else
@@ -6811,8 +6809,8 @@ function DC:HandleError(data)
         local titleRelated = string.find(msgLower, "title", 1, true) ~= nil
 
         if titleRelated or age <= 6 then
-            self:Print(string.format(
-                "|cffffcc00[TitleDebug]|r request raw=%s numeric=%s age=%.1fs error=%s",
+            self:Debug(string.format(
+                "[TitleDebug] request raw=%s numeric=%s age=%.1fs error=%s",
                 tostring(titleReq.rawEntryId),
                 tostring(titleReq.entryId),
                 age,
@@ -7151,10 +7149,6 @@ function DC:HandleTransmogState(data)
         pcall(function() self.Wardrobe:SaveCurrentOutfit(n) end)
     end
 
-    if self.Wardrobe and type(self.Wardrobe.InvalidateRandomizerCache) == "function" then
-        self.Wardrobe:InvalidateRandomizerCache()
-    end
-
     if self.Wardrobe and type(self.Wardrobe.OnTransmogStateReceived) == "function" then
         pcall(function() self.Wardrobe:OnTransmogStateReceived(state) end)
     end
@@ -7162,10 +7156,6 @@ function DC:HandleTransmogState(data)
     -- Refresh transmog borders even when no inventory events fire.
     if self.TransmogBorders and type(self.TransmogBorders.UpdateCharacterBorders) == "function" then
         pcall(function() self.TransmogBorders:UpdateCharacterBorders() end)
-    end
-
-    if type(self.MaybeApplyLastOutfitOnLogin) == "function" then
-        pcall(function() self:MaybeApplyLastOutfitOnLogin(state) end)
     end
 
     self:Debug(string.format("Received transmog state (%d slots)", self:TableCount(state)))

@@ -39,165 +39,6 @@ local function SendHLBGRequest(dc, opcode)
     return false
 end
 
-local function DecodeDCJson(dc, jsonStr)
-    if not dc or type(dc.DecodeJSON) ~= "function" or type(jsonStr) ~= "string" then
-        return nil
-    end
-
-    local ok, decoded = pcall(function()
-        return dc:DecodeJSON(jsonStr)
-    end)
-
-    if ok and type(decoded) == "table" then
-        return decoded
-    end
-
-    return nil
-end
-
-local function IsDCJsonPayload(args)
-    if type(args) ~= "table" then
-        return false
-    end
-
-    if args[1] == "J" then
-        return true
-    end
-
-    if args[1] ~= "1" or type(args[2]) ~= "string" then
-        return false
-    end
-
-    local lead = string.sub(args[2], 1, 1)
-    return lead == "{" or lead == "["
-end
-
-local function ExtractQueuePayload(payload)
-    if type(payload) ~= "table" then
-        return nil
-    end
-
-    return payload.queueStatus or payload.inQueue or payload.isQueued or payload[1],
-           payload.position or payload.queuePosition or payload.pos or payload[2],
-           payload.estimatedTime or payload.waitTime or payload.estWait or payload[3],
-           payload.totalQueued or payload.total or payload.queueTotal or payload[4],
-           payload.allianceQueued or payload.alliance or payload.aQueued or payload[5],
-           payload.hordeQueued or payload.horde or payload.hQueued or payload[6],
-           payload.minPlayers or payload.minPlayersToStart or payload[7],
-           payload.state or payload.bgState or payload.battleState or payload[8]
-end
-
-local function SyncQueueFromStatusValue(statusValue)
-    local statusNum = tonumber(statusValue)
-    if statusNum == nil then
-        return
-    end
-
-    if statusNum == 1 or statusNum == 2 then
-        HLBG.IsInQueue = true
-        HLBG._lastQueueSyncAt = GetTime()
-    elseif statusNum == 3 or statusNum == 4 then
-        HLBG.IsInQueue = false
-    end
-
-    if statusNum == 2 then
-        HLBG.BattleState = "WARMUP"
-    elseif statusNum == 3 then
-        HLBG.BattleState = "IN_PROGRESS"
-    elseif statusNum == 4 then
-        HLBG.BattleState = "FINISHED"
-    elseif statusNum == 1 then
-        HLBG.BattleState = "WAITING"
-    elseif statusNum == 0 and (HLBG.BattleState == nil or HLBG.BattleState == "UNKNOWN") then
-        HLBG.BattleState = "WAITING"
-    end
-
-    if type(HLBG.UpdateQueueUI) == "function" then
-        HLBG.UpdateQueueUI()
-    end
-end
-
-local function RegisterQueueDCHandlers()
-    if HLBG._queueDCHandlersRegistered then
-        return true
-    end
-
-    local dc = _G.DCAddonProtocol
-    if not dc or type(dc.RegisterHandler) ~= "function" then
-        return false
-    end
-
-    dc:RegisterHandler("HLBG", 0x10, function(...)
-        local args = {...}
-
-        if type(args[1]) == "table" then
-            local payload = args[1]
-            SyncQueueFromStatusValue(payload.status or payload.hlbgStatus or payload.state or payload[1])
-            return
-        end
-
-        if IsDCJsonPayload(args) then
-            local json = DecodeDCJson(dc, args[2])
-            if json then
-                SyncQueueFromStatusValue(json.status or json.hlbgStatus or json.state or json[1])
-            end
-            return
-        end
-
-        SyncQueueFromStatusValue(args[1])
-    end)
-
-    dc:RegisterHandler("HLBG", 0x13, function(...)
-        if type(HLBG.HandleQueueStatusRaw) ~= "function" then
-            return
-        end
-
-        local args = {...}
-        local queueStatus, position, estimatedTime, totalQueued, allianceQueued, hordeQueued, minPlayers, state
-
-        if type(args[1]) == "table" then
-            queueStatus, position, estimatedTime, totalQueued, allianceQueued, hordeQueued, minPlayers, state = ExtractQueuePayload(args[1])
-        elseif IsDCJsonPayload(args) then
-            local json = DecodeDCJson(dc, args[2])
-            if json then
-                queueStatus, position, estimatedTime, totalQueued, allianceQueued, hordeQueued, minPlayers, state = ExtractQueuePayload(json)
-            end
-        else
-            queueStatus, position, estimatedTime, totalQueued, allianceQueued, hordeQueued, minPlayers, state =
-                args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]
-        end
-
-        HLBG.HandleQueueStatusRaw(
-            queueStatus,
-            position,
-            estimatedTime,
-            totalQueued,
-            allianceQueued,
-            hordeQueued,
-            minPlayers,
-            state
-        )
-    end)
-
-    HLBG._queueDCHandlersRegistered = true
-    return true
-end
-
-if not RegisterQueueDCHandlers() then
-    local dcLoadWatcher = CreateFrame("Frame")
-    dcLoadWatcher:RegisterEvent("ADDON_LOADED")
-    dcLoadWatcher:SetScript("OnEvent", function(_, _, addonName)
-        if addonName ~= "DC-AddonProtocol" and addonName ~= "DCAddonProtocol" then
-            return
-        end
-
-        if RegisterQueueDCHandlers() then
-            dcLoadWatcher:UnregisterEvent("ADDON_LOADED")
-            dcLoadWatcher:SetScript("OnEvent", nil)
-        end
-    end)
-end
-
 local function NormalizeQueueState(stateValue)
     local asNumber = tonumber(stateValue)
     if asNumber ~= nil then
@@ -243,16 +84,13 @@ local function SendNativeQueueRequest(reason)
     return sent ~= false
 end
 
--- Request current queue status from server
+-- Request current queue status from server. RequestStatus asks for the native
+-- snapshot only while the queue tab is open, because only then is it read;
+-- otherwise the server answers with the status and queue messages (0x10, 0x13).
 function HLBG.RequestQueueStatus()
-    local DC = _G.DCAddonProtocol
-    local usedNative = SendNativeQueueRequest("queue_status")
-    if usedNative or SendHLBGRequest(DC, 1) then
-        -- Send via DC Protocol (HLBG module op 0x01 = CMSG_REQUEST_STATUS)
-        -- See DCAddonNamespace.h: CMSG_REQUEST_STATUS = 0x01
-        if DEFAULT_CHAT_FRAME and (HLBG._devMode or (DCHLBGDB and DCHLBGDB.devMode)) then
-            HLBG.QueueMessage(usedNative and "request_status_native" or "request_status_dc")
-        end
+    if type(HLBG.RequestStatus) == "function" and HLBG.RequestStatus()
+        and DEFAULT_CHAT_FRAME and (HLBG._devMode or (DCHLBGDB and DCHLBGDB.devMode)) then
+        HLBG.QueueMessage("request_status_dc")
     end
 end
 
@@ -324,9 +162,16 @@ function HLBG.UpdateQueueUI()
         else
             estWaitDisplay = string.format("%d sec", estWaitSeconds)
         end
-    else
+    elseif state == "WARMUP" then
         estWaitDisplay = "Starting soon!"
+    else
+        estWaitDisplay = "Not known yet" -- the server has no average so far
     end
+
+    -- The server sends no place in the queue; only the text commands name one.
+    local placeDisplay = (position or 0) > 0
+        and string.format("|cFFFFD700Position:|r %d / %d", position, total)
+        or string.format("|cFFFFD700Players queued:|r %d", total)
 
     -- Update UI if Queue tab exists
     if HLBG.UI and HLBG.UI.Queue then
@@ -334,12 +179,12 @@ function HLBG.UpdateQueueUI()
             if inQueue then
                 HLBG.UI.Queue.StatusText:SetText(string.format(
                     "|cFF00FF00You are in the queue!|r\n\n" ..
-                    "|cFFFFD700Position:|r %d / %d\n" ..
+                    "%s\n" ..
                     "|cFF00AAFFAlliance:|r %d  |cFFFF4444Horde:|r %d\n" ..
                     "|cFFFFD700Est. Wait:|r %s\n" ..
                     "|cFFFFD700Battle State:|r %s\n\n" ..
                     "You will be teleported when the battle starts.",
-                    position, total, allianceCount, hordeCount, estWaitDisplay, stateDisplay))
+                    placeDisplay, allianceCount, hordeCount, estWaitDisplay, stateDisplay))
             else
                 local playersNeeded = math.max(0, minPlayers - total)
                 local neededStr = playersNeeded > 0

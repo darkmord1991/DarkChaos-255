@@ -184,6 +184,7 @@ enum Events
     EVENT_RESET_BOSS_STATE,
     EVENT_SUMMON_ELEMENTIUM_MONSTROSITY,
     EVENT_PREPARE_ULTIMATE_ABILITY,
+    EVENT_CHECK_WIPE,
 
     // Helpers (cyclone, gravity well, eruption, plume)
     EVENT_HELPER_ACTIVATE,
@@ -379,6 +380,7 @@ struct boss_ascendant_council_controller : public BossAI
                     }
                 }
                 events.ScheduleEvent(EVENT_PREPARE_ULTIMATE_ABILITY, 15s, 0, PHASE_FELUDIUS_IGNACIOUS);
+                events.ScheduleEvent(EVENT_CHECK_WIPE, 1s);
                 break;
             case ACTION_STOP_ENCOUNTER:
                 if (instance->GetBossState(DATA_ASCENDANT_COUNCIL) != IN_PROGRESS)
@@ -462,6 +464,16 @@ struct boss_ascendant_council_controller : public BossAI
                                 councillor->AI()->DoAction(ACTION_PREPARE_ULTIMATE_ABILITY);
                     events.Repeat(30s);
                     break;
+                case EVENT_CHECK_WIPE:
+                    // Between two phases no active council member is there to evade, so the raid can die unnoticed.
+                    if (instance->GetBossState(DATA_ASCENDANT_COUNCIL) != IN_PROGRESS)
+                        break;
+
+                    if (HasLivingPlayer())
+                        events.Repeat(1s);
+                    else
+                        DoAction(ACTION_STOP_ENCOUNTER);
+                    break;
                 default:
                     break;
             }
@@ -469,6 +481,16 @@ struct boss_ascendant_council_controller : public BossAI
     }
 
 private:
+    bool HasLivingPlayer() const
+    {
+        for (MapReference const& reference : me->GetMap()->GetPlayers())
+            if (Player* player = reference.GetSource())
+                if (player->IsAlive() && !player->IsGameMaster())
+                    return true;
+
+        return false;
+    }
+
     void RemoveAurasFromPlayers()
     {
         for (uint32 spellId : { uint32(SPELL_STATIC_OVERLOAD), uint32(SPELL_GRAVITY_CORE), uint32(SPELL_SWIRLING_WINDS),

@@ -32,8 +32,8 @@ local CAPTURE_FRACTION = 0.8      -- must match CAPTURE_FRACTION in make-portrai
 local DEFAULT_DELAY    = 1.5      -- seconds to let a model stream in before the shot
 local SETTLE_DELAY     = 0.6      -- seconds after the shot before moving on
 
--- ORDER MATTERS: make-portraits.py pairs the N newest screenshots, oldest
--- first, against this list. Keep the two in the same order.
+-- make-portraits.py reads this list and pairs the N newest screenshots, oldest
+-- first, against it. Keep one entry per line.
 local QUEUE = {
     -- Timbermaw Hold (map 819)
     { name = "KarrshTheSentinel",     display = 4010003, boss = "Karrsh the Sentinel" },
@@ -111,8 +111,13 @@ local function Render(entry, showLabel)
     stage:Show()
 
     if model.ClearModel then pcall(model.ClearModel, model) end
-    local ok = pcall(model.SetCreature, model, entry.display)
-    if not ok then
+    -- The queue holds display ids. SetCreature takes a creature entry; the DC
+    -- client's own SetCreatureDisplay takes the display.
+    local called, loaded
+    if type(SetCreatureDisplay) == "function" then
+        called, loaded = pcall(SetCreatureDisplay, model, entry.display)
+    end
+    if not called or not loaded or loaded == 0 then
         Say("|cffff5555could not load display %d (%s)|r", entry.display, entry.boss)
     end
     -- SetCamera(0) is the head close-up on this client -- the same framing

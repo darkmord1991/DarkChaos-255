@@ -786,7 +786,7 @@ void CharacterDatabaseConnection::DoPrepareStatements()
     PrepareStatement(CHAR_UPD_HLBG_PLAYER_RESOURCES, "UPDATE dc_hlbg_player_stats SET resources_captured = resources_captured + ? WHERE player_guid = ?", CONNECTION_ASYNC);
 
     // HLBG Scoreboard
-    PrepareStatement(CHAR_SEL_HLBG_HISTORY_PAGE, "SELECT occurred_at, winner_tid, score_alliance, score_horde, win_reason, affix, affix_secondary, affix_tertiary FROM dc_hlbg_winner_history ORDER BY id DESC LIMIT ? OFFSET ?", CONNECTION_SYNCH);
+    PrepareStatement(CHAR_SEL_HLBG_HISTORY_PAGE, "SELECT DATE_FORMAT(occurred_at, '%Y-%m-%d %H:%i'), winner_tid, score_alliance, score_horde, win_reason, affix, affix_secondary, affix_tertiary FROM dc_hlbg_winner_history ORDER BY id DESC LIMIT ? OFFSET ?", CONNECTION_SYNCH);
 }
 
 CharacterDatabaseConnection::CharacterDatabaseConnection(MySQLConnectionInfo& connInfo) : MySQLConnection(connInfo)

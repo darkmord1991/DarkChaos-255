@@ -52,6 +52,7 @@ end
 
 local pools = {}
 local used = {}
+local anyShown = false -- something was drawn since the last HideAll
 Render._pools = pools -- read by the regression test; not part of the API
 
 local function Acquire(layer)
@@ -62,6 +63,7 @@ local function Acquire(layer)
     end
     local n = (used[layer] or 0) + 1
     used[layer] = n
+    anyShown = true
     local obj = pool[n]
     if not obj then
         local parent = layerFrames[layer]
@@ -84,6 +86,11 @@ local function HideUnused()
 end
 
 function Render:HideAll()
+    if not anyShown then
+        self:SetFlash(false, 0)
+        return
+    end
+    anyShown = false
     for layer in pairs(pools) do
         used[layer] = 0
     end
@@ -151,7 +158,9 @@ Render.Project = Project
 -- psi = world angle of r (used to keep textures world-fixed while the camera
 -- turns).  nil when the centre does not project.
 local basis = {}
+local edgeRadius, edgeStrips -- what the strip edges below were projected for
 local function ComputeBasis(cx, cy, cz)
+    edgeRadius = nil
     local px, py = Project(cx, cy, cz)
     if not px then
         return nil
@@ -215,23 +224,42 @@ local function Coord(a, b, ca, sa, margin, span)
     return u, v
 end
 
+-- Screen ends of the strips + 1 lines across the decal. The far line of a strip
+-- is the near line of the next one, and fill, edge and spinner share one radius,
+-- so each line is projected once per zone and radius (ComputeBasis resets it).
+local edgeLX, edgeLY, edgeRX, edgeRY = {}, {}, {}, {}
+
+local function ProjectEdges(b, cx, cy, cz, radius, strips)
+    if edgeRadius == radius and edgeStrips == strips then
+        return
+    end
+    edgeRadius, edgeStrips = radius, strips
+    local rx, ry, fx, fy = b.rx, b.ry, b.fx, b.fy
+    for j = 0, strips do
+        local t = -1 + 2 * j / strips
+        local lx, ly = Project(cx + radius * (-rx + t * fx), cy + radius * (-ry + t * fy), cz)
+        local ex, ey = Project(cx + radius * (rx + t * fx), cy + radius * (ry + t * fy), cz)
+        edgeLX[j], edgeLY[j] = lx or false, ly or false
+        edgeRX[j], edgeRY[j] = ex or false, ey or false
+    end
+end
+
 -- Draws one textured decal of world radius `radius` at (cx,cy,cz) using the
 -- basis from ComputeBasis.  `theta` rotates the texture (radians, world-fixed
 -- when it equals -basis.psi).  Returns the number of strips drawn.
 local function DrawDecal(layer, b, cx, cy, cz, radius, path, margin, r, g, bl, alpha, theta, blend, strips, screenW, screenH)
-    local rx, ry, fx, fy = b.rx, b.ry, b.fx, b.fy
     local ca, sa = cos(theta), sin(theta)
     local span = 1 - 2 * margin
     local drawn = 0
     local limitX, limitY = screenW * 0.75, screenH * 0.75
 
+    ProjectEdges(b, cx, cy, cz, radius, strips)
+
     for j = 0, strips - 1 do
         local b0 = -1 + 2 * j / strips
         local b1 = b0 + 2 / strips
-        local nlx, nly = Project(cx + radius * (-rx + b0 * fx), cy + radius * (-ry + b0 * fy), cz)
-        local nrx, nry = Project(cx + radius * (rx + b0 * fx), cy + radius * (ry + b0 * fy), cz)
-        local flx, fly = Project(cx + radius * (-rx + b1 * fx), cy + radius * (-ry + b1 * fy), cz)
-        local frx, fry = Project(cx + radius * (rx + b1 * fx), cy + radius * (ry + b1 * fy), cz)
+        local nlx, nly, nrx, nry = edgeLX[j], edgeLY[j], edgeRX[j], edgeRY[j]
+        local flx, fly, frx, fry = edgeLX[j + 1], edgeLY[j + 1], edgeRX[j + 1], edgeRY[j + 1]
         if nlx and nrx and flx and frx then
             local yN = (nly + nry) * 0.5
             local yF = (fly + fry) * 0.5
@@ -411,9 +439,10 @@ function Render:DrawZone(zone)
             local spinPath = addon.SPINNER_TEXTURES[db.spinner]
             if spinPath and db.spinnerOpacity > 0 then
                 local spin = (ctx.now - (zone.firstSeen or ctx.now)) * db.spinSpeed
-                DrawDecal("spinner", bs, cx, cy, cz, radius, spinPath, addon.TEXTURE_MARGIN,
+                local n = DrawDecal("spinner", bs, cx, cy, cz, radius, spinPath, addon.TEXTURE_MARGIN,
                     Brighten(r), Brighten(g), Brighten(b), alpha * db.spinnerOpacity,
                     worldFixed + spin, "ADD", strips, sw, sh)
+                drewDecal = drewDecal or n > 0
             end
         end
     end

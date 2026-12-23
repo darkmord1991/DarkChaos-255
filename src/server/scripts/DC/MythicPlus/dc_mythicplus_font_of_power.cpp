@@ -87,7 +87,6 @@ struct DungeonUiInfo
 {
     std::string shortName;
     std::string iconPath;
-    uint32 baseTimer = 0;
 };
 
 bool IsAddonProtocolEnabled()
@@ -148,21 +147,30 @@ std::string GetRoleForPlayer(Player* member)
     return "DPS";
 }
 
+// Read once per dungeon: the font is clicked on map threads.
 DungeonUiInfo LoadDungeonUiInfo(uint32 mapId)
 {
+    static std::mutex cacheLock;
+    static std::map<uint32, DungeonUiInfo> cache;
+
+    std::lock_guard<std::mutex> lock(cacheLock);
+    auto cached = cache.find(mapId);
+    if (cached != cache.end())
+        return cached->second;
+
     DungeonUiInfo info;
 
     if (QueryResult result = WorldDatabase.Query(
-        "SELECT COALESCE(short_name, ''), COALESCE(icon_path, ''), base_timer "
+        "SELECT COALESCE(short_name, ''), COALESCE(icon_path, '') "
         "FROM dc_mplus_dungeons WHERE dungeon_id = {}",
         mapId))
     {
         Field* fields = result->Fetch();
         info.shortName = fields[0].Get<std::string>();
         info.iconPath = fields[1].Get<std::string>();
-        info.baseTimer = fields[2].Get<uint32>();
     }
 
+    cache.emplace(mapId, info);
     return info;
 }
 
@@ -698,6 +706,16 @@ public:
     }
 
 private:
+    // Same font, key and group members.
+    static bool IsSameReadyCheck(PendingKeystoneActivation const& running, PendingKeystoneActivation const& fresh)
+    {
+        return running.goGuid == fresh.goGuid && running.instanceId == fresh.instanceId &&
+            running.keystone.level == fresh.keystone.level && running.keystone.ownerGuid == fresh.keystone.ownerGuid &&
+            running.memberStates.size() == fresh.memberStates.size() &&
+            std::equal(running.memberStates.begin(), running.memberStates.end(), fresh.memberStates.begin(),
+                [](auto const& left, auto const& right) { return left.first == right.first; });
+    }
+
     void InitiateGroupReadyCheck(Player* player, GameObject* go)
     {
         if (!player || !go)
@@ -772,9 +790,25 @@ private:
             }
         }
 
+        // A second click on the font shows the running check again. Starting over would drop the answers already
+        // given, or a countdown that has begun.
+        bool countdownRunning = false;
         {
             std::lock_guard<std::mutex> lock(s_pendingActivationsLock);
-            s_pendingActivations[activationKey] = pending;
+            auto running = s_pendingActivations.find(activationKey);
+            if (running != s_pendingActivations.end() && IsSameReadyCheck(running->second, pending))
+            {
+                pending = running->second;
+                countdownRunning = pending.countdownStartedMs != 0;
+            }
+            else
+                s_pendingActivations[activationKey] = pending;
+        }
+
+        if (countdownRunning)
+        {
+            ChatHandler(player->GetSession()).SendSysMessage("The keystone is already being activated.");
+            return;
         }
 
         if (HasKeystoneReadyCheckUiTransport())
@@ -825,7 +859,7 @@ private:
 
         DungeonUiInfo uiInfo = LoadDungeonUiInfo(descriptor.mapId);
         uint32 countdownDuration = sConfigMgr->GetOption<uint32>("MythicPlus.CountdownDuration", 10);
-        uint32 timeLimit = uiInfo.baseTimer ? uiInfo.baseTimer : 1800;
+        uint32 timeLimit = sMythicRuns->GetHudTimerDuration(descriptor.mapId, descriptor.level);
 
         float hpMult = 1.0f;
         float damageMult = 1.0f;
@@ -1052,6 +1086,8 @@ private:
             else
                 sMythicRuns->TryActivateKeystone(player, go);
         }
+        else
+            NotifyPendingCancellation(pending, "The player who opened the keystone has left the dungeon.");
     }
 };
 

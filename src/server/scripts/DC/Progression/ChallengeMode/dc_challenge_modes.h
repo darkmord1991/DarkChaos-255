@@ -14,6 +14,7 @@
 #include "Pet.h"
 #include <map>
 #include <sstream>
+#include <string>
 #include <vector>
 
 enum ChallengeModeSettings
@@ -127,7 +128,9 @@ namespace DCChallengeModes
 // ---------------------------------------------------------------------------
 namespace DCChallengeModes
 {
-    inline constexpr char const* SETTINGS_SOURCE = "mod-challenge-modes";
+    // A std::string, not a literal: the settings lookups take std::string const&, and a literal this
+    // long allocates on each of the ten reads per XP gain.
+    inline std::string const SETTINGS_SOURCE = "mod-challenge-modes";
     inline constexpr char const* ACTIVATION_LEVEL_SOURCE = "dc-challenge-activation-level";
 
     // Highest activation level that still counts for the challenge-mode achievements.

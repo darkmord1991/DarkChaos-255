@@ -205,9 +205,9 @@ struct PlayerLootPreferences
 struct DetailedLootStats
 {
     uint32 totalItemsLooted = 0;
-    uint32 totalGoldLooted = 0;
+    uint64 totalGoldLooted = 0;
     uint32 poorItemsVendored = 0;
-    uint32 goldFromVendor = 0;
+    uint64 goldFromVendor = 0;
     uint32 skinnedCorpses = 0;
     uint32 minedNodes = 0;
     uint32 herbedNodes = 0;
@@ -244,6 +244,10 @@ static std::unordered_map<ObjectGuid, PlayerLootPreferences> sPlayerPrefs;
 static std::unordered_map<ObjectGuid, DetailedLootStats> sDetailedStats;
 static std::unordered_map<ObjectGuid, PlayerAoELootData> sPlayerLootData;
 static std::unordered_map<ObjectGuid, uint64> sPlayerAutoStoreTimestamp;
+// Players whose saved row has arrived (or who have none). Until then the maps above hold defaults, which a logout
+// must not write over the saved row.
+static std::unordered_set<ObjectGuid> sPrefsLoaded;
+static std::unordered_set<ObjectGuid> sStatsLoaded;
 
 // The live realm runs MapUpdate.Threads = 8, so anything reached from
 // Map::Update() - PerformAoELoot via the loot packet, and the looter-pet hook in
@@ -251,7 +255,7 @@ static std::unordered_map<ObjectGuid, uint64> sPlayerAutoStoreTimestamp;
 // threads at once, while commands, the addon handlers and the login/logout
 // callbacks mutate these maps from the world thread. An operator[] insert on
 // behalf of one player can rehash the whole table under a find() running for
-// another, so all four maps share one lock. dc_looter_pet.cpp already guards its
+// another, so all of them share one lock. dc_looter_pet.cpp already guards its
 // own per-player map this way.
 //
 // The lock is never held across a call into the engine or into another helper in
@@ -372,13 +376,11 @@ inline void SetPlayerLootPreset(ObjectGuid guid, LootPreset preset)
 //   1. An ilvl-comparison helper (the missing IsItemUpgrade) that resolves the
 //      player's currently equipped item for the loot item's InventoryType and
 //      returns the delta. Must handle two-hand vs. dual-wield and bag slots.
-//   2. Collectible lookups. DCCollection::GetPlayerCache(accountId) already
-//      carries mounts (by spell_id), pets (by pet_entry), toys (by item_id) and
-//      transmogDisplayIds -- see DC/CollectionSystem/CollectionCore.h. Only the
-//      toy check is a direct item_id hit; mounts and pets need item -> taught
-//      spell -> entry resolution, and the cache must be consulted ONLY when
-//      IsCollectionCacheValid() is true, because looting is a hot path and
-//      LoadPlayerCollectionToCache() hits the character DB synchronously.
+//   2. Collectible lookups that do not read the character DB, because looting is
+//      a hot path: DCCollection::HasCollectionItem queries it on every call.
+//      Appearances have a cache (DCCollection::IsAccountAppearanceCacheLoaded,
+//      then HasTransmogAppearanceUnlocked). Mounts and pets also need item ->
+//      taught spell -> entry resolution; a toy is a direct item_id hit.
 //   3. A consumer. Nothing displays highlights today; the loot summary below is
 //      the natural place, but that is a gameplay/UX decision, not a code gap.
 //
@@ -430,10 +432,7 @@ static void CreditAutoVendorGold(Player* player, uint32 copper, uint32 vendoredI
     std::lock_guard<std::mutex> lock(sAoELootStateMutex);
 
     DetailedLootStats& stats = sDetailedStats[player->GetGUID()];
-    if (credited > std::numeric_limits<uint32>::max() - stats.goldFromVendor)
-        stats.goldFromVendor = std::numeric_limits<uint32>::max();
-    else
-        stats.goldFromVendor += credited;
+    stats.goldFromVendor += credited;
 
     if (vendoredItems > std::numeric_limits<uint32>::max() - stats.poorItemsVendored)
         stats.poorItemsVendored = std::numeric_limits<uint32>::max();
@@ -661,7 +660,7 @@ uint32 GetPlayerIgnoredCount(ObjectGuid playerGuid)
     return prefIt != sPlayerPrefs.end() ? static_cast<uint32>(prefIt->second.ignoredItemIds.size()) : 0;
 }
 
-void GetDetailedStats(ObjectGuid playerGuid, uint32& itemsLooted, uint32& goldLooted, uint32& upgradesFound)
+void GetDetailedStats(ObjectGuid playerGuid, uint32& itemsLooted, uint64& goldLooted, uint32& upgradesFound)
 {
     std::lock_guard<std::mutex> lock(sAoELootStateMutex);
     auto it = sDetailedStats.find(playerGuid);
@@ -900,6 +899,9 @@ static void FinishAoELootedCorpse(Creature* corpse)
         corpse->ForceValuesUpdateAtIndex(UNIT_DYNAMIC_FLAGS);
 }
 
+// Zandalari Troll racial City of Gold, applied to looted coin as in the core's LootHandler.cpp.
+constexpr uint32 SPELL_RACIAL_CITY_OF_GOLD = 291628;
+
 static bool PerformAoELoot(Player* player, Creature* mainCreature, bool forceAutoLoot = false)
 {
     if (!player || !mainCreature) return false;
@@ -1020,7 +1022,9 @@ static bool PerformAoELoot(Player* player, Creature* mainCreature, bool forceAut
         return false;
     };
 
-    bool const filtersActive = playerMinQuality > 0 || goldOnly || autoVendorPoor || hasIgnoredItems;
+    // Not in a group: what one member's filter threw away, the others could still have looted.
+    bool const filtersActive = !player->GetGroup() &&
+        (playerMinQuality > 0 || goldOnly || autoVendorPoor || hasIgnoredItems);
 
     // Filters only ever discard an item the player could have taken for themselves.
     if (filtersActive)
@@ -1135,10 +1139,17 @@ static bool PerformAoELoot(Player* player, Creature* mainCreature, bool forceAut
     bool const autoLoot = shouldAutoLootForPlayer(player);
     if (autoLoot)
     {
-        std::vector<std::pair<uint32, uint32>> mailItems;
+        struct MailItem
+        {
+            uint32 entry;
+            uint32 count;
+            int32 randomPropertyId;
+        };
+
+        std::vector<MailItem> mailItems;
         for (uint32 slot = 0; slot < mainLoot->items.size(); ++slot)
         {
-            LootItem const& li = mainLoot->items[slot];
+            LootItem& li = mainLoot->items[slot];
             if (!CanAoETakeLootItem(player, *mainLoot, li, mainCreature->GetGUID()))
                 continue;
 
@@ -1146,13 +1157,20 @@ static bool PerformAoELoot(Player* player, Creature* mainCreature, bool forceAut
             InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, li.itemid, li.count);
             if (msg == EQUIP_ERR_OK)
             {
-                Item* newItem = player->StoreNewItem(dest, li.itemid, true, li.randomPropertyId);
-                if (newItem) player->SendNewItem(newItem, uint32(li.count), false, false, true);
+                // The rest of what Player::StoreLootItem does for a looted item: the trade window of a
+                // bind-on-pickup item, the loot achievements and the loot hook (random enchants, transmog).
+                AllowedLooterSet looters = li.GetAllowedLooters();
+                if (Item* newItem = player->StoreNewItem(dest, li.itemid, true, li.randomPropertyId, looters))
+                {
+                    player->SendNewItem(newItem, uint32(li.count), false, false, true);
+                    player->UpdateLootAchievements(&li, mainLoot);
+                    sScriptMgr->OnPlayerLootItem(player, newItem, li.count, mainCreature->GetGUID());
+                }
             }
             // Only a full bag goes to the mailbox. A unique or limit-category item
             // stays in the loot window, which tells the player why it cannot be taken.
             else if (msg == EQUIP_ERR_INVENTORY_FULL)
-                mailItems.emplace_back(li.itemid, uint32(li.count));
+                mailItems.push_back({ li.itemid, uint32(li.count), li.randomPropertyId });
             else
                 continue;
 
@@ -1164,9 +1182,9 @@ static bool PerformAoELoot(Player* player, Creature* mainCreature, bool forceAut
             CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
             MailSender sender(mainCreature);
             MailDraft draft("Recovered Items", "Items could not fit in your bags.");
-            for (auto const& p : mailItems)
+            for (MailItem const& lost : mailItems)
             {
-                if (Item* mailItem = Item::CreateItem(p.first, p.second))
+                if (Item* mailItem = Item::CreateItem(lost.entry, lost.count, nullptr, false, lost.randomPropertyId))
                 {
                     mailItem->SaveToDB(trans);
                     draft.AddItem(mailItem);
@@ -1181,12 +1199,32 @@ static bool PerformAoELoot(Player* player, Creature* mainCreature, bool forceAut
     // where the core's CMSG_LOOT_MONEY handler splits it between the members in range.
     if (mainLoot->gold > 0 && !player->GetGroup() && (autoLoot || !corpses.empty()))
     {
-        uint32 const credited = mainLoot->gold;
-        player->ModifyMoney(credited);
-        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_MONEY, credited);
-        mainLoot->gold = 0;
+        // The same steps as WorldSession::HandleLootMoneyOpcode for a single looter.
+        sScriptMgr->OnPlayerBeforeLootMoney(player, mainLoot);
         mainLoot->NotifyMoneyRemoved();
-        recordCreditedGold(credited);
+
+        uint32 credited = mainLoot->gold;
+        if (player->HasPlayerFlag(PLAYER_FLAGS_PARTIAL_PLAY_TIME))
+            credited /= 2;
+
+        if (player->HasAura(SPELL_RACIAL_CITY_OF_GOLD))
+            credited += credited / 50; // +2%
+
+        sScriptMgr->OnPlayerAfterCreatureLootMoney(player);
+        if (credited)
+        {
+            player->ModifyMoney(credited);
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_MONEY, credited);
+
+            WorldPacket data(SMSG_LOOT_MONEY_NOTIFY, 4 + 1);
+            data << uint32(credited);
+            data << uint8(1); // "You loot..."
+            player->SendDirectMessage(&data);
+            recordCreditedGold(credited);
+        }
+
+        sScriptMgr->OnLootMoney(player, mainLoot->gold);
+        mainLoot->gold = 0;
     }
 
     // What the AoE path may not hand out (emblems, quest and conditional items,
@@ -1430,7 +1468,7 @@ static void AutoSkinCreature(Player* player, Creature* creature)
 class AoELootServerScript : public ServerScript
 {
 public:
-    AoELootServerScript() : ServerScript("AoELootServerScript") { }
+    AoELootServerScript() : ServerScript("AoELootServerScript", { SERVERHOOK_CAN_PACKET_RECEIVE }) { }
 
     bool CanPacketReceive(WorldSession* session, WorldPacket const& packet) override
     {
@@ -1452,7 +1490,8 @@ public:
             }
 
             uint8 playerMinQuality = GetPlayerMinQualityFilter(player);
-            if (playerMinQuality > 0 || goldOnly || hasIgnoredItems)
+            // Solo only, as in PerformAoELoot.
+            if (!player->GetGroup() && (playerMinQuality > 0 || goldOnly || hasIgnoredItems))
             {
                 WorldPacket p(packet);
                 p.rpos(0);
@@ -1474,7 +1513,8 @@ public:
                 if (loot && lootSlot < loot->items.size())
                 {
                     LootItem const& lootItem = loot->items[lootSlot];
-                    if (!lootItem.needs_quest)
+                    // Emblems, quest and conditional items are never filtered, as in CanAoETakeLootItem.
+                    if (!lootItem.needs_quest && !lootItem.freeforall && lootItem.conditions.empty())
                     {
                         uint32 itemId = lootItem.itemid;
                         if (goldOnly)
@@ -1526,7 +1566,8 @@ public:
 
     void OnPlayerLogin(Player* player) override
     {
-        if (!player) return;
+        // Bots have no settings of their own; the defaults serve them.
+        if (!player || player->GetSession()->IsBot()) return;
 
         // Initialize preferences
         {
@@ -1593,6 +1634,7 @@ public:
                 return; // logged out before the load finished
 
             PlayerLootPreferences& prefs = prefIt->second;
+            sPrefsLoaded.insert(guid);
 
             if (result)
             {
@@ -1651,20 +1693,21 @@ public:
             DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(statsQuery)
                 .WithCallback([guid](QueryResult statsResult)
             {
-                if (!statsResult)
-                    return;
-
                 std::lock_guard<std::mutex> lock(sAoELootStateMutex);
 
                 if (sPlayerPrefs.find(guid) == sPlayerPrefs.end())
                     return; // logged out before the load finished
 
+                sStatsLoaded.insert(guid);
+                if (!statsResult)
+                    return;
+
                 Field* f = statsResult->Fetch();
                 DetailedLootStats& stats = sDetailedStats[guid];
                 stats.totalItemsLooted = f[0].Get<uint32>();
-                stats.totalGoldLooted = f[1].Get<uint32>();
+                stats.totalGoldLooted = f[1].Get<uint64>();
                 stats.poorItemsVendored = f[2].Get<uint32>();
-                stats.goldFromVendor = f[3].Get<uint32>();
+                stats.goldFromVendor = f[3].Get<uint64>();
                 stats.skinnedCorpses = f[4].Get<uint32>();
                 stats.minedNodes = f[5].Get<uint32>();
                 stats.herbedNodes = f[6].Get<uint32>();
@@ -1700,23 +1743,24 @@ public:
         {
             std::lock_guard<std::mutex> lock(sAoELootStateMutex);
 
+            // Saved only when the stored row had arrived; see sPrefsLoaded.
+            bool const prefsLoaded = sPrefsLoaded.erase(player->GetGUID()) != 0;
+            bool const statsLoaded = sStatsLoaded.erase(player->GetGUID()) != 0;
+
             auto prefIt = sPlayerPrefs.find(player->GetGUID());
             if (prefIt != sPlayerPrefs.end())
             {
                 prefs = prefIt->second;
-                hasPrefs = true;
+                hasPrefs = prefsLoaded;
                 sPlayerPrefs.erase(prefIt);
             }
 
-            if (sConfig.trackDetailedStats)
+            auto statsIt = sDetailedStats.find(player->GetGUID());
+            if (statsIt != sDetailedStats.end())
             {
-                auto statsIt = sDetailedStats.find(player->GetGUID());
-                if (statsIt != sDetailedStats.end())
-                {
-                    stats = statsIt->second;
-                    hasStats = true;
-                    sDetailedStats.erase(statsIt);
-                }
+                stats = statsIt->second;
+                hasStats = statsLoaded && sConfig.trackDetailedStats;
+                sDetailedStats.erase(statsIt);
             }
 
             sPlayerLootData.erase(player->GetGUID());
@@ -2103,7 +2147,7 @@ public:
 class AoELootWorldScript : public WorldScript
 {
 public:
-    AoELootWorldScript() : WorldScript("AoELootWorldScript") { }
+    AoELootWorldScript() : WorldScript("AoELootWorldScript", { WORLDHOOK_ON_STARTUP }) { }
 
     void OnStartup() override
     {

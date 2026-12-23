@@ -65,7 +65,9 @@ namespace
 {
     constexpr char const* WorldforgedScriptName = "go_dc_worldforged_pickup";
     constexpr char const* ClaimsTable = "dc_worldforged_claims";
-    constexpr char const* PlayerStateKey = "dc_worldforged_claims";
+    // A std::string, not a literal: it is looked up on every visibility check of a pickup, and a
+    // literal this long allocates a temporary each time.
+    std::string const PlayerStateKey = "dc_worldforged_claims";
     // The per-character claim words used until 2026-11-21; moved into the account at login.
     std::string const WorldforgedSettingSource = "dc-worldforged";
 

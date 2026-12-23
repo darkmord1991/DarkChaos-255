@@ -3,7 +3,7 @@
  * ===================================
  *
  * Dependency-free helpers shared across the whole DC tree: string/JSON escaping,
- * no-throw numeric parsing, quality naming, formatting and small math.
+ * no-throw numeric parsing, quality naming and formatting.
  *
  * LAYERING CONTRACT: this header must not include any DC subsystem header, and
  * must not depend on Player/Item/Map or any game entity. It is the bottom layer
@@ -23,7 +23,6 @@
 #define DC_CROSSSYSTEM_COMMON_H
 
 #include <algorithm>
-#include <bit>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -84,7 +83,7 @@ namespace DCUtils
                 default:
                     if (static_cast<unsigned char>(c) < 0x20)
                     {
-                        escaped += "\\u";
+                        escaped += "\\u00";
                         constexpr char hex[] = "0123456789ABCDEF";
                         uint8_t uc = static_cast<uint8_t>(c);
                         escaped.push_back(hex[(uc >> 4) & 0xF]);
@@ -169,19 +168,6 @@ namespace DCUtils
         }
     }
 
-    /// Parse with a fallback -- convenience for config loads that must not fail hard.
-    inline uint32 ParseUInt32Or(std::string_view input, uint32 fallback)
-    {
-        uint32 parsed = 0;
-        return TryParseUInt32(input, parsed) ? parsed : fallback;
-    }
-
-    inline float ParseFloatOr(std::string const& input, float fallback)
-    {
-        float parsed = 0.0f;
-        return TryParseFloat(input, parsed) ? parsed : fallback;
-    }
-
     /**
      * Get quality name string from item quality enum
      */
@@ -202,44 +188,6 @@ namespace DCUtils
     }
 
     /**
-     * Get quality color code for chat messages
-     */
-    inline char const* GetQualityColor(uint32 quality)
-    {
-        switch (quality)
-        {
-            case 0: return "|cff9d9d9d"; // Poor (gray)
-            case 1: return "|cffffffff"; // Common (white)
-            case 2: return "|cff1eff00"; // Uncommon (green)
-            case 3: return "|cff0070dd"; // Rare (blue)
-            case 4: return "|cffa335ee"; // Epic (purple)
-            case 5: return "|cffff8000"; // Legendary (orange)
-            case 6: return "|cffe6cc80"; // Artifact (gold)
-            case 7: return "|cffe6cc80"; // Heirloom (gold)
-            default: return "|cffffffff";
-        }
-    }
-
-    /**
-     * Format copper amount as gold/silver/copper string
-     */
-    inline std::string FormatCoins(uint32 copper)
-    {
-        uint32 gold = copper / 10000;
-        uint32 silver = (copper % 10000) / 100;
-        uint32 cop = copper % 100;
-
-        std::ostringstream ss;
-        if (gold > 0)
-            ss << gold << "g ";
-        if (silver > 0 || gold > 0)
-            ss << silver << "s ";
-        ss << cop << "c";
-
-        return ss.str();
-    }
-
-    /**
      * Format a timestamp as local time using a strftime pattern.
      * Thread-safe (wraps Acore::Time::TimeBreakdown). Pass when=0 for "now".
      */
@@ -253,7 +201,6 @@ namespace DCUtils
 
     /**
      * Format copper amount as a verbose gold/silver/copper string ("1 Gold 2 Silver 3 Copper").
-     * Use FormatCoins (abbreviated "g/s/c") for compact display.
      */
     inline std::string FormatCoinsVerbose(uint64 copper)
     {
@@ -284,29 +231,6 @@ namespace DCUtils
     inline T Clamp(T value, T minVal, T maxVal)
     {
         return (value < minVal) ? minVal : ((value > maxVal) ? maxVal : value);
-    }
-
-    /**
-     * Safe integer division (returns 0 if divisor is 0)
-     */
-    template<typename T>
-    inline T SafeDiv(T dividend, T divisor)
-    {
-        return (divisor != 0) ? (dividend / divisor) : T(0);
-    }
-
-    /**
-     * Calculate percentage (returns 0 if total is 0)
-     */
-    inline float SafePercent(uint32 part, uint32 total)
-    {
-        return (total > 0) ? (static_cast<float>(part) / static_cast<float>(total)) * 100.0f : 0.0f;
-    }
-
-    // Returns the number of set bits in a 32-bit value (C++20 std::popcount).
-    inline uint32_t PopCount32(uint32_t value)
-    {
-        return std::popcount(value);
     }
 
     // Return a copy of s with all ASCII characters lowercased.

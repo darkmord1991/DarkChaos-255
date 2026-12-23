@@ -1,4 +1,5 @@
 #include "HotspotJson.h"
+#include "DC/CrossSystem/CrossSystemMapCoords.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 
@@ -24,6 +25,19 @@ static uint32 SecondsRemaining(Hotspot const& hotspot, time_t now)
     return static_cast<uint32>(hotspot.expireTime - now);
 }
 
+// Where the hotspot lies on its zone's map, 0..1, for clients that cannot read the
+// box of a map themselves. Left out when the server knows no box for the zone.
+static void SetZonePosition(DCAddon::JsonValue& h, Hotspot const& hotspot)
+{
+    float nx = 0.0f;
+    float ny = 0.0f;
+    if (!DarkChaos::CrossSystem::MapCoords::TryComputeNormalized(hotspot.zoneId, hotspot.x, hotspot.y, nx, ny))
+        return;
+
+    h.Set("nx", DCAddon::JsonValue(nx));
+    h.Set("ny", DCAddon::JsonValue(ny));
+}
+
 DCAddon::JsonValue Compact(Hotspot const& hotspot, uint32 xpBonus, time_t now)
 {
     DCAddon::JsonValue h;
@@ -37,6 +51,7 @@ DCAddon::JsonValue Compact(Hotspot const& hotspot, uint32 xpBonus, time_t now)
     h.Set("h", DCAddon::JsonValue(hotspot.z));
     h.Set("t", DCAddon::JsonValue(SecondsRemaining(hotspot, now)));
     h.Set("b", DCAddon::JsonValue(xpBonus));
+    SetZonePosition(h, hotspot);
     return h;
 }
 
@@ -54,6 +69,7 @@ DCAddon::JsonValue Verbose(Hotspot const& hotspot, uint32 xpBonus, time_t now)
     h.Set("timeRemaining", DCAddon::JsonValue(SecondsRemaining(hotspot, now)));
     h.Set("bonusPercent", DCAddon::JsonValue(xpBonus));
     h.Set("name", DCAddon::JsonValue("Hotspot"));
+    SetZonePosition(h, hotspot);
     return h;
 }
 

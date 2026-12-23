@@ -771,17 +771,6 @@ struct npc_magmaw_blazing_bone_construct : public ScriptedAI
             me->DespawnOrUnsummon();
     }
 
-    void JustSummoned(Creature* summon) override
-    {
-        if (summon->GetEntry() == NPC_IGNITION)
-        {
-            summon->m_Events.AddEventAtOffset([summon]()
-            {
-                ; // [3.3.5] MoveCirclePath unsupported
-            }, 4s + 500ms);
-        }
-    }
-
     void JustDied(Unit* /*killer*/) override
     {
         _events.Reset();

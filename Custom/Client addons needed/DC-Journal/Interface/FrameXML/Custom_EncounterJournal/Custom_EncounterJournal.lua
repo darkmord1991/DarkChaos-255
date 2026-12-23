@@ -323,7 +323,7 @@ function EJ_GetTierInfo( index )
 	if JOURNALTIER and JOURNALTIER[index] then
 		local name = JOURNALTIER[index][EJ_CONST_TIER_NAME]
 		local tierID = JOURNALTIER[index][EJ_CONST_TIER_ID]
-		local hyperlink = string.format("|cff66bbff|Hjournal:3:%d:0|h[%s]|h|r", index, name)
+		local hyperlink = string.format("|cff66bbff|Hdc:journal:3:%d:0|h[%s]|h|r", index, name)
 
 		return name, hyperlink, tierID
 	end
@@ -343,9 +343,24 @@ local function SortInstances(aData, bData)
 	return aData[EJ_CONST_INSTANCE_ORDERINDEX] < bData[EJ_CONST_INSTANCE_ORDERINDEX]
 end
 
-function EJ_GetInstanceByIndex( index, isRaid )
-	local tierID = select(3, EJ_GetTierInfo(EJ_GetCurrentTier())) or 1
+-- The "by index" functions are called in loops that run to the first nil. The sorted list behind them is
+-- kept for the rest of the frame instead of being built again for each index.
+local listCache, listCacheTime = {}, nil
+local function FrameList(key, build, ...)
+	local now = GetTime()
+	if now ~= listCacheTime then
+		wipe(listCache)
+		listCacheTime = now
+	end
+	local list = listCache[key]
+	if not list then
+		list = build(...)
+		listCache[key] = list
+	end
+	return list
+end
 
+local function BuildInstanceList(tierID, isRaid)
 	local realmFlag = INSTANCE_REALM_FLAG[C_Service:GetRealmID() or 0] or 0;
 
 	local buffer = {}
@@ -358,9 +373,16 @@ function EJ_GetInstanceByIndex( index, isRaid )
 		end
 	end
 
-	if #buffer > 0 then
-		table.sort(buffer, SortInstances)
+	table.sort(buffer, SortInstances)
+	return buffer
+end
 
+function EJ_GetInstanceByIndex( index, isRaid )
+	local tierID = select(3, EJ_GetTierInfo(EJ_GetCurrentTier())) or 1
+
+	local buffer = FrameList("instances:" .. tierID .. ":" .. tostring(isRaid), BuildInstanceList, tierID, isRaid)
+
+	if #buffer > 0 then
 		local data = buffer[index]
 		if data then
 			local instanceID = data[EJ_CONST_INSTANCE_ID]
@@ -483,12 +505,28 @@ function EJ_IsRaid( instanceID )
 	return false
 end
 
+local function SortEncounters(aData, bData)
+	return aData[EJ_CONST_ENCOUNTER_ORDERINDEX] < bData[EJ_CONST_ENCOUNTER_ORDERINDEX]
+end
+
+local function BuildEncounterList(instanceID, difficultyMask, playerFactionFlag)
+	local buffer = {}
+	for _, data in pairs(JOURNALENCOUNTER[instanceID]) do
+		if data[EJ_CONST_ENCOUNTER_DIFFICULTYMASK] == -1 or bit.band(data[EJ_CONST_ENCOUNTER_DIFFICULTYMASK], difficultyMask) == difficultyMask then
+			if data[EJ_CONST_ENCOUNTER_FLAGS] == 0 or bit.band(data[EJ_CONST_ENCOUNTER_FLAGS], playerFactionFlag) == playerFactionFlag then
+				table.insert(buffer, data)
+			end
+		end
+	end
+	table.sort(buffer, SortEncounters)
+	return buffer
+end
+
 function EJ_GetEncounterInfoByIndex( index, instanceID )
 	if not EncounterJournal.instanceID and not instanceID then
 		return nil
 	end
 
-	local buffer = {}
 	local playerFaction = UnitFactionGroup("player")
 	if playerFaction == "Renegade" then
 		local raceData = C_CreatureInfo.GetFactionInfo(UnitRace("player"))
@@ -512,19 +550,11 @@ function EJ_GetEncounterInfoByIndex( index, instanceID )
 		difficulty = EJ_GetValidationDifficulty(1, EJ_GetCurrentInstance())
 	end
 
-	for bossID, data in pairs(JOURNALENCOUNTER[instanceID]) do
-		if data[EJ_CONST_ENCOUNTER_DIFFICULTYMASK] == -1 or bit.band(data[EJ_CONST_ENCOUNTER_DIFFICULTYMASK],  EJ_GetDifficultyMask(difficulty)) ==  EJ_GetDifficultyMask(difficulty) then
-			if data[EJ_CONST_ENCOUNTER_FLAGS] == 0 or bit.band(data[EJ_CONST_ENCOUNTER_FLAGS], playerFactionFlag) == playerFactionFlag then
-				table.insert(buffer, data)
-			end
-		end
-	end
+	local difficultyMask = EJ_GetDifficultyMask(difficulty)
+	local buffer = FrameList("encounters:" .. instanceID .. ":" .. difficultyMask .. ":" .. playerFactionFlag,
+		BuildEncounterList, instanceID, difficultyMask, playerFactionFlag)
 
 	if #buffer > 0 then
-		table.sort(buffer, function(a, b)
-			return a[EJ_CONST_ENCOUNTER_ORDERINDEX] < b[EJ_CONST_ENCOUNTER_ORDERINDEX]
-		end)
-
 		if buffer[index] then
 			local data = buffer[index]
 			local name = data[EJ_CONST_ENCOUNTER_NAME]
@@ -663,7 +693,9 @@ function EJ_InstanceIsRaid()
 end
 
 local lootBuffer = {}
-local lastBossData = {}
+local lootWaiting = false	-- rows whose item the client does not know yet were left out
+local lootBuildTime = 0
+local lastBossData = nil
 local lastDiffficulty = 0
 local lastSlotFilter = 0
 local lastClassFilter = 0
@@ -686,8 +718,14 @@ local ITEM_REALM_FLAG = {
 	[E_REALM_ID.ALGALON] = 8,
 };
 
+-- Rows were resolved elsewhere (DarkChaos_Fixups.lua): the next reader builds the list again.
+function EJ_InvalidateLootData()
+	lastBossData = nil
+end
+
 function EJ_BuildLootData()
-	local bossData = not EncounterJournal.encounterID and EncounterJournal.encounterList or { EncounterJournal.encounterID }
+	-- The boss on show, or the boss list of the instance (a new table for each instance page).
+	local bossData = EncounterJournal.encounterID or EncounterJournal.encounterList
 	local factionGroup = EncounterJournal.playerFactionGroup
 	local currentDiffMask = EJ_GetDifficultyMask(SelectedDifficulty)
 	local slotFilter = EJ_GetSlotFilter()
@@ -695,12 +733,18 @@ function EJ_BuildLootData()
 
 	local realmFlag = ITEM_REALM_FLAG[C_Service:GetRealmID() or 0] or 0;
 
-	if lastClassFilter ~= classFilter or slotFilter ~= lastSlotFilter or bossData ~= lastBossData or SelectedDifficulty ~= lastDiffficulty then
+	if lastClassFilter ~= classFilter or slotFilter ~= lastSlotFilter or bossData ~= lastBossData or SelectedDifficulty ~= lastDiffficulty
+		or (lootWaiting and lootBuildTime ~= GetTime()) then
 		lootBuffer = {}
+		lootWaiting = false
+		lootBuildTime = GetTime()
 		lastBossData = bossData
 		lastDiffficulty = SelectedDifficulty
 		lastSlotFilter = slotFilter
 		lastClassFilter = classFilter
+		if type(bossData) ~= "table" then
+			bossData = { bossData }
+		end
 		for i = 1, #bossData do
 			if JOURNALENCOUNTERITEM[bossData[i]] then
 				for j = 1, #JOURNALENCOUNTERITEM[bossData[i]] do
@@ -713,8 +757,10 @@ function EJ_BuildLootData()
 						if bit.band(flag, realmFlag) == 0 and (data.link and difficultyMask == -1 or bit.band(difficultyMask, currentDiffMask) == currentDiffMask) then
 							local itemID = data[EJ_CONST_ENCOUNTERITEM_ITEMENTRY]
 							if not data.name then
-								local name, link, quality, iLevel, reqLevel, armorType, subclass, maxStack, equipLoc, icon, vendorPrice = EJ_GetItemInfo(itemID)
-								if name then
+								local name, link, quality, iLevel, reqLevel, armorType, subclass, maxStack, equipSlot, icon, vendorPrice = EJ_GetItemInfo(itemID)
+								if not name then
+									lootWaiting = true
+								else
 									data.name = name
 									data.link = link
 									data.quality = quality
@@ -723,7 +769,7 @@ function EJ_BuildLootData()
 									data.armorType = armorType
 									data.subclass = subclass
 									data.maxStack = maxStack
-									data.equipLoc = equipLoc
+									data.equipSlot = equipSlot
 									data.icon = icon
 									data.vendorPrice = vendorPrice
 								end
@@ -968,11 +1014,90 @@ function EJ_GetClassFilterValidation( subclass, armorType, itemEntry )
 	return false
 end
 
+-- The search list and the names of all items. Reading the items pulls in DC-JournalData (58 MB, about
+-- 0.2 s), so this waits for the first search or item lookup instead of running at login.
+local searchDataReady = false
+local function BuildSearchData()
+	if searchDataReady then
+		return
+	end
+	searchDataReady = true
+	EJ_SearchData = {}
+
+	local function Add(name, id, stype, difficulty, instanceID, encounterID, link)
+		table.insert(EJ_SearchData, {name = name, upper = string.upper(name or ""), id = id, stype = stype, difficulty = difficulty, instanceID = instanceID, encounterID = encounterID, link = link})
+	end
+
+	for _, data in pairs(JOURNALINSTANCE) do
+		local id = data[EJ_CONST_INSTANCE_ID]
+		Add(data[EJ_CONST_INSTANCE_NAME], id, EJ_STYPE_INSTANCE, 1, id, -1)
+	end
+
+	for _, container in pairs(JOURNALENCOUNTER) do
+		for _, data in pairs(container) do
+			local id = data[EJ_CONST_ENCOUNTER_ID]
+			Add(data[EJ_CONST_ENCOUNTER_NAME], id, EJ_STYPE_ENCOUNTER, data[EJ_CONST_ENCOUNTER_DIFFICULTYMASK], data[EJ_CONST_ENCOUNTER_INSTANCEID], id)
+		end
+	end
+
+	-- Rows whose encounter was removed or not yet added are skipped below.
+	for _, container in pairs(JOURNALENCOUNTERCREATURE) do
+		for _, data in pairs(container) do
+			local encounterID = data[EJ_CONST_ENCOUNTERCREATURE_ENCOUNTERID]
+			local enc = JOURNALENCOUNTER_BY_ENCOUNTER[encounterID]
+			if enc then
+				Add(data[EJ_CONST_ENCOUNTERCREATURE_NAME], data[EJ_CONST_ENCOUNTERCREATURE_ID], EJ_STYPE_CREATURE, enc[EJ_CONST_ENCOUNTER_DIFFICULTYMASK], enc[EJ_CONST_ENCOUNTER_INSTANCEID], encounterID)
+			end
+		end
+	end
+
+	for _, container in pairs(JOURNALENCOUNTERITEM) do
+		for _, data in pairs(container) do
+			local id = data[EJ_CONST_ENCOUNTERITEM_ITEMENTRY]
+			if not data.name then
+				local name, link, quality, iLevel, reqLevel, armorType, subclass, maxStack, equipSlot, icon, vendorPrice = EJ_GetItemInfo(id)
+				if name then
+					data.name			= name
+					data.link			= link
+					data.quality		= quality
+					data.iLevel			= iLevel
+					data.reqLevel		= reqLevel
+					data.armorType		= armorType
+					data.subclass		= subclass
+					data.maxStack		= maxStack
+					data.equipSlot		= equipSlot
+					data.icon			= icon
+					data.vendorPrice	= vendorPrice
+				end
+			end
+			if data.link then
+				JOURNALENCOUNTERITEM_BY_ENTRY[id] = data
+
+				local encounterID = data[EJ_CONST_ENCOUNTERITEM_ENCOUNTERID]
+				local enc = JOURNALENCOUNTER_BY_ENCOUNTER[encounterID]
+				if enc then
+					Add(data.name, id, EJ_STYPE_ITEM, data[EJ_CONST_ENCOUNTERITEM_DIFFIULTYMASK], enc[EJ_CONST_ENCOUNTER_INSTANCEID], encounterID, data.link)
+				end
+			end
+		end
+	end
+
+	for _, data in pairs(JOURNALENCOUNTERSECTION) do
+		local encounterID = data[EJ_CONST_ENCOUNTERSECTION_ENCOUNTERID]
+		local enc = JOURNALENCOUNTER_BY_ENCOUNTER[encounterID]
+		if enc then
+			Add(data[EJ_CONST_ENCOUNTERSECTION_NAME], data[EJ_CONST_ENCOUNTERSECTION_ID], EJ_STYPE_SECTION, data[EJ_CONST_ENCOUNTERSECTION_DIFFCULTYMASK], enc[EJ_CONST_ENCOUNTER_INSTANCEID], encounterID)
+		end
+	end
+end
+
 function EJ_SetSearch( text )
+	BuildSearchData()
 	EJ_SearchBuffer = {}
 
-	for _, data in pairs(EJ_SearchData) do
-		if string.find( string.upper( data.name ), string.upper( text ), 1, true ) then
+	text = string.upper( text )
+	for _, data in ipairs(EJ_SearchData) do
+		if string.find( data.upper, text, 1, true ) then
 			table.insert(EJ_SearchBuffer, data)
 		end
 	end
@@ -999,6 +1124,8 @@ function EJ_GetLootInfo( itemEntry )
 	if not itemEntry then
 		return nil
 	end
+
+	BuildSearchData()
 
 	if JOURNALENCOUNTERITEM_BY_ENTRY[itemEntry] then
 		local data = JOURNALENCOUNTERITEM_BY_ENTRY[itemEntry]
@@ -1091,8 +1218,10 @@ function EJ_ResetLootFilter()
 	EncounterJournal_UpdateFilterString()
 end
 
+-- "dc:" is the link type the server lets through in chat; it drops the whole message for an unknown type.
+-- Clicks arrive in EncounterJournal_OpenJournalLink through DC-Collection's SetItemRef.
 function EJ_LinkGenerate( name, jtype, id, difficulty )
-	return string.format("|cff66bbff|Hjournal:%d:%d:%d|h[%s]|h|r", jtype or 0, id or 0, difficulty or 1, name or "~NOT NAME~")
+	return string.format("|cff66bbff|Hdc:journal:%d:%d:%d|h[%s]|h|r", jtype or 0, id or 0, difficulty or 1, name or "~NOT NAME~")
 end
 
 function EJ_HandleLinkPath( jtype, id )
@@ -1188,105 +1317,9 @@ end
 function EncounterJournal_OnLoad( self, ... )
 	SetPortraitToTexture(self.encounter.info.instanceButton.icon, "Interface\\EncounterJournal\\UI-EJ-Home-Icon")
 
-	EJ_SearchData = {}
-
-	for _, container in pairs(JOURNALENCOUNTERITEM) do
-		for _, v in pairs(container) do
-			local name, link, quality, iLevel, reqLevel, armorType, subclass, maxStack, equipSlot, icon, vendorPrice = EJ_GetItemInfo(v[1])
-			if name then
-				v.name 			= name
-				v.link 			= link
-				v.quality 		= quality
-				v.iLevel 		= iLevel
-				v.reqLevel 		= reqLevel
-				v.armorType 	= armorType
-				v.subclass 		= subclass
-				v.maxStack 		= maxStack
-				v.equipSlot 	= equipSlot
-				v.icon 			= icon
-				v.vendorPrice 	= vendorPrice
-			end
-		end
-	end
-
-	for _, data in pairs(JOURNALINSTANCE) do
-		local name = data[EJ_CONST_INSTANCE_NAME]
-		local id = data[EJ_CONST_INSTANCE_ID]
-		local stype = EJ_STYPE_INSTANCE
-		local difficulty = 1
-		local instanceID = id
-		local encounterID = -1
-		local link = nil -- TODO
-
-		table.insert(EJ_SearchData, {name = name, id = id, stype = stype, difficulty = difficulty, instanceID = instanceID, encounterID = encounterID, link = link})
-	end
-
 	for _, container in pairs(JOURNALENCOUNTER) do
 		for _, data in pairs(container) do
-			local name = data[EJ_CONST_ENCOUNTER_NAME]
-			local id = data[EJ_CONST_ENCOUNTER_ID]
-			local stype = EJ_STYPE_ENCOUNTER
-			local difficulty = data[EJ_CONST_ENCOUNTER_DIFFICULTYMASK]
-			local instanceID = data[EJ_CONST_ENCOUNTER_INSTANCEID]
-			local encounterID = id
-			local link = GetSpellLink(id)
-
-			JOURNALENCOUNTER_BY_ENCOUNTER[encounterID] = data
-
-			table.insert(EJ_SearchData, {name = name, id = id, stype = stype, difficulty = difficulty, instanceID = instanceID, encounterID = encounterID, link = link})
-		end
-	end
-
-	for _, container in pairs(JOURNALENCOUNTERCREATURE) do
-		for _, data in pairs(container) do
-			local encounterID = data[EJ_CONST_ENCOUNTERCREATURE_ENCOUNTERID]
-			local enc = JOURNALENCOUNTER_BY_ENCOUNTER[encounterID]
-			if enc then  -- skip orphans (creature whose encounter was removed / not yet added)
-				local name = data[EJ_CONST_ENCOUNTERCREATURE_NAME]
-				local id = data[EJ_CONST_ENCOUNTERCREATURE_ID]
-				local stype = EJ_STYPE_CREATURE
-				local difficulty = enc[EJ_CONST_ENCOUNTER_DIFFICULTYMASK]
-				local instanceID = enc[EJ_CONST_ENCOUNTER_INSTANCEID]
-				local link = nil -- TODO
-
-				table.insert(EJ_SearchData, {name = name, id = id, stype = stype, difficulty = difficulty, instanceID = instanceID, encounterID = encounterID, link = link})
-			end
-		end
-	end
-
-	for _, container in pairs(JOURNALENCOUNTERITEM) do
-		for _, data in pairs(container) do
-			if data.link then
-				local id = data[EJ_CONST_ENCOUNTERITEM_ITEMENTRY]
-				JOURNALENCOUNTERITEM_BY_ENTRY[id] = data
-
-				local encounterID = data[EJ_CONST_ENCOUNTERITEM_ENCOUNTERID]
-				local enc = JOURNALENCOUNTER_BY_ENCOUNTER[encounterID]
-				if enc then  -- skip orphans (item whose encounter was removed / not yet added)
-					local name = data.name
-					local stype = EJ_STYPE_ITEM
-					local difficulty = data[EJ_CONST_ENCOUNTERITEM_DIFFIULTYMASK]
-					local instanceID = enc[EJ_CONST_ENCOUNTER_INSTANCEID]
-					local link = data.link
-
-					table.insert(EJ_SearchData, {name = name, id = id, stype = stype, difficulty = difficulty, instanceID = instanceID, encounterID = encounterID, link = link})
-				end
-			end
-		end
-	end
-
-	for _, data in pairs(JOURNALENCOUNTERSECTION) do
-		local encounterID = data[EJ_CONST_ENCOUNTERSECTION_ENCOUNTERID]
-		local enc = JOURNALENCOUNTER_BY_ENCOUNTER[encounterID]
-		if enc then  -- skip orphans (section whose encounter was removed / not yet added)
-			local name = data[EJ_CONST_ENCOUNTERSECTION_NAME]
-			local id = data[EJ_CONST_ENCOUNTERSECTION_ID]
-			local stype = EJ_STYPE_SECTION
-			local difficulty = data[EJ_CONST_ENCOUNTERSECTION_DIFFCULTYMASK]
-			local instanceID = enc[EJ_CONST_ENCOUNTER_INSTANCEID]
-			local link = nil -- TODO
-
-			table.insert(EJ_SearchData, {name = name, id = id, stype = stype, difficulty = difficulty, instanceID = instanceID, encounterID = encounterID, link = link})
+			JOURNALENCOUNTER_BY_ENCOUNTER[data[EJ_CONST_ENCOUNTER_ID]] = data
 		end
 	end
 
@@ -2109,7 +2142,7 @@ function EncounterJournal_DisplayEncounter(encounterID, noButton)
 		name, description, bossID, _, link = EJ_GetEncounterInfoByIndex(bossIndex)
 	end
 
-	local id, name, displayInfo, iconImage
+	local id, name, displayInfo, iconImage, creatureEntry
 	for i= 1, MAX_CREATURES_PER_ENCOUNTER do
 		id, name, description, displayInfo, iconImage, creatureEntry = EJ_GetCreatureInfo(i)
 		if id then
@@ -2120,6 +2153,7 @@ function EncounterJournal_DisplayEncounter(encounterID, noButton)
 			button.id = id
 			button.description = description
 			button.displayInfo = creatureEntry
+			button.displayID = displayInfo
 		end
 	end
 
@@ -2337,6 +2371,7 @@ function EncounterJournal_ToggleHeaders(self, doNotShift)
 						infoHeader.button.portrait.icon:SetPortrait(displayInfo)
 						infoHeader.button.portrait.name = title
 						infoHeader.button.portrait.displayInfo = creatureEntry
+						infoHeader.button.portrait.displayID = displayInfo
 						infoHeader.button.portrait:Show()
 						textLeftAnchor = infoHeader.button.portrait
 						infoHeader.button.abilityIcon:Hide()
@@ -2643,11 +2678,7 @@ function EncounterJournal_SetUpOverview(self, role, index)
 
 	infoHeader.description:Hide()
 
-	for i = 1, #infoHeader.Bullets do
-		infoHeader.Bullets[i]:Hide()
-	end
-
-	wipe(infoHeader.Bullets)
+	EncounterJournal_CleanBullets(infoHeader)
 	local title, description, siblingID, link, flag1
 
 	local _, _, _, _, _, _, nextSectionID =  EJ_GetSectionInfo(self.rootOverviewSectionID)
@@ -2899,7 +2930,7 @@ function EncounterJournal_DisplayCreature(self)
 		EncounterJournal.encounter.info.shownCreatureButton:Enable()
 	end
 
-	EJ_SetCreatureModel(EncounterJournal.encounter.info.model, self.displayInfo)
+	EJ_SetCreatureModel(EncounterJournal.encounter.info.model, self.displayInfo, self.displayID)
 	EncounterJournal.ceatureDisplayID = self.displayInfo
 
 	EncounterJournal.encounter.info.model.imageTitle:SetText(self.name)
@@ -3337,12 +3368,24 @@ function EncounterJournal_SelectSearch(index)
 	EncounterJournal.searchBox:ClearFocus()
 end
 
-function EncounterJournal_OpenJournalLink(tag, jtype, id, difficultyID)
-	jtype = tonumber(jtype)
-	id = tonumber(id)
-	difficultyID = tonumber(difficultyID)
-	local instanceID, encounterID, sectionID, tierIndex = EJ_HandleLinkPath(jtype, id)
-	EncounterJournal_OpenJournal(difficultyID, instanceID, encounterID, sectionID, nil, nil, tierIndex)
+-- link: "dc:journal:<type>:<id>:<difficulty>". Any player can post one, so a link to something this
+-- journal does not have opens nothing.
+function EncounterJournal_OpenJournalLink(link)
+	local jtype, id, difficultyID = string.match(link or "", "^dc:journal:(%d+):(%d+):(%-?%d+)$")
+	jtype, id, difficultyID = tonumber(jtype), tonumber(id), tonumber(difficultyID)
+	if not jtype then
+		return false
+	end
+
+	local instanceID, encounterID, sectionID = EJ_HandleLinkPath(jtype, id)
+	if not instanceID or not EJ_GetInstanceInfo(instanceID) then
+		return false
+	end
+	if not EJ_IsValidInstanceDifficulty(difficultyID, instanceID) then
+		difficultyID = nil
+	end
+	EncounterJournal_OpenJournal(difficultyID, instanceID, encounterID, sectionID)
+	return true
 end
 
 function EncounterJournal_OpenJournal(difficultyID, instanceID, encounterID, sectionID, creatureID, itemID, tierIndex)

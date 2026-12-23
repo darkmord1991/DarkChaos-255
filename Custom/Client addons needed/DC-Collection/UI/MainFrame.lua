@@ -2209,6 +2209,29 @@ function DC:UpdateSuggestionStrip(host, anchorTo, item)
     strip:Show()
 end
 
+-- One retry chain per selected item while its data is missing. It ends after 10 tries, with another selection, or
+-- when the window closes.
+local function RetryDetailsPanel(self, item)
+    local retry = self._detailsRetry
+    if not retry or retry.id ~= item.id then
+        retry = { id = item.id, tries = 0 }
+        self._detailsRetry = retry
+    end
+    if retry.waiting or retry.tries >= 10 or type(DC.After) ~= "function" then
+        return
+    end
+
+    retry.waiting = true
+    retry.tries = retry.tries + 1
+    DC.After(0.3, function()
+        retry.waiting = nil
+        if self._detailsRetry == retry and self.selectedItem and self.selectedItem.id == item.id and
+            self.MainFrame and self.MainFrame:IsShown() then
+            self:UpdateDetailsPanel(item)
+        end
+    end)
+end
+
 function DC:UpdateDetailsPanel(item)
     -- If we are in mount mode, update the mount preview instead
     if self.activeTab == "mounts" then
@@ -2297,11 +2320,14 @@ function DC:UpdateDetailsPanel(item)
             tip:ClearLines()
             pcall(function() tip:SetHyperlink(link) end)
 
-            local picked = {}
+            local picked, firstLines = {}, {}
             for i = 2, 10 do
                 local fs = _G["DCCollectionScanTooltipTextLeft" .. i]
                 local txt = fs and fs.GetText and fs:GetText() or nil
                 if txt and txt ~= "" then
+                    if #firstLines < 2 then
+                        firstLines[#firstLines + 1] = txt
+                    end
                     if string.find(txt, "Item Level", 1, true)
                         or string.find(txt, "Requires Level", 1, true)
                         or string.find(txt, "Level", 1, true)
@@ -2316,17 +2342,16 @@ function DC:UpdateDetailsPanel(item)
                 end
             end
 
+            -- The data is there but holds none of the words above (a trinket with only "Equip:" lines).
+            if #picked == 0 then
+                picked = firstLines
+            end
+
             if #picked > 0 then
                 d.line2:SetText(table.concat(picked, "  "))
             else
                 d.line2:SetText("Loading item data...")
-                if DC and type(DC.After) == "function" then
-                    DC.After(0.3, function()
-                        if self.selectedItem and self.selectedItem.id == item.id then
-                            self:UpdateDetailsPanel(item)
-                        end
-                    end)
-                end
+                RetryDetailsPanel(self, item)
             end
         else
             d.line2:SetText("Loading item data...")
@@ -2455,13 +2480,7 @@ function DC:UpdateDetailsPanel(item)
                         statsPanel.text:SetText(table.concat(lines, "\n"))
                     else
                         statsPanel.text:SetText("Loading item data...")
-                        if DC and type(DC.After) == "function" then
-                            DC.After(0.3, function()
-                                if self.selectedItem and self.selectedItem.id == item.id then
-                                    self:UpdateDetailsPanel(item)
-                                end
-                            end)
-                        end
+                        RetryDetailsPanel(self, item)
                     end
                 else
                     statsPanel.text:SetText("Loading item data...")
@@ -2888,7 +2907,11 @@ function DC:RefreshCurrentTab()
         self:PopulateMountList()
     elseif self.activeTab == "pets" then
         if DC.PetJournal then
-            DC.PetJournal:RefreshList()
+            DC.PetJournal:UpdatePetList(true)
+        end
+    elseif self.activeTab == "beast" then
+        if DC.Beastmaster and DC.Beastmaster.frame and DC.Beastmaster.frame:IsShown() then
+            DC.Beastmaster:UpdateList()
         end
     elseif self.activeTab == "shop" then
         if type(self.UpdateShopUI) == "function" then
@@ -3750,6 +3773,10 @@ function DC:OnFilterChanged()
             DC.PetJournal:UpdatePetList()
         else
             self:PopulateGrid()
+        end
+    elseif self.activeTab == "beast" then
+        if DC.Beastmaster and DC.Beastmaster.frame and DC.Beastmaster.frame:IsShown() then
+            DC.Beastmaster:UpdateList()
         end
     else
         self:PopulateGrid()

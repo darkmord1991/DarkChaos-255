@@ -310,15 +310,6 @@ public:
             eventSummon = false;
             introMovementLaunched = false;
             despawnIfNotAttackedTimer = 0;
-            // If this boss was summoned by the Ancient Stone and the intro hasn't finished,
-            // keep it in the intro state (prevents early attackable + stopping at waypoint).
-            if (eventSummon && !introCompleted)
-            {
-                StartIntro();
-                return;
-            }
-
-            introInProgress = false;
             me->SetVisible(true);
             me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
             me->SetReactState(REACT_AGGRESSIVE);

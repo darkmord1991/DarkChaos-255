@@ -72,6 +72,7 @@
 #include <cstdlib>
 #include <set>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -2001,12 +2002,20 @@ namespace DCQoS
                 SOCK_ENCHANTMENT_SLOT_3,
             };
 
+            // The gem of an added socket (belt buckle, blacksmithing) sits in the first socket slot the
+            // template leaves colourless (WorldSession::HandleSocketOpcode).
+            std::optional<EnchantmentSlot> prismaticSocket;
+
             for (uint32 socketIndex = 0;
                  socketIndex < MAX_ITEM_PROTO_SOCKETS; ++socketIndex)
             {
                 _Socket const& socket = itemTemplate->Socket[socketIndex];
                 if (socket.Color == 0)
+                {
+                    if (!prismaticSocket)
+                        prismaticSocket = socketEnchantSlots[socketIndex];
                     continue;
+                }
 
                 std::string right =
                     GetSocketGemName(item, socketEnchantSlots[socketIndex]);
@@ -2018,8 +2027,9 @@ namespace DCQoS
 
             if (item->GetEnchantmentId(PRISMATIC_ENCHANTMENT_SLOT) != 0)
             {
-                AppendItemTooltipSnapshotRow(rows, "Prismatic Socket", "",
-                    "append-body", "socket-empty");
+                std::string const gem = prismaticSocket ? GetSocketGemName(item, *prismaticSocket) : "";
+                AppendItemTooltipSnapshotRow(rows, "Prismatic Socket", gem,
+                    "append-body", gem.empty() ? "socket-empty" : "socket-filled");
             }
 
             if (itemTemplate->socketBonus != 0)
@@ -3436,16 +3446,20 @@ namespace DCQoS
                                    std::string const& key,
                                    std::string const& value)
     {
-        if (key == "tooltips.enabled") settings.tooltipsEnabled = (value == "1");
-        else if (key == "tooltips.showItemId") settings.showItemId = (value == "1");
-        else if (key == "tooltips.showItemLevel") settings.showItemLevel = (value == "1");
-        else if (key == "tooltips.showNpcId") settings.showNpcId = (value == "1");
-        else if (key == "tooltips.showSpellId") settings.showSpellId = (value == "1");
-        else if (key == "tooltips.showSpellFamilyMetadata") settings.showSpellFamilyMetadata = (value == "1");
-        else if (key == "tooltips.showGuildRank") settings.showGuildRank = (value == "1");
-        else if (key == "tooltips.showTarget") settings.showTarget = (value == "1");
-        else if (key == "tooltips.hideHealthBar") settings.hideHealthBar = (value == "1");
-        else if (key == "tooltips.hideInCombat") settings.hideInCombat = (value == "1");
+        // The client sends a flag as true/false or as a number, and a number is
+        // stored as "1.000000".
+        bool const flag = value == "true" || std::strtod(value.c_str(), nullptr) != 0.0;
+
+        if (key == "tooltips.enabled") settings.tooltipsEnabled = flag;
+        else if (key == "tooltips.showItemId") settings.showItemId = flag;
+        else if (key == "tooltips.showItemLevel") settings.showItemLevel = flag;
+        else if (key == "tooltips.showNpcId") settings.showNpcId = flag;
+        else if (key == "tooltips.showSpellId") settings.showSpellId = flag;
+        else if (key == "tooltips.showSpellFamilyMetadata") settings.showSpellFamilyMetadata = flag;
+        else if (key == "tooltips.showGuildRank") settings.showGuildRank = flag;
+        else if (key == "tooltips.showTarget") settings.showTarget = flag;
+        else if (key == "tooltips.hideHealthBar") settings.hideHealthBar = flag;
+        else if (key == "tooltips.hideInCombat") settings.hideInCombat = flag;
         else if (key == "tooltips.scale")
         {
             try
@@ -3458,22 +3472,22 @@ namespace DCQoS
             {
             }
         }
-        else if (key == "automation.enabled") settings.automationEnabled = (value == "1");
-        else if (key == "automation.autoRepair") settings.autoRepair = (value == "1");
-        else if (key == "automation.autoRepairGuild") settings.autoRepairGuild = (value == "1");
-        else if (key == "automation.autoSellJunk") settings.autoSellJunk = (value == "1");
-        else if (key == "automation.autoDismount") settings.autoDismount = (value == "1");
-        else if (key == "automation.autoAcceptSummon") settings.autoAcceptSummon = (value == "1");
-        else if (key == "automation.autoAcceptResurrect") settings.autoAcceptResurrect = (value == "1");
-        else if (key == "automation.autoDeclineDuels") settings.autoDeclineDuels = (value == "1");
-        else if (key == "automation.autoAcceptQuests") settings.autoAcceptQuests = (value == "1");
-        else if (key == "automation.autoTurnInQuests") settings.autoTurnInQuests = (value == "1");
-        else if (key == "chat.enabled") settings.chatEnabled = (value == "1");
-        else if (key == "chat.hideChannelNames") settings.hideChannelNames = (value == "1");
-        else if (key == "chat.stickyChannels") settings.stickyChannels = (value == "1");
-        else if (key == "interface.enabled") settings.interfaceEnabled = (value == "1");
-        else if (key == "interface.combatPlates") settings.combatPlates = (value == "1");
-        else if (key == "interface.questLevelText") settings.questLevelText = (value == "1");
+        else if (key == "automation.enabled") settings.automationEnabled = flag;
+        else if (key == "automation.autoRepair") settings.autoRepair = flag;
+        else if (key == "automation.autoRepairGuild") settings.autoRepairGuild = flag;
+        else if (key == "automation.autoSellJunk") settings.autoSellJunk = flag;
+        else if (key == "automation.autoDismount") settings.autoDismount = flag;
+        else if (key == "automation.autoAcceptSummon") settings.autoAcceptSummon = flag;
+        else if (key == "automation.autoAcceptResurrect") settings.autoAcceptResurrect = flag;
+        else if (key == "automation.autoDeclineDuels") settings.autoDeclineDuels = flag;
+        else if (key == "automation.autoAcceptQuests") settings.autoAcceptQuests = flag;
+        else if (key == "automation.autoTurnInQuests") settings.autoTurnInQuests = flag;
+        else if (key == "chat.enabled") settings.chatEnabled = flag;
+        else if (key == "chat.hideChannelNames") settings.hideChannelNames = flag;
+        else if (key == "chat.stickyChannels") settings.stickyChannels = flag;
+        else if (key == "interface.enabled") settings.interfaceEnabled = flag;
+        else if (key == "interface.combatPlates") settings.combatPlates = flag;
+        else if (key == "interface.questLevelText") settings.questLevelText = flag;
         else
             return false;
 
@@ -3573,6 +3587,10 @@ namespace DCQoS
                         fields[1].Get<std::string>());
                 } while (result->NextRow());
             }
+
+            // Logged out meanwhile: the logout has already cleared this cache.
+            if (!ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(guid)))
+                return;
 
             std::lock_guard<std::mutex> lock(s_PlayerSettingsCacheMutex);
             s_PlayerSettingsCache.emplace(guid, std::move(settings));
@@ -3967,6 +3985,7 @@ namespace DCQoS
     // Pulled into DCQoS unqualified: every existing call site is unchanged.
     using DCAddon::SpellTemplate::ExtractLastTemplateQuantity;
     using DCAddon::SpellTemplate::FormatDurationTemplate;
+    using DCAddon::SpellTemplate::FormatPlainSeconds;
     using DCAddon::SpellTemplate::FormatSpellSeconds;
     using DCAddon::SpellTemplate::FormatTemplateNumericValue;
     using DCAddon::SpellTemplate::GetPowerTypeLabel;
@@ -4554,6 +4573,21 @@ namespace DCQoS
                 * valueMultiplier));
         }
 
+        // Period and radius belong to the effect, whether or not it has an amount.
+        if (token == 't')
+            return FormatPlainSeconds(effect->Amplitude);
+
+        if (token == 'a')
+        {
+            float radius = effect->CalcRadius(player);
+            if (radius <= 0.0f)
+                return "0";
+
+            std::ostringstream out;
+            out << std::fixed << std::setprecision(0) << radius;
+            return out.str();
+        }
+
         TooltipAmountRange amount = GetTemplateScaledAmountRange(player, spellInfo, *effect);
         if (!amount.IsValid())
             return "0";
@@ -4581,22 +4615,6 @@ namespace DCQoS
                 total.Min = amount.Min * int32(ticks);
                 total.Max = amount.Max * int32(ticks);
                 return FormatSignedAmountRange(total, true);
-            }
-            case 't':
-            {
-                if (effect->Amplitude == 0)
-                    return "0 sec";
-                return FormatDurationTemplate(effect->Amplitude);
-            }
-            case 'a':
-            {
-                float radius = effect->CalcRadius(player);
-                if (radius <= 0.0f)
-                    return "0";
-
-                std::ostringstream out;
-                out << std::fixed << std::setprecision(0) << radius;
-                return out.str();
             }
             default:
                 break;
@@ -5383,6 +5401,15 @@ namespace DCQoS
         if (s_SpellTooltipLineCache.size() < SPELL_TOOLTIP_LINE_CACHE_SOFT_CAP)
             return;
 
+        // Full walks, on every insert while the cache stays this large: entries live a minute, so looking every
+        // few seconds is enough. The hard cap still counts at once.
+        constexpr time_t PRUNE_INTERVAL_SECONDS = 5;
+        static time_t nextPrune = 0;
+        if (now < nextPrune && s_SpellTooltipLineCache.size() < SPELL_TOOLTIP_LINE_CACHE_SOFT_CAP * 2)
+            return;
+
+        nextPrune = now + PRUNE_INTERVAL_SECONDS;
+
         for (auto itr = s_SpellTooltipLineCache.begin();
             itr != s_SpellTooltipLineCache.end(); )
         {
@@ -5687,8 +5714,6 @@ namespace DCQoS
             return "Instant cast.";
 
         return "Cast time: " + FormatSpellSeconds(castTimeMs) + ".";
-
-        return "";
     }
 
     void SendNotification(Player* player, std::string const& type, std::string const& message)
@@ -6196,6 +6221,7 @@ namespace DCQoS
         time_t const now = GameTime::GetGameTime().count();
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         uint32 collectedMoney = 0;
+        bool atGoldCap = false;
 
         for (Mail* mail : player->GetMails())
         {
@@ -6209,6 +6235,7 @@ namespace DCQoS
             {
                 player->SendMailResult(mail->messageID, MAIL_MONEY_TAKEN, MAIL_ERR_EQUIP_ERROR,
                     EQUIP_ERR_TOO_MUCH_GOLD);
+                atGoldCap = true;
                 break;
             }
 
@@ -6227,7 +6254,12 @@ namespace DCQoS
         }
 
         if (!collectedMoney)
+        {
+            // At the cap the mail result above already said why.
+            if (!atGoldCap)
+                SendNotification(player, "info", "There is no gold to collect.");
             return;
+        }
 
         // Gold and mail commit together, as in the core
         player->SaveGoldToDB(trans);
@@ -6536,7 +6568,9 @@ public:
 
     void OnPlayerLogin(Player* player) override
     {
-        if (!DCQoS::IsEnabled() || !player)
+        // A bot has no client: the warm-up read, the tooltips of its whole action bar and the relay
+        // invalidation below were all built to be thrown away.
+        if (!DCQoS::IsEnabled() || !player || DCAddon::IsBotRecipient(player))
             return;
 
         // Async settings-cache warm: keeps GetPlayerSettingsCached off the

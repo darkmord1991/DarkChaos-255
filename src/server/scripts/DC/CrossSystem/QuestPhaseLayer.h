@@ -14,7 +14,8 @@ class Player;
 // of (1 << QuestStatus) -- 1 none, 2 complete, 8 incomplete, 32 failed, 64 rewarded -- plus 128 =
 // turned in at least once, which also holds for repeatable and daily quests (those report NONE again
 // after the turn-in, so 64 never matches them). A rule may name a second quest (quest2 /
-// quest2_status_mask) that must match as well; rules with the same bit OR.
+// quest2_status_mask) that must match as well, and a team (0 both, 1 Alliance, 2 Horde; the
+// character's own faction, not a battleground's); rules with the same bit OR.
 //
 // The bits go on the player as an ADDITIVE phase layer (PhaseLayers::QuestPhase), so phase 1 stays
 // visible: content spawned in phase 1 is untouched, and content spawned ONLY in a rule's bit is

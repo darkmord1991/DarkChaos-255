@@ -4,7 +4,7 @@
 --
 -- Core.lua sits close to Lua 5.1's hard limit of 200 file-scope locals, and
 -- this block was eight of them (ActiveWorldMapId, WorldMapParent, deathPins,
--- DestroyDeathPin, AcquireDeathPin, UpdateDeathPinsInternal, deathPinWatcher,
+-- AcquireDeathPin, UpdateDeathPinsInternal, deathPinWatcher,
 -- deathPinTicker). None of them were referenced anywhere else.
 --
 -- Reads namespace.runTracker for the active run's death locations; exports
@@ -51,18 +51,6 @@ local deathPins = {
     elapsed = 0,
     lastMapId = nil,
 }
-
-local function DestroyDeathPin(id)
-    local pin = deathPins.pins[id]
-    if not pin then
-        return
-    end
-    pin:Hide()
-    pin:SetScript("OnEnter", nil)
-    pin:SetScript("OnLeave", nil)
-    pin:SetParent(nil)
-    deathPins.pins[id] = nil
-end
 
 local function AcquireDeathPin(id)
     local pin = deathPins.pins[id]
@@ -120,7 +108,7 @@ local function AcquireDeathPin(id)
         end
 
         if entry.elapsed then
-            GameTooltip:AddLine("Time: " .. FormatSeconds(entry.elapsed), 0.7, 0.9, 1)
+            GameTooltip:AddLine("Time: " .. namespace.FormatSeconds(entry.elapsed), 0.7, 0.9, 1)
         end
         local place = entry.subzone and entry.subzone ~= "" and entry.subzone or entry.zone
         if place and place ~= "" then

@@ -19,6 +19,7 @@
 #include "Battleground.h"
 #include "CellImpl.h"
 #include "Chat.h"
+#include "Config.h"
 #include "Containers.h"
 #include "CreatureGroups.h"
 #include "DisableMgr.h"
@@ -90,6 +91,9 @@ Map::Map(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _parent) :
 
     if (DarkChaos::MapTickStats::IsEnabled())
         _dcTickStats = std::make_unique<DarkChaos::MapTickStats>(id, InstanceId);
+
+    // DarkChaos: read once per map. A config reload must not switch it: the two ways keep an object's time differently.
+    _spreadObjectUpdates = !Instanceable() && sConfigMgr->GetOption<bool>("DC.Perf.SpreadObjectUpdates", false);
 }
 
 // Hook called after map is created AND after added to map list
@@ -492,6 +496,26 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
 
     if (!t_diff)
     {
+        if (_spreadObjectUpdates)
+        {
+            {
+                DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_NON_PLAYER);
+                UpdateObjectPart(s_diff, false);
+            }
+
+            // Bots get no value updates, so without a real player the next full tick is early enough.
+            if (HasRealPlayers())
+            {
+                DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_SEND_UPDATES);
+                SendObjectUpdates();
+            }
+
+            DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_MOVE_LISTS);
+            MoveAllCreaturesInMoveList();
+            MoveAllGameObjectsInMoveList();
+            MoveAllDynamicObjectsInMoveList();
+        }
+
         DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_VISIBILITY);
         HandleDelayedVisibility();
         return;
@@ -546,7 +570,10 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
 
     {
         DarkChaos::MapPhaseTimer phaseTimer(tickStats, DarkChaos::MapTickStats::PHASE_NON_PLAYER);
-        UpdateNonPlayerObjects(t_diff);
+        if (_spreadObjectUpdates)
+            UpdateObjectPart(s_diff, true);
+        else
+            UpdateNonPlayerObjects(t_diff);
     }
 
     {
@@ -659,13 +686,10 @@ void Map::UpdateNonPlayerObjects(uint32 const diff)
 
 namespace
 {
-    // An idle creature that no player sees: Creature::IsUpdateNeeded keeps it in the update list only for its marked
-    // cell. Same checks as there (the most frequent exit first), plus a creature that a player owns or charms.
-    bool IsUnseenIdleCreature(Creature const* creature)
+    // Without its viewers, Creature::IsUpdateNeeded keeps an idle creature in the update list only for its marked cell.
+    // Same checks as there (the most frequent exit first), plus a creature that a player owns or charms.
+    bool IsIdleCreature(Creature const* creature)
     {
-        if (!creature->GetObjectVisibilityContainer().GetVisiblePlayersMap().empty())
-            return false;
-
         if (creature->isActiveObject() || creature->IsInCombat() || creature->IsSummon() ||
             creature->HasUnitState(UNIT_STATE_EVADE) || creature->GetCharmerOrOwnerGUID().IsPlayer())
             return false;
@@ -677,6 +701,95 @@ namespace
         CreatureGroup const* formation = creature->GetFormation();
         return !formation || formation->GetLeader() == creature;
     }
+
+    bool IsUnseenIdleCreature(Creature const* creature)
+    {
+        return creature->GetObjectVisibilityContainer().GetVisiblePlayersMap().empty() && IsIdleCreature(creature);
+    }
+
+    // On a continent, an idle creature that no player sees collects its time until it reaches its own threshold
+    // in [wait / 2, wait]: the spread keeps the waiting creatures off one tick (DC.Perf.UnseenCreatureUpdateMs).
+    bool WaitsForUpdate(Creature const* creature, uint32 const elapsed)
+    {
+        uint32 const wait = World::GetUnseenCreatureUpdateMs();
+        if (!wait || !IsUnseenIdleCreature(creature))
+            return false;
+
+        return elapsed < wait - creature->GetSpawnId() % (wait / 2 + 1);
+    }
+
+    // The same wait for an idle creature that only bots see (DC.Perf.BotSeenCreatureUpdateMs, 0 = off). Works only on a
+    // map that spreads its object updates. Read one time: a change needs a restart.
+    uint32 GetBotSeenCreatureUpdateMs()
+    {
+        static uint32 const wait = []()
+        {
+            constexpr uint32 MAX_WAIT_MS = 2000; // as for DC.Perf.UnseenCreatureUpdateMs
+            uint32 const value = sConfigMgr->GetOption<uint32>("DC.Perf.BotSeenCreatureUpdateMs", 0);
+            if (value > MAX_WAIT_MS)
+                LOG_ERROR("server.loading", "DC.Perf.BotSeenCreatureUpdateMs can't be greater than {}", MAX_WAIT_MS);
+
+            return std::min(value, MAX_WAIT_MS);
+        }();
+
+        return wait;
+    }
+
+    // The real players on the map whose objects this thread updates. Filled by Map::UpdateObjectPart.
+    thread_local std::vector<ObjectGuid> RealPlayersOnMap;
+
+    // Called after a creature's update, while its memory is warm: how long it can wait for the next one, 0 if it needs
+    // every pass. What changes during the wait is seen at its end, except for the checks of CanGoOnWaiting.
+    uint32 GetWaitAfterUpdate(Creature const* creature)
+    {
+        uint32 wait = World::GetUnseenCreatureUpdateMs();
+        if (!creature->GetObjectVisibilityContainer().GetVisiblePlayersMap().empty())
+        {
+            wait = GetBotSeenCreatureUpdateMs();
+            if (!wait || creature->HasUnitState(UNIT_STATE_CASTING))
+                return 0;
+
+            // One that follows, escorts or goes to a point can matter to the bot that sees it
+            MovementGeneratorType const movement = creature->GetMotionMaster()->GetCurrentMovementGeneratorType();
+            if (movement != IDLE_MOTION_TYPE && movement != RANDOM_MOTION_TYPE)
+                return 0;
+        }
+
+        if (!wait || !IsIdleCreature(creature))
+            return 0;
+
+        return wait - creature->GetSpawnId() % (wait / 2 + 1);
+    }
+
+    // Called on every pass for a creature that waits: a fight and the eyes of a real player end the wait at once
+    bool CanGoOnWaiting(Creature const* creature, uint32 elapsed)
+    {
+        if (creature->IsInCombat())
+            return false;
+
+        VisiblePlayersMap const& viewers = creature->GetObjectVisibilityContainer().GetVisiblePlayersMap();
+        if (viewers.empty())
+            return true;
+
+        // Also ends the longer wait of a creature that nobody saw before
+        if (elapsed >= GetBotSeenCreatureUpdateMs())
+            return false;
+
+        return std::none_of(RealPlayersOnMap.begin(), RealPlayersOnMap.end(),
+            [&viewers](ObjectGuid guid) { return viewers.contains(guid); });
+    }
+
+    // Every type that WorldObject::CanBeAddedToMapUpdateList lets into the update list
+    UpdatableMapObject* ToUpdatableMapObject(WorldObject* obj)
+    {
+        if (Creature* creature = obj->ToCreature())
+            return creature;
+
+        if (GameObject* go = obj->ToGameObject())
+            return go;
+
+        return obj->ToDynObject();
+    }
 }
 
 bool Map::TakeObjectUpdateDiff(WorldObject* obj, uint32 const diff, uint32& updateDiff)
@@ -686,23 +799,97 @@ bool Map::TakeObjectUpdateDiff(WorldObject* obj, uint32 const diff, uint32& upda
     if (!creature)
         return true;
 
-    // On a continent, an idle creature that no player sees collects its time until it reaches its own threshold
-    // in [wait / 2, wait]: the spread keeps the waiting creatures off one tick. Any other state gets the time at once.
+    // A creature that stops waiting for any reason gets its collected time at once.
     UpdatableMapObject* updatable = creature;
-    uint32 const wait = World::GetUnseenCreatureUpdateMs();
-    if (wait && !Instanceable() && IsUnseenIdleCreature(creature))
+    if (!Instanceable() && WaitsForUpdate(creature, updatable->_mapUpdateWaitTime + diff))
     {
-        uint32 const threshold = wait - creature->GetSpawnId() % (wait / 2 + 1);
-        if (updatable->_mapUpdateWaitTime + diff < threshold)
-        {
-            updatable->_mapUpdateWaitTime += diff;
-            return false;
-        }
+        updatable->_mapUpdateWaitTime += diff;
+        return false;
     }
 
     updateDiff += updatable->_mapUpdateWaitTime;
     updatable->_mapUpdateWaitTime = 0;
     return true;
+}
+
+void Map::UpdateObjectPart(uint32 const diff, bool const fullTick)
+{
+    // Before the clock moves on, so a new object's first update covers this tick, as in UpdateNonPlayerObjects
+    for (WorldObject* obj : _pendingAddUpdatableObjectList)
+        _AddObjectToUpdateList(obj);
+    _pendingAddUpdatableObjectList.clear();
+
+    _objectUpdatePass.BeginTick(diff, fullTick, _updatableObjectList.size());
+
+    RealPlayersOnMap.clear();
+    if (HasRealPlayers())
+        for (MapReference const& ref : m_mapRefMgr)
+            if (Player const* player = ref.GetSource())
+                if (!player->GetSession()->IsBot())
+                    RealPlayersOnMap.push_back(player->GetGUID());
+
+    // Transports stay on the full tick: a ship that leaves the map does so in DelayedUpdate, which follows only that
+    // tick, and must not be updated again before. Copied, because a moving transport can load a grid with new ones.
+    if (fullTick && !_transports.empty())
+    {
+        std::vector<Transport*> const transports(_transports.begin(), _transports.end());
+        for (Transport* transport : transports)
+            if (transport->GetUpdateState() == UpdatableMapObject::UpdateState::Updating)
+                UpdateObjectInPass(transport);
+    }
+
+    std::size_t index = 0;
+    while (_objectUpdatePass.Next(_updatableObjectList.size(), index))
+        UpdateObjectInPass(_updatableObjectList[index]);
+
+    // Only a full tick marks the cells near players, so the whole list is checked on that tick.
+    if (fullTick && _updatableObjectListRecheckTimer.Passed())
+    {
+        for (std::size_t i = 0; i < _updatableObjectList.size();)
+        {
+            WorldObject* obj = _updatableObjectList[i];
+            if (obj->IsInWorld() && !obj->IsUpdateNeeded())
+                _RemoveObjectFromUpdateList(obj); // the last object takes this index
+            else
+                ++i;
+        }
+        _updatableObjectListRecheckTimer.Reset();
+    }
+}
+
+void Map::UpdateObjectInPass(WorldObject* obj)
+{
+    UpdatableMapObject* updatable = ToUpdatableMapObject(obj);
+    if (!obj->IsInWorld())
+    {
+        // Time out of the world is not given back.
+        updatable->_mapLastUpdateTime = _objectUpdatePass.Now();
+        return;
+    }
+
+    if (_objectUpdatePass.IsUpdatedInPass(updatable->_mapLastUpdateTime))
+        return;
+
+    // On this map _mapUpdateWaitTime is the time that the object can wait after its last update.
+    uint32 const elapsed = _objectUpdatePass.GetElapsed(updatable->_mapLastUpdateTime);
+    Creature const* creature = obj->ToCreature();
+    if (creature && elapsed < updatable->_mapUpdateWaitTime && CanGoOnWaiting(creature, elapsed))
+    {
+        if (_dcTickStats)
+            _dcTickStats->AddWaitingObject();
+        return;
+    }
+
+    updatable->_mapLastUpdateTime = _objectUpdatePass.Now();
+
+    {
+        DarkChaos::ObjectUpdateTimer objectTimer(_dcTickStats.get(), obj);
+        DarkChaos::TerrainOwnerScope terrainOwner(obj);
+        obj->Update(elapsed);
+    }
+
+    if (creature)
+        updatable->_mapUpdateWaitTime = creature->IsInWorld() ? GetWaitAfterUpdate(creature) : 0;
 }
 
 void Map::AddObjectToPendingUpdateList(WorldObject* obj)
@@ -728,6 +915,7 @@ void Map::_AddObjectToUpdateList(WorldObject* obj)
     mapUpdatableObject->SetMapUpdateListOffset(_updatableObjectList.size());
     // DarkChaos: time spent off the list is not given back, so neither is a wait from before it
     mapUpdatableObject->_mapUpdateWaitTime = 0;
+    mapUpdatableObject->_mapLastUpdateTime = _objectUpdatePass.Now();
     _updatableObjectList.push_back(obj);
 }
 
@@ -932,6 +1120,25 @@ void Map::RemoveFromMap(Transport* obj, bool remove)
     }
 }
 
+// DarkChaos: zone, area, floor and water of a player come from a costly terrain search. A bot moves about 0.3 yards per
+// update, so while it travels on a continent the search runs when it enters another square of 4 yards, and once per
+// second (Player::Update); in between, everyone reads the last values. A real player's client reports its place only
+// every half second. The last step of a way, a teleport, a fight and an instance keep the search at every step.
+static bool SkipsTerrainSearch(Player const* player, Position const& from)
+{
+    constexpr float SQUARE_SIZE = 4.0f;
+
+    WorldSession const* session = player->GetSession();
+    if (!session || !session->IsBot() || player->IsInCombat() || player->movespline->Finalized() ||
+        player->GetMap()->Instanceable())
+        return false;
+
+    auto const isSameSquare = [](float a, float b) { return std::floor(a / SQUARE_SIZE) == std::floor(b / SQUARE_SIZE); };
+    return isSameSquare(from.GetPositionX(), player->GetPositionX()) &&
+        isSameSquare(from.GetPositionY(), player->GetPositionY()) &&
+        isSameSquare(from.GetPositionZ(), player->GetPositionZ());
+}
+
 void Map::PlayerRelocation(Player* player, float x, float y, float z, float o)
 {
     Cell old_cell(player->GetPositionX(), player->GetPositionY());
@@ -947,10 +1154,12 @@ void Map::PlayerRelocation(Player* player, float x, float y, float z, float o)
         AddToGrid(player, new_cell);
     }
 
+    Position const from = player->GetPosition();
     player->Relocate(x, y, z, o);
     if (player->IsVehicle())
         player->GetVehicleKit()->RelocatePassengers();
-    player->UpdatePositionData();
+    if (!SkipsTerrainSearch(player, from))
+        player->UpdatePositionData();
     player->UpdateObjectVisibility(false);
 }
 
@@ -2446,6 +2655,12 @@ std::string const& InstanceMap::GetScriptName() const
 void InstanceMap::PermBindAllPlayers()
 {
     if (!IsDungeon())
+        return;
+
+    // DarkChaos: 5-man Mythic has no lockout. It has no reset time either (RaidDuration 0 in
+    // MapDifficulty.dbc), so a permanent bind would never end, and it would hold later keystone
+    // runs in the same copy. Checked here because instance scripts call this directly.
+    if (!IsRaid() && GetDifficulty() == DUNGEON_DIFFICULTY_EPIC)
         return;
 
     InstanceSave* save = sInstanceSaveMgr->GetInstanceSave(GetInstanceId());

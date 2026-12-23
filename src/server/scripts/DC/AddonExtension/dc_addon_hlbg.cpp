@@ -24,6 +24,7 @@
 #include "Config.h"
 #include "Log.h"
 #include "DatabaseEnv.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "StringFormat.h"
 #include "Common.h"
@@ -74,7 +75,9 @@ namespace HLBG
     namespace
     {
         constexpr uint64 HLBG_RESPONSE_CACHE_TTL_MS = 1000;
-        // Leaderboard types 1..7 (QuerySeasonalLeaderboard) and the widest page a client may ask for.
+        // A board aggregates every participant row of the season (0.7-1 s on the live data).
+        constexpr uint64 HLBG_LEADERBOARD_CACHE_TTL_MS = 5 * MINUTE * IN_MILLISECONDS;
+        // Leaderboard types 1..7 (BuildSeasonalLeaderboardQuery) and the widest page a client may ask for.
         constexpr uint32 HLBG_LEADERBOARD_TYPE_COUNT = 7;
         constexpr uint32 HLBG_LEADERBOARD_MAX_LIMIT = 200;
 
@@ -502,17 +505,13 @@ namespace HLBG
                     continue;
 
                 if (player->GetBgTeamId() == TEAM_ALLIANCE)
-                {
                     ++metrics.alliancePlayers;
-                    metrics.alliancePlayerKills += bg->GetPlayerHKDelta(player);
-                }
                 else if (player->GetBgTeamId() == TEAM_HORDE)
-                {
                     ++metrics.hordePlayers;
-                    metrics.hordePlayerKills += bg->GetPlayerHKDelta(player);
-                }
             }
 
+            metrics.alliancePlayerKills = bg->GetPlayerKillCount(TEAM_ALLIANCE);
+            metrics.hordePlayerKills = bg->GetPlayerKillCount(TEAM_HORDE);
             metrics.allianceNpcKills = bg->GetNpcKillCount(TEAM_ALLIANCE);
             metrics.hordeNpcKills = bg->GetNpcKillCount(TEAM_HORDE);
             return metrics;
@@ -968,18 +967,16 @@ namespace HLBG
     // =====================================================================
 
     /**
-     * Query seasonal player leaderboard from materialized views
+     * Build the seasonal player leaderboard query
      * Uses v_hlbg_player_seasonal_stats for all 7 leaderboard types
      */
-    static bool QuerySeasonalLeaderboard(
+    static bool BuildSeasonalLeaderboardQuery(
         uint32 leaderboardType,
         uint32 season,
         uint32 limit,
-        std::vector<LeaderboardEntry>& outEntries,
+        std::string& query,
         std::string& outError)
     {
-        std::string query;
-
         if (HasSeasonalStatView())
         {
             switch (leaderboardType)
@@ -1022,7 +1019,7 @@ namespace HLBG
 
                 case 5:  // KILLS
                     query = Acore::StringFormat(
-                        "SELECT guid, player_name, total_kills, avg_kills_per_game "
+                        "SELECT guid, player_name, total_kills, CAST(ROUND(avg_kills_per_game, 0) AS UNSIGNED) "
                         "FROM `v_hlbg_player_seasonal_stats` "
                         "WHERE season_id = {} "
                         "ORDER BY total_kills DESC LIMIT {}",
@@ -1160,8 +1157,12 @@ namespace HLBG
             return false;
         }
 
-        // Execute query
-        QueryResult result = CharacterDatabase.Query(query);
+        return true;
+    }
+
+    static bool ReadSeasonalLeaderboard(QueryResult const& result,
+        std::vector<LeaderboardEntry>& outEntries, std::string& outError)
+    {
         if (!result)
         {
             outError = "No data available";
@@ -1197,7 +1198,17 @@ namespace HLBG
         uint64 expiresAtMs = 0;
     };
 
+    // A request waiting for its board while the query runs.
+    struct PendingLeaderboardRequest
+    {
+        ObjectGuid playerGuid;
+        uint32 limit = 0;
+        std::string requestToken;
+    };
+
+    // Both keyed by MakeLeaderboardCacheKey and guarded by s_responseCacheMutex.
     static std::unordered_map<uint64, CachedLeaderboardEntries> s_cachedLeaderboardEntries;
+    static std::unordered_map<uint64, std::vector<PendingLeaderboardRequest>> s_pendingLeaderboardRequests;
 
     static std::string BuildSeasonalLeaderboardResponse(
         uint32 leaderboardType,
@@ -1230,22 +1241,75 @@ namespace HLBG
             jsonEntries);
     }
 
-    static bool GetCachedSeasonalLeaderboardResponse(
+    static void SendSeasonalLeaderboard(
+        Player* player,
+        uint32 leaderboardType,
+        uint32 season,
+        CachedLeaderboardEntries const& board,
+        uint32 limit,
+        std::string const& requestToken)
+    {
+        if (!board.ok)
+        {
+            SendHlbgError(player, board.error);
+            return;
+        }
+
+        std::string const response = BuildSeasonalLeaderboardResponse(leaderboardType, season,
+            board.entries, limit);
+
+        Message packet(Module::HINTERLAND, SMSG_LEADERBOARD_DATA);
+        packet.Add(response);
+        packet.Send(player);
+
+        SendStatsResponseEnvelope(player, SMSG_LEADERBOARD_DATA,
+            StatsFeature::LEADERBOARD, response, requestToken);
+    }
+
+    // Keeps a finished board and answers everyone who asked for it meanwhile.
+    static void FinishSeasonalLeaderboard(uint32 leaderboardType, uint32 season,
+        CachedLeaderboardEntries board)
+    {
+        uint64 const cacheKey = MakeLeaderboardCacheKey(leaderboardType, season);
+        std::vector<PendingLeaderboardRequest> waiting;
+        {
+            std::lock_guard<std::mutex> lock(s_responseCacheMutex);
+            board.expiresAtMs = GetNowMs() + HLBG_LEADERBOARD_CACHE_TTL_MS;
+            s_cachedLeaderboardEntries[cacheKey] = board;
+
+            auto itr = s_pendingLeaderboardRequests.find(cacheKey);
+            if (itr != s_pendingLeaderboardRequests.end())
+            {
+                waiting = std::move(itr->second);
+                s_pendingLeaderboardRequests.erase(itr);
+            }
+        }
+
+        for (PendingLeaderboardRequest const& request : waiting)
+        {
+            Player* player = ObjectAccessor::FindConnectedPlayer(request.playerGuid);
+            if (player && player->GetSession())
+                SendSeasonalLeaderboard(player, leaderboardType, season, board, request.limit, request.requestToken);
+        }
+    }
+
+    // Answers from the cache, or reads the board in the background: the query used to run on the
+    // world thread and stopped the whole server for up to a second.
+    static void RequestSeasonalLeaderboard(
+        Player* player,
         uint32 leaderboardType,
         uint32 season,
         uint32 limit,
-        std::string& outResponse,
-        std::string& outError)
+        std::string const& requestToken)
     {
         // Checked before the cache so an arbitrary type cannot add keys to it.
         if (leaderboardType < 1 || leaderboardType > HLBG_LEADERBOARD_TYPE_COUNT)
         {
-            outError = "Invalid leaderboard type";
-            return false;
+            SendHlbgError(player, "Invalid leaderboard type");
+            return;
         }
 
         uint64 const cacheKey = MakeLeaderboardCacheKey(leaderboardType, season);
-        uint64 const nowMs = GetNowMs();
 
         CachedLeaderboardEntries board;
         bool cached = false;
@@ -1253,32 +1317,41 @@ namespace HLBG
             std::lock_guard<std::mutex> lock(s_responseCacheMutex);
             auto itr = s_cachedLeaderboardEntries.find(cacheKey);
             if (itr != s_cachedLeaderboardEntries.end()
-                && itr->second.expiresAtMs > nowMs)
+                && itr->second.expiresAtMs > GetNowMs())
             {
                 board = itr->second;
                 cached = true;
             }
+            else
+            {
+                std::vector<PendingLeaderboardRequest>& waiting = s_pendingLeaderboardRequests[cacheKey];
+                waiting.push_back({ player->GetGUID(), limit, requestToken });
+                if (waiting.size() > 1)
+                    return;     // the query is already on its way
+            }
         }
 
-        if (!cached)
+        if (cached)
         {
-            board.ok = QuerySeasonalLeaderboard(leaderboardType, season,
-                HLBG_LEADERBOARD_MAX_LIMIT, board.entries, board.error);
-            board.expiresAtMs = nowMs + HLBG_RESPONSE_CACHE_TTL_MS;
-
-            std::lock_guard<std::mutex> lock(s_responseCacheMutex);
-            s_cachedLeaderboardEntries[cacheKey] = board;
+            SendSeasonalLeaderboard(player, leaderboardType, season, board, limit, requestToken);
+            return;
         }
 
-        if (!board.ok)
+        std::string query;
+        if (!BuildSeasonalLeaderboardQuery(leaderboardType, season, HLBG_LEADERBOARD_MAX_LIMIT,
+                query, board.error))
         {
-            outError = board.error;
-            return false;
+            FinishSeasonalLeaderboard(leaderboardType, season, std::move(board));
+            return;
         }
 
-        outResponse = BuildSeasonalLeaderboardResponse(leaderboardType, season,
-            board.entries, limit);
-        return true;
+        DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(query)
+            .WithCallback([leaderboardType, season](QueryResult result)
+        {
+            CachedLeaderboardEntries loaded;
+            loaded.ok = ReadSeasonalLeaderboard(result, loaded.entries, loaded.error);
+            FinishSeasonalLeaderboard(leaderboardType, season, std::move(loaded));
+        }));
     }
 
     /**
@@ -1743,24 +1816,7 @@ namespace HLBG
         season = ClampRequestedSeason(season);
         limit = std::clamp<uint32>(limit, 1u, HLBG_LEADERBOARD_MAX_LIMIT);
 
-        std::string const requestToken = ExtractStatsRequestToken(data);
-
-        std::string response;
-        std::string error;
-
-        if (!GetCachedSeasonalLeaderboardResponse(leaderboardType, season,
-            limit, response, error))
-        {
-            SendHlbgError(player, error);
-            return;
-        }
-
-        Message packet(Module::HINTERLAND, SMSG_LEADERBOARD_DATA);
-        packet.Add(response);
-        packet.Send(player);
-
-        SendStatsResponseEnvelope(player, SMSG_LEADERBOARD_DATA,
-            StatsFeature::LEADERBOARD, response, requestToken);
+        RequestSeasonalLeaderboard(player, leaderboardType, season, limit, ExtractStatsRequestToken(data));
     }
 
     static void HandleGetPlayerStats(Player* player, ParsedMessage const& msg)

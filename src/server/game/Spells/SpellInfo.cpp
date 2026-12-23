@@ -408,6 +408,9 @@ bool SpellEffectInfo::IsUnitOwnedAuraEffect() const
     return IsAreaAuraEffect() || Effect == SPELL_EFFECT_APPLY_AURA;
 }
 
+// DarkChaos: strongest movement slow, in percent, that a level-scaling slow spell may reach (see CalcValue)
+static constexpr int32 DC_SCALING_SLOW_FLOOR = -90;
+
 int32 SpellEffectInfo::CalcValue(WorldObject const* caster, int32 const* bp, Unit const* /*target*/) const
 {
     float basePointsPerLevel = RealPointsPerLevel;
@@ -438,12 +441,19 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster, int32 const* bp, Uni
             dcGuardianGrowth = DarkChaos::BalanceReference::GuardianSpellGrowth(uint8(casterUnit->GetLevel()), heal);
     }
 
+    // DarkChaos: a movement slow that grows with the caster's level (Thunderclap 8078, Slowing Poison 7992, Trample
+    // 48783, Lacerate 5422, ...) has no MaxLevel, so a creature above level 80 would slow by 100% or more: speed 0,
+    // the target cannot move and every spline launch fails MoveSplineInitArgs::Validate. The level term stops at
+    // 80 and the slow never goes below DC_SCALING_SLOW_FLOOR. Slows without a level term are left alone.
+    bool const dcScalingSlow = basePointsPerLevel < 0.0f && IsAura() &&
+        ApplyAuraName == SPELL_AURA_MOD_DECREASE_SPEED;
+
     // base amount modification based on spell lvl vs caster lvl
     // xinef: added basePointsPerLevel check
     if (casterUnit && basePointsPerLevel != 0.0f)
     {
         int32 level = int32(casterUnit->GetLevel());
-        if (dcGuardianGrowth > 0.0f)
+        if (dcGuardianGrowth > 0.0f || dcScalingSlow)
             level = std::min(level, 80);
         if (level > int32(_spellInfo->MaxLevel) && _spellInfo->MaxLevel > 0)
             level = int32(_spellInfo->MaxLevel);
@@ -472,6 +482,9 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster, int32 const* bp, Uni
             basePoints += randvalue;
             break;
     }
+
+    if (dcScalingSlow && basePoints < DC_SCALING_SLOW_FLOOR)
+        basePoints = DC_SCALING_SLOW_FLOOR;
 
     float value = float(basePoints);
     if (dcGuardianGrowth > 0.0f)

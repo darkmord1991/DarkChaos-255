@@ -133,7 +133,8 @@ public:
 
     struct go_heirloom_cacheAI : public GameObjectAI
     {
-        explicit go_heirloom_cacheAI(GameObject* gameObject) : GameObjectAI(gameObject) { }
+        explicit go_heirloom_cacheAI(GameObject* gameObject) : GameObjectAI(gameObject),
+            _itemId(ResolveCacheHeirloomItem(gameObject)) { }
 
         bool CanBeSeen(Player const* seer) override
         {
@@ -143,13 +144,15 @@ public:
             if (seer->IsGameMaster())
                 return true;
 
-            uint32 const itemId = ResolveCacheHeirloomItem(me);
-            if (!itemId)
+            if (!_itemId)
                 return true; // Misconfigured cache (no loot) - stay visible so it is noticed.
 
             // Hide the cache once the player owns/collected its heirloom.
-            return !AlreadyHasHeirloom(const_cast<Player*>(seer), itemId);
+            return !AlreadyHasHeirloom(const_cast<Player*>(seer), _itemId);
         }
+
+    private:
+        uint32 const _itemId; // resolved once: CanBeSeen runs before the distance test
     };
 
     GameObjectAI* GetAI(GameObject* go) const override

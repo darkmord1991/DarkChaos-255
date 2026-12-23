@@ -490,12 +490,15 @@ local function BuildWorldBossEntries()
                 local status = string.lower(SafeText(
                     boss.status or boss.state, "unknown"))
                 local hp = tonumber(boss.hp)
+                local spawnIn = tonumber(boss.spawnIn or boss.timeRemaining or boss.remaining)
+                if status == "inactive" then
+                    spawnIn = nil -- a merged record keeps the timer of an earlier day
+                end
                 table.insert(entries, {
                     name = SafeText(boss.name, "World Boss"),
                     zone = SafeText(boss.zone, "Unknown zone"),
                     status = status,
-                    spawnIn = SafeNumber(
-                        boss.spawnIn or boss.timeRemaining or boss.remaining, 0),
+                    spawnIn = spawnIn, -- nil = not known
                     hp = hp,
                     active = status == "active" or (hp ~= nil and hp > 0),
                 })
@@ -509,7 +512,7 @@ local function BuildWorldBossEntries()
         end
 
         if a.spawnIn ~= b.spawnIn then
-            return a.spawnIn < b.spawnIn
+            return (a.spawnIn or math.huge) < (b.spawnIn or math.huge)
         end
 
         return a.name < b.name
@@ -796,7 +799,7 @@ local function BuildDirectorCue()
             FormatDuration(hotspots[1].remaining))
     end
 
-    if #bosses > 0 then
+    if #bosses > 0 and (bosses[1].active or bosses[1].spawnIn) then
         local boss = bosses[1]
         if boss.active then
             return string.format(
@@ -1006,6 +1009,9 @@ local function BuildWorldCard()
                 Truncate(boss.name, 18),
                 Truncate(boss.zone, 16),
                 hpText))
+        elseif not boss.spawnIn then
+            table.insert(lines, string.format(
+                "Boss: %s | No spawn time known", Truncate(boss.name, 18)))
         else
             table.insert(lines, string.format(
                 "Boss: %s | %s in %s",

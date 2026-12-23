@@ -9,6 +9,7 @@
 local addon = DCQOS
 
 local PAGES = { "GraphicsPlus", "PostProcessing", "Lights", "FogAndWater", "RaidGraphics" }
+addon.videoOptionsModules = PAGES
 
 -- What VideoOptionsFramePanelContainer's 413 leaves beside the insets and the scroll bar
 local CONTENT_WIDTH = 378

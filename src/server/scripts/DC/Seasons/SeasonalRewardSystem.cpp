@@ -22,6 +22,7 @@
 #include "DC/Seasons/DCWeeklyResetHub.h"
 #include "DC/CrossSystem/CrossSystemDbSchema.h"
 #include "DC/CrossSystem/RewardDistributor.h"
+#include "DC/CrossSystem/SeasonResolver.h"
 #include <sstream>
 #include <mutex>
 #include <unordered_set>
@@ -54,27 +55,8 @@ namespace DarkChaos
         {
             config_.enabled = sConfigMgr->GetOption<bool>("SeasonalRewards.Enable", true);
 
-            // Try to get active season from generic seasonal system first
-            if (Seasonal::GetSeasonalManager())
-            {
-                uint32 managerSeason = Seasonal::GetSeasonalManager()->GetCurrentSeasonId();
-                if (managerSeason > 0)
-                {
-                    config_.activeSeason = managerSeason;
-                    LOG_INFO("module.dc", ">> [SeasonalRewards] Using season {} from SeasonalManager", config_.activeSeason);
-                }
-                else
-                {
-                    config_.activeSeason = sConfigMgr->GetOption<uint32>("DarkChaos.ActiveSeasonID", 1);
-                    LOG_WARN("module.dc", ">> [SeasonalRewards] No active season in SeasonalManager, using DarkChaos.ActiveSeasonID: {}", config_.activeSeason);
-                }
-            }
-            else
-            {
-                // Fallback to canonical DarkChaos.ActiveSeasonID
-                config_.activeSeason = sConfigMgr->GetOption<uint32>("DarkChaos.ActiveSeasonID", 1);
-                LOG_INFO("module.dc", ">> [SeasonalRewards] SeasonalManager not available, using config season: {}", config_.activeSeason);
-            }
+            // The rule every other DC system uses: the config override first, then the seasonal manager.
+            config_.activeSeason = DarkChaos::CrossSystem::GetActiveSeasonId(true);
 
             // Load canonical seasonal currency from DarkChaos.Seasonal.* (Section 9 unified settings)
             config_.tokenItemId = DarkChaos::ItemUpgrade::GetUpgradeTokenItemId();
@@ -199,7 +181,11 @@ namespace DarkChaos
 
         void SeasonalRewardManager::ReloadConfiguration()
         {
+            uint32 const oldSeason = config_.activeSeason;
             LoadConfiguration();
+            if (config_.activeSeason != oldSeason)
+                SwitchPlayerStats();
+
             questRewards_.clear();
             creatureRewards_.clear();
             Initialize();
@@ -510,18 +496,21 @@ namespace DarkChaos
             if (!stats)
                 return;
 
-            // Archive previous week. dungeons_completed is the week's own boss
-            // count (it used to be the season total).
-            std::string sql = Acore::StringFormat("INSERT INTO dc_player_weekly_cap_snapshot "
-                "(player_guid, season_id, week_timestamp, tokens_earned, essence_earned, dungeons_completed) "
-                "VALUES ({}, {}, {}, {}, {}, {}) "
-                "ON DUPLICATE KEY UPDATE "
-                "tokens_earned = VALUES(tokens_earned), "
-                "essence_earned = VALUES(essence_earned), "
-                "dungeons_completed = VALUES(dungeons_completed)",
-                stats->playerGuid, stats->seasonId, stats->lastWeeklyReset,
-                stats->weeklyTokensEarned, stats->weeklyEssenceEarned, stats->weeklyDungeonBossesKilled);
-            CharacterDatabase.Execute(sql.c_str());
+            // Archive previous week, unless nothing happened in it. dungeons_completed is the
+            // week's own boss count (it used to be the season total).
+            if (stats->weeklyTokensEarned || stats->weeklyEssenceEarned || stats->weeklyDungeonBossesKilled)
+            {
+                std::string sql = Acore::StringFormat("INSERT INTO dc_player_weekly_cap_snapshot "
+                    "(player_guid, season_id, week_timestamp, tokens_earned, essence_earned, dungeons_completed) "
+                    "VALUES ({}, {}, {}, {}, {}, {}) "
+                    "ON DUPLICATE KEY UPDATE "
+                    "tokens_earned = VALUES(tokens_earned), "
+                    "essence_earned = VALUES(essence_earned), "
+                    "dungeons_completed = VALUES(dungeons_completed)",
+                    stats->playerGuid, stats->seasonId, stats->lastWeeklyReset,
+                    stats->weeklyTokensEarned, stats->weeklyEssenceEarned, stats->weeklyDungeonBossesKilled);
+                CharacterDatabase.Execute(sql.c_str());
+            }
 
             // Generate weekly chest before reset
             GenerateWeeklyChest(player);
@@ -781,43 +770,70 @@ namespace DarkChaos
             return stats;
         }
 
-        void SeasonalRewardManager::UpdatePlayerStats(Player* player, PlayerSeasonStats const& stats)
+        void SeasonalRewardManager::SavePlayerStats(PlayerSeasonStats const& stats)
+        {
+            std::lock_guard<std::recursive_mutex> guard(mutex_);
+            pendingStatSaves_.insert(stats.playerGuid);
+        }
+
+        void SeasonalRewardManager::FlushPlayerStats()
         {
             std::lock_guard<std::recursive_mutex> guard(mutex_);
 
-            if (!player)
-                return;
+            for (uint32 playerGuid : pendingStatSaves_)
+                if (PlayerSeasonStats const* stats = GetPlayerStats(playerGuid))
+                    WritePlayerStats(*stats);
 
-            playerStats_[player->GetGUID().GetCounter()] = stats;
-            SavePlayerStats(stats);
+            pendingStatSaves_.clear();
         }
 
-        void SeasonalRewardManager::SavePlayerStats(PlayerSeasonStats const& stats)
+        void SeasonalRewardManager::SwitchPlayerStats()
         {
+            std::lock_guard<std::recursive_mutex> guard(mutex_);
+
+            FlushPlayerStats();
+            playerStats_.clear();
+            weeklyChests_.clear();
+            LoadPlayerStats();
+        }
+
+        // An upsert, not a REPLACE: that resets the columns not named here to their defaults.
+        void SeasonalRewardManager::WritePlayerStats(PlayerSeasonStats const& stats)
+        {
+            static char const* const updateColumns =
+                "total_tokens_earned = new.total_tokens_earned, total_essence_earned = new.total_essence_earned, "
+                "weekly_tokens_earned = new.weekly_tokens_earned, weekly_essence_earned = new.weekly_essence_earned, "
+                "quests_completed = new.quests_completed, creatures_killed = new.creatures_killed, "
+                "dungeon_bosses_killed = new.dungeon_bosses_killed, world_bosses_killed = new.world_bosses_killed, "
+                "prestige_level = new.prestige_level, last_weekly_reset = new.last_weekly_reset, "
+                "last_updated = new.last_updated";
+
             if (hasWeeklyBossColumn_)
             {
-                CharacterDatabase.Execute("REPLACE INTO dc_player_seasonal_stats "
+                CharacterDatabase.Execute("INSERT INTO dc_player_seasonal_stats "
                     "(player_guid, season_id, total_tokens_earned, total_essence_earned, "
                     "weekly_tokens_earned, weekly_essence_earned, quests_completed, creatures_killed, "
                     "dungeon_bosses_killed, world_bosses_killed, prestige_level, last_weekly_reset, last_updated, "
                     "weekly_dungeon_bosses_killed) "
-                    "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
+                    "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}) AS new "
+                    "ON DUPLICATE KEY UPDATE {}, weekly_dungeon_bosses_killed = new.weekly_dungeon_bosses_killed",
                     stats.playerGuid, stats.seasonId, stats.seasonalTokensEarned, stats.seasonalEssenceEarned,
                     stats.weeklyTokensEarned, stats.weeklyEssenceEarned, stats.questsCompleted, stats.creaturesKilled,
                     stats.dungeonBossesKilled, stats.worldBossesKilled, stats.prestigeLevel,
-                    stats.lastWeeklyReset, stats.lastUpdated, stats.weeklyDungeonBossesKilled);
+                    stats.lastWeeklyReset, stats.lastUpdated, stats.weeklyDungeonBossesKilled,
+                    updateColumns);  // sql-ok: compile-time column list
                 return;
             }
 
-            std::string sql = Acore::StringFormat("REPLACE INTO dc_player_seasonal_stats "
+            std::string sql = Acore::StringFormat("INSERT INTO dc_player_seasonal_stats "
                 "(player_guid, season_id, total_tokens_earned, total_essence_earned, "
                 "weekly_tokens_earned, weekly_essence_earned, quests_completed, creatures_killed, "
                 "dungeon_bosses_killed, world_bosses_killed, prestige_level, last_weekly_reset, last_updated) "
-                "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
+                "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}) AS new ON DUPLICATE KEY UPDATE {}",
                 stats.playerGuid, stats.seasonId, stats.seasonalTokensEarned, stats.seasonalEssenceEarned,
                 stats.weeklyTokensEarned, stats.weeklyEssenceEarned, stats.questsCompleted, stats.creaturesKilled,
                 stats.dungeonBossesKilled, stats.worldBossesKilled, stats.prestigeLevel,
-                stats.lastWeeklyReset, stats.lastUpdated);
+                stats.lastWeeklyReset, stats.lastUpdated, updateColumns);  // sql-ok: compile-time column list
             CharacterDatabase.Execute(sql.c_str());
         }
 
@@ -895,12 +911,23 @@ namespace DarkChaos
 
             uint32 playerGuid = player->GetGUID().GetCounter();
 
+            // Not saved again behind the delete below.
+            pendingStatSaves_.erase(playerGuid);
+
             // Archive then delete atomically - both must succeed together or neither applies,
             // otherwise a crash between the two calls could lose or duplicate the stats row.
             SQLTransaction trans = CharacterDatabase.BeginTransaction();
 
-            trans->Append("INSERT INTO dc_player_seasonal_stats_history "
-                "SELECT * FROM dc_player_seasonal_stats WHERE player_guid = {} AND season_id = {}",
+            // Columns by name: the two tables differ, and a SELECT * failed and rolled the delete back.
+            // The history keeps one row per player and season, the latest reset.
+            trans->Append("REPLACE INTO dc_player_seasonal_stats_history "
+                "(player_guid, season_id, total_tokens_earned, total_essence_earned, weekly_tokens_earned, "
+                "weekly_essence_earned, quests_completed, creatures_killed, dungeon_bosses_killed, "
+                "world_bosses_killed, prestige_level, last_weekly_reset, last_updated) "
+                "SELECT player_guid, season_id, total_tokens_earned, total_essence_earned, weekly_tokens_earned, "
+                "weekly_essence_earned, quests_completed, creatures_killed, dungeon_bosses_killed, "
+                "world_bosses_killed, prestige_level, last_weekly_reset, last_updated "
+                "FROM dc_player_seasonal_stats WHERE player_guid = {} AND season_id = {}",
                 playerGuid, config_.activeSeason);
 
             trans->Append("DELETE FROM dc_player_seasonal_stats WHERE player_guid = {} AND season_id = {}",
@@ -919,10 +946,11 @@ namespace DarkChaos
         {
             std::lock_guard<std::recursive_mutex> guard(mutex_);
 
-            config_.activeSeason = seasonId;
-            playerStats_.clear();
-            weeklyChests_.clear();
-            LoadPlayerStats();
+            if (config_.activeSeason != seasonId)
+            {
+                config_.activeSeason = seasonId;
+                SwitchPlayerStats();
+            }
             Initialize();
             LOG_INFO("module.dc", "[SeasonalRewards] Active season changed to {}", seasonId);
         }
@@ -965,6 +993,13 @@ namespace DarkChaos
 
         void SeasonalRewardManager::Update(uint32 diff)
         {
+            saveTimer_ += diff;
+            if (saveTimer_ >= IN_MILLISECONDS)
+            {
+                saveTimer_ = 0;
+                FlushPlayerStats();
+            }
+
             if (!config_.enabled)
                 return;
 
@@ -1043,8 +1078,14 @@ namespace DarkChaos
         {
             LOG_INFO("module.dc", ">> [SeasonalRewards] Season {} started - initializing reward system", season_id);
 
-            // Update active season
-            config_.activeSeason = season_id;
+            // Update active season. The stats in memory belong to the old one and would keep
+            // collecting its tokens and weekly caps.
+            if (config_.activeSeason != season_id)
+            {
+                std::lock_guard<std::recursive_mutex> guard(mutex_);
+                config_.activeSeason = season_id;
+                SwitchPlayerStats();
+            }
 
             // Reload reward definitions for new season
             questRewards_.clear();
@@ -1082,8 +1123,8 @@ namespace DarkChaos
             auto statsIt = playerStats_.find(player_guid);
             if (statsIt != playerStats_.end() && statsIt->second.seasonId == old_season)
             {
-                // Stats are automatically saved to database with season_id
-                SavePlayerStats(statsIt->second);
+                // Right away: the entry is replaced below, and the row has its own season_id
+                WritePlayerStats(statsIt->second);
             }
 
             // Initialize new season stats
@@ -1162,7 +1203,7 @@ namespace DarkChaos
             {
                 if (stats.seasonId == season_id)
                 {
-                    SavePlayerStats(stats);
+                    WritePlayerStats(stats);
                 }
             }
 

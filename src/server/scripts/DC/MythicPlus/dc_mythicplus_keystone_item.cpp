@@ -27,11 +27,6 @@ uint8 ResolveKeystoneLevel(uint32 itemId)
     return level;
 }
 
-uint32 GetRewardItemLevel(uint8 keystoneLevel)
-{
-    return MythicPlusConstants::GetItemLevelForKeystoneLevel(keystoneLevel);
-}
-
 uint32 GetEstimatedTokenReward(Player* player, uint8 keystoneLevel)
 {
     // Same function AwardTokens uses, against this character's own level, so
@@ -125,7 +120,7 @@ public:
         float dmgMultiplier = 1.0f;
         sMythicScaling->CalculateMythicPlusMultipliers(keystoneLevel, hpMultiplier, dmgMultiplier);
 
-        uint32 itemLevel = GetRewardItemLevel(keystoneLevel);
+        std::string const itemLevel = sMythicScaling->FormatMythicItemLevels(keystoneLevel);
         uint32 estimatedTokens = GetEstimatedTokenReward(player, keystoneLevel);
 
         if (action == GOSSIP_ACTION_INFO)
@@ -190,7 +185,7 @@ public:
             }
             handler.SendSysMessage(" ");
             handler.SendSysMessage("|cffffd700Loot Item Level:|r");
-            handler.SendSysMessage(Acore::StringFormat("|cff00ff00  Boss drops: {} ilvl gear|r", itemLevel));
+            handler.SendSysMessage(Acore::StringFormat("|cff00ff00  Boss drops: item level {}|r", itemLevel));
             handler.SendSysMessage(" ");
             handler.SendSysMessage("|cff00ff00========================================|r");
         }

@@ -18,6 +18,7 @@ addon.currentView = "Dashboard"
 -- ============================================================
 -- Module lists (Organized for Dashboard)
 -- ============================================================
+-- A module whose page is registered but not listed here is added under "Other".
 local moduleCategories = {
     {
         name = "Core & Automation",
@@ -34,10 +35,6 @@ local moduleCategories = {
     {
         name = "UI Customization",
         modules = { "FrameMover", "Cooldowns", "ExtendedStats", "ActionBars", "Minimap", "Navigation", "QuestMapPins", "PingSystem", "Keybinds", "WeakAuras" }
-    },
-    {
-        name = "Character",
-        modules = { "TalentManager" }
     },
     {
         name = "Social & System",
@@ -73,7 +70,11 @@ local moduleDisplayNames = {
     ["Mail"] = "Mail",
     ["Communication"] = "Sync & Server",
     ["Profiles"] = "Profiles",
-    ["TalentManager"] = "Talent Manager",
+    ["QuestFrames"] = "Quest Frames",
+    ["QuestPopups"] = "Quest Popups",
+    ["MapPOIMinimap"] = "Minimap POIs",
+    ["WorldMapWindow"] = "World Map Window",
+    ["WorldMapZoom"] = "World Map Zoom",
 }
 
 -- Icons for buttons (standard WoW icons)
@@ -104,7 +105,6 @@ local moduleIcons = {
     ["Mail"] = "Interface\\Icons\\Inv_Letter_02",
     ["Communication"] = "Interface\\Icons\\Spell_Holy_DivineProvidence",
     ["Profiles"] = "Interface\\Icons\\INV_Misc_Note_02",
-    ["TalentManager"] = "Interface\\Icons\\Ability_Marksmanship",
 }
 
 addon.dashboardDisplayNames = moduleDisplayNames
@@ -351,6 +351,31 @@ end
 -- Construction
 -- ============================================================
 
+-- Pages the dashboard would otherwise never show. The video pages have their own
+-- entry (UI/VideoOptions.lua).
+local function AddUnlistedModules()
+    local listed = { BagEnhancements = true }
+    for _, category in ipairs(moduleCategories) do
+        for _, modName in ipairs(category.modules) do
+            listed[modName] = true
+        end
+    end
+    for _, modName in ipairs(addon.videoOptionsModules or {}) do
+        listed[modName] = true
+    end
+
+    local other = {}
+    for _, modName in ipairs(addon.moduleOrder) do
+        local module = addon.modules[modName]
+        if not listed[modName] and module and module.CreateSettings then
+            table.insert(other, modName)
+        end
+    end
+    if #other > 0 then
+        table.insert(moduleCategories, { name = "Other", modules = other })
+    end
+end
+
 function addon:CreateSettingsPanel()
     if self.settingsPanel then return end
 
@@ -447,6 +472,7 @@ function addon:CreateSettingsPanel()
     
     local currentY = startY
     
+    AddUnlistedModules()
     for _, category in ipairs(moduleCategories) do
         local section = {
             name = category.name,

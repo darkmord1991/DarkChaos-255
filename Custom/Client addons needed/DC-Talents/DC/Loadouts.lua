@@ -240,8 +240,9 @@ function Loadouts.SaveActiveInto(configID)
 	return true
 end
 
--- A commit made with a loadout selected saves the committed build into that loadout (retail).
-function Loadouts.OnCommitted(savedConfigID, ranks)
+-- A commit made with a loadout selected saves the committed build into that loadout (retail). Choosing a
+-- loadout is such a commit too, but the glyphs worn at that moment belong to the build before it.
+function Loadouts.OnCommitted(savedConfigID, ranks, isLoad)
 	local loadout = Loadouts.GetByConfigID(savedConfigID)
 	if not loadout then
 		return
@@ -250,7 +251,9 @@ function Loadouts.OnCommitted(savedConfigID, ranks)
 	for talentID, rank in pairs(ranks or {}) do
 		loadout.ranks[talentID] = rank
 	end
-	loadout.glyphs = Loadouts.SnapshotGlyphs()
+	if not isLoad then
+		loadout.glyphs = Loadouts.SnapshotGlyphs()
+	end
 	loadout.modified = G.time()
 end
 
@@ -394,9 +397,11 @@ function Loadouts.MigrateFromDCQoS()
 	-- The character's active loadout per talent group, if DC-QOS remembered one.
 	local state = qos and qos.talentLoadoutState
 	if type(state) == "table" and charDB then
+		-- DC-QOS keys: "Name-Realm" (Core.lua, GetCharacterKey).
 		local playerName = G.UnitName("player")
+		local playerKey = playerName and (playerName .. "-" .. ((G.GetRealmName and G.GetRealmName()) or "Unknown"))
 		for key, entry in pairs(state) do
-			if type(key) == "string" and playerName and key:find(playerName, 1, true) == 1 and type(entry) == "table" and type(entry.activeBySpec) == "table" then
+			if playerKey and (key == playerKey or key == playerName) and type(entry) == "table" and type(entry.activeBySpec) == "table" then
 				for group, name in pairs(entry.activeBySpec) do
 					local configID = nameToConfig[name]
 					if configID and not charDB.lastSelected[group] then

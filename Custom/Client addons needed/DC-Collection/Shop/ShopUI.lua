@@ -900,7 +900,10 @@ function DC:PreviewShopItem(item)
                 collected = item.collected and true or false,
                 definition = definition,
             }
-            self.PetJournal:Show()
+            self:ShowMainFrame()
+            if type(self.SelectTab) == "function" then
+                self:SelectTab("pets")
+            end
             self.PetJournal:SelectPet(petData)
             return
         end

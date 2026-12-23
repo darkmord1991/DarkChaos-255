@@ -762,6 +762,14 @@ bool SetScale(Player* player, uint32 lowguid, float scale, std::string& error)
         error = "Invalid scale.";
         return false;
     }
+
+    // A respawn for everyone nearby and a DB write each, like a move.
+    if (!ConsumeMoveRateLimit(player))
+    {
+        error = "You are changing decorations too quickly.";
+        return false;
+    }
+
     scale = std::max(0.2f, std::min(5.0f, scale));
 
     GameObject* object = GetLiveObject(player, lowguid);
@@ -1250,7 +1258,7 @@ namespace
     {
     public:
         GuildHouseDecorationsWorldScript()
-            : WorldScript("GuildHouseDecorationsWorldScript") { }
+            : WorldScript("GuildHouseDecorationsWorldScript", { WORLDHOOK_ON_STARTUP }) { }
 
         void OnStartup() override
         {

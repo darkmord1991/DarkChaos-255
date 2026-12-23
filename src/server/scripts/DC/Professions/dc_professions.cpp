@@ -1325,7 +1325,7 @@ namespace
                 week.Set("cr", DCAddon::JsonValue(craftPlace));
                 week.Set("gr", DCAddon::JsonValue(gatherPlace));
                 week.Set("or", DCAddon::JsonValue(orderPlace));
-                week.Set("ends", DCAddon::JsonValue(weekStart + DarkChaos::Seasons::SECONDS_PER_WEEK));
+                week.Set("ends", DCAddon::JsonValue(DarkChaos::Seasons::GetNextVaultWeekStart(weekStart)));
                 week.Set("prize", prize);
                 send(owner, professions, titles, &week);
             }));
@@ -1671,8 +1671,7 @@ class dc_professions_player : public PlayerScript
 public:
     dc_professions_player() : PlayerScript("dc_professions_player",
         { PLAYERHOOK_ON_UPDATE_SKILL, PLAYERHOOK_ON_UPDATE_FISHING_SKILL, PLAYERHOOK_ON_UPDATE_GATHERING_SKILL,
-          PLAYERHOOK_ON_UPDATE_CRAFTING_SKILL, PLAYERHOOK_ON_CREATE_ITEM, PLAYERHOOK_ON_LOGIN,
-          PLAYERHOOK_ON_DELETE }) { }
+          PLAYERHOOK_ON_UPDATE_CRAFTING_SKILL, PLAYERHOOK_ON_CREATE_ITEM, PLAYERHOOK_ON_LOGIN }) { }
 
     void OnPlayerLogin(Player* player) override
     {
@@ -1681,16 +1680,6 @@ public:
 
         LoadFirstCrafts(player);
         GrantEarnedTitles(player);
-    }
-
-    void OnPlayerDelete(ObjectGuid guid, uint32 /*accountId*/) override
-    {
-        if (s_firstCraftTableFound)
-            CharacterDatabase.Execute("DELETE FROM `dc_character_first_craft` WHERE `guid` = {}", guid.GetCounter());
-
-        if (s_weeklyTableFound)
-            CharacterDatabase.Execute("DELETE FROM `dc_character_profession_week` WHERE `guid` = {}",
-                guid.GetCounter());
     }
 
     // Spell::DoCreateItem, once per created stack; the craft-skill hook below follows for the player's own crafts.

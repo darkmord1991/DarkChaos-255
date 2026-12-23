@@ -321,49 +321,11 @@ function TitleModule:SetTitle(titleId)
         return
     end
 
+    -- The server grants and selects the title by its CharTitles id. SetCurrentTitle takes the title's bit index,
+    -- which is another title for many ids, so it must not be called with this id.
     local requestId = tonumber(titleId)
-    local selectedName = def and (def.displayName or def.name) or "?"
-
-    DC:Print(string.format(
-        "|cffffcc00[TitleDebug]|r click name=%s titleId=%s requestId=%s",
-        tostring(selectedName),
-        tostring(titleId),
-        tostring(requestId)
-    ))
-
-    -- Always try server-side apply first so the character learns/activates account titles
-    -- even when client cache keys are stale or mismatched.
     if requestId and requestId > 0 and type(DC.RequestSetTitle) == "function" then
         DC:RequestSetTitle(requestId)
-    end
-
-    -- Fallback to native title API for ID/index mismatches (common with custom title packs).
-    local _, knownIndex = self:GetCollectionDataForTitle(titleId, def, knownByName)
-    if not knownIndex and knownByName and def then
-        knownIndex = knownByName[NormalizeTitleName(def.displayName or def.name)]
-    end
-
-    if knownIndex then
-        DC:Print(string.format(
-            "|cffffcc00[TitleDebug]|r resolved knownIndex=%s for name=%s",
-            tostring(knownIndex),
-            tostring(selectedName)
-        ))
-    else
-        DC:Print(string.format(
-            "|cffffcc00[TitleDebug]|r no knownIndex for name=%s",
-            tostring(selectedName)
-        ))
-    end
-
-    -- Extra server fallback for environments where titles are stored by index-like keys.
-    if knownIndex and knownIndex ~= requestId and
-        type(DC.RequestSetTitle) == "function" then
-        DC:RequestSetTitle(knownIndex)
-    end
-
-    if knownIndex and type(SetCurrentTitle) == "function" then
-        pcall(SetCurrentTitle, knownIndex)
         RefreshNativeTitleUI()
     end
 end

@@ -97,7 +97,10 @@ end
 
 function PT:RequestAll()
     Request(CMSG_GET_TALENTS)
-    Request(CMSG_GET_CHALLENGES)
+    -- The Feats page hides once the feats are tasks of the Path.
+    if not DCPath:CarriesTalentPoints() then
+        Request(CMSG_GET_CHALLENGES)
+    end
     Request(CMSG_GET_REWARDS)
 end
 
@@ -329,6 +332,11 @@ local function OnTalents(data)
     local s = PT.state
     s.enabled = data.enabled ~= false
     s.loaded = data.loaded == true
+    -- Asked too early after the login: the server sends only the talents again by itself.
+    if s.loaded and PT.rewards.notReady then
+        PT.rewards.notReady = nil
+        Request(CMSG_GET_REWARDS)
+    end
     s.prestigePoints = tonumber(data.prestigePoints) or 0
     s.challengePoints = tonumber(data.challengePoints) or 0
     s.accountPoints = tonumber(data.accountPoints) or 0
@@ -439,6 +447,7 @@ local function OnRewards(data)
 
     local r = PT.rewards
     r.loaded = data.loaded == true
+    r.notReady = not r.loaded
     r.accountPoints = tonumber(data.accountPoints) or 0
     r.list = {}
     if type(data.rewards) == "table" then

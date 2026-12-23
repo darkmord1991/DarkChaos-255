@@ -22,10 +22,8 @@ local GTFO = {
 local defaults = {
     gtfo = {
         enabled = true,
-        volume = 0.8,
         highDamageAlert = true,
         lowDamageAlert = true,
-        failAlert = true,
         friendlyFireAlert = false,
         visualFlash = true,
         flashColor = { r = 1.0, g = 0.0, b = 0.0, a = 0.3 },
@@ -47,7 +45,6 @@ end
 local SOUNDS = {
     HIGH = "Sound\\Interface\\RaidWarning.wav",
     LOW = "Sound\\Spells\\SimonGame_Visual_GameTick.wav",
-    FAIL = "Sound\\Interface\\Error.wav",
     FRIENDLY = "Sound\\Interface\\AuctionWindowOpen.wav",
 }
 
@@ -55,7 +52,6 @@ local SOUNDS = {
 local SOUND_IDS = {
     HIGH = 8046,     -- RaidWarning
     LOW = 6595,      -- Tick sound
-    FAIL = 847,      -- Error
     FRIENDLY = 5274, -- Auction open
 }
 
@@ -65,8 +61,7 @@ local SOUND_IDS = {
 local ALERT_TYPE = {
     HIGH = 1,      -- High damage (> 30% health)
     LOW = 2,       -- Low damage (< 30% health)
-    FAIL = 3,      -- Mechanics fail (didn't move)
-    FRIENDLY = 4,  -- Friendly fire (player AoE, etc.)
+    FRIENDLY = 3,  -- Friendly fire (player AoE, etc.)
 }
 
 -- ============================================================
@@ -229,12 +224,10 @@ local function CreateFlashFrame()
         end
     end)
     
+    -- TriggerFlash has set the colour of the alert type
     alertFrame:SetScript("OnShow", function(self)
         elapsed = 0
-        local settings = addon.settings.gtfo
-        local c = settings.flashColor
-        flashTexture:SetTexture(c.r, c.g, c.b, c.a)
-        flashTexture:SetAlpha(c.a)
+        flashTexture:SetAlpha(addon.settings.gtfo.flashColor.a)
     end)
 end
 
@@ -250,8 +243,6 @@ local function TriggerFlash(alertType)
         flashTexture:SetTexture(1, 0, 0, c.a)  -- Red
     elseif alertType == ALERT_TYPE.LOW then
         flashTexture:SetTexture(1, 0.5, 0, c.a)  -- Orange
-    elseif alertType == ALERT_TYPE.FAIL then
-        flashTexture:SetTexture(0.5, 0, 1, c.a)  -- Purple
     elseif alertType == ALERT_TYPE.FRIENDLY then
         flashTexture:SetTexture(1, 1, 0, c.a)  -- Yellow
     end
@@ -263,18 +254,9 @@ end
 -- Sound Playback
 -- ============================================================
 local function PlayAlertSound(alertType)
-    local settings = addon.settings.gtfo
-    
-    -- Check if this alert type is enabled
-    if alertType == ALERT_TYPE.HIGH and not settings.highDamageAlert then return end
-    if alertType == ALERT_TYPE.LOW and not settings.lowDamageAlert then return end
-    if alertType == ALERT_TYPE.FAIL and not settings.failAlert then return end
-    if alertType == ALERT_TYPE.FRIENDLY and not settings.friendlyFireAlert then return end
-    
     -- Get sound file
     local soundKey = "HIGH"
     if alertType == ALERT_TYPE.LOW then soundKey = "LOW"
-    elseif alertType == ALERT_TYPE.FAIL then soundKey = "FAIL"
     elseif alertType == ALERT_TYPE.FRIENDLY then soundKey = "FRIENDLY"
     end
     
@@ -294,6 +276,11 @@ end
 local function TriggerAlert(alertType, spellId, damage)
     local settings = addon.settings.gtfo
     if not settings.enabled then return end
+    
+    -- A switched-off type neither flashes nor uses up the cooldown
+    if alertType == ALERT_TYPE.HIGH and not settings.highDamageAlert then return end
+    if alertType == ALERT_TYPE.LOW and not settings.lowDamageAlert then return end
+    if alertType == ALERT_TYPE.FRIENDLY and not settings.friendlyFireAlert then return end
     
     -- Cooldown check
     local now = GetTime()
@@ -425,7 +412,7 @@ function GTFO.OnEnable()
     playerGUID = UnitGUID("player")
 
     -- Create event frame for combat log (3.3.5a style with varargs)
-    local eventFrame = CreateFrame("Frame", "DCQoSGTFOEvents")
+    local eventFrame = GTFO.eventFrame or CreateFrame("Frame", "DCQoSGTFOEvents")
     eventFrame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
     eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
     eventFrame:SetScript("OnEvent", function(self, event, ...)
@@ -507,16 +494,6 @@ function GTFO.CreateSettings(parent)
     end)
     yOffset = yOffset - 25
     
-    -- Fail Alert
-    local failCb = addon:CreateCheckbox(parent)
-    failCb:SetPoint("TOPLEFT", 16, yOffset)
-    failCb.Text:SetText("Mechanic Fail Alerts")
-    failCb:SetChecked(settings.failAlert)
-    failCb:SetScript("OnClick", function(self)
-        addon:SetSetting("gtfo.failAlert", self:GetChecked())
-    end)
-    yOffset = yOffset - 25
-    
     -- Friendly Fire Alert
     local friendlyCb = addon:CreateCheckbox(parent)
     friendlyCb:SetPoint("TOPLEFT", 16, yOffset)
@@ -542,29 +519,6 @@ function GTFO.CreateSettings(parent)
     flashCb:SetChecked(settings.visualFlash)
     flashCb:SetScript("OnClick", function(self)
         addon:SetSetting("gtfo.visualFlash", self:GetChecked())
-    end)
-    yOffset = yOffset - 35
-    
-    -- ============================================================
-    -- Volume Slider
-    -- ============================================================
-    local volumeHeader = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    volumeHeader:SetPoint("TOPLEFT", 16, yOffset)
-    volumeHeader:SetText("Alert Volume")
-    yOffset = yOffset - 25
-    
-    local volumeSlider = addon:CreateSlider(parent, "DCQoSGTFOVolumeSlider")
-    volumeSlider:SetPoint("TOPLEFT", 20, yOffset)
-    volumeSlider:SetWidth(200)
-    volumeSlider:SetMinMaxValues(0, 1.0)
-    volumeSlider:SetValueStep(0.1)
-    volumeSlider:SetValue(settings.volume)
-    volumeSlider.Low:SetText("0%")
-    volumeSlider.High:SetText("100%")
-    volumeSlider.Text:SetText(string.format("%.0f%%", settings.volume * 100))
-    volumeSlider:SetScript("OnValueChanged", function(self, value)
-        self.Text:SetText(string.format("%.0f%%", value * 100))
-        addon:SetSetting("gtfo.volume", value)
     end)
     yOffset = yOffset - 35
     

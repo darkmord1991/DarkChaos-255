@@ -12,6 +12,12 @@ namespace Seasons
     // Uses the same week boundary logic as Great Vault/Mythic+ (week_start columns).
     uint32 GetVaultWeekStartTimestamp();
 
+    // The week start before / after the given one. Week starts are local calendar instants, so a
+    // neighbouring week is 7 calendar days away, not always SECONDS_PER_WEEK: across a DST change
+    // the plain subtraction gives a key no row was ever stored under. Use these for week_start keys.
+    uint32 GetPreviousVaultWeekStart(uint32 weekStart);
+    uint32 GetNextVaultWeekStart(uint32 weekStart);
+
     // Runs the global weekly reset tasks if the stored week_start differs from current.
     // Safe to call periodically; persisted via `dc_weekly_reset_state`.
     void RunWeeklyResetIfNeeded();

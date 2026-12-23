@@ -152,6 +152,7 @@ void SpellHistory::LoadFromDB(PreparedQueryResult cooldownsResult)
                 CooldownEntry& entry = _spellCooldowns[key];
                 UnlinkCategoryCooldown(entry);
                 entry = cooldown;
+                NoteEnd(entry.CooldownEnd);
                 LinkCategoryCooldown(entry);
             }
         } while (cooldownsResult->NextRow());
@@ -193,12 +194,20 @@ void SpellHistory::SaveToDB(CharacterDatabaseTransaction trans)
 void SpellHistory::Update()
 {
     Clock::time_point now = GameTime::GetSystemTime();
+    if (_nextEnd >= now)
+        return;
+
+    // The entries that stay give the next end. EraseCooldown can link another entry, which notes its own end.
+    _nextEnd = Clock::time_point::max();
     for (auto itr = _categoryCooldowns.begin(); itr != _categoryCooldowns.end();)
     {
         if (itr->second->CategoryEnd < now)
             itr = _categoryCooldowns.erase(itr);
         else
+        {
+            NoteEnd(itr->second->CategoryEnd);
             ++itr;
+        }
     }
 
     for (auto itr = _spellCooldowns.begin(); itr != _spellCooldowns.end();)
@@ -206,7 +215,10 @@ void SpellHistory::Update()
         if (itr->second.CooldownEnd < now)
             itr = EraseCooldown(itr);
         else
+        {
+            NoteEnd(itr->second.CooldownEnd);
             ++itr;
+        }
     }
 }
 
@@ -525,6 +537,7 @@ void SpellHistory::AddCooldown(uint32 spellId, uint32 itemId, Clock::time_point 
     cooldownEntry.OnHold = onHold;
     cooldownEntry.SpectatorDuration = 0;
 
+    NoteEnd(cooldownEnd);
     LinkCategoryCooldown(cooldownEntry);
 }
 
@@ -560,6 +573,7 @@ void SpellHistory::ModifyCooldown(uint32 spellId, int32 cooldownModMs)
         if (itr->second.CooldownEnd + offset > now)
         {
             itr->second.CooldownEnd += offset;
+            NoteEnd(itr->second.CooldownEnd);
             ++itr;
         }
         else
@@ -672,7 +686,10 @@ void SpellHistory::LinkCategoryCooldown(CooldownEntry& entry)
     uint64 categoryKey = CategoryKey(entry.CategoryId, entry.SpellId, entry.ItemId);
     auto categoryItr = _categoryCooldowns.find(categoryKey);
     if (categoryItr == _categoryCooldowns.end() || categoryItr->second->CategoryEnd <= entry.CategoryEnd)
+    {
         _categoryCooldowns[categoryKey] = &entry;
+        NoteEnd(entry.CategoryEnd);
+    }
 }
 
 void SpellHistory::UnlinkCategoryCooldown(CooldownEntry const& entry)
@@ -700,7 +717,10 @@ void SpellHistory::UnlinkCategoryCooldown(CooldownEntry const& entry)
     }
 
     if (latestEntry)
+    {
         _categoryCooldowns[categoryKey] = latestEntry;
+        NoteEnd(latestEntry->CategoryEnd);
+    }
 }
 
 SpellHistory::CooldownEntry const* SpellHistory::FindSpellCooldown(uint32 spellId, uint32 itemId) const
@@ -839,6 +859,7 @@ void SpellHistory::LockSpellSchool(SpellSchoolMask schoolMask, uint32 lockoutTim
             {
                 itr->second.CooldownEnd = lockoutEnd;
                 itr->second.SpectatorDuration = 0;
+                NoteEnd(lockoutEnd);
             }
             else
                 AddCooldown(spellId, 0, lockoutEnd, 0, now);
@@ -1057,6 +1078,7 @@ void SpellHistory::RestoreCooldownStateAfterDuel()
 
             UnlinkCategoryCooldown(entry);
             entry = itr->second;
+            NoteEnd(entry.CooldownEnd);
             LinkCategoryCooldown(entry);
         }
 

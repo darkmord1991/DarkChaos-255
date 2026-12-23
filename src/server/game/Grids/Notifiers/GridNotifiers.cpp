@@ -134,8 +134,21 @@ static bool IgnoresLineOfSight(Creature const* c)
     return c->HasUnitTypeMask(UNIT_MASK_MINION) && c->IsAIEnabled && typeid(*c->AI()) == typeid(PetAI);
 }
 
+// DarkChaos: the notifiers below visit whole cells (AIRelocationNotifier) or the map's visibility range
+// (CreatureRelocationNotifier), but a creature sees only m_SightDistance (MonsterSight) far. This is the distance test
+// of WorldObject::CanSeeOrDetect, made before the other checks. What that function accepts before its distance test
+// stays accepted: units owned or charmed by the creature, and an AI that always sees the unit (CanSeeAlways).
+static bool IsBeyondSightOf(Creature const* c, Unit const* u)
+{
+    return !u->IsWithinSightRange(*c, c->m_SightDistance) && u->GetCharmerOrOwnerGUID() != c->GetGUID() &&
+        !(c->IsAIEnabled && c->AI()->CanSeeAlways(u));
+}
+
 inline void CreatureUnitRelocationWorker(Creature* c, Unit* u)
 {
+    if (IsBeyondSightOf(c, u))
+        return;
+
     if (!u->IsAlive() || !c->IsAlive() || c == u || u->IsInFlight())
     {
         return;

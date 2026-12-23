@@ -9723,6 +9723,9 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
                     break;
                 }
             default:
+                // DarkChaos: instances without a case of their own (empty in the base class)
+                if (instance)
+                    instance->FillInitialWorldStates(packet);
                 break;
             }
         }

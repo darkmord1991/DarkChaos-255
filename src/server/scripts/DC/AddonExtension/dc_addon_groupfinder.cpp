@@ -26,6 +26,7 @@
 #include "CharacterCache.h"
 #include "dc_addon_groupfinder.h"
 #include "dc_addon_matchmaking.h"
+#include "DC/MythicPlus/dc_mythicplus_run_manager.h"
 #include "DC/MythicPlus/dc_mythicplus_spectator.h"
 #include "DC/Spectator/dc_spectator_core.h"
 
@@ -448,19 +449,6 @@ namespace GroupFinder
             return sDungeonListJson;
         }
 
-        // Name lookup by dungeon_id (map id). Empty string when unknown --
-        // mirrors the NULL dungeon_name the old cross-DB LEFT JOIN produced.
-        std::string GetDungeonNameById(uint32 dungeonId)
-        {
-            std::lock_guard<std::mutex> lock(sDungeonCacheMutex);
-            LoadDungeonCacheLocked();
-
-            for (DungeonCacheEntry const& entry : sDungeonCache)
-                if (entry.dungeonId == dungeonId)
-                    return entry.name;
-
-            return "";
-        }
     }
 
     // ========================================================================
@@ -810,16 +798,14 @@ namespace GroupFinder
                 if (!player || !player->GetSession())
                     return;
 
-                uint8 applicationStatus = GF_APP_PENDING;
-                if (appResult)
-                    applicationStatus = (*appResult)[0].Get<uint8>();
+                // Accepted (auto-match) or closed in the meantime: the manager has told the player already.
+                if (appResult && (*appResult)[0].Get<uint8>() != GF_APP_PENDING)
+                    return;
 
                 JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_APPLICATION_STATUS)
                     .Set("success", true)
-                    .Set("status", applicationStatus == GF_APP_ACCEPTED ? "accepted" : "pending")
-                    .Set("message", applicationStatus == GF_APP_ACCEPTED
-                        ? "Application accepted"
-                        : "Application submitted")
+                    .Set("status", "pending")
+                    .Set("message", "Application submitted")
                     .Send(player);
             }));
         }
@@ -895,11 +881,6 @@ namespace GroupFinder
         if (listingId != 0 && sGroupFinderMgr.AcceptApplication(player, listingId, applicantGuid))
         {
             InvalidateSearchListingsCache();
-
-            JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_GROUP_UPDATED)
-                .Set("action", "accepted")
-                .Set("playerGuid", static_cast<int32>(applicantGuid))
-                .Send(player);
         }
         else
         {
@@ -926,6 +907,7 @@ namespace GroupFinder
         {
             JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_GROUP_UPDATED)
                 .Set("action", "declined")
+                .Set("listingId", static_cast<int32>(listingId))
                 .Set("playerGuid", static_cast<int32>(applicantGuid))
                 .Send(player);
         }
@@ -1000,60 +982,36 @@ namespace GroupFinder
     // Get player's keystone and difficulty info
     static void HandleGetMyKeystone(Player* player, ParsedMessage const& /*msg*/)
     {
-        // ASYNC keystone fetch: this ran a synchronous cross-DB JOIN against
-        // acore_world.dc_mplus_dungeons on the world thread per request. The
-        // dungeon name now resolves from the in-memory dungeon cache instead.
-        ObjectGuid playerGuid = player->GetGUID();
-        std::string const keySql = Acore::StringFormat(
-            "SELECT map_id, level FROM dc_mplus_keystones WHERE character_guid = {}",
-            playerGuid.GetCounter());
+        // Get current difficulty
+        uint8 dungeonDiff = player->GetDungeonDifficulty();
+        uint8 raidDiff = player->GetRaidDifficulty();
 
-        DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(keySql)
-            .WithCallback([playerGuid](QueryResult keyResult)
+        std::string dungeonDiffName = "Normal";
+        if (dungeonDiff == DUNGEON_DIFFICULTY_HEROIC) dungeonDiffName = "Heroic";
+        else if (dungeonDiff == DUNGEON_DIFFICULTY_EPIC) dungeonDiffName = "Mythic";
+
+        std::string raidDiffName = "10-man Normal";
+        switch (raidDiff)
         {
-            Player* player = ObjectAccessor::FindPlayer(playerGuid);
-            if (!player || !player->GetSession())
-                return;
+            case RAID_DIFFICULTY_10MAN_NORMAL: raidDiffName = "10-man Normal"; break;
+            case RAID_DIFFICULTY_25MAN_NORMAL: raidDiffName = "25-man Normal"; break;
+            case RAID_DIFFICULTY_10MAN_HEROIC: raidDiffName = "10-man Heroic"; break;
+            case RAID_DIFFICULTY_25MAN_HEROIC: raidDiffName = "25-man Heroic"; break;
+        }
 
-            // Get current difficulty
-            uint8 dungeonDiff = player->GetDungeonDifficulty();
-            uint8 raidDiff = player->GetRaidDifficulty();
+        JsonMessage json(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_KEYSTONE_INFO);
+        json.Set("dungeonDifficulty", static_cast<int32>(dungeonDiff));
+        json.Set("dungeonDifficultyName", dungeonDiffName);
+        json.Set("raidDifficulty", static_cast<int32>(raidDiff));
+        json.Set("raidDifficultyName", raidDiffName);
 
-            std::string dungeonDiffName = "Normal";
-            if (dungeonDiff == DUNGEON_DIFFICULTY_HEROIC) dungeonDiffName = "Heroic";
-            else if (dungeonDiff == DUNGEON_DIFFICULTY_EPIC) dungeonDiffName = "Mythic";
+        // The key in the bags. It fits every dungeon, so there is no dungeon to name.
+        uint8 const keystoneLevel = MythicPlusRunManager::GetCarriedKeystoneLevel(player);
+        json.Set("hasKeystone", keystoneLevel > 0);
+        if (keystoneLevel)
+            json.Set("keystoneLevel", static_cast<int32>(keystoneLevel));
 
-            std::string raidDiffName = "10-man Normal";
-            switch (raidDiff)
-            {
-                case RAID_DIFFICULTY_10MAN_NORMAL: raidDiffName = "10-man Normal"; break;
-                case RAID_DIFFICULTY_25MAN_NORMAL: raidDiffName = "25-man Normal"; break;
-                case RAID_DIFFICULTY_10MAN_HEROIC: raidDiffName = "10-man Heroic"; break;
-                case RAID_DIFFICULTY_25MAN_HEROIC: raidDiffName = "25-man Heroic"; break;
-            }
-
-            JsonMessage json(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_KEYSTONE_INFO);
-            json.Set("dungeonDifficulty", static_cast<int32>(dungeonDiff));
-            json.Set("dungeonDifficultyName", dungeonDiffName);
-            json.Set("raidDifficulty", static_cast<int32>(raidDiff));
-            json.Set("raidDifficultyName", raidDiffName);
-
-            if (keyResult)
-            {
-                uint32 mapId = (*keyResult)[0].Get<uint32>();
-                json.Set("hasKeystone", true);
-                json.Set("keystoneDungeonId", (*keyResult)[0].Get<int32>());
-                json.Set("keystoneLevel", (*keyResult)[1].Get<int32>());
-                // Empty string mirrors the old LEFT JOIN's NULL dungeon_name.
-                json.Set("keystoneDungeonName", GetDungeonNameById(mapId));
-            }
-            else
-            {
-                json.Set("hasKeystone", false);
-            }
-
-            json.Send(player);
-        }));
+        json.Send(player);
     }
 
     // Set dungeon/raid difficulty
@@ -1365,8 +1323,7 @@ namespace GroupFinder
                 }
             }
 
-            // Insert the event (non-blocking)
-            CharacterDatabase.Execute(
+            std::string const insertSql = Acore::StringFormat(
                 "INSERT INTO dc_group_finder_scheduled_events "
                 "(leader_guid, event_type, dungeon_id, dungeon_name, keystone_level, scheduled_time, max_signups, note, status) "
                 "VALUES ({}, {}, {}, '{}', {}, FROM_UNIXTIME({}), {}, '{}', 1)",
@@ -1376,11 +1333,17 @@ namespace GroupFinder
             // SELECT LAST_INSERT_ID() on a different pooled connection than the
             // INSERT, which is unreliable. Match on leader_guid + newest id
             // instead (same idiom the mgr documents for this exact reason).
+            // Chained, not queued side by side: with two database workers the
+            // SELECT could run before the INSERT and find the previous event.
             std::string const idSql = Acore::StringFormat(
                 "SELECT id FROM dc_group_finder_scheduled_events WHERE leader_guid = {} ORDER BY id DESC LIMIT 1",
                 guidLow);
 
-            DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(idSql)
+            DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(insertSql)
+                .WithChainingCallback([idSql](QueryCallback& queryCallback, QueryResult /*result*/)
+            {
+                queryCallback.SetNextQuery(CharacterDatabase.AsyncQuery(idSql));
+            })
                 .WithCallback([playerGuid, guidLow, eventType, dungeonId, dungeonName, keystoneLevel,
                     scheduledTime, maxSignups, note](QueryResult idResult)
             {

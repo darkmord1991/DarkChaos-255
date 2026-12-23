@@ -569,7 +569,8 @@ namespace DCFakePlayers
     class DCFakePlayersWorldScript : public WorldScript
     {
     public:
-        DCFakePlayersWorldScript() : WorldScript("DCFakePlayersWorldScript") { }
+        DCFakePlayersWorldScript()
+            : WorldScript("DCFakePlayersWorldScript", { WORLDHOOK_ON_STARTUP, WORLDHOOK_ON_UPDATE }) { }
 
         void OnStartup() override
         {

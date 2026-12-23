@@ -15,7 +15,6 @@ local IsEquippedBag = DC.IsEquippedBag;
 local GetServerSlotFromClient = DC.GetServerSlotFromClient;
 local GetServerBagFromClient = DC.GetServerBagFromClient;
 local BuildLocationKey = DC.BuildLocationKey;
-local InvalidateCachedItemData = DC.InvalidateCachedItemData;
 
 --[[=====================================================
 	QUALITY COLOR FIX & ITEM ID TOOLTIPS
@@ -97,20 +96,6 @@ DC.AddItemIDToTooltip = DC_AddItemIDToTooltip;
 -- Item IDs for currency icons (resolved at runtime from server payloads)
 DC.TOKEN_ITEM_ID = nil;
 DC.ESSENCE_ITEM_ID = nil;
-
--- Debug function
-function DC.Debug(msg)
-	if DC_ItemUpgrade_Settings and DC_ItemUpgrade_Settings.debug then
-		if DarkChaos_ItemUpgrade_DebugFrame and DarkChaos_ItemUpgrade_DebugFrame:IsShown() then
-			local scroll = DarkChaos_ItemUpgrade_DebugFrame.Scroll;
-			if scroll then
-				scroll:AddMessage(msg);
-			end
-		else
-			DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[DC-Upgrade Debug]|r " .. tostring(msg));
-		end
-	end
-end
 
 DC.BootstrapTierDefinitions();
 
@@ -322,15 +307,7 @@ local function DarkChaos_ItemUpgrade_GetUpgradeButton(frame)
 end
 
 local function DarkChaos_ItemUpgrade_ShouldShowCelebration()
-	if DC_ItemUpgrade_Settings and DC_ItemUpgrade_Settings.showCelebration ~= nil then
-		return DC_ItemUpgrade_Settings.showCelebration == true;
-	end
-
-	if DC.Settings and DC.Settings.enableCelebration ~= nil then
-		return DC.Settings.enableCelebration == true;
-	end
-
-	return true;
+	return not (DC_ItemUpgrade_Settings and DC_ItemUpgrade_Settings.showCelebration == false);
 end
 
 local function DarkChaos_ItemUpgrade_ResetFinishedVisuals(frame)
@@ -479,7 +456,7 @@ local function DarkChaos_ItemUpgrade_SetRetailCostDisplay(frame, tokenAmount, es
 		DarkChaos_ItemUpgrade_SetCurrencyWidget(
 			costFrame.TokenCurrency,
 			tokenAmount or 0,
-			DC.GetTierCurrencyItemId(DC.currentItem and DC.currentItem.tier),
+			(DC.GetTokenCurrency(DC.currentItem)),
 			(tokenColor and tokenColor.r) or 1,
 			(tokenColor and tokenColor.g) or 1,
 			(tokenColor and tokenColor.b) or 1);
@@ -530,14 +507,17 @@ local function DarkChaos_ItemUpgrade_SetRetailCostDisplay(frame, tokenAmount, es
 	end
 end
 
-local function DarkChaos_ItemUpgrade_SetRetailMoneyDisplay(frame, tokenAmount, essenceAmount, red, green, blue)
+-- The player's balance: the currency the selected item is paid in (Upgrade Tokens when
+-- nothing is selected) and the essence.
+local function DarkChaos_ItemUpgrade_SetRetailMoneyDisplay(frame)
 	local moneyFrame = frame and frame.ButtonFrame and frame.ButtonFrame.MoneyFrame;
 	if not moneyFrame then
 		return;
 	end
 
-	DarkChaos_ItemUpgrade_SetCurrencyWidget(moneyFrame.TokenCurrency, tokenAmount or 0, DC.TOKEN_ITEM_ID, red or 1, green or 1, blue or 1);
-	DarkChaos_ItemUpgrade_SetCurrencyWidget(moneyFrame.EssenceCurrency, essenceAmount or 0, DC.ESSENCE_ITEM_ID, red or 1, green or 1, blue or 1);
+	local currencyId, balance = DC.GetTokenCurrency(DC.currentItem);
+	DarkChaos_ItemUpgrade_SetCurrencyWidget(moneyFrame.TokenCurrency, balance, currencyId, 1, 1, 1);
+	DarkChaos_ItemUpgrade_SetCurrencyWidget(moneyFrame.EssenceCurrency, DC.playerEssence or 0, DC.ESSENCE_ITEM_ID, 1, 1, 1);
 	moneyFrame:Show();
 end
 
@@ -569,10 +549,6 @@ function DarkChaos_ItemUpgrade_UpdateCost()
 
 	DarkChaos_ItemUpgrade_HideRetailCostDisplays(frame);
 	
-	-- Determine which currency to display based on UI mode
-	local isHeirloomMode = (DC.currentItem and DC.IsHeirloomItem and DC.IsHeirloomItem(DC.currentItem))
-		or (DC.uiMode == "HEIRLOOM");
-	
 	-- Early return if no item selected
 	if not DC.currentItem then 
 		DebugUpdateCostState("UpdateCost: No item selected");
@@ -582,7 +558,7 @@ function DarkChaos_ItemUpgrade_UpdateCost()
 	local currentLevel = DC.currentItem.currentUpgrade or 0;
 	local targetLevel = DC.targetUpgradeLevel or currentLevel;
 	local tier = DC.currentItem.tier or 1;
-	local playerTokens = DC.playerTokens or 0;
+	local _, playerTokens = DC.GetTokenCurrency(DC.currentItem);
 	local playerEssence = DC.playerEssence or 0;
 
 	if targetLevel <= currentLevel then 
@@ -599,40 +575,13 @@ function DarkChaos_ItemUpgrade_UpdateCost()
 		tostring(DC.uiMode)));
 
 	-- Calculate total cost for the upgrade
-	local totals, missingLevel, costPending
-	local totalTokens = 0
-	local totalEssence = 0
-
-	if isHeirloomMode then
-		local heirloomTotals = DarkChaos_ItemUpgrade_ComputeHeirloomCostTotals(tier, currentLevel, targetLevel)
-		totalEssence = (heirloomTotals and heirloomTotals.essence) or 0
-		-- Fallback to tier costs if heirloom table yields 0 (legacy token costs)
-		if totalEssence == 0 then
-			totals, missingLevel = DarkChaos_ItemUpgrade_ComputeCostTotals(tier, currentLevel, targetLevel);
-			if missingLevel then
-				DarkChaos_ItemUpgrade_HideRetailCostDisplays(frame);
-				return;
-			end
-			totalTokens = (totals and totals.tokens) or 0
-		else
-			totalTokens = 0
-		end
-	else
-		totals, missingLevel, costPending = DarkChaos_ItemUpgrade_GetAuthoritativeTotals(tier, currentLevel, targetLevel);
-		if costPending then
-			totalTokens = 0
-			totalEssence = 0
-		elseif missingLevel then
-			DarkChaos_ItemUpgrade_HideRetailCostDisplays(frame);
-			return;
-		else
-			totalTokens = (totals and totals.tokens) or 0;
-			totalEssence = (totals and totals.essence) or 0;
-		end
+	local totals, missingLevel, costPending = DarkChaos_ItemUpgrade_GetAuthoritativeTotals(tier, currentLevel, targetLevel);
+	if missingLevel then
+		DarkChaos_ItemUpgrade_HideRetailCostDisplays(frame);
+		return;
 	end
-
-	-- Pick currency based on computed cost
-	DarkChaos_ItemUpgrade_SetRetailMoneyDisplay(frame, playerTokens, playerEssence, 1, 1, 1);
+	local totalTokens = (totals and totals.tokens) or 0;
+	local totalEssence = (totals and totals.essence) or 0;
 
 	if costPending then
 		local pendingColor = { r = 0.85, g = 0.85, b = 0.85 };
@@ -724,7 +673,7 @@ function DarkChaos_ItemUpgrade_GetCost(tier, level)
 		if not heirloomCost then
 			return nil;
 		end
-		return { tokens = 0, essence = tonumber(heirloomCost.essence) or 0 };
+		return { tokens = tonumber(heirloomCost.tokens) or 0, essence = tonumber(heirloomCost.essence) or 0 };
 	end
 
 	if not DC.upgradeCosts[numericTier] or not DC.upgradeCosts[numericTier][numericLevel] then
@@ -757,7 +706,7 @@ function DarkChaos_ItemUpgrade_GetAuthoritativeTotals(tier, currentLevel, target
 	if (DC.HEIRLOOM_TIERS and DC.HEIRLOOM_TIERS[tier]) or (DC.currentItem and DC.IsHeirloomItem and DC.IsHeirloomItem(DC.currentItem)) then
 		local heirloomTier = tier or (DC.currentItem and DC.currentItem.tier) or 3;
 		local heirloomTotals = DarkChaos_ItemUpgrade_ComputeHeirloomCostTotals(heirloomTier, currentLevel, targetLevel);
-		return DarkChaos_ItemUpgrade_CopyCostTotals(0, (heirloomTotals and heirloomTotals.essence) or 0), nil, false;
+		return DarkChaos_ItemUpgrade_CopyCostTotals(heirloomTotals.tokens, heirloomTotals.essence), nil, false;
 	end
 
 	if DC.useDCProtocol and DC.GetCachedCostInfo then
@@ -811,7 +760,6 @@ function DarkChaos_ItemUpgrade_RequestCurrencies(force)
 		return; -- throttle spammy refreshes coming from multiple events
 	end
 
-	lastCurrencyRequestTime = now;
 	lastCurrencyRequestTime = now;
 	DC.RequestCurrencySync();
 end
@@ -873,7 +821,7 @@ function DC.CreateSettingsPanel()
 	autoEquipCheck.tooltipText = "When upgrading an equipped item, automatically place the upgraded version back in the same equipment slot.";
 	autoEquipCheck:SetChecked(DC_ItemUpgrade_Settings.autoEquip);
 	autoEquipCheck:SetScript("OnClick", function(self)
-		DC_ItemUpgrade_Settings.autoEquip = self:GetChecked();
+		DC_ItemUpgrade_Settings.autoEquip = self:GetChecked() and true or false;
 		if self:GetChecked() then
 			DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00DC ItemUpgrade:|r Auto-equip enabled.", 0.4, 0.9, 1.0);
 		else
@@ -892,7 +840,7 @@ function DC.CreateSettingsPanel()
 	debugCheck.tooltipText = "Show detailed debug information in the debug frame and chat.";
 	debugCheck:SetChecked(DC_ItemUpgrade_Settings.debug);
 	debugCheck:SetScript("OnClick", function(self)
-		DC_ItemUpgrade_Settings.debug = self:GetChecked();
+		DC_ItemUpgrade_Settings.debug = self:GetChecked() and true or false;
 		if self:GetChecked() then
 			DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00DC ItemUpgrade:|r Debug logging enabled.", 0.4, 0.9, 1.0);
 			if DarkChaos_ItemUpgrade_DebugFrame then
@@ -917,7 +865,7 @@ function DC.CreateSettingsPanel()
 	tooltipsCheck.tooltipText = "Display upgrade level and stat information when hovering over items.";
 	tooltipsCheck:SetChecked(DC_ItemUpgrade_Settings.showTooltips);
 	tooltipsCheck:SetScript("OnClick", function(self)
-		DC_ItemUpgrade_Settings.showTooltips = self:GetChecked();
+		DC_ItemUpgrade_Settings.showTooltips = self:GetChecked() and true or false;
 		if self:GetChecked() then
 			DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00DC ItemUpgrade:|r Tooltip info enabled.", 0.4, 0.9, 1.0);
 		else
@@ -936,7 +884,7 @@ function DC.CreateSettingsPanel()
 	soundsCheck.tooltipText = "Play sound effects for upgrade success and UI interactions.";
 	soundsCheck:SetChecked(DC_ItemUpgrade_Settings.playSounds);
 	soundsCheck:SetScript("OnClick", function(self)
-		DC_ItemUpgrade_Settings.playSounds = self:GetChecked();
+		DC_ItemUpgrade_Settings.playSounds = self:GetChecked() and true or false;
 		if self:GetChecked() then
 			DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00DC ItemUpgrade:|r Sound effects enabled.", 0.4, 0.9, 1.0);
 		else
@@ -955,7 +903,7 @@ function DC.CreateSettingsPanel()
 	celebrationCheck.tooltipText = "Display animation effects when items are successfully upgraded.";
 	celebrationCheck:SetChecked(DC_ItemUpgrade_Settings.showCelebration);
 	celebrationCheck:SetScript("OnClick", function(self)
-		DC_ItemUpgrade_Settings.showCelebration = self:GetChecked();
+		DC_ItemUpgrade_Settings.showCelebration = self:GetChecked() and true or false;
 		if self:GetChecked() then
 			DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00DC ItemUpgrade:|r Celebration effects enabled.", 0.4, 0.9, 1.0);
 		else
@@ -1269,12 +1217,7 @@ SlashCmdList["DCUPGRADE"] = function(msg)
 	elseif subcmd == "cache" then
 		local cacheCmd = args[2] or "";
 		if cacheCmd == "clear" then
-			-- Clear caches
-			DC.itemUpgradeCache = {};
-			DC.itemUpgradeCacheByEntry = {};
-			DC.itemUpgradeCacheByGuid = {};
-			DC.itemLocationCache = {};
-			DC.itemScanCache = {};
+			DC.ClearAllCaches();
 			DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00DC ItemUpgrade:|r Item cache cleared.");
 		else
 			-- Show cache stats
@@ -1283,12 +1226,9 @@ SlashCmdList["DCUPGRADE"] = function(msg)
 			for _ in pairs(DC.itemUpgradeCacheByGuid or {}) do upgradeCount = upgradeCount + 1; end
 			local locationCount = 0;
 			for _ in pairs(DC.itemLocationCache or {}) do locationCount = locationCount + 1; end
-			local scanCount = 0;
-			for _ in pairs(DC.itemScanCache or {}) do scanCount = scanCount + 1; end
 			DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff=== DC ItemUpgrade Cache Stats ===|r");
 			DEFAULT_CHAT_FRAME:AddMessage("Upgrade Cache: |cffffcc00" .. upgradeCount .. "|r entries");
 			DEFAULT_CHAT_FRAME:AddMessage("Location Cache: |cffffcc00" .. locationCount .. "|r entries");
-			DEFAULT_CHAT_FRAME:AddMessage("Scan Cache: |cffffcc00" .. scanCount .. "|r entries");
 			DEFAULT_CHAT_FRAME:AddMessage("Use |cffffcc00/dcu cache clear|r to clear caches.");
 		end
 		
@@ -1397,11 +1337,7 @@ function DarkChaos_ItemUpgrade_ShowQuickSettings()
 			text = "Clear Item Cache",
 			notCheckable = true,
 			func = function()
-				DC.itemUpgradeCache = {};
-				DC.itemUpgradeCacheByEntry = {};
-				DC.itemUpgradeCacheByGuid = {};
-				DC.itemLocationCache = {};
-				DC.itemScanCache = {};
+				DC.ClearAllCaches();
 				DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00DC ItemUpgrade:|r Item cache cleared.");
 			end,
 		},
@@ -1429,47 +1365,6 @@ function DarkChaos_ItemUpgrade_ShowQuickSettings()
 			end
 		end, "MENU");
 		ToggleDropDownMenu(1, nil, menuFrame, "cursor", 0, 0);
-	end
-end
-
--- Character Frame Button Handlers (XML-defined button)
-function DC_ItemUpgrade_CharFrameButton_OnLoad(self)
-	self:RegisterForClicks("LeftButtonUp");
-end
-
-function DC_ItemUpgrade_CharFrameButton_OnClick(self)
-	if not DC.CanOpenItemUpgradeFrame() then
-		return;
-	end
-	
-	DC.uiMode = "STANDARD";
-	if DarkChaos_ItemUpgradeFrame:IsShown() then
-		DarkChaos_ItemUpgradeFrame:Hide();
-	else
-		DarkChaos_ItemUpgradeFrame:Show();
-		DarkChaos_ItemUpgradeFrame.TitleText:SetText("Item Upgrade");
-	end
-end
-
--- Heirloom Button Handlers (XML-defined button)
-function DC_ItemUpgrade_HeirloomButton_OnLoad(self)
-	self:RegisterForClicks("LeftButtonUp");
-end
-
-function DC_ItemUpgrade_HeirloomButton_OnClick(self)
-	if not DC.CanOpenItemUpgradeFrame() then
-		return;
-	end
-	
-	DC.uiMode = "HEIRLOOM";
-	
-	if DarkChaos_ItemUpgradeFrame:IsShown() then
-		DarkChaos_ItemUpgradeFrame:Hide();
-	else
-		DarkChaos_ItemUpgradeFrame:Show();
-		DarkChaos_ItemUpgradeFrame.TitleText:SetText("Heirloom Upgrade");
-		-- Auto-find and select the heirloom shirt
-		DarkChaos_ItemUpgrade_AutoSelectHeirloomShirt();
 	end
 end
 
@@ -1578,17 +1473,6 @@ function DC.ProcessBatchQueries()
 	end
 end
 
--- Helper function to get max upgrade level for a specific tier
-function DC.GetMaxUpgradeLevelForTier(tier)
-	local definition = DC.GetTierDefinition and DC.GetTierDefinition(tier);
-	if not definition or not definition.maxUpgradeLevel then
-		local fallback = DC.MAX_UPGRADE_LEVEL or 15;
-		DC.Debug("GetMaxUpgradeLevelForTier: tier=" .. tostring(tier) .. " returned fallback=" .. fallback);
-		return fallback;  -- fallback to global max
-	end
-	return tonumber(definition.maxUpgradeLevel) or (DC.MAX_UPGRADE_LEVEL or 15);
-end
-
 -- Quality colors (Wrath palette)
 DC.ITEM_QUALITY_COLORS = DC.ITEM_QUALITY_COLORS or {
 	[0] = { r = 0.62, g = 0.62, b = 0.62 },
@@ -1609,12 +1493,10 @@ DC.arrowAnimationTime = DC.arrowAnimationTime or 0;
 DC.glowAnimationTime = DC.glowAnimationTime or 0;
 DC.upgradeAnimationTime = DC.upgradeAnimationTime or 0;
 DC.targetUpgradeLevel = DC.targetUpgradeLevel or 1;
-DC.itemTooltipCache = DC.itemTooltipCache or {};
 DC.pendingUpgrade = DC.pendingUpgrade or nil;
 DC.queryQueueList = DC.queryQueueList or {};
 DC.queryQueueMap = DC.queryQueueMap or {};
 DC.queryInFlight = DC.queryInFlight or nil;
-DC.itemUpgradeCache = DC.itemUpgradeCache or {};
 DC.itemUpgradeCacheByEntry = DC.itemUpgradeCacheByEntry or {};
 DC.itemUpgradeCacheByGuid = DC.itemUpgradeCacheByGuid or {};
 DC.itemLocationCache = DC.itemLocationCache or {};
@@ -1735,6 +1617,35 @@ local function GetItemTextureForLocation(bag, slot, link)
 	return nil;
 end
 
+-- A query without an answer blocks everything behind it: it is sent once more after
+-- this many seconds and then given up.
+local QUERY_TIMEOUT = 6;
+
+local function SendQuery(request)
+	request.sentAt = GetTime();
+	request.attempts = (request.attempts or 0) + 1;
+	if DC.backgroundQueryFrame then
+		DC.backgroundQueryFrame:Show();
+	end
+	DC.RequestItemInfo(request.serverBag, request.serverSlot);
+end
+
+function DC.CheckQueryTimeout()
+	local request = DC.queryInFlight;
+	if not request or GetTime() - (request.sentAt or 0) < QUERY_TIMEOUT then
+		return;
+	end
+
+	if request.attempts < 2 then
+		SendQuery(request);
+		return;
+	end
+
+	DC.Debug("CheckQueryTimeout: no answer for " .. request.key);
+	DarkChaos_ItemUpgrade_CompleteQuery();
+	DC.RefreshUpgradeUIIfShown();
+end
+
 function DarkChaos_ItemUpgrade_StartNextQuery()
 	local nextRequest = table.remove(DC.queryQueueList, 1);
 	if not nextRequest then
@@ -1745,7 +1656,7 @@ function DarkChaos_ItemUpgrade_StartNextQuery()
 
 	DC.queryInFlight = nextRequest;
 	DC.Debug("StartNextQuery: Sending query for " .. nextRequest.key);
-	DC.RequestItemInfo(nextRequest.serverBag, nextRequest.serverSlot);
+	SendQuery(nextRequest);
 end
 
 function DarkChaos_ItemUpgrade_CompleteQuery()
@@ -1802,10 +1713,12 @@ function DarkChaos_ItemUpgrade_QueueQuery(serverBag, serverSlot, context)
 	end
 end
 
-function DarkChaos_ItemUpgrade_GetCachedDataForLocation(serverBag, serverSlot)
+-- anyAge: also return data older than TOOLTIP_CACHE_LIFETIME, for displays that
+-- keep showing it (DC-CharacterFrame). The caller compares itemEntry, the location
+-- may hold another item by now.
+function DarkChaos_ItemUpgrade_GetCachedDataForLocation(serverBag, serverSlot, anyAge)
 	local key = BuildLocationKey(serverBag, serverSlot);
-	-- Despite the name, itemLocationCache stores the item template/entry ID
-	-- for standard (non-heirloom) items, populated by HandleJsonItemInfo below.
+	-- itemLocationCache: location -> GUID of the item last seen there (HandleJsonItemInfo).
 	local guid = DC.itemLocationCache[key];
 	if not guid then
 		return nil;
@@ -1817,7 +1730,7 @@ function DarkChaos_ItemUpgrade_GetCachedDataForLocation(serverBag, serverSlot)
 	end
 
 	local now = GetTime and GetTime() or 0;
-	if cached.timestamp and (now - cached.timestamp) > TOOLTIP_CACHE_LIFETIME then
+	if not anyAge and cached.timestamp and (now - cached.timestamp) > TOOLTIP_CACHE_LIFETIME then
 		return nil;
 	end
 
@@ -1930,8 +1843,6 @@ local function DarkChaos_ItemUpgrade_AttachTooltipLines(tooltip, data)
 		-- For heirlooms, show the installed stat package
 		if isHeirloom then
 			local packageId = data.heirloomPackageId or data.packageId;
-			-- data here comes from the entry-keyed cache (via GetCachedDataForLocation /
-			-- HandleJsonItemInfo), so data.guid actually holds the item entry ID.
 			if (not packageId or packageId <= 0) and data.guid and DC.itemUpgradeCacheByEntry and DC.itemUpgradeCacheByEntry[data.guid] then
 				packageId = DC.itemUpgradeCacheByEntry[data.guid].heirloomPackageId;
 			end
@@ -2059,9 +1970,7 @@ function DarkChaos_ItemUpgrade_HandleJsonItemInfo(info)
 		return;
 	end
 
-	-- NOTE: despite the "guid" name, this prefers info.itemID/itemId (the item
-	-- template/entry ID) - this handler is entry-keyed, not GUID-keyed. See
-	-- SMSG_HEIRLOOM_INFO/RESULT below for the genuinely per-instance GUID path.
+	-- The server's itemID field is the item's GUID counter; the template id is itemEntry.
 	local guid = tonumber(info.itemID or info.itemId or info.guid) or 0;
 	if guid == 0 then
 		DC.Debug("SMSG_ITEM_INFO missing item GUID for " .. tostring(responseLocationKey or "unknown") .. "; finalizing queued request");
@@ -2114,6 +2023,7 @@ function DarkChaos_ItemUpgrade_HandleJsonItemInfo(info)
 		if DC.currentItem and DC.currentItem.locationKey == locationKey then
 			DC.currentItem.awaitingServerInfo = false;
 			DarkChaos_ItemUpgrade_ApplyQueryData(DC.currentItem, data);
+			DC.ApplyHeirloomState(DC.currentItem);
 			DarkChaos_ItemUpgrade_UpdateUI();
 		end
 
@@ -2130,6 +2040,7 @@ function DarkChaos_ItemUpgrade_HandleJsonItemInfo(info)
 			if DC.currentItem and DC.currentItem.locationKey == locationKey then
 				DC.currentItem.awaitingServerInfo = false;
 				DarkChaos_ItemUpgrade_ApplyQueryData(DC.currentItem, data);
+				DC.ApplyHeirloomState(DC.currentItem);
 				DarkChaos_ItemUpgrade_UpdateUI();
 			end
 
@@ -2227,9 +2138,6 @@ function DarkChaos_ItemUpgrade_ApplyQueryData(item, data)
 	if data.heirloomPackageId or data.packageId then
 		item.heirloomPackageId = data.heirloomPackageId or data.packageId;
 	end
-	if data.heirloomPackageLevel then
-		item.heirloomPackageLevel = data.heirloomPackageLevel;
-	end
 	if item.serverBag and item.serverSlot then
 		item.locationKey = BuildLocationKey(item.serverBag, item.serverSlot);
 	end
@@ -2294,13 +2202,6 @@ local function ResolveInventoryLocation(slot)
 	end
 
 	return BAG_EQUIPPED, slot;
-end
-
-local function DarkChaos_ItemUpgrade_ResetTooltip(tooltip)
-	if tooltip then
-		tooltip.__dcUpgradeLastGuid = nil;
-		tooltip.__dcUpgradeLastStamp = nil;
-	end
 end
 
 local function DarkChaos_ItemUpgrade_ResolveHeirloomTooltipCache(serverBag, serverSlot, cached)
@@ -2437,36 +2338,6 @@ function DarkChaos_ItemUpgrade_OnTooltipSetInventoryItem(tooltip, unit, slot)
 	});
 end
 
-local function DarkChaos_ItemUpgrade_OnTooltipSetGuildBankItem(tooltip, tab, slot)
-	if not tooltip or tab == nil or slot == nil then
-		return;
-	end
-
-	if DarkChaos_ItemUpgrade_TooltipHasUpgradeLine(tooltip) then
-		return;
-	end
-
-	if type(GetGuildBankItemLink) ~= "function" then
-		return;
-	end
-
-	local link = GetGuildBankItemLink(tab, slot);
-	if not link then
-		return;
-	end
-
-	local info = GetItemTooltipInfo(link);
-	if not info then
-		return;
-	end
-
-	if (info.upgrade or 0) > 0 then
-		tooltip:AddLine(" ");
-		tooltip:AddLine(string.format("|cffffcc00Upgrade Level %d / %d|r", info.upgrade or 0, info.max or DC.MAX_UPGRADE_LEVEL or 15));
-		tooltip:Show();
-	end
-end
-
 --[[=====================================================
 	TOOLTIP HOOKS
 =======================================================]]
@@ -2496,11 +2367,10 @@ function DarkChaos_ItemUpgrade_HookTooltips()
 			if link and DC.showItemIDsInTooltips then
 				DC.AddItemIDToTooltip(self, nil, link);
 			end
-			-- Then handle upgrade info
+			-- Then handle upgrade info. Only the player's own items: the client knows
+			-- nothing about the upgrade level of an inspected or linked item.
 			if unit == "player" then
 				DarkChaos_ItemUpgrade_OnTooltipSetInventoryItem(self, unit, slot);
-			else
-				DarkChaos_ItemUpgrade_OnTooltipSetInspectItem(self, unit, slot);
 			end
 		end);
 		
@@ -2511,8 +2381,6 @@ function DarkChaos_ItemUpgrade_HookTooltips()
 				if DC.showItemIDsInTooltips then
 					DC.AddItemIDToTooltip(self, nil, link);
 				end
-				-- Then handle upgrade info
-				DarkChaos_ItemUpgrade_OnTooltipSetHyperlink(self, link);
 			end
 		end);
 		
@@ -2644,131 +2512,11 @@ function DarkChaos_ItemUpgrade_HookTooltips()
 	DC.Debug("Tooltip hooks installed (including Item ID display)");
 end
 
--- Handle inspecting other players' items
-function DarkChaos_ItemUpgrade_OnTooltipSetInspectItem(tooltip, unit, slot)
-	if not tooltip or not unit or not slot then return; end
-	if DarkChaos_ItemUpgrade_ShouldUseNativeTooltipReplacement() then
-		return;
-	end
-	
-	-- Check if tooltips are enabled
-	if not (DC_ItemUpgrade_Settings and DC_ItemUpgrade_Settings.showTooltips) then
-		return;
-	end
-	
-	-- Don't add lines twice
-	if DarkChaos_ItemUpgrade_TooltipHasUpgradeLine and DarkChaos_ItemUpgrade_TooltipHasUpgradeLine(tooltip) then
-		return;
-	end
-	
-	-- Get the item link from the inspected unit
-	local link = GetInventoryItemLink(unit, slot);
-	if not link then return; end
-	
-	-- Parse the item ID from the link
-	local itemId = tonumber(string.match(link, "item:(%d+)"));
-	if not itemId then return; end
-	
-	-- Check if this item ID matches any upgraded item in our cache
-	-- (search the entry-keyed table only: GUID-keyed heirloom entries don't
-	-- carry a reliable item-entry field to compare against here)
-	for guid, data in pairs(DC.itemUpgradeCacheByEntry or {}) do
-		if GetCanonicalItemEntry(data) == itemId then
-			DarkChaos_ItemUpgrade_AttachTooltipLines(tooltip, data);
-			return;
-		end
-	end
-end
-
--- Handle hyperlink tooltips (item links in chat) - must be defined before hooks
-function DarkChaos_ItemUpgrade_OnTooltipSetHyperlink(tooltip, link)
-	if not tooltip or not link then return; end
-	
-	-- Check if tooltips are enabled
-	if not (DC_ItemUpgrade_Settings and DC_ItemUpgrade_Settings.showTooltips) then
-		return;
-	end
-	
-	-- Don't add lines twice
-	if DarkChaos_ItemUpgrade_TooltipHasUpgradeLine and DarkChaos_ItemUpgrade_TooltipHasUpgradeLine(tooltip) then
-		return;
-	end
-	
-	-- For hyperlinks, we can only show basic info since we don't have location data
-	-- Parse the item ID from the link and check cache
-	local itemId = tonumber(string.match(link, "item:(%d+)"));
-	if not itemId then return; end
-	
-	-- Check if this is a known upgraded item in our cache
-	-- (search the entry-keyed table only: GUID-keyed heirloom entries don't
-	-- carry a reliable item-entry field to compare against here)
-	for guid, data in pairs(DC.itemUpgradeCacheByEntry or {}) do
-		if GetCanonicalItemEntry(data) == itemId then
-			DarkChaos_ItemUpgrade_AttachTooltipLines(tooltip, data);
-			return;
-		end
-	end
-end
-
 local SCAN_TOOLTIP_NAME = "DarkChaos_ItemUpgradeScanTooltip";
 local scanTooltip = _G[SCAN_TOOLTIP_NAME];
 if not scanTooltip then
 	scanTooltip = CreateFrame("GameTooltip", SCAN_TOOLTIP_NAME, UIParent, "GameTooltipTemplate");
 	scanTooltip:SetOwner(UIParent, "ANCHOR_NONE");
-end
-
-local function GetTooltipLine(index)
-	local line = _G[SCAN_TOOLTIP_NAME .. "TextLeft" .. index];
-	return line and line:GetText() or nil;
-end
-
-local function GetItemTooltipInfo(link, locationKey)
-	if not link then return nil; end
-	DC.itemTooltipCache = DC.itemTooltipCache or {};
-
-	-- Use locationKey for cache to differentiate multiple copies of same item
-	local cacheKey = locationKey or link;
-	local cache = DC.itemTooltipCache[cacheKey];
-	local now = GetTime and GetTime() or 0;
-	if cache and ((now - (cache.timestamp or 0)) < 10) then
-		return cache;
-	end
-
-	scanTooltip:SetOwner(UIParent, "ANCHOR_NONE");
-	scanTooltip:ClearLines();
-	scanTooltip:SetHyperlink(link);
-
-	local itemLevel = select(4, GetItemInfo(link)) or 0;
-	local upgradeLevel = 0;
-	local maxLevel = DC.MAX_UPGRADE_LEVEL or 15;
-	local foundUpgrade = false;
-
-	for i = 2, scanTooltip:NumLines() do
-		local text = GetTooltipLine(i);
-		if text then
-			local parsedUpgrade, parsedMax = string.match(text,
-				"Upgrade Level%s+(%d+)%s*/%s*(%d+)");
-			if parsedUpgrade and parsedMax then
-				upgradeLevel = tonumber(parsedUpgrade) or 0;
-				maxLevel = tonumber(parsedMax) or maxLevel;
-				foundUpgrade = true;
-				break;
-			end
-		end
-	end
-
-	scanTooltip:Hide();
-
-	cache = {
-		timestamp = now,
-		itemLevel = itemLevel,
-		upgrade = upgradeLevel,
-		max = maxLevel,
-		foundUpgrade = foundUpgrade,
-	};
-
-	DC.itemTooltipCache[cacheKey] = cache;
-	return cache;
 end
 
 local function GetItemStatsSafe(link)
@@ -2926,32 +2674,6 @@ local function FormatNumericValue(value, showSign)
 	return sign .. magnitude;
 end
 
-local function FormatStatLine(label, value, diff)
-	if value == nil then
-		return nil;
-	end
-
-	local valueText = FormatNumericValue(value, true);
-	if not valueText then
-		return nil;
-	end
-
-	local bullet = "|cff71d5ff*|r";
-	local baseColor = "|cffffffff";
-	local line = string.format("%s %s%s %s|r", bullet, baseColor, valueText, label);
-
-	if diff and math.abs(diff) > 0.0005 then
-		local diffRounded = RoundStatValue(diff);
-		if diffRounded ~= 0 then
-			local diffColor = diffRounded > 0 and "|cff00ff00" or "|cffff4c4c";
-			local diffText = FormatNumericValue(diffRounded, true);
-			line = string.format("%s %s(%s)|r", line, diffColor, diffText or "0");
-		end
-	end
-
-	return line;
-end
-
 local ITEM_UPGRADE_MAX_STAT_ROWS = 10;
 
 local function FormatStatRowValue(value)
@@ -2980,7 +2702,7 @@ local function DarkChaos_ItemUpgrade_BuildDisplayRows(item, targetLevel)
 	end
 
 	local isHeirloom = (DC.IsHeirloomItem and DC.IsHeirloomItem(item)) or false;
-	local packageId = isHeirloom and (item.heirloomPackageId or DC.selectedStatPackage) or nil;
+	local packageId = isHeirloom and DC.GetHeirloomPackageId(item) or nil;
 	if isHeirloom and packageId and DarkChaos_ItemUpgrade_GetPackageStatsAtLevel then
 		local currentLevel = tonumber(item.currentUpgrade) or 0;
 		local previewEntry = tonumber(item.itemEntry) or tonumber(item.itemID);
@@ -3725,26 +3447,38 @@ function DarkChaos_ItemUpgrade_OnLoad(self)
 	end
 end
 
+-- Only while the window is open: with it closed, each bag change asked the server for
+-- the last selected item.
+local WINDOW_EVENTS = {
+	"BAG_UPDATE", "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "PLAYER_REGEN_DISABLED",
+};
+
+local RefreshCurrentSelectedItem;
+
 function DarkChaos_ItemUpgrade_OnShow(self)
 	DC.PlaySound("igCharacterInfoOpen");
 	
-	self:RegisterEvent("PLAYER_MONEY");
-	self:RegisterEvent("BAG_UPDATE");
-	self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED");
-	self:RegisterEvent("UNIT_INVENTORY_CHANGED");
-	self:RegisterEvent("GET_ITEM_INFO_RECEIVED");
-	-- Server protocol text arrives as CHAT_MSG_SYSTEM only. /say and whispers
-	-- are other players: one saying "DCHEIRLOOM_SUCCESS:1:1:1:1" used to fake
-	-- a celebration, write history and cache entries, and make this client
-	-- post a chat command to /say.
-	self:RegisterEvent("CHAT_MSG_SYSTEM");
-	self:RegisterEvent("PLAYER_REGEN_DISABLED");
+	for _, event in ipairs(WINDOW_EVENTS) do
+		self:RegisterEvent(event);
+	end
 	
 	DarkChaos_ItemUpgrade_RequestCurrencies();
+	if DC.currentItem then
+		-- The bags may have changed while the window was closed.
+		if GetItemLinkForLocation(DC.currentItem.bag, DC.currentItem.slot) then
+			RefreshCurrentSelectedItem();
+		else
+			DarkChaos_ItemUpgrade_ClearItem();
+		end
+	end
 	DarkChaos_ItemUpgrade_UpdateUI();
 end
 
 function DarkChaos_ItemUpgrade_OnHide(self)
+	for _, event in ipairs(WINDOW_EVENTS) do
+		self:UnregisterEvent(event);
+	end
+
 	DC.PlaySound("igCharacterInfoClose");
 	DC.upgradeAnimationTime = 0;
 
@@ -3836,7 +3570,7 @@ local function RefreshCurrentItemMetadata(link)
 	end
 end
 
-local function RefreshCurrentSelectedItem()
+RefreshCurrentSelectedItem = function()
 	if not DC.currentItem then
 		return;
 	end
@@ -3853,16 +3587,18 @@ local function RefreshCurrentSelectedItem()
 		return;
 	end
 
+	-- Another item in the slot: start over, nothing known about the old one fits it.
+	local itemID = tonumber(link:match("item:(%d+)"));
+	if itemID and itemID ~= DC.currentItem.itemID then
+		DarkChaos_ItemUpgrade_SelectItemBySlot(DC.currentItem.bag, DC.currentItem.slot);
+		return;
+	end
+
 	RefreshCurrentItemMetadata(link);
 	DC.currentItem.texture = GetItemTextureForLocation(DC.currentItem.bag, DC.currentItem.slot, link);
-	if DC.currentItem.allowBackgroundRefresh == true and DC.currentItem.hasAuthoritativeState == true then
-		DC.currentItem.allowBackgroundRefresh = false;
-		DC.currentItem.awaitingServerInfo = false;
-	else
-		DarkChaos_ItemUpgrade_RequestItemInfo({
-			background = DC.currentItem.allowBackgroundRefresh == true,
-		});
-	end
+	DarkChaos_ItemUpgrade_RequestItemInfo({
+		background = DC.currentItem.allowBackgroundRefresh == true,
+	});
 	DarkChaos_ItemUpgrade_UpdateUI();
 end
 
@@ -3900,24 +3636,8 @@ function DarkChaos_ItemUpgrade_OnEvent(self, event, ...)
 		return;
 	end
 
-	if event == "CHAT_MSG_SYSTEM" then
-		local message = ...;
-		-- Debug: Log raw system messages that might be ours
-		if type(message) == "string" and (string.find(message, "DCUPGRADE_") or string.find(message, "DCHEIRLOOM_")) then
-			DC.Debug("CHAT_MSG_SYSTEM raw: " .. string.sub(message, 1, 80));
-		end
-		if type(message) == "string" then
-			-- Handle both DCUPGRADE_ and DCHEIRLOOM_ messages
-			if string.find(message, "^DCUPGRADE_") or string.find(message, "^DCHEIRLOOM_") then
-				DarkChaos_ItemUpgrade_OnChatMessage(message, UnitName("player"));
-			end
-		end
-		return;
-	end
-
 	if event == "BAG_UPDATE" then
 		local bagID = ...;
-		InvalidateCachedItemData();
 		if DC.currentItem and not DC.currentItem.isEquipped and bagID == DC.currentItem.bag then
 			RefreshCurrentSelectedItem();
 		end
@@ -3927,7 +3647,6 @@ function DarkChaos_ItemUpgrade_OnEvent(self, event, ...)
 
 	if event == "PLAYER_EQUIPMENT_CHANGED" then
 		local slotID = ...;
-		InvalidateCachedItemData();
 		if DC.currentItem and DC.currentItem.isEquipped and slotID == DC.currentItem.slot then
 			RefreshCurrentSelectedItem();
 		end
@@ -3938,18 +3657,11 @@ function DarkChaos_ItemUpgrade_OnEvent(self, event, ...)
 	if event == "UNIT_INVENTORY_CHANGED" then
 		local unit = ...;
 		if unit == "player" then
-			InvalidateCachedItemData();
 			if DC.currentItem and DC.currentItem.isEquipped then
 				RefreshCurrentSelectedItem();
 			end
 			RefreshBrowserIfOpen();
 		end
-		return;
-	end
-
-	if event == "GET_ITEM_INFO_RECEIVED" then
-		RefreshBrowserIfOpen();
-		return;
 	end
 end
 
@@ -4103,43 +3815,6 @@ local function GetPreferredTierBrowserTierId(rows)
 	return nil;
 end
 
-local function GetTierBrowserItemRows(row)
-	if not row or not DC.GetTierItemsForTier then
-		return {};
-	end
-
-	return DC.GetTierItemsForTier(row.tierId) or {};
-end
-
-local function BuildTierBrowserItemPreview(row)
-	local itemRows = GetTierBrowserItemRows(row);
-	local itemCount = #itemRows;
-	if itemCount == 0 then
-		return "No base-item browse rows are available for this tier yet.";
-	end
-
-	local preview = {};
-	local previewCount = math.min(itemCount, 5);
-	for index = 1, previewCount do
-		local itemRow = itemRows[index];
-		local itemName = GetItemInfo(itemRow.itemId);
-		if not itemName or itemName == "" then
-			itemName = string.format("Item %d", tonumber(itemRow.itemId) or 0);
-		end
-		table.insert(preview, itemName);
-	end
-
-	local text = string.format("Static browse rows: %d base items.", itemCount);
-	if #preview > 0 then
-		text = text .. "\nPreview: " .. table.concat(preview, ", ");
-		if itemCount > previewCount then
-			text = text .. string.format(", and %d more.", itemCount - previewCount);
-		end
-	end
-
-	return text;
-end
-
 local function FormatTierBrowserSummary(row)
 	local parts = { string.format("Tier %d", tonumber(row.tierId) or 0) };
 	local season = tonumber(row.season) or 0;
@@ -4177,30 +3852,6 @@ local function FormatTierBrowserRange(row)
 	if upgradeCostPerLevel > 0 then
 		table.insert(parts, string.format("%d cost/level", upgradeCostPerLevel));
 	end
-
-	return table.concat(parts, "  |  ");
-end
-
-local function FormatTierBrowserFooter(row)
-	local parts = {};
-	local sourceContent = row.sourceContent and tostring(row.sourceContent) or "";
-	if sourceContent ~= "" then
-		table.insert(parts, sourceContent);
-	end
-
-	local itemCount = DC.GetTierItemCount and DC.GetTierItemCount(row.tierId) or 0;
-	if itemCount > 0 then
-		table.insert(parts, string.format("Items %d", itemCount));
-	end
-
-	table.insert(parts, string.format(
-		"Tiers %s r%s",
-		tostring(DC.activeTierDataSource or "default"),
-		tostring(DC.activeTierDataRevision or 0)));
-	table.insert(parts, string.format(
-		"TierItems %s r%s",
-		tostring(DC.activeTierItemDataSource or "none"),
-		tostring(DC.activeTierItemDataRevision or 0)));
 
 	return table.concat(parts, "  |  ");
 end
@@ -4494,7 +4145,7 @@ DC.ItemBrowser_OnLoad = function(self)
 		scrollFrame.buttons[i] = button;
 	end
 	
-	print("[DC-ItemUpgrade] ItemBrowser_OnLoad: Created " .. #scrollFrame.buttons .. " buttons");
+	DC.Debug("ItemBrowser_OnLoad: Created " .. #scrollFrame.buttons .. " buttons");
 end
 
 DC.ItemBrowser_OnShow = function(self)
@@ -4850,8 +4501,9 @@ function DarkChaos_ItemUpgrade_UpgradeButton_OnClick(self)
 	local requiredTokens = (totals and totals.tokens) or 0;
 	local requiredEssence = (totals and totals.essence) or 0;
 
-	if requiredTokens > 0 and (DC.playerTokens or 0) < requiredTokens then
-		print(string.format("|cffff0000Not enough Upgrade Tokens!|r Need %d but have %d.", requiredTokens, DC.playerTokens or 0));
+	local _, tokenBalance, tokenName = DC.GetTokenCurrency(DC.currentItem);
+	if requiredTokens > 0 and tokenBalance < requiredTokens then
+		print(string.format("|cffff0000Not enough %s!|r Need %d but have %d.", tokenName, requiredTokens, tokenBalance));
 		return;
 	end
 	if requiredEssence > 0 and (DC.playerEssence or 0) < requiredEssence then
@@ -4869,40 +4521,24 @@ function DarkChaos_ItemUpgrade_UpgradeButton_OnClick(self)
 
 	-- Use different command for heirloom shirt upgrades (includes package ID)
 	if isHeirloomShirt then
-		if DCProtocol and DC.useDCProtocol then
-			DCProtocol:Request("UPG", 0x07, {
-				bag = serverBag,
-				slot = serverSlot,
-				targetLevel = targetLevel,
-				packageId = packageId,
-			}) -- CMSG_HEIRLOOM_UPGRADE
-			DC.Debug(string.format("Sending heirloom upgrade: %d|%d|%d|%d", serverBag, serverSlot, targetLevel, packageId))
-		else
-			-- No chat fallback: the server has no .dcheirloom command, so for a
-			-- player the old one went out to /say as plain chat.
-			DEFAULT_CHAT_FRAME:AddMessage("|cffff0000DC-ItemUpgrade:|r DCAddonProtocol not available; cannot send the heirloom upgrade.");
+		if not DarkChaos_ItemUpgrade_SendHeirloomRequest(DC.currentItem, targetLevel, packageId) then
 			SetButtonEnabled(self, true);
 			return;
 		end
 	else
 		DC.RequestUpgrade(serverBag, serverSlot, targetLevel);
+		DC.pendingUpgrade = {
+			target = targetLevel,
+			startLevel = currentUpgrade,
+			bag = serverBag,
+			slot = DC.currentItem.slot,
+			serverSlot = serverSlot,
+			tier = tier,
+			itemID = DC.currentItem.itemID,
+			name = DC.currentItem.name,
+			link = DC.currentItem.link,
+		};
 	end
-	
-	DC.pendingUpgrade = {
-		target = targetLevel,
-		startLevel = currentUpgrade,
-		bag = serverBag,
-		slot = DC.currentItem.slot,
-		serverSlot = serverSlot,
-		tier = tier,
-		packageId = packageId,
-		isHeirloom = isHeirloomShirt,
-		cost = {
-			tokens = requiredTokens,
-			essence = requiredEssence,
-		},
-	};
-	-- DC.Debug("Sending perform command: "..command); -- Legacy debug
 	local itemLabel = DC.currentItem.link or DC.currentItem.name or "item";
 	local projectedTokens = requiredTokens;
 	DC.Debug(string.format("Upgrading %s to level %d/%d...", itemLabel, targetLevel, maxUpgrade));
@@ -5024,6 +4660,7 @@ function DarkChaos_ItemUpgrade_Dropdown_Initialize()
 		DC.targetUpgradeLevel = maxUpgrade;
 	end
 	
+	local _, tokenBalance = DC.GetTokenCurrency(DC.currentItem);
 	local info = UIDropDownMenu_CreateInfo();
 	for level = currentUpgrade + 1, maxUpgrade do
 		info.text = "Level " .. level .. " / " .. maxUpgrade;
@@ -5036,7 +4673,7 @@ function DarkChaos_ItemUpgrade_Dropdown_Initialize()
 		
 		-- Color red if can't afford
 		local cost = DarkChaos_ItemUpgrade_GetCost(DC.currentItem.tier, level);
-		if cost and DC.playerTokens < (cost.tokens or 0) then
+		if cost and (tokenBalance < (cost.tokens or 0) or (DC.playerEssence or 0) < (cost.essence or 0)) then
 			info.colorCode = "|cffff3333";
 		else
 			info.colorCode = "|cffffffff";
@@ -5103,9 +4740,11 @@ function DarkChaos_ItemUpgrade_SelectItemBySlot(bag, slot)
 	local serverSlot = GetServerSlotFromClient(bag, slot);
 	local texture = GetItemTextureForLocation(bag, slot, link);
  	local locationKey = BuildLocationKey(serverBag, serverSlot);
-	-- itemLocationCache stores the item entry ID for standard items, so this
-	-- looks the item up in the entry-keyed cache table.
-	local cached = DC.itemUpgradeCacheByEntry and DC.itemLocationCache and DC.itemLocationCache[locationKey] and DC.itemUpgradeCacheByEntry[DC.itemLocationCache[locationKey]];
+	-- What is known about the item last seen at this place, unless another one is there now.
+	local cached = DC.itemUpgradeCacheByEntry[DC.itemLocationCache[locationKey] or 0];
+	if cached and cached.itemEntry ~= itemID then
+		cached = nil;
+	end
 
 	-- Use pooled object for current item
 	local pooledItem = DC.GetPooledItemState();
@@ -5268,7 +4907,7 @@ function DarkChaos_ItemUpgrade_UpdatePlayerCurrencies()
 		frame.PlayerCurrencies:Hide();
 	end
 
-	DarkChaos_ItemUpgrade_SetRetailMoneyDisplay(frame, DC.playerTokens or 0, DC.playerEssence or 0, 1, 1, 1);
+	DarkChaos_ItemUpgrade_SetRetailMoneyDisplay(frame);
 end
 
 --[[=====================================================
@@ -5476,7 +5115,7 @@ function DarkChaos_ItemUpgrade_UpdateUI()
 	local activePackageId = nil;
 	isHeirloomShirt = (DC.IsHeirloomItem and DC.IsHeirloomItem(item)) or false;
 	if isHeirloomShirt then
-		activePackageId = item.heirloomPackageId or DC.selectedStatPackage;
+		activePackageId = DC.GetHeirloomPackageId(item);
 	end
 	
 	-- Create or update package indicator for heirloom mode
@@ -5532,25 +5171,13 @@ function DarkChaos_ItemUpgrade_UpdateUI()
 	-- Update Upgrade Button
 	local canUpgrade = currentUpgrade < maxUpgrade;
 	local canAfford = true;
-	local costPending = false;
 	local itemSyncPending = (DC.IsItemSyncPending and DC.IsItemSyncPending(item)) or false;
-	if DC.IsHeirloomItem and DC.IsHeirloomItem(item) then
-		local heirloomTotals = DarkChaos_ItemUpgrade_ComputeHeirloomCostTotals(item.tier, currentUpgrade, DC.targetUpgradeLevel);
-		if (heirloomTotals.essence or 0) > (DC.playerEssence or 0) then
-			canAfford = false;
-		elseif (heirloomTotals.tokens or 0) > (DC.playerTokens or 0) then
-			canAfford = false;
-		end
-	else
-		local totals = nil;
-		totals, _, costPending = DarkChaos_ItemUpgrade_GetAuthoritativeTotals(item.tier, currentUpgrade, DC.targetUpgradeLevel);
-		if costPending then
-			canAfford = false;
-		elseif totals then
-			if (totals.tokens or 0) > (DC.playerTokens or 0) or (totals.essence or 0) > (DC.playerEssence or 0) then
-				canAfford = false;
-			end
-		end
+	local totals, _, costPending = DarkChaos_ItemUpgrade_GetAuthoritativeTotals(item.tier, currentUpgrade, DC.targetUpgradeLevel);
+	local _, tokenBalance = DC.GetTokenCurrency(item);
+	if costPending then
+		canAfford = false;
+	elseif totals and (totals.tokens > tokenBalance or totals.essence > (DC.playerEssence or 0)) then
+		canAfford = false;
 	end
 	
 	-- Check if stat package is required (heirloom shirt item 300365)
@@ -5598,341 +5225,16 @@ function DarkChaos_ItemUpgrade_UpdateUI()
 	DarkChaos_ItemUpgrade_UpdateCost();
 end
 
-function DarkChaos_ItemUpgrade_OnChatMessage(message, sender)
-	if not message then return end
-	
-	-- Debug: Log all incoming messages that might be ours
-	if string.find(message, "^DCUPGRADE_") or string.find(message, "^DCHEIRLOOM_") then
-		DC.Debug("OnChatMessage received: " .. string.sub(message, 1, 80) .. "...");
-	end
-	
-	-- Handle initialization message
-	-- Format (new): DCUPGRADE_INIT:tokens:essence:tokenItemId:essenceItemId
-	-- Format (old): DCUPGRADE_INIT:tokens:essence
-	if string.find(message, "^DCUPGRADE_INIT") then
-		-- Try 4-value format first (new server)
-		local _, _, tokens, essence, tokenID, essenceID = string.find(message, "^DCUPGRADE_INIT:(%d+):(%d+):(%d+):(%d+)");
-		
-		-- Fall back to 2-value format (old server)
-		if not tokens then
-			_, _, tokens, essence = string.find(message, "^DCUPGRADE_INIT:(%d+):(%d+)");
-		end
-		
-		if tokens then
-			DC.playerTokens = tonumber(tokens);
-			DC.Debug("Received playerTokens: " .. tostring(DC.playerTokens));
-		end
-		if essence then
-			DC.playerEssence = tonumber(essence);
-			DC.Debug("Received playerEssence: " .. tostring(DC.playerEssence));
-		end
-		
-		-- Use server-provided IDs if available, otherwise keep current runtime IDs.
-		if tokenID then
-			DC.TOKEN_ITEM_ID = tonumber(tokenID) or tonumber(DC.TOKEN_ITEM_ID) or 0;
-		else
-			DC.TOKEN_ITEM_ID = tonumber(DC.TOKEN_ITEM_ID) or 0;
-		end
-		DC.Debug("TOKEN_ITEM_ID: " .. tostring(DC.TOKEN_ITEM_ID));
-		
-		if essenceID then
-			DC.ESSENCE_ITEM_ID = tonumber(essenceID) or tonumber(DC.ESSENCE_ITEM_ID) or 0;
-		else
-			DC.ESSENCE_ITEM_ID = tonumber(DC.ESSENCE_ITEM_ID) or 0;
-		end
-		DC.Debug("ESSENCE_ITEM_ID: " .. tostring(DC.ESSENCE_ITEM_ID));
-		
-		DarkChaos_ItemUpgrade_UpdatePlayerCurrencies();
-		DarkChaos_ItemUpgrade_UpdateUI();
-		return;
-	end
-
-	-- ═══════════════════════════════════════════════════════════════════════════════
-	-- HEIRLOOM STAT PACKAGE HANDLERS
-	-- ═══════════════════════════════════════════════════════════════════════════════
-
-	-- Handle heirloom upgrade success
-	-- Format: DCHEIRLOOM_SUCCESS:itemGUID:level:packageId:enchantId
-	if string.find(message, "^DCHEIRLOOM_SUCCESS") then
-		local _, _, guidStr, levelStr, packageIdStr, enchantIdStr = string.find(message, "^DCHEIRLOOM_SUCCESS:(%d+):(%d+):(%d+):(%d+)");
-		
-		if guidStr then
-			local itemGUID = tonumber(guidStr);
-			local newLevel = tonumber(levelStr);
-			local packageId = tonumber(packageIdStr);
-			local enchantId = tonumber(enchantIdStr);
-			
-			DC.Debug(string.format("DCHEIRLOOM_SUCCESS: guid=%d, level=%d, package=%d, enchant=%d",
-				itemGUID, newLevel, packageId, enchantId));
-			
-			-- Get package info for display
-			local pkg = DC.STAT_PACKAGES[packageId];
-			local packageName = pkg and pkg.name or "Unknown";
-			local packageStats = pkg and table.concat(pkg.stats, ", ") or "";
-			
-			-- Update player currencies (refresh from server). Over the protocol:
-			-- the server has no .dcupgrade command, so for a player the old
-			-- ".dcupgrade init" went out to /say as plain chat.
-			DarkChaos_ItemUpgrade_RequestCurrencies(true);
-
-			-- Clear pending upgrade
-			local pending = DC.pendingUpgrade;
-			DC.pendingUpgrade = nil;
-
-			-- Record history
-			local heirloomItemId = (pending and pending.itemId)
-				or (DC.currentItem and DC.currentItem.itemID)
-				or 300365;
-			local heirloomTierForHistory = (DC.currentItem and DC.currentItem.tier) or 3;
-			local fromLevel = pending and pending.startLevel or nil;
-			local itemName, itemLink = GetItemInfo(heirloomItemId)
-			if DC.AddUpgradeHistoryEntry then
-				DC.AddUpgradeHistoryEntry({
-					source = "heirloom_chat",
-					mode = "HEIRLOOM",
-					itemId = heirloomItemId,
-					itemName = itemName,
-					itemLink = itemLink,
-					itemGUID = itemGUID,
-					fromLevel = fromLevel,
-					toLevel = newLevel,
-					tier = heirloomTierForHistory,
-					packageId = packageId,
-					enchantId = enchantId,
-				});
-			end
-			
-			-- Show success message
-			print(string.format("|cff00ff00[Heirloom Upgrade Success!]|r Level %d with |cff00ccff%s|r package", newLevel, packageName));
-			if packageStats ~= "" then
-				print(string.format("|cff888888Stats: %s|r", packageStats));
-			end
-			
-			-- Play success sound
-			if DC.Settings and DC.Settings.enableSounds then
-				PlaySound(888); -- SOUNDKIT.LEVEL_UP
-			end
-			
-			if DC.ShowUpgradeCelebration then
-				DC.ShowUpgradeCelebration(heirloomItemId, newLevel);
-			end
-			
-			-- Update UI
-			if DC.currentItem then
-				DC.currentItem.awaitingServerInfo = false;
-				DC.currentItem.hasAuthoritativeState = true;
-				DC.currentItem.allowBackgroundRefresh = true;
-				DC.currentItem.currentUpgrade = newLevel;
-				DC.currentItem.heirloomPackageId = packageId;
-				DC.currentItem.heirloomPackageLevel = newLevel;
-				-- Do not overwrite tier: it was set correctly when the item was loaded.
-				if packageId and packageId > 0 then
-					DC.selectedStatPackage = packageId;
-					if DarkChaos_ItemUpgrade_SaveCharSettings then
-						DarkChaos_ItemUpgrade_SaveCharSettings();
-					end
-				end
-				DC.targetUpgradeLevel = math.min(newLevel + 1, DC.currentItem.maxUpgrade or 15);
-			end
-
-			local correctTier = (DC.currentItem and DC.currentItem.tier)
-				or (DC.HEIRLOOM_ITEMS and DC.HEIRLOOM_ITEMS[heirloomItemId] and DC.HEIRLOOM_ITEMS[heirloomItemId].tier)
-				or 3;
-			DC.itemUpgradeCacheByGuid = DC.itemUpgradeCacheByGuid or {};
-			DC.itemUpgradeCacheByGuid[itemGUID] = DC.itemUpgradeCacheByGuid[itemGUID] or {};
-			DC.itemUpgradeCacheByGuid[itemGUID].currentUpgrade = newLevel;
-			DC.itemUpgradeCacheByGuid[itemGUID].heirloomPackageId = packageId;
-			DC.itemUpgradeCacheByGuid[itemGUID].tier = correctTier;
-			if DC.currentItem and DC.currentItem.maxUpgrade then
-				DC.itemUpgradeCacheByGuid[itemGUID].maxUpgrade = DC.currentItem.maxUpgrade;
-			end
-			
-			-- Re-enable upgrade button
-			local mainFrame = DarkChaos_ItemUpgradeFrame;
-			if mainFrame and mainFrame.UpgradeButton then
-				SetButtonEnabled(mainFrame.UpgradeButton, true);
-			end
-			
-			-- Refresh display
-			InvalidateCachedItemData();
-			DarkChaos_ItemUpgrade_UpdateUI();
-		end
-		return;
-	end
-
-	-- Handle heirloom error
-	-- Format: DCHEIRLOOM_ERROR:<message>
-	if string.find(message, "^DCHEIRLOOM_ERROR") then
-		local _, _, errorMsg = string.find(message, "^DCHEIRLOOM_ERROR:(.+)$");
-		
-		errorMsg = errorMsg or "Unknown error";
-		DC.Debug("DCHEIRLOOM_ERROR: " .. errorMsg);
-		
-		-- Show error message
-		print(string.format("|cffff0000[Heirloom Upgrade Error]|r %s", errorMsg));
-		
-		-- Play error sound
-		if DC.Settings and DC.Settings.enableSounds then
-			PlaySound(847); -- SOUNDKIT.IG_QUEST_LOG_ABANDON_QUEST
-		end
-		
-		-- Clear pending upgrade
-		DC.pendingUpgrade = nil;
-		
-		-- Re-enable upgrade button
-		local mainFrame = DarkChaos_ItemUpgradeFrame;
-		if mainFrame and mainFrame.UpgradeButton then
-			SetButtonEnabled(mainFrame.UpgradeButton, true);
-		end
-		
-		return;
-	end
-
-	-- Handle heirloom query response
-	-- Format: DCHEIRLOOM_QUERY:itemGUID:level:packageId:maxLevel:maxPackages
-	if string.find(message, "^DCHEIRLOOM_QUERY") then
-		local _, _, guidStr, levelStr, packageIdStr, maxLevelStr, maxPkgStr = string.find(message, "^DCHEIRLOOM_QUERY:(%d+):(%d+):(%d+):(%d+):(%d+)");
-		
-		if guidStr then
-			local itemGUID = tonumber(guidStr);
-			local currentLevel = tonumber(levelStr);
-			local packageId = tonumber(packageIdStr);
-			local maxLevel = tonumber(maxLevelStr);
-			local maxPackages = tonumber(maxPkgStr);
-			
-			DC.Debug(string.format("DCHEIRLOOM_QUERY: guid=%d, level=%d, package=%d, maxLevel=%d, maxPkg=%d",
-				itemGUID, currentLevel, packageId, maxLevel, maxPackages));
-			
-			-- Update cache with heirloom package data
-			DC.itemUpgradeCacheByGuid = DC.itemUpgradeCacheByGuid or {};
-			if DC.itemUpgradeCacheByGuid[itemGUID] then
-				DC.itemUpgradeCacheByGuid[itemGUID].heirloomPackageId = packageId;
-				DC.itemUpgradeCacheByGuid[itemGUID].currentUpgrade = currentLevel;
-				DC.itemUpgradeCacheByGuid[itemGUID].maxUpgrade = maxLevel;
-			end
-			
-			-- Update current item with heirloom data
-			if DC.currentItem then
-				DC.currentItem.guid = itemGUID;
-				DC.currentItem.heirloomPackageId = packageId;
-				DC.currentItem.heirloomPackageLevel = currentLevel;
-				DC.currentItem.currentUpgrade = currentLevel;
-				DC.currentItem.maxUpgrade = maxLevel;
-				
-				-- Update selected package in UI
-				if packageId > 0 then
-					DC.selectedStatPackage = packageId;
-					-- Save to character settings
-					if DarkChaos_ItemUpgrade_SaveCharSettings then
-						DarkChaos_ItemUpgrade_SaveCharSettings();
-					end
-				end
-				
-				-- Set target level
-				if currentLevel < maxLevel then
-					DC.targetUpgradeLevel = currentLevel + 1;
-				else
-					DC.targetUpgradeLevel = maxLevel;
-				end
-				
-				-- Refresh UI
-				DarkChaos_ItemUpgrade_UpdateUI();
-			end
-		end
-		return;
-	end
-
-	-- Handle heirloom packages list response
-	-- Format: DCHEIRLOOM_PACKAGES:count:id1|name1|stats1:id2|name2|stats2:...
-	if string.find(message, "^DCHEIRLOOM_PACKAGES") then
-		DC.Debug("Received DCHEIRLOOM_PACKAGES from server (using local definitions)");
-		-- We use local DC.STAT_PACKAGES definitions, but log that server confirmed availability
-		return;
-	end
-end
-
 --[[=====================================================
 	STAT PACKAGE SELECTOR UI
 	For Heirloom mode (item 300365) - allows selecting secondary stat packages
 	NOTE: CreateStatPackageSelector is defined in Heirloom.lua
 =======================================================]]
 
--- Show package info in the info frame
-function DarkChaos_ItemUpgrade_ShowPackageInfo(packageId)
-	local selector = DC.StatPackageSelector;
-	if not selector then return end
-	
-	if not packageId or not DC.STAT_PACKAGES[packageId] then
-		selector.InfoIcon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark");
-		selector.InfoName:SetText("Select a Package");
-		selector.InfoDesc:SetText("Click on a package to select it. Stats will be applied when you upgrade.");
-		selector.InfoStats:SetText("");
-		return;
-	end
-	
-	local pkg = DC.STAT_PACKAGES[packageId];
-	selector.InfoIcon:SetTexture(pkg.icon);
-	selector.InfoName:SetText(string.format("|cff%.2x%.2x%.2x%s|r", pkg.color.r*255, pkg.color.g*255, pkg.color.b*255, pkg.name));
-	selector.InfoDesc:SetText(pkg.description);
-	
-	-- Build stats string
-	local statsStr = "|cff00ff00Stats:|r " .. table.concat(pkg.stats, ", ");
-	selector.InfoStats:SetText(statsStr);
-end
-
--- Select a stat package
+-- /dcu package <id>: the same as picking it in the list and confirming.
 function DarkChaos_ItemUpgrade_SelectStatPackage(packageId)
-	if not packageId or not DC.STAT_PACKAGES[packageId] then
-		return;
-	end
-	
-	local oldPackage = DC.selectedStatPackage;
-	DC.selectedStatPackage = packageId;
-	
-	-- Update button highlights
-	local selector = DC.StatPackageSelector;
-	if selector and selector.buttons then
-		for i, btn in ipairs(selector.buttons) do
-			if i == packageId then
-				btn.SelectedHighlight:Show();
-				btn.Background:SetVertexColor(0.1, 0.2, 0.3, 1.0);
-			else
-				btn.SelectedHighlight:Hide();
-				btn.Background:SetVertexColor(0.15, 0.15, 0.2, 0.9);
-			end
-		end
-	end
-	
-	-- Update info display
-	DarkChaos_ItemUpgrade_ShowPackageInfo(packageId);
-	
-	-- Notify user
-	local pkg = DC.STAT_PACKAGES[packageId];
-	DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00ccff[DC-ItemUpgrade]|r Selected |cff%.2x%.2x%.2x%s|r package.", 
-		pkg.color.r*255, pkg.color.g*255, pkg.color.b*255, pkg.name));
-	
-	-- Save the selection to per-character settings
-	DarkChaos_ItemUpgrade_SaveCharSettings();
-	
-	-- Send package selection to server via addon message
-	DarkChaos_ItemUpgrade_SendPackageSelection(packageId);
-	
-	-- Play sound
-	DC.PlaySound("igMainMenuOptionCheckBoxOn");
-end
-
--- Send package selection to server
-function DarkChaos_ItemUpgrade_SendPackageSelection(packageId)
-	if not packageId then return end
-
-	-- Send via unified DCAddonProtocol
-	if DCProtocol and DCProtocol.Upgrade and DCProtocol.Upgrade.SelectPackage then
-		DCProtocol.Upgrade.SelectPackage(packageId)
-		DC.Debug("Sent package selection via DCAddonProtocol: " .. packageId)
-		return
-	end
-
-	DEFAULT_CHAT_FRAME:AddMessage("|cffff0000DC-ItemUpgrade:|r DCAddonProtocol not available; cannot send package selection.")
+	DC.pendingStatPackage = packageId;
+	DarkChaos_ItemUpgrade_ConfirmPackageSelection();
 end
 
 -- NOTE: UpdateStatPackageSelector and DarkChaos_ItemUpgrade_GetPackageStatsAtLevel 
@@ -5946,9 +5248,8 @@ end
 =======================================================]]
 
 -- Create a background frame for processing queries even when upgrade frame isn't open.
--- It is shown only while a batch timer is pending (the batch queue shows it when it
--- starts the timer) and hides itself once nothing is left, instead of ticking on
--- every frame of the session.
+-- It is shown only while a batch timer is pending or an answer is awaited, and hides
+-- itself once nothing is left, instead of ticking on every frame of the session.
 local DC_BackgroundQueryFrame = CreateFrame("Frame");
 DC_BackgroundQueryFrame.elapsed = 0;
 DC_BackgroundQueryFrame:Hide();
@@ -5970,7 +5271,9 @@ DC_BackgroundQueryFrame:SetScript("OnUpdate", function(self, elapsed)
 			end
 		end
 
-		if not DC.batchQueryTimer or DC.batchQueryTimer <= 0 then
+		DC.CheckQueryTimeout();
+
+		if (not DC.batchQueryTimer or DC.batchQueryTimer <= 0) and not DC.queryInFlight then
 			self:Hide();
 		end
 	end
@@ -5981,110 +5284,10 @@ if DC.batchQueryTimer and DC.batchQueryTimer > 0 then
 	DC_BackgroundQueryFrame:Show();
 end
 
--- Scan all equipped items and query their upgrade status
--- This function directly sends commands to avoid dependency on local functions
-local function DC_ScanEquippedItems()
-	DC.Debug("DC_ScanEquippedItems: Starting scan...");
-	
-	-- We don't actually need to query - the server sends DCUPGRADE_QUERY responses automatically
-	-- Just make sure our caches are initialized
-	DC.itemLocationCache = DC.itemLocationCache or {};
-	DC.itemUpgradeCacheByEntry = DC.itemUpgradeCacheByEntry or {};
-	DC.itemUpgradeCacheByGuid = DC.itemUpgradeCacheByGuid or {};
-	
-	-- Count how many items we have cached upgrade data for
-	local cachedCount = 0;
-	local equippedCount = 0;
-	
-	for slotID = 1, 19 do
-		local link = GetInventoryItemLink("player", slotID);
-		if link then
-			equippedCount = equippedCount + 1;
-			local serverBag = 255;
-			local serverSlot = slotID - 1;
-			local locationKey = serverBag .. ":" .. serverSlot;
-			if DC.itemLocationCache[locationKey] then
-				cachedCount = cachedCount + 1;
-			end
-		end
-	end
-	
-	DC.Debug("DC_ScanEquippedItems: " .. cachedCount .. "/" .. equippedCount .. " equipped items have cached upgrade data");
-end
-
--- Make it accessible
-DC.ScanEquippedItems = DC_ScanEquippedItems;
-
--- Create a hidden frame for early initialization AND persistent chat message handling.
--- Only CHAT_MSG_SYSTEM: /say and whispers come from other players, who could
--- fake upgrade results that way (see DarkChaos_ItemUpgrade_OnShow).
+-- Item IDs and upgrade lines show before the upgrade window was ever opened.
 local DC_EarlyInitFrame = CreateFrame("Frame");
 DC_EarlyInitFrame:RegisterEvent("PLAYER_ENTERING_WORLD");
-DC_EarlyInitFrame:RegisterEvent("CHAT_MSG_SYSTEM");
-DC_EarlyInitFrame:SetScript("OnEvent", function(self, event, ...)
-	if event == "PLAYER_ENTERING_WORLD" then
-		self:UnregisterEvent("PLAYER_ENTERING_WORLD");
-		-- Hook tooltips immediately so Item IDs work right away
-		if DarkChaos_ItemUpgrade_HookTooltips and not DC.tooltipsHooked then
-			DarkChaos_ItemUpgrade_HookTooltips();
-			DC.Debug("Early tooltip hooks installed on PLAYER_ENTERING_WORLD");
-		end
-		
-		-- Hook CharacterFrame to scan items when opened
-		if CharacterFrame then
-			CharacterFrame:HookScript("OnShow", function()
-				DC.Debug("CharacterFrame OnShow triggered - scanning items");
-				-- Scan equipped items to pre-cache upgrade data
-				DC_ScanEquippedItems();
-			end);
-			DC.Debug("CharacterFrame OnShow hook installed");
-		end
-		
-		-- Also scan on first login after a short delay (to let server connection establish)
-		local scanFrame = CreateFrame("Frame");
-		scanFrame.elapsed = 0;
-		scanFrame:SetScript("OnUpdate", function(self, elapsed)
-			self.elapsed = self.elapsed + elapsed;
-			if self.elapsed >= 2 then
-				self:SetScript("OnUpdate", nil);
-				DC.Debug("Initial login scan triggered");
-				DC_ScanEquippedItems();
-			end
-		end);
-		return;
-	end
-	
-	-- Handle chat messages persistently (even when upgrade frame is closed)
-	if event == "CHAT_MSG_SYSTEM" then
-		local message = ...;
-		if type(message) == "string" then
-			if string.find(message, "DCUPGRADE_") or string.find(message, "DCHEIRLOOM_") then
-				DC.Debug("EarlyInit CHAT_MSG_SYSTEM: " .. string.sub(message, 1, 60));
-				if string.find(message, "^DCUPGRADE_") or string.find(message, "^DCHEIRLOOM_") then
-					DarkChaos_ItemUpgrade_OnChatMessage(message, UnitName("player"));
-				end
-			end
-		end
-		return;
-	end
+DC_EarlyInitFrame:SetScript("OnEvent", function(self)
+	self:UnregisterEvent("PLAYER_ENTERING_WORLD");
+	DarkChaos_ItemUpgrade_HookTooltips();
 end);
-
--- =============================================================================
--- Chat Filter to hide DC protocol messages from chat
--- =============================================================================
--- In 3.3.5a, we use ChatFrame_AddMessageEventFilter to intercept and hide messages
-local function DC_ChatFilter(self, event, message, ...)
-	if message then
-		-- Hide DC protocol messages from appearing in chat
-		if string.find(message, "^DCUPGRADE_") or 
-		   string.find(message, "^DCHEIRLOOM_") or
-		   string.find(message, "^DC_ITEMCHECK") then
-			-- Return true to block the message, and pass along all arguments
-			return true
-		end
-	end
-	return false, message, ...
-end
-
--- Register the filter for system messages (where server sends protocol messages)
-ChatFrame_AddMessageEventFilter("CHAT_MSG_SYSTEM", DC_ChatFilter)

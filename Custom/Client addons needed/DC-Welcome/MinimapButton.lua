@@ -253,12 +253,7 @@ function DCWelcome:ShowMinimapMenu(anchor)
         {
             text = "Open FAQ",
             func = function()
-                DCWelcome:ShowWelcome(true)
-                C_Timer_After(0.1, function()
-                    if DCWelcome.WelcomeFrame and DCWelcome.WelcomeFrame.SelectTab then
-                        DCWelcome.WelcomeFrame:SelectTab("faq")
-                    end
-                end)
+                DCWelcome:ShowWelcomeTab("faq")
             end,
             notCheckable = true,
             icon = "Interface\\Icons\\INV_Misc_Book_09",

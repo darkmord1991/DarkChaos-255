@@ -183,7 +183,7 @@ function PerformancePlugin:OnTooltip(tooltip)
         and (now - (tonumber(infoTime) or 0)) >= 120
         and (now - (self._lastServerInfoRequestAt or 0)) >= 60 then
         self._lastServerInfoRequestAt = now
-        welcome:RequestServerInfo()
+        welcome:RequestServerInfo(120)
     end
 end
 

@@ -6398,6 +6398,7 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
 
     // Script Hook For HandlePeriodicDamageAurasTick -- Allow scripts to change the Damage pre class mitigation calculations
     sScriptMgr->ModifyPeriodicDamageAurasTick(target, caster, damage, GetSpellInfo());
+    sScriptMgr->ScaleSpellDamage(target, caster, damage, GetSpellInfo(), GetAuraType(), BASE_ATTACK);
 
     // DarkChaos: the death knight diseases are a share of attack power alone, see DCBalanceReference.h.
     if (caster && caster->IsPlayer() && caster->GetLevel() > 80 && DarkChaos::BalanceReference::IsPowerAbility(GetId()))
@@ -6515,6 +6516,7 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
 
     // Script Hook For HandlePeriodicHealthLeechAurasTick -- Allow scripts to change the Damage pre class mitigation calculations
     sScriptMgr->ModifyPeriodicDamageAurasTick(target, caster, damage, GetSpellInfo());
+    sScriptMgr->ScaleSpellDamage(target, caster, damage, GetSpellInfo(), GetAuraType(), BASE_ATTACK);
 
     if (target->GetAI())
     {

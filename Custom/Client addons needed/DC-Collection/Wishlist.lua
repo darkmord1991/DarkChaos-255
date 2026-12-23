@@ -437,12 +437,14 @@ end
 
 -- Register zone change events
 local zoneEventFrame = CreateFrame("Frame")
-zoneEventFrame:RegisterEvent("ZONE_CHANGED")
 zoneEventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
-zoneEventFrame:RegisterEvent("ZONE_CHANGED_INDOORS")
 zoneEventFrame:SetScript("OnEvent", function(self, event)
-    if DC:GetSetting("wishlistZoneNotify") then
-        DC:CheckWishlistZoneNotifications()
+    -- Once per zone and session.
+    local zone = GetRealZoneText() or ""
+    self.reported = self.reported or {}
+    if zone ~= "" and not self.reported[zone] and DC:GetSetting("showWishlistAlerts") and
+        DC:CheckWishlistZoneNotifications() then
+        self.reported[zone] = true
     end
 end)
 
@@ -480,12 +482,12 @@ function DC:CheckWishlistZoneNotifications()
 
     if #matchingItems > 0 then
         self:ShowZoneWishlistNotification(matchingItems, currentZone)
+        return true
     end
 end
 
 function DC:ShowZoneWishlistNotification(items, zone)
-    local notifySound = self:GetSetting("notificationSound")
-    if notifySound then
+    if self:GetSetting("playSounds") then
         -- 3.3.5 PlaySound takes a sound NAME, not a numeric kit id.
         PlaySound("igMainMenuOpen")
     end

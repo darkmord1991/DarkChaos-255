@@ -152,6 +152,10 @@ namespace DarkChaos
 
             // Opens a stat pass for the item in `slot`: applying records the live
             // multiplier, removing replays whatever was recorded when it was applied.
+            // The record stays after a removal. For a weapon the core opens a second pass
+            // from _ApplyWeaponDamage, in the middle of the first one (the feral attack power
+            // that follows still needs the multiplier) and also for a disarm, where the item's
+            // stats are not removed at all. The next apply overwrites the record.
             void BeginStatPass(Player* player, uint8 slot, bool apply)
             {
                 AppliedUpgradeMultipliers* applied = GetAppliedMultipliers(player);
@@ -174,10 +178,7 @@ namespace DarkChaos
 
                 auto itr = applied->itemStats.find(itemGuid);
                 if (itr != applied->itemStats.end())
-                {
                     applied->passMultiplier = itr->second;
-                    applied->itemStats.erase(itr);
-                }
             }
 
             // Multiplier for a stat hook belonging to the pass opened above. Falls back
@@ -332,7 +333,6 @@ namespace DarkChaos
 
             // Combat ratings and the outgoing unit fields still need a nudge.
             player->UpdateAllRatings();
-            player->UpdateObjectVisibility();
         }
 
         class ItemUpgradeStatScalingScript : public PlayerScript

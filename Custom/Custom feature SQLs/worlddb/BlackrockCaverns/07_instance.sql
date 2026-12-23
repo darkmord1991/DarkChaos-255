@@ -15,12 +15,15 @@
 --     is the normal boss entry (heroic kills report the base entry); the last boss, Obsidius, carries the LFG
 --     dungeon on normal (303) and heroic (323).
 --   * lfg_dungeon_template 303 / 323: entrance = the 6108 trigger's target inside.
---   * dungeon_access_template: the band's levels, normal 184, heroic and Mythic 188. Ids follow the highest id of
---     the other maps (so a re-run reuses them).
+--   * dungeon_access_template: the band's levels, normal 184, heroic and Mythic 188. A first run takes the ids
+--     after the highest id of the other maps (244-246 on 2026-12-21); a re-run keeps the three ids the map
+--     already holds. The old rule moved them above the newest map's on every re-run, and the TINYINT UNSIGNED id
+--     column ends at 255.
 --   * graveyard_zone: graveyard 1753 (map 753, Forgewright's Tomb in Blackrock Mountain), as Cata links the zone to
 --     it; it stays linked to Blackrock Mountain (16926) too.
 --   * game_tele: ".tele BlackrockCavernsDungeon" = outside the entrance (the exit trigger's target),
---     ".tele BlackrockCavernsInside" = the entrance inside. Ids follow the highest other id.
+--     ".tele BlackrockCavernsInside" = the entrance inside. A first run takes the ids after the highest other id;
+--     a re-run keeps them (10955-10956 on 2026-12-21).
 --   * dc_teleporter 176 under 170 'Dungeons Cataclysm' (after Grim Batol 175): the exit trigger's arrival point,
 --     facing the portal, like 171-175 (_shared/cata_dungeon_teleporter.sql). That file deletes every row under 170
 --     when it is re-run: re-run this file after it.
@@ -93,7 +96,10 @@ INSERT INTO `lfg_dungeon_template` (`dungeonId`, `name`, `position_x`, `position
 -- ---------------------------------------------------------------------------
 -- dungeon_access_template (level gating)
 -- ---------------------------------------------------------------------------
-SET @DAT_ID := (SELECT `id` FROM `dungeon_access_template` WHERE `map_id` <> 645 ORDER BY `id` DESC LIMIT 1);
+SET @DAT_ID := (SELECT `id` - 1 FROM `dungeon_access_template` WHERE `map_id` = 645 AND `difficulty` = 0 ORDER BY `id` LIMIT 1);
+SET @DAT_ID := (SELECT @DAT_ID FROM `dungeon_access_template` WHERE `map_id` = 645 AND `difficulty` = 1 AND `id` = @DAT_ID + 2 LIMIT 1);
+SET @DAT_ID := (SELECT @DAT_ID FROM `dungeon_access_template` WHERE `map_id` = 645 AND `difficulty` = 2 AND `id` = @DAT_ID + 3 LIMIT 1);
+SET @DAT_ID := CASE WHEN @DAT_ID IS NULL THEN (SELECT `id` FROM `dungeon_access_template` WHERE `map_id` <> 645 ORDER BY `id` DESC LIMIT 1) ELSE @DAT_ID END;
 DELETE FROM `dungeon_access_template` WHERE `map_id` = 645;
 INSERT INTO `dungeon_access_template` (`id`, `map_id`, `difficulty`, `min_level`, `max_level`, `min_avg_item_level`, `comment`) VALUES
 (@DAT_ID + 1,645,0,184,0,0,'Blackrock Caverns'),
@@ -110,7 +116,9 @@ INSERT INTO `graveyard_zone` (`ID`, `GhostZone`, `Faction`, `Comment`) VALUES
 -- ---------------------------------------------------------------------------
 -- game_tele
 -- ---------------------------------------------------------------------------
-SET @TELE_ID := (SELECT `id` FROM `game_tele` WHERE `name` NOT IN ('BlackrockCavernsDungeon','BlackrockCavernsInside') ORDER BY `id` DESC LIMIT 1);
+SET @TELE_ID := (SELECT `id` - 1 FROM `game_tele` WHERE `name` = 'BlackrockCavernsDungeon' ORDER BY `id` LIMIT 1);
+SET @TELE_ID := (SELECT @TELE_ID FROM `game_tele` WHERE `name` = 'BlackrockCavernsInside' AND `id` = @TELE_ID + 2 LIMIT 1);
+SET @TELE_ID := CASE WHEN @TELE_ID IS NULL THEN (SELECT `id` FROM `game_tele` WHERE `name` NOT IN ('BlackrockCavernsDungeon','BlackrockCavernsInside') ORDER BY `id` DESC LIMIT 1) ELSE @TELE_ID END;
 DELETE FROM `game_tele` WHERE `name` IN ('BlackrockCavernsDungeon','BlackrockCavernsInside');
 INSERT INTO `game_tele` (`id`, `position_x`, `position_y`, `position_z`, `orientation`, `map`, `name`) VALUES
 (@TELE_ID + 1,-7571.14,-1324.96,245.538,1.67552,753,'BlackrockCavernsDungeon'),

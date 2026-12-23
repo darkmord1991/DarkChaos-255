@@ -632,7 +632,7 @@ namespace DeathMarkers
 class DeathMarkersWorldScript : public WorldScript
 {
 public:
-    DeathMarkersWorldScript() : WorldScript("DeathMarkersWorldScript") { }
+    DeathMarkersWorldScript() : WorldScript("DeathMarkersWorldScript", { WORLDHOOK_ON_STARTUP }) { }
 
     void OnStartup() override
     {

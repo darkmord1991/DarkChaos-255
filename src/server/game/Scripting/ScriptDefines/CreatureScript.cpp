@@ -20,22 +20,16 @@
 #include "ScriptMgr.h"
 #include "ScriptMgrMacros.h"
 #include "ScriptedGossip.h"
-#include <vector>
 
 bool ScriptMgr::OnGossipHello(Player* player, Creature* creature)
 {
     ASSERT(player);
     ASSERT(creature);
 
-    auto ret = IsValidBoolScript<AllCreatureScript>([&](AllCreatureScript* script)
-    {
-        return script->CanCreatureGossipHello(player, creature);
-    });
-
-    if (ret && *ret)
-    {
-        return true;
-    }
+    for (AllCreatureScript* script :
+        ScriptRegistry<AllCreatureScript>::EnabledHooks[ALLCREATUREHOOK_CAN_CREATURE_GOSSIP_HELLO])
+        if (script->CanCreatureGossipHello(player, creature))
+            return true;
 
     auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(creature->GetScriptId());
     ClearGossipMenuFor(player);
@@ -47,15 +41,10 @@ bool ScriptMgr::OnGossipSelect(Player* player, Creature* creature, uint32 sender
     ASSERT(player);
     ASSERT(creature);
 
-    auto ret = IsValidBoolScript<AllCreatureScript>([&](AllCreatureScript* script)
-    {
-        return script->CanCreatureGossipSelect(player, creature, sender, action);
-    });
-
-    if (ret && *ret)
-    {
-        return true;
-    }
+    for (AllCreatureScript* script :
+        ScriptRegistry<AllCreatureScript>::EnabledHooks[ALLCREATUREHOOK_CAN_CREATURE_GOSSIP_SELECT])
+        if (script->CanCreatureGossipSelect(player, creature, sender, action))
+            return true;
 
     auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(creature->GetScriptId());
     return tempScript ? tempScript->OnGossipSelect(player, creature, sender, action) : false;
@@ -67,15 +56,10 @@ bool ScriptMgr::OnGossipSelectCode(Player* player, Creature* creature, uint32 se
     ASSERT(creature);
     ASSERT(code);
 
-    auto ret = IsValidBoolScript<AllCreatureScript>([&](AllCreatureScript* script)
-    {
-        return script->CanCreatureGossipSelectCode(player, creature, sender, action, code);
-    });
-
-    if (ret && *ret)
-    {
-        return true;
-    }
+    for (AllCreatureScript* script :
+        ScriptRegistry<AllCreatureScript>::EnabledHooks[ALLCREATUREHOOK_CAN_CREATURE_GOSSIP_SELECT_CODE])
+        if (script->CanCreatureGossipSelectCode(player, creature, sender, action, code))
+            return true;
 
     auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(creature->GetScriptId());
     return tempScript ? tempScript->OnGossipSelectCode(player, creature, sender, action, code) : false;
@@ -87,15 +71,10 @@ bool ScriptMgr::OnQuestAccept(Player* player, Creature* creature, Quest const* q
     ASSERT(creature);
     ASSERT(quest);
 
-    auto ret = IsValidBoolScript<AllCreatureScript>([&](AllCreatureScript* script)
-    {
-        return script->CanCreatureQuestAccept(player, creature, quest);
-    });
-
-    if (ret && *ret)
-    {
-        return true;
-    }
+    for (AllCreatureScript* script :
+        ScriptRegistry<AllCreatureScript>::EnabledHooks[ALLCREATUREHOOK_CAN_CREATURE_QUEST_ACCEPT])
+        if (script->CanCreatureQuestAccept(player, creature, quest))
+            return true;
 
     auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(creature->GetScriptId());
     ClearGossipMenuFor(player);
@@ -130,15 +109,10 @@ bool ScriptMgr::OnQuestReward(Player* player, Creature* creature, Quest const* q
     ASSERT(creature);
     ASSERT(quest);
 
-    auto ret = IsValidBoolScript<AllCreatureScript>([&](AllCreatureScript* script)
-    {
-        return script->CanCreatureQuestReward(player, creature, quest, opt);
-    });
-
-    if (ret && *ret)
-    {
-        return false;
-    }
+    for (AllCreatureScript* script :
+        ScriptRegistry<AllCreatureScript>::EnabledHooks[ALLCREATUREHOOK_CAN_CREATURE_QUEST_REWARD])
+        if (script->CanCreatureQuestReward(player, creature, quest, opt))
+            return false;
 
     auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(creature->GetScriptId());
     ClearGossipMenuFor(player);
@@ -158,15 +132,9 @@ CreatureAI* ScriptMgr::GetCreatureAI(Creature* creature)
 {
     ASSERT(creature);
 
-    auto retAI = GetReturnAIScript<AllCreatureScript, CreatureAI>([creature](AllCreatureScript* script)
-    {
-        return script->GetCreatureAI(creature);
-    });
-
-    if (retAI)
-    {
-        return retAI;
-    }
+    for (AllCreatureScript* script : ScriptRegistry<AllCreatureScript>::EnabledHooks[ALLCREATUREHOOK_GET_CREATURE_AI])
+        if (CreatureAI* scriptAI = script->GetCreatureAI(creature))
+            return scriptAI;
 
     auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(creature->GetScriptId());
     return tempScript ? tempScript->GetAI(creature) : nullptr;
@@ -175,42 +143,24 @@ CreatureAI* ScriptMgr::GetCreatureAI(Creature* creature)
 //Fires whenever the UNIT_BYTE2_FLAG_FFA_PVP bit is Changed on the player
 void ScriptMgr::OnFfaPvpStateUpdate(Creature* creature, bool InPvp)
 {
-    ExecuteScript<AllCreatureScript>([&](AllCreatureScript* script)
-        {
-            script->OnFfaPvpStateUpdate(creature, InPvp);
-        });
+    CALL_ENABLED_HOOKS(AllCreatureScript, ALLCREATUREHOOK_ON_FFA_PVP_STATE_UPDATE,
+        script->OnFfaPvpStateUpdate(creature, InPvp));
 }
 
 void ScriptMgr::OnCreatureUpdate(Creature* creature, uint32 diff)
 {
     ASSERT(creature);
 
-    // DarkChaos: runs for every creature on every update, so the scripts are called directly, in the order
-    // ExecuteScript takes, without a std::function around each call, and from a flat copy of the registry's list
-    // instead of walking its tree. The copy is made on the first update: the registry is filled at startup and does
-    // not change while maps update (ScriptMgr::Unload runs after they stopped). Should its size ever differ from the
-    // copy, the registry itself is walked, so the scripts called are always the registry's.
-    static std::vector<AllCreatureScript*> const allCreatureScripts = []()
-    {
-        std::vector<AllCreatureScript*> scripts;
-        scripts.reserve(ScriptRegistry<AllCreatureScript>::ScriptPointerList.size());
-        for (auto const& [scriptID, script] : ScriptRegistry<AllCreatureScript>::ScriptPointerList)
-            scripts.push_back(script);
-        return scripts;
-    }();
+    // DarkChaos: runs for every creature on every update, so only the scripts that listed this hook are called.
+    CALL_ENABLED_HOOKS(AllCreatureScript, ALLCREATUREHOOK_ON_ALL_CREATURE_UPDATE,
+        script->OnAllCreatureUpdate(creature, diff));
 
-    if (allCreatureScripts.size() == ScriptRegistry<AllCreatureScript>::ScriptPointerList.size())
-    {
-        for (AllCreatureScript* script : allCreatureScripts)
-            script->OnAllCreatureUpdate(creature, diff);
-    }
-    else
-    {
-        for (auto const& [scriptID, script] : ScriptRegistry<AllCreatureScript>::ScriptPointerList)
-            script->OnAllCreatureUpdate(creature, diff);
-    }
+    // DarkChaos: runs for every creature on every update. Id 0 is no script, so it needs no search in the script map.
+    uint32 const scriptId = creature->GetScriptId();
+    if (!scriptId)
+        return;
 
-    if (auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(creature->GetScriptId()))
+    if (auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(scriptId))
     {
         tempScript->OnUpdate(creature, diff);
     }

@@ -1,0 +1,3 @@
+-- Takes back 05_spell_dbc.sql: all ids are new.
+
+DELETE FROM `spell_dbc` WHERE `ID` IN (133955,135224,135422,135458,946000,946001,136088,136089,136090,136091,136092);

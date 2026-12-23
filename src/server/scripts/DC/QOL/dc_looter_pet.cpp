@@ -17,8 +17,10 @@
 #include "Config.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
+#include "DC/AddonExtension/dc_addon_namespace.h"
 #include "DC/MythicPlus/dc_mythicplus_run_manager.h"
 
+#include <atomic>
 #include <mutex>
 #include <unordered_map>
 
@@ -95,8 +97,8 @@ struct LooterPetState
 static LooterPetConfig sLooterPetConfig;
 static std::unordered_map<ObjectGuid, LooterPetState> sLooterPetStates;
 
-// The live realm runs MapUpdate.Threads = 8, so Map::Update() - and therefore
-// OnPlayerUpdate and OnPlayerMapChanged - runs on several threads at once,
+// Map::Update() - and therefore OnPlayerUpdate and OnPlayerMapChanged - runs on
+// several threads at once (MapUpdate.Threads),
 // while enable/disable and logout mutate this map from the world thread. An
 // unsynchronised find() racing an operator[] insert is undefined behaviour, so
 // every access below is guarded.
@@ -107,6 +109,16 @@ static std::unordered_map<ObjectGuid, LooterPetState> sLooterPetStates;
 // entry disappears mid-tick (logout, disable) the write-back simply finds
 // nothing and does not resurrect it.
 static std::mutex sLooterPetStatesMutex;
+
+// sLooterPetStates.size(), readable without the lock. The hooks run for every player on every
+// update, and the map is empty until somebody switches the feature on.
+static std::atomic<uint32> sLooterPetStateCount{ 0 };
+
+// Bots never switch it on (only the chat command and the addon do), so they never pay for the lock.
+static bool MayHaveLooterPetState(Player* player)
+{
+    return sLooterPetStateCount.load(std::memory_order_relaxed) && !DCAddon::IsBotRecipient(player);
+}
 
 // Writes a snapshotted entry's companion binding back on scope exit, so the
 // pulse path can keep its many early returns without repeating the lock dance
@@ -227,10 +239,12 @@ static void SetLooterPetEnabled(Player* player, bool enabled)
     if (!enabled)
     {
         sLooterPetStates.erase(player->GetGUID());
+        sLooterPetStateCount = uint32(sLooterPetStates.size());
         return;
     }
 
     LooterPetState& state = sLooterPetStates[player->GetGUID()];
+    sLooterPetStateCount = uint32(sLooterPetStates.size());
     state.enabled = true;
     state.elapsedMs = 0;
     state.boundCompanionGuid.Clear();
@@ -253,11 +267,12 @@ public:
 
         std::lock_guard<std::mutex> lock(sLooterPetStatesMutex);
         sLooterPetStates.erase(player->GetGUID());
+        sLooterPetStateCount = uint32(sLooterPetStates.size());
     }
 
     void OnPlayerMapChanged(Player* player) override
     {
-        if (!player)
+        if (!player || !MayHaveLooterPetState(player))
             return;
 
         std::lock_guard<std::mutex> lock(sLooterPetStatesMutex);
@@ -268,8 +283,8 @@ public:
         it->second.boundCompanionGuid.Clear();
     }
 
-    // Runs once per player per world tick (20 Hz), on whichever of the eight
-    // map-update threads owns the player's map. Everything below the pulse gate
+    // Runs once per player per world tick, on whichever map-update thread owns
+    // the player's map. Everything below the pulse gate
     // is therefore reached only once per PulseMs, not once per tick: the gate
     // used to sit at the very bottom, so a global mutex, a second global
     // recursive mutex inside IsMythicPlusActive(), a four-branch companion
@@ -277,7 +292,7 @@ public:
     // decide, almost always, to do nothing.
     void OnPlayerUpdate(Player* player, uint32 diff) override
     {
-        if (!sLooterPetConfig.enabled || !player)
+        if (!sLooterPetConfig.enabled || !player || !MayHaveLooterPetState(player))
             return;
 
         // Plain flag reads, no locks and no map lookups - cheapest gates first.
@@ -335,17 +350,12 @@ public:
 
         if (ObjectGuid const lootGuid = player->GetLootGUID())
         {
-            bool hasActiveLoot = false;
+            // A chest, node, fishing bobber or lockbox: that window is the player's own.
+            if (!lootGuid.IsCreatureOrVehicle())
+                return;
 
-            if (lootGuid.IsCreatureOrVehicle())
-            {
-                if (Creature* lootCreature = player->GetMap()->GetCreature(lootGuid))
-                {
-                    hasActiveLoot = lootCreature->HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
-                }
-            }
-
-            if (hasActiveLoot)
+            Creature* lootCreature = player->GetMap()->GetCreature(lootGuid);
+            if (lootCreature && lootCreature->HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE))
                 return;
 
             player->SendLootRelease(lootGuid);
@@ -631,7 +641,7 @@ public:
 class DCLooterPetWorldScript : public WorldScript
 {
 public:
-    DCLooterPetWorldScript() : WorldScript("DCLooterPetWorldScript") { }
+    DCLooterPetWorldScript() : WorldScript("DCLooterPetWorldScript", { WORLDHOOK_ON_STARTUP }) { }
 
     void OnStartup() override
     {

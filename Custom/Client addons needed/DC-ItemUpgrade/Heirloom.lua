@@ -455,7 +455,7 @@ function DarkChaos_ItemUpgrade_CreateChangePackageButton(parent)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT");
 		GameTooltip:SetText("Change Stat Package", 1, 0.82, 0);
 		GameTooltip:AddLine("Select a different stat package.", 1, 1, 1, true);
-		GameTooltip:AddLine("|cffff8800Warning: This will reset your upgrade level!|r", 1, 1, 1, true);
+		GameTooltip:AddLine("Free of charge; the upgrade level stays.", 0.6, 0.6, 0.6, true);
 		GameTooltip:Show();
 	end);
 	
@@ -518,7 +518,7 @@ function DarkChaos_ItemUpgrade_EnterPackageSelectionMode(isChanging)
 	-- Update subtitle
 	if selector.Subtitle then
 		if isChanging then
-			selector.Subtitle:SetText("|cffff8800Warning: Changing your package will reset your upgrade level to 1!|r");
+			selector.Subtitle:SetText("|cff888888The change is free and your upgrade level stays.|r");
 		else
 			selector.Subtitle:SetText("|cff888888Choose a secondary stat package for your heirloom. Stats scale with upgrade level.|r");
 		end
@@ -651,32 +651,41 @@ function DarkChaos_ItemUpgrade_ConfirmPackageSelection()
 		return;
 	end
 	
-	local previousPackage = DC.selectedStatPackage;
+	local item = DC.currentItem;
+	if item and not (DC.IsHeirloomItem and DC.IsHeirloomItem(item)) then
+		item = nil;
+	end
+	if item and DC.IsItemSyncPending and DC.IsItemSyncPending(item) then
+		DEFAULT_CHAT_FRAME:AddMessage("|cffffff00Item data is still syncing. Please wait a moment.|r");
+		return;
+	end
+
 	local pkg = DC.STAT_PACKAGES[packageId];
+	local colorHex = string.format("%.2x%.2x%.2x", pkg.color.r*255, pkg.color.g*255, pkg.color.b*255);
 	DC.Debug("ConfirmPackageSelection: Applying package " .. pkg.name);
 	
-	-- Check if changing package (reset upgrade level)
-	if DC.isChangingPackage and previousPackage and previousPackage ~= packageId then
-		DC.targetUpgradeLevel = 1;
-		-- Reset current item's upgrade level since server will reset it
-		if DC.currentItem then
-			DC.currentItem.currentUpgrade = 0;
-			DC.currentItem.heirloomPackageLevel = 0;
+	-- An upgraded heirloom has its package on the item: the server swaps it for free
+	-- when it is asked for the level the item already has. Before the first upgrade the
+	-- choice only decides what that upgrade puts on.
+	local level = item and tonumber(item.currentUpgrade) or 0;
+	local isChange = level > 0 and item.heirloomPackageId ~= packageId;
+	if isChange then
+		if not DarkChaos_ItemUpgrade_SendHeirloomRequest(item, level, packageId) then
+			return;
 		end
-		DEFAULT_CHAT_FRAME:AddMessage(string.format("|cffff8800[DC-ItemUpgrade]|r Package changed from %s to |cff%.2x%.2x%.2x%s|r - upgrade level reset to 1.",
-			DC.STAT_PACKAGES[previousPackage].name,
-			pkg.color.r*255, pkg.color.g*255, pkg.color.b*255, pkg.name));
+		DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00ccff[DC-ItemUpgrade]|r Changing the package to |cff%s%s|r.",
+			colorHex, pkg.name));
 	else
-		DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00ccff[DC-ItemUpgrade]|r Selected |cff%.2x%.2x%.2x%s|r package.", 
-			pkg.color.r*255, pkg.color.g*255, pkg.color.b*255, pkg.name));
+		DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00ccff[DC-ItemUpgrade]|r Selected |cff%s%s|r package.",
+			colorHex, pkg.name));
 	end
 	
 	-- Apply the selection
 	DC.selectedStatPackage = packageId;
 	DC.pendingStatPackage = nil;
 	
-	-- Save the selection to per-character settings
-	if DarkChaos_ItemUpgrade_SaveCharSettings then
+	-- Save the selection to per-character settings (a change is saved with the answer)
+	if not isChange and DarkChaos_ItemUpgrade_SaveCharSettings then
 		DarkChaos_ItemUpgrade_SaveCharSettings();
 	end
 	
@@ -795,51 +804,39 @@ end
 	HEIRLOOM UPGRADE COMMAND
 =======================================================]]
 
-function DarkChaos_ItemUpgrade_PerformHeirloomUpgrade(item, targetLevel)
-	if not item then return end
-	
-	local currentUpgrade = item.currentUpgrade or 0;
-	local maxUpgrade = item.maxUpgrade or 15;
-	
-	if currentUpgrade >= maxUpgrade then
-		print("|cffff0000Item is already at maximum level.|r");
-		return;
-	end
-	
-	if not DC.selectedStatPackage then
-		print("|cffff0000Please select a stat package first!|r");
-		return;
-	end
-	
-	local serverBag = item.serverBag or item.bag;
-	local serverSlot = item.serverSlot or math.max(0, (item.slot or 1) - 1);
-	
-	-- Try DCAddonProtocol first
+-- Asks the server for `packageId` at `targetLevel` on the heirloom. The current level is
+-- allowed: that swaps the package and costs nothing. False when nothing was sent.
+function DarkChaos_ItemUpgrade_SendHeirloomRequest(item, targetLevel, packageId)
 	local DCProtocol = rawget(_G, "DCAddonProtocol");
-	if DCProtocol and DC.useDCProtocol then
-		DCProtocol:Request("UPG", 0x07, {
-			bag = serverBag,
-			slot = serverSlot,
-			targetLevel = targetLevel,
-			packageId = DC.selectedStatPackage,
-		}) -- CMSG_HEIRLOOM_UPGRADE
-		DC.Debug(string.format("Sending heirloom upgrade via Protocol: %d|%d|%d|%d", serverBag, serverSlot, targetLevel, DC.selectedStatPackage))
-	else
+	if not (DCProtocol and DC.useDCProtocol) then
 		-- No chat fallback: the server has no .dcheirloom command, so for a
 		-- player the old one went out to /say as plain chat.
-		DEFAULT_CHAT_FRAME:AddMessage("|cffff0000DC-ItemUpgrade:|r DCAddonProtocol not available; cannot send the heirloom upgrade.")
-		return
+		DEFAULT_CHAT_FRAME:AddMessage("|cffff0000DC-ItemUpgrade:|r DCAddonProtocol not available; cannot send the heirloom upgrade.");
+		return false;
 	end
-	
+
+	local serverBag = item.serverBag or item.bag;
+	local serverSlot = item.serverSlot or math.max(0, (item.slot or 1) - 1);
+	DCProtocol:Request("UPG", 0x07, {
+		bag = serverBag,
+		slot = serverSlot,
+		targetLevel = targetLevel,
+		packageId = packageId,
+	}); -- CMSG_HEIRLOOM_UPGRADE
+	DC.Debug(string.format("Sending heirloom upgrade: %d|%d|%d|%d", serverBag, serverSlot, targetLevel, packageId));
+
 	DC.pendingUpgrade = {
 		target = targetLevel,
-		startLevel = currentUpgrade,
+		startLevel = item.currentUpgrade or 0,
 		bag = serverBag,
 		slot = item.slot,
 		serverSlot = serverSlot,
-		packageId = DC.selectedStatPackage,
+		tier = item.tier,
+		packageId = packageId,
 		isHeirloom = true,
+		itemID = item.itemID,
+		name = item.name,
+		link = item.link,
 	};
-	
-	-- (Do not send duplicate chat command when using protocol)
+	return true;
 end

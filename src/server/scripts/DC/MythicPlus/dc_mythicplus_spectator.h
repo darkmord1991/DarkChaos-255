@@ -241,17 +241,11 @@ namespace DCMythicSpectator
         void RequestLeave(ObjectGuid guid);
 
         SpectatorState* GetSpectatorState(ObjectGuid guid);
-        std::vector<Player*> GetSpectatorsForInstance(uint32 instanceId) const;
 
         // Invite System
-        std::string GenerateInviteCode(Player* player, uint32 instanceId, uint32 uses = 0);
+        // uses 0 = unlimited, durationSeconds 0 = the configured lifetime.
+        std::string GenerateInviteCode(Player* player, uint32 instanceId, uint32 uses = 0, uint32 durationSeconds = 0);
         bool ValidateInviteCode(std::string const& code, uint32& outInstanceId) const;
-        void SendInviteLink(Player* sender, Player* recipient, uint32 instanceId);
-        void BroadcastInviteToGuild(Player* sender, uint32 instanceId);
-
-        // HUD Sync for Spectators
-        void SyncHudToSpectator(Player* spectator, uint32 instanceId);
-        void BroadcastHudUpdate(uint32 instanceId, std::unordered_map<uint32, uint32> const& worldStates);
 
         // Replay System
         void StartRecording(uint32 instanceId);
@@ -265,12 +259,10 @@ namespace DCMythicSpectator
         bool IsReplayPlayback(Player* player) const;
 
         // Broadcasting
-        void BroadcastToSpectators(uint32 instanceId, std::string const& message);
         void BroadcastRunUpdate(uint32 instanceId);
         void SendRunSnapshot(Player* spectator, uint32 instanceId);
 
         // Protocol helpers
-        static void CreatePacket(WorldPacket& data, std::string const& message);
         static std::string FormatRunData(SpectateableRun const& run, uint32 streamMode);
         static std::string GenerateRandomCode(uint32 length);
 

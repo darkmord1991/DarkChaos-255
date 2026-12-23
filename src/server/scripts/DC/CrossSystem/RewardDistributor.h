@@ -7,9 +7,7 @@
  * Features:
  * - Centralized multiplier calculation
  * - Cross-system bonus stacking
- * - Weekly cap enforcement
- * - Transaction logging
- * - Reward previews
+ * - Optional cap per award
  *
  * Author: DarkChaos Development Team
  * Date: January 2026
@@ -18,9 +16,10 @@
 #pragma once
 
 #include "DC/CrossSystem/CrossSystemCore.h"
-#include <functional>
+#include <mutex>
 #include <optional>
-#include <unordered_map>
+#include <string>
+#include <utility>
 #include <vector>
 
 class Player;
@@ -106,26 +105,16 @@ namespace CrossSystem
 
     struct RewardCalculation
     {
-        RewardType type = RewardType::None;
-        uint32 baseAmount = 0;
         uint32 finalAmount = 0;
+        uint32 cappedAmount = 0;    // finalAmount, or the configured cap if that is lower
 
         // Multiplier breakdown
         float baseMultiplier = 1.0f;
-        float prestigeMultiplier = 1.0f;
         float difficultyMultiplier = 1.0f;
         float contentMultiplier = 1.0f;
         float keystoneMultiplier = 1.0f;
         float seasonalMultiplier = 1.0f;
-        float eventMultiplier = 1.0f;
         float finalMultiplier = 1.0f;
-
-        // Cap info
-        uint32 cappedAmount = 0;
-        bool wasCapped = false;
-        uint32 weeklyCapRemaining = 0;
-
-        std::string GetBreakdown() const;
     };
 
     // =========================================================================
@@ -142,59 +131,7 @@ namespace CrossSystem
         std::vector<std::pair<uint32, uint32>> itemsAwarded;  // itemId, count
         std::vector<std::pair<uint8, uint32>> collectiblesAwarded;  // collectionType, entry
 
-        RewardCalculation tokenCalc;
-        RewardCalculation essenceCalc;
-
-        uint64 transactionId = 0;
-
         operator bool() const { return success; }
-    };
-
-    // =========================================================================
-    // Weekly Cap Status
-    // =========================================================================
-
-    struct WeeklyCapStatus
-    {
-        uint32 tokensCurrent = 0;
-        uint32 tokensCap = 0;
-        uint32 tokensRemaining = 0;
-
-        uint32 essenceCurrent = 0;
-        uint32 essenceCap = 0;
-        uint32 essenceRemaining = 0;
-
-        time_t resetTime = 0;
-        bool tokensAtCap = false;
-        bool essenceAtCap = false;
-
-        bool IsAtCap() const { return tokensAtCap || essenceAtCap; }
-    };
-
-    // =========================================================================
-    // Reward Transaction Log
-    // =========================================================================
-
-    struct RewardTransaction
-    {
-        uint64 id = 0;
-        ObjectGuid playerGuid;
-        uint64 timestamp = 0;
-
-        SystemId sourceSystem = SystemId::None;
-        EventType triggerEvent = EventType::None;
-        std::string source;
-        uint32 sourceId = 0;
-
-        uint32 tokensBase = 0;
-        uint32 tokensFinal = 0;
-        uint32 essenceBase = 0;
-        uint32 essenceFinal = 0;
-
-        float multiplierApplied = 1.0f;
-        bool wasCapped = false;
-
-        std::string notes;
     };
 
     // =========================================================================
@@ -211,14 +148,6 @@ namespace CrossSystem
         // =====================================================================
 
         void LoadConfiguration();
-        void ReloadConfiguration();
-
-        MultiplierConfig const& GetMultiplierConfig() const { return multiplierConfig_; }
-        void SetMultiplierConfig(MultiplierConfig const& config) { multiplierConfig_ = config; }
-
-        // Set global event multiplier (for special events)
-        void SetEventMultiplier(float multiplier, uint32 durationSeconds = 0);
-        float GetEventMultiplier() const;
 
         // =====================================================================
         // Multiplier Calculation
@@ -228,7 +157,6 @@ namespace CrossSystem
         RewardCalculation CalculateReward(RewardContext const& context, RewardType type, uint32 baseAmount);
 
         // Get multiplier for specific factors
-        float GetPrestigeMultiplier(uint8 prestigeLevel) const;
         float GetDifficultyMultiplier(ContentDifficulty difficulty) const;
         float GetContentTypeMultiplier(ContentType type) const;
         float GetKeystoneMultiplier(uint8 keystoneLevel) const;
@@ -245,8 +173,6 @@ namespace CrossSystem
         // Convenience methods for common reward types
         DistributionResult DistributeTokens(Player* player, RewardContext const& context, uint32 baseAmount);
         DistributionResult DistributeEssence(Player* player, RewardContext const& context, uint32 baseAmount);
-        DistributionResult DistributeBoth(Player* player, RewardContext const& context,
-                                         uint32 baseTokens, uint32 baseEssence);
 
         // Item rewards (no multipliers applied)
         bool DistributeItem(Player* player, uint32 itemId, uint32 count = 1,
@@ -258,59 +184,6 @@ namespace CrossSystem
         bool DistributeCollectible(Player* player, uint8 collectionType, uint32 entry,
                                   SystemId source = SystemId::None, std::string const& reason = "");
 
-        // =====================================================================
-        // Preview (no actual distribution)
-        // =====================================================================
-
-        std::vector<RewardCalculation> PreviewRewards(Player* player, RewardContext const& context,
-                                                      std::vector<RewardDefinition> const& rewards);
-
-        std::string GetRewardPreviewText(Player* player, RewardContext const& context,
-                                         std::vector<RewardDefinition> const& rewards);
-
-        // =====================================================================
-        // Weekly Caps
-        // =====================================================================
-
-        WeeklyCapStatus GetWeeklyCapStatus(Player* player) const;
-
-        uint32 GetWeeklyTokenCap() const { return weeklyTokenCap_; }
-        uint32 GetWeeklyEssenceCap() const { return weeklyEssenceCap_; }
-
-        void SetWeeklyTokenCap(uint32 cap) { weeklyTokenCap_ = cap; }
-        void SetWeeklyEssenceCap(uint32 cap) { weeklyEssenceCap_ = cap; }
-
-        bool IsAtTokenCap(Player* player) const;
-        bool IsAtEssenceCap(Player* player) const;
-
-        // =====================================================================
-        // Transaction Logging
-        // =====================================================================
-
-        void EnableTransactionLogging(bool enable) { logTransactions_ = enable; }
-        bool IsTransactionLoggingEnabled() const { return logTransactions_; }
-
-        std::vector<RewardTransaction> const& GetRecentTransactions() const { return recentTransactions_; }
-        std::vector<RewardTransaction> GetTransactionsForPlayer(ObjectGuid guid) const;
-        void ClearTransactionHistory();
-
-        // =====================================================================
-        // Statistics
-        // =====================================================================
-
-        struct Statistics
-        {
-            uint64 totalTransactions = 0;
-            uint64 tokensDistributed = 0;
-            uint64 essenceDistributed = 0;
-            uint64 itemsDistributed = 0;
-            uint64 transactionsCapped = 0;
-            std::unordered_map<SystemId, uint64> distributionsBySystem;
-        };
-
-        Statistics const& GetStatistics() const { return stats_; }
-        void ResetStatistics();
-
     private:
         RewardDistributor() = default;
 
@@ -318,34 +191,13 @@ namespace CrossSystem
         bool DoDistributeTokens(Player* player, uint32 amount, RewardContext const& context);
         bool DoDistributeEssence(Player* player, uint32 amount, RewardContext const& context);
 
-        // Logging
-        void LogTransaction(RewardTransaction const& transaction);
-
-        // Event multiplier read without acquiring mutex_ (caller must already hold it,
-        // or accept a lock-free read as the lock-free multiplier helpers do). Used by
-        // CalculateReward(), which runs both under Distribute()'s lock and lock-free
-        // from the preview path — re-locking here would self-deadlock Distribute().
-        float GetEventMultiplierUnlocked() const;
-
         // Configuration
         MultiplierConfig multiplierConfig_;
-        uint32 weeklyTokenCap_ = 0;      // 0 = unlimited
-        uint32 weeklyEssenceCap_ = 0;    // 0 = unlimited
+        // Limit a single award: what the player already earned this week is not looked at here. 0 = unlimited
+        uint32 weeklyTokenCap_ = 0;
+        uint32 weeklyEssenceCap_ = 0;
 
-        // Event multiplier
-        float eventMultiplier_ = 1.0f;
-        uint64 eventMultiplierExpires_ = 0;
-
-        // Transaction log
-        bool logTransactions_ = true;
-        std::vector<RewardTransaction> recentTransactions_;
-        uint32 maxTransactionHistory_ = 500;
-        uint64 nextTransactionId_ = 1;
-
-        // Statistics
-        Statistics stats_;
-
-        mutable std::mutex mutex_;
+        std::mutex mutex_;
     };
 
     // Convenience inline

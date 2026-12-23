@@ -11,19 +11,18 @@ local Tooltips = TT.module
 -- NPC ID in Tooltips (with DB GUID from server)
 -- ============================================================
 local npcInfoCache = {}       -- Cache server-provided NPC info
+local npcInfoCount = 0
+local NPC_INFO_CACHE_MAX = 500
 local pendingNpcRequests = {} -- Track pending requests
-local NPC_INFO_CACHE_DURATION = 300
 local NPC_INFO_PENDING_TIMEOUT = 5.0
 -- A failed lookup is cached too; before, it was dropped and the next
 -- tooltip refresh (several per second while hovering) asked again.
 local NPC_INFO_ERROR_RETRY = 60
-local npcKillCountsByEntry = nil
 
 -- 3.3.5a pet GUIDs (high part 0xF140) have no DB spawn, ever.
 local function IsPetGuid(guid)
     return type(guid) == "string" and string.upper(string.sub(guid, 1, 6)) == "0XF140"
 end
-local npcKillCountsByName = nil
 TT.killTrackerFrame = nil
 
 -- Parse NPC IDs from GUID (3.3.5a format)
@@ -70,87 +69,36 @@ function TT.ParseNpcFromGuid(guid)
     return entry, spawnId
 end
 
-local function NormalizeNpcName(name)
-    name = tostring(name or "")
-    name = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-    name = name:gsub("|T.-|t", "")
-    return string.lower(name)
-end
-
 local function GetKillStores()
-    if addon and addon.db and addon.db.npcKillStats then
-        local stats = addon.db.npcKillStats
-        local account = stats.account
-        local charKey = addon.GetCharacterKey and addon:GetCharacterKey() or (UnitName("player") or "Unknown") .. "-" .. (GetRealmName() or "Unknown")
-        local character = stats.characters and stats.characters[charKey]
-        if not account then
-            account = { byEntry = {}, byName = {}, nameByEntry = {} }
-            stats.account = account
-        end
-        if not stats.characters then
-            stats.characters = {}
-        end
-        if not character then
-            character = { byEntry = {}, byName = {}, nameByEntry = {} }
-            stats.characters[charKey] = character
-        end
-        return account, character
-    end
-    return nil, nil
-end
-
-local function CacheNpcNameByEntry(entry, name)
-    if not entry or not name or name == "" then return end
-    local account, character = GetKillStores()
-    if not account or not character then return end
-    account.nameByEntry[entry] = name
-    character.nameByEntry[entry] = name
-end
-
-local function IncrementNpcKill(entry, name)
-    local account, character = GetKillStores()
-    if not account or not character then
-        return
+    local stats = addon.db and addon.db.npcKillStats
+    if not stats then
+        return nil, nil
     end
 
-    if entry then
+    local charKey = addon.GetCharacterKey and addon:GetCharacterKey()
+        or (UnitName("player") or "Unknown") .. "-" .. (GetRealmName() or "Unknown")
+    local character = stats.characters[charKey]
+    if not character then
+        character = { byEntry = {} }
+        stats.characters[charKey] = character
+    end
+    return stats.account, character
+end
+
+local function IncrementNpcKill(entry)
+    local account, character = GetKillStores()
+    if account and entry then
         account.byEntry[entry] = (account.byEntry[entry] or 0) + 1
         character.byEntry[entry] = (character.byEntry[entry] or 0) + 1
-        if name and name ~= "" then
-            account.nameByEntry[entry] = name
-            character.nameByEntry[entry] = name
-        end
-    end
-
-    if name and name ~= "" then
-        local key = NormalizeNpcName(name)
-        if key ~= "" then
-            account.byName[key] = (account.byName[key] or 0) + 1
-            character.byName[key] = (character.byName[key] or 0) + 1
-        end
     end
 end
 
-local function GetNpcKillCounts(entry, name)
+local function GetNpcKillCounts(entry)
     local account, character = GetKillStores()
-    if not account or not character then
+    if not account or not entry then
         return 0, 0
     end
-
-    local key = (name and name ~= "") and NormalizeNpcName(name) or nil
-
-    local charCount = 0
-    local acctCount = 0
-
-    if entry then
-        charCount = character.byEntry[entry] or 0
-        acctCount = account.byEntry[entry] or 0
-    elseif key and key ~= "" then
-        charCount = character.byName[key] or 0
-        acctCount = account.byName[key] or 0
-    end
-
-    return charCount, acctCount
+    return character.byEntry[entry] or 0, account.byEntry[entry] or 0
 end
 
 function TT.HandleCombatLogEvent(...)
@@ -207,7 +155,7 @@ function TT.HandleCombatLogEvent(...)
     if not isMine then return end
 
     local entry = TT.ParseNpcFromGuid(destGUID)
-    IncrementNpcKill(entry, destName)
+    IncrementNpcKill(entry)
 end
 
 -- Request NPC info from server
@@ -226,18 +174,11 @@ local function RequestNpcInfo(guid)
         TT.TelemetryInc("npc", "pendingTimeoutRecoveries")
     end
 
+    -- Entry and spawn of a GUID never change, so only a failed answer is asked again
     local cached = npcInfoCache[guid]
-    local cacheTtl = NPC_INFO_CACHE_DURATION
-    if cached and cached.failed then
-        cacheTtl = NPC_INFO_ERROR_RETRY
-    elseif cached and cached.spawnMissing then
-        cacheTtl = 15
-    end
-    if cached and (now - (tonumber(cached.timestamp) or 0)) < cacheTtl then
+    if cached and (not cached.failed
+        or (now - (tonumber(cached.timestamp) or 0)) < NPC_INFO_ERROR_RETRY) then
         return
-    end
-    if cached then
-        npcInfoCache[guid] = nil
     end
     
     pendingNpcRequests[guid] = now
@@ -310,6 +251,14 @@ local function OnNpcInfoReceived(npcData)
     
     pendingNpcRequests[guid] = nil
 
+    if not npcInfoCache[guid] then
+        npcInfoCount = npcInfoCount + 1
+        if npcInfoCount > NPC_INFO_CACHE_MAX then
+            wipe(npcInfoCache)
+            npcInfoCount = 1
+        end
+    end
+
     if npcData.error then
         npcInfoCache[guid] = { timestamp = GetTime(), failed = true }
         return
@@ -349,11 +298,7 @@ local function AddNpcId(tooltip, unit, guidOverride)
     
     -- Parse local NPC info
     local entry, localSpawnId = TT.ParseNpcFromGuid(guid)
-    local unitName = unit and UnitName(unit) or nil
-    if entry and unitName then
-        CacheNpcNameByEntry(entry, unitName)
-    end
-    
+
     -- Check server cache for more accurate info
     if TT.ShouldUseNativeNpcTooltipBridge() then
         TryConsumeNativeNpcInfo(guid)
@@ -371,8 +316,8 @@ local function AddNpcId(tooltip, unit, guidOverride)
         dbGuid = (cachedDbGuid ~= 0 and cachedDbGuid)
             or  (cachedSpawnId ~= 0 and cachedSpawnId)
             or  nil
-    else
-        -- Request from server
+    end
+    if not cachedInfo or cachedInfo.failed then
         RequestNpcInfo(guid)
     end
 
@@ -387,11 +332,11 @@ local function AddNpcId(tooltip, unit, guidOverride)
     -- Show Spawn (from server or parsed)
     if dbGuid then
         tooltip:AddDoubleLine("Spawn:", "|cffffffff" .. dbGuid .. "|r", 0.5, 0.5, 0.5)
-    elseif cachedInfo and (cachedInfo.failed or cachedInfo.isPet) then
-        -- No spawn to show: pets are never DB-spawned, and a failed lookup
-        -- has nothing to add over the parsed GUID.
-    elseif cachedInfo == nil or (cachedInfo and cachedInfo.spawnMissing) then
-        -- No response yet, or server returned 0 (freshly spawned NPC without DB entry yet)
+    elseif cachedInfo and (cachedInfo.failed or cachedInfo.isPet or cachedInfo.spawnMissing) then
+        -- No spawn to show: pets and summons are never DB-spawned, and a failed
+        -- lookup has nothing to add over the parsed GUID.
+    elseif cachedInfo == nil then
+        -- No response yet
         tooltip:AddDoubleLine("Spawn:", "|cff888888Fetching...|r", 0.5, 0.5, 0.5)
     elseif localSpawnId then
         tooltip:AddDoubleLine("Spawn:", "|cffffff88~" .. localSpawnId .. "|r", 0.5, 0.5, 0.5)
@@ -419,7 +364,7 @@ local function AddNpcKillCount(tooltip, unit)
 
     local entry = TT.ParseNpcFromGuid(guid)
     local name = UnitName(unit)
-    local charCount, acctCount = GetNpcKillCounts(entry, name)
+    local charCount, acctCount = GetNpcKillCounts(entry)
 
     local key = entry or name or guid
     if tooltip._dcqosNpcKillShown == key then return end

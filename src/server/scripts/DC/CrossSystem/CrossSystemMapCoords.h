@@ -34,8 +34,9 @@ namespace MapCoords
         if (width == 0.0f || height == 0.0f)
             return false;
 
-        float const nx = (b.locLeft - x) / width;
-        float const ny = (b.locTop - y) / height;
+        // Left and right are world Y, top and bottom are world X.
+        float const nx = (b.locLeft - y) / width;
+        float const ny = (b.locTop - x) / height;
 
         if (nx < 0.0f || nx > 1.0f || ny < 0.0f || ny > 1.0f)
             return false;
@@ -61,8 +62,8 @@ namespace MapCoords
         {
             // Custom zone fallback(s)
             // Note: bounds are (locLeft, locRight, locTop, locBottom) from WorldMapArea.csv
-            // nx = (locLeft - x) / (locLeft - locRight)
-            // ny = (locTop - y) / (locTop - locBottom)
+            // nx = (locLeft - y) / (locLeft - locRight)
+            // ny = (locTop - x) / (locTop - locBottom)
             static constexpr WorldMapAreaBounds CustomBounds[] = {
                 // Azshara Crater (MapID 37, AreaID 268)
                 // WorldMapArea.csv: "613","37","268","AzsharaCrater","2427","-1884","1756","-1116"

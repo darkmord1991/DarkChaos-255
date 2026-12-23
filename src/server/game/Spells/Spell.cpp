@@ -5929,6 +5929,11 @@ void Spell::HandleThreatSpells()
 
     for (auto& ihit : m_UniqueTargetInfo)
     {
+        // DarkChaos: an evaded cast makes no enemy. Even 0 threat puts the caster back on the threat list, so a creature
+        // that could not reach a caster and their ranged pet never ran out of targets and never went home.
+        if (ihit.missCondition == SPELL_MISS_EVADE)
+            continue;
+
         float threatToAdd = threat;
         if (ihit.missCondition != SPELL_MISS_NONE)
             threatToAdd = 0.0f;

@@ -295,18 +295,6 @@ function HLBG.HasRecentPresenceStatus(maxAgeSeconds)
         statusNum == HLBG.STATUS_ACTIVE or
         statusNum == HLBG.STATUS_FINISHED
 end
--- Safe wrappers for WorldState APIs
-function HLBG.safeGetNumWorldStateUI()
-    local ok, n = pcall(function() return (type(GetNumWorldStateUI) == 'function') and GetNumWorldStateUI() or 0 end)
-    if not ok or not n then return 0 end
-    return tonumber(n) or 0
-end
-function HLBG.safeGetWorldStateUIInfo(i)
-    if type(i) ~= 'number' then return nil end
-    local ok, a, b, c, d, e, f = pcall(function() return (type(GetWorldStateUIInfo) == 'function') and GetWorldStateUIInfo(i) or nil end)
-    if not ok or not a then return nil end
-    return a, b, c, d, e, f
-end
 -- Safe player map position
 function HLBG.safeGetPlayerMapPosition(unit)
     if type(GetPlayerMapPosition) ~= 'function' then return nil, nil end
@@ -314,38 +302,15 @@ function HLBG.safeGetPlayerMapPosition(unit)
     if not ok then return nil, nil end
     return x, y
 end
--- GetAuthoritativeStatus: prefer Wintergrasp-style worldstate values when available.
--- Returns a table: { allianceResources=number, hordeResources=number, timeLeft=number, alliancePlayers=number, hordePlayers=number, affixId=number, affixName=string }
-function HLBG.GetAuthoritativeStatus()
-    local status = {}
-    -- Check for worldstate entries first
-    local n = HLBG.safeGetNumWorldStateUI()
-    if n and n > 0 then
-        for i=1,n do
-            local txt, val, a, b, c, id = HLBG.safeGetWorldStateUIInfo(i)
-            if id and val then
-                -- Known mapping used by server: 0xDD0001..0xDD0008
-                if id == 0xDD0001 then status.allianceResources = tonumber(val) or status.allianceResources end
-                if id == 0xDD0002 then status.hordeResources = tonumber(val) or status.hordeResources end
-                if id == 0xDD0003 then status.timeLeft = tonumber(val) or status.timeLeft end
-                if id == 0xDD0007 then status.affixId = tonumber(val) or status.affixId end
-                if id == 0xDD0008 then status.affixEpoch = tonumber(val) or status.affixEpoch end
-            else
-                -- Fallback: scan textual entries for Affix line
-                if type(txt) == 'string' then
-                    local name = txt:match('[Aa]ffix[:%s]+([%a%s]+)')
-                    if name and name ~= '' then status.affixName = name end
-                end
-            end
-        end
-    end
-    -- If we got nothing, return nil
-    if not next(status) then return nil end
-    return status
+-- Seconds left as the server sent them, with the time they arrived: a HUD
+-- refresh between two status messages must not start the countdown again.
+function HLBG.SetStatusDuration(seconds)
+    HLBG._lastStatus = HLBG._lastStatus or {}
+    HLBG._lastStatus.DURATION = seconds
+    HLBG._lastStatus.durationAt = time()
 end
 -- Queue-facing message templates so all queue text stays consistent.
 HLBG.QueueTextTemplates = HLBG.QueueTextTemplates or {
-    request_status_native = "|cFF33FF99HLBG Queue:|r Requesting status via native live snapshot...",
     request_status_dc = "|cFF33FF99HLBG Queue:|r Requesting status via DC protocol...",
     join_blizz = "|cFF33FF99HLBG Queue:|r Joining via battleground list...",
     join_native = "|cFF33FF99HLBG Queue:|r Joining via native live snapshot...",

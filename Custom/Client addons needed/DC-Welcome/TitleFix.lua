@@ -436,17 +436,10 @@ local function InitializeTitleFix()
             pcall(original_UpdatePortrait, frame)
         end
     end
-    
-    -- LAYER 7: Patch strtrim to handle nil input (catches any edge cases)
-    local original_strtrim = _G.strtrim
-    if original_strtrim then
-        _G.strtrim = function(str, chars)
-            if str == nil then
-                return ""
-            end
-            return original_strtrim(str, chars)
-        end
-    end
+
+    -- strtrim itself stays untouched: the stock chat code reads that global for
+    -- every slash command, so an addon's version of it blocks /cast, /use and
+    -- /target, typed or in a macro.
 end
 
 -- Initialize immediately

@@ -103,9 +103,9 @@ namespace {
     // inside OnPlayerEquip would hand the engine a dangling pointer.
     //
     // Contents are relocated via the same CanStoreItem/StoreItem path every other
-    // item move uses (not manual Bag::StoreItem surgery), so a player with nowhere
-    // else to put their stuff just skips the upgrade this pass instead of risking
-    // a partial/duplicated move; it retries next trigger.
+    // item move uses (not manual Bag::StoreItem surgery). The free slots elsewhere are
+    // counted first, so a player with nowhere else to put their stuff just skips the
+    // upgrade; it retries next trigger.
     void UpgradeHeirloomBagIfNeeded(Player* player, Bag* bag)
     {
         if (!player || !bag)
@@ -123,51 +123,54 @@ namespace {
         if (bagSlot < INVENTORY_SLOT_BAG_START || bagSlot >= INVENTORY_SLOT_BAG_END)
             return; // equipped bag-bar slots only, never bank
 
-        struct StagedItem
-        {
-            Item* item;
-            uint8 originalSlot;
-        };
-
-        std::vector<StagedItem> staged;
+        std::vector<Item*> contents;
         for (uint32 i = 0; i < bag->GetBagSize(); ++i)
             if (Item* contained = bag->GetItemByPos(static_cast<uint8>(i)))
-                staged.push_back({ contained, static_cast<uint8>(i) });
+                contents.push_back(contained);
 
-        std::vector<Item*> relocated;
-        relocated.reserve(staged.size());
-        bool allRelocated = true;
+        // The backpack and the other normal bags, named one by one: a search over all bags
+        // (NULL_BAG) also offers the slots of the bag being replaced, and an item stored
+        // there again was destroyed together with it.
+        std::vector<uint8> targetBags = { INVENTORY_SLOT_BAG_0 };
+        uint32 freeSlots = 0;
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+            if (!player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                ++freeSlots;
 
-        for (StagedItem const& entry : staged)
+        for (uint8 slot = INVENTORY_SLOT_BAG_START; slot < INVENTORY_SLOT_BAG_END; ++slot)
         {
-            ItemPosCountVec dest;
-            if (player->CanStoreItem(NULL_BAG, NULL_SLOT, dest, entry.item, false) != EQUIP_ERR_OK)
-            {
-                allRelocated = false;
-                break;
-            }
+            Bag* other = player->GetBagByPos(slot);
+            if (!other || other == bag)
+                continue;
 
-            player->RemoveItem(bagSlot, entry.originalSlot, true);
-            player->StoreItem(dest, entry.item, true);
-            relocated.push_back(entry.item);
+            ItemTemplate const* otherProto = other->GetTemplate();
+            if (otherProto->Class != ITEM_CLASS_CONTAINER || otherProto->SubClass != ITEM_SUBCLASS_CONTAINER)
+                continue;
+
+            targetBags.push_back(slot);
+            freeSlots += other->GetFreeSlots();
         }
 
-        if (!allRelocated)
+        if (freeSlots < contents.size())
+            return;
+
+        for (Item* item : contents)
         {
-            // Not enough free space elsewhere to hold this bag's contents - put back
-            // whatever was already moved and try again next trigger.
-            for (Item* item : relocated)
+            for (uint8 targetBag : targetBags)
             {
                 ItemPosCountVec dest;
-                if (player->CanStoreItem(bagSlot, NULL_SLOT, dest, item, false) == EQUIP_ERR_OK)
-                {
-                    player->RemoveItem(item->GetBagSlot(), item->GetSlot(), true);
-                    player->StoreItem(dest, item, true);
-                }
-            }
+                if (player->CanStoreItem(targetBag, NULL_SLOT, dest, item, false) != EQUIP_ERR_OK)
+                    continue;
 
-            return;
+                player->RemoveItem(bagSlot, item->GetSlot(), true);
+                player->StoreItem(dest, item, true);    // may merge and free the item
+                break;
+            }
         }
+
+        // Destroying a bag destroys what is still in it.
+        if (!bag->IsEmpty())
+            return;
 
         HeirloomBagTier const& nextTier = HEIRLOOM_BAG_TIERS[desiredTier];
         player->DestroyItem(INVENTORY_SLOT_BAG_0, bagSlot, true);

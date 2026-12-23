@@ -38,6 +38,7 @@
  */
 
 #include "dc_xp_rate.h"
+#include "DC/CrossSystem/PlayerByteTable.h"
 #include "DC/GameplayTest/GameplayTestSession.h"
 
 #include "Chat.h"
@@ -86,6 +87,10 @@ namespace
     std::atomic<bool> s_includeQuests{true};
     std::atomic<bool> s_includeBots{false};
 
+    // 1 = the last look found a character that gets nothing (a bot). OnPlayerUpdate then looks again only every
+    // CHECK_INTERVAL_MS: the look reads the session and the custom data, too much for 5,000 bots on every update.
+    DarkChaos::PlayerByteTable s_notEligible;
+
     struct WellRestedState : public DataMap::Base
     {
         uint32 TickMs = 0;
@@ -107,6 +112,25 @@ namespace
     bool IsEligible(Player const* player)
     {
         return player->GetSession() && (s_includeBots || !IsBot(player));
+    }
+
+    // IsEligible that also keeps the answer for OnPlayerUpdate.
+    bool CheckEligible(Player const* player)
+    {
+        bool const eligible = IsEligible(player);
+        uint8 const wanted = eligible ? 0 : 1;
+        std::atomic<uint8>& notEligible = s_notEligible.At(player->GetGUID().GetCounter());
+        if (notEligible.load(std::memory_order_relaxed) != wanted)
+            notEligible.store(wanted, std::memory_order_relaxed);
+
+        return eligible;
+    }
+
+    // The guid gives each character a fixed slot in the cycle (as in QuestPhaseLayer.cpp).
+    bool IsLookDue(Player const* player, uint32 diff)
+    {
+        uint64 const now = uint64(GameTime::GetGameTimeMS().count());
+        return (now + uint64(player->GetGUID().GetCounter()) * 977) % CHECK_INTERVAL_MS < diff;
     }
 
     bool IsInInn(Player const* player)
@@ -197,10 +221,18 @@ namespace
             PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_BEFORE_LOGOUT, PLAYERHOOK_ON_GIVE_EXP
         }) { }
 
-        // Map thread. Bots leave after one compare unless IncludeBots is on.
+        // Map thread. Bots leave after one compare unless IncludeBots is on. A bot that becomes eligible (IncludeBots
+        // switched on, gameplay test mark set) is found within CHECK_INTERVAL_MS.
         void OnPlayerUpdate(Player* player, uint32 diff) override
         {
-            if (!IsActive() || !IsEligible(player))
+            if (!IsActive())
+                return;
+
+            if (s_notEligible.At(player->GetGUID().GetCounter()).load(std::memory_order_relaxed) &&
+                !IsLookDue(player, diff))
+                return;
+
+            if (!CheckEligible(player))
                 return;
 
             WellRestedState* state = GetState(player);
@@ -238,8 +270,9 @@ namespace
         void OnPlayerLogin(Player* player) override
         {
             // Rest flags are set by now: the inn trigger from the character row, the
-            // rest-zone area from the zone update that runs before this hook.
-            if (!IsActive() || !IsEligible(player))
+            // rest-zone area from the zone update that runs before this hook. The look comes first: it also drops
+            // the answer of an earlier login of this character as a bot.
+            if (!CheckEligible(player) || !IsActive())
             {
                 // A saved aura that would do nothing only misleads.
                 player->RemoveAurasDueToSpell(SPELL_WELL_RESTED);

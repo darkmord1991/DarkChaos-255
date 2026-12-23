@@ -127,8 +127,9 @@ struct boss_corborus : public BossAI
         }
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
+        BossAI::JustEngagedWith(who);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         events.ScheduleEvent(EVENT_DAMPENING_WAVE, 10s);
         events.ScheduleEvent(EVENT_CRYSTAL_BARRAGE, 15s);

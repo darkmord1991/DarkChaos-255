@@ -22,6 +22,7 @@
 #include "ScriptMgr.h"
 #include "Timer.h"
 
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -34,7 +35,13 @@ namespace
         uint32 questStatusMask;
         uint32 quest2Id;           // 0 = no second condition
         uint32 quest2StatusMask;
+        uint8 team;                // RULE_TEAM_*
     };
+
+    // `team` column values
+    constexpr uint8 RULE_TEAM_BOTH = 0;
+    constexpr uint8 RULE_TEAM_ALLIANCE = 1;
+    constexpr uint8 RULE_TEAM_HORDE = 2;
 
     // A repeatable or daily quest reports NONE again once it is turned in (GetQuestStatus), but the
     // player keeps it in the rewarded set; this extra bit says "turned in at least once", so a stage a
@@ -82,10 +89,20 @@ namespace
         bool const hasQuest2 = WorldDatabase.Query("SELECT 1 FROM information_schema.COLUMNS "
             "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dc_quest_phase' AND COLUMN_NAME = 'quest2'") != nullptr;
 
-        QueryResult result = WorldDatabase.Query(hasQuest2
-            ? "SELECT `map`, `phase_mask`, `quest`, `quest_status_mask`, `quest2`, `quest2_status_mask` "
-              "FROM `dc_quest_phase`"
-            : "SELECT `map`, `phase_mask`, `quest`, `quest_status_mask` FROM `dc_quest_phase`");
+        // The team condition came with the Pandaria port (map 870); older layouts have no `team` column
+        bool const hasTeam = WorldDatabase.Query("SELECT 1 FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dc_quest_phase' AND COLUMN_NAME = 'team'") != nullptr;
+
+        std::string query = "SELECT `map`, `phase_mask`, `quest`, `quest_status_mask`";
+        if (hasQuest2)
+            query += ", `quest2`, `quest2_status_mask`";
+        if (hasTeam)
+            query += ", `team`";
+        query += " FROM `dc_quest_phase`";
+
+        uint32 const teamField = hasQuest2 ? 6 : 4;
+
+        QueryResult result = WorldDatabase.Query(query);
         if (!result)
         {
             LOG_INFO("server.loading", ">> Loaded 0 quest phase rules. Table `dc_quest_phase` is empty.");
@@ -102,6 +119,7 @@ namespace
             uint32 const statusMask = fields[3].Get<uint32>();
             uint32 const quest2Id = hasQuest2 ? fields[4].Get<uint32>() : 0;
             uint32 const quest2StatusMask = hasQuest2 ? fields[5].Get<uint32>() : 0;
+            uint8 const team = hasTeam ? fields[teamField].Get<uint8>() : RULE_TEAM_BOTH;
 
             if (!sMapStore.LookupEntry(mapId))
             {
@@ -145,8 +163,15 @@ namespace
                 continue;
             }
 
+            if (team > RULE_TEAM_HORDE)
+            {
+                LOG_ERROR("sql.sql", "Table `dc_quest_phase`: rule for quest {} on map {} has team {} (0 both, "
+                    "1 Alliance, 2 Horde), rule skipped.", questId, mapId, uint32(team));
+                continue;
+            }
+
             sRulesByMap[mapId].push_back({ phaseMask, questId, statusMask & VALID_STATUS_MASK, quest2Id,
-                quest2StatusMask & VALID_STATUS_MASK });
+                quest2StatusMask & VALID_STATUS_MASK, team });
             sBitsByMap[mapId] |= phaseMask;
             ++count;
         } while (result->NextRow());
@@ -172,10 +197,16 @@ namespace DarkChaos::QuestPhase
         uint32 mask = 0;
         auto const itr = sRulesByMap.find(player->GetMapId());
         if (itr != sRulesByMap.end())
+        {
+            // The character's own faction: a cross-faction battleground does not change its story
+            uint8 const playerTeam = player->GetTeamId(true) == TEAM_ALLIANCE ? RULE_TEAM_ALLIANCE : RULE_TEAM_HORDE;
+
             for (QuestPhaseRule const& rule : itr->second)
-                if ((QuestStatusBits(player, rule.questId) & rule.questStatusMask)
+                if ((rule.team == RULE_TEAM_BOTH || rule.team == playerTeam)
+                    && (QuestStatusBits(player, rule.questId) & rule.questStatusMask)
                     && (!rule.quest2Id || (QuestStatusBits(player, rule.quest2Id) & rule.quest2StatusMask)))
                     mask |= rule.phaseMask;
+        }
 
         if (mask)
             player->SetPhaseLayer(PhaseLayers::QuestPhase, mask, false);

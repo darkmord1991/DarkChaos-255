@@ -84,8 +84,9 @@ namespace
         // (HyjalCata/181_). Unlike the border zones above these come from the
         // CATA tables -- Cata replaced Bloodvenom Post with Whisperwind Grove
         // and added Irontree Clearing, so they have no stock counterpart.
-        // 438-445 are stock nodes, and node ids cannot exceed 448
-        // (TaxiMaskSize = 14 uint32 = 448 bits), hence the low 346/347.
+        // 438-445 are stock nodes, and node ids could not exceed 448 when
+        // these were placed (TaxiMaskSize was 14 uint32 = 448 bits; it is 32
+        // since the Pandaria network), hence the low 346/347.
         { 346, 750, 6078.51f,  -845.00f,  412.27f, "Whisperwind Grove, Felwood" },
         { 347, 750, 6892.69f, -1620.41f,  503.11f, "Irontree Clearing, Felwood" },
         { 349, 750, 4734.16f,  -883.81f,  342.93f, "Wildheart Point, Felwood" },

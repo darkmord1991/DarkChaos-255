@@ -1,131 +1,19 @@
 /*
  * CollectionCore.cpp - DarkChaos Collection System Core
  *
- * Contains shared configuration, database helpers, and utilities.
- * Part of the split collection system implementation.
+ * Schema lookups and wishlist type names, declared in dc_addon_collection.h.
  */
 
-#include "CollectionCore.h"
-#include "WorldSession.h"
-#include "WorldPacket.h"
-#include "World.h"
-#include "SpellAuras.h"
-#include "Pet.h"
-#include "Item.h"
-#include "ItemTemplate.h"
-#include "Bag.h"
-#include "DBCStores.h"
-#include "DC/AddonExtension/dc_addon_namespace.h"
-#include "DC/ItemUpgrades/ItemUpgradeManager.h"
-#include "DC/CrossSystem/SeasonResolver.h"
+#include "DC/AddonExtension/dc_addon_collection.h"
+#include "DC/CrossSystem/CrossSystemDbSchema.h"
+#include "Log.h"
 
-#include <sstream>
-#include <ctime>
-#include <functional>
-#include <chrono>
-#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <utility>
 
 namespace DCCollection
 {
-    // =======================================================================
-    // Player Collection Cache Storage
-    // =======================================================================
-    static std::unordered_map<uint32, PlayerCollectionCache> sPlayerCacheMap;
-    static std::mutex sPlayerCacheMutex;
-
-    PlayerCollectionCache& GetPlayerCache(uint32 accountId)
-    {
-        std::lock_guard<std::mutex> lock(sPlayerCacheMutex);
-        return sPlayerCacheMap[accountId];
-    }
-
-    void InvalidatePlayerCache(uint32 accountId)
-    {
-        std::lock_guard<std::mutex> lock(sPlayerCacheMutex);
-        auto it = sPlayerCacheMap.find(accountId);
-        if (it != sPlayerCacheMap.end())
-        {
-            it->second.Reset();
-        }
-    }
-
-    bool IsCollectionCacheValid(uint32 accountId, time_t maxAgeSeconds)
-    {
-        std::lock_guard<std::mutex> lock(sPlayerCacheMutex);
-        auto it = sPlayerCacheMap.find(accountId);
-        if (it == sPlayerCacheMap.end() || !it->second.valid)
-            return false;
-        return (time(nullptr) - it->second.lastUpdate) < maxAgeSeconds;
-    }
-
-    void LoadPlayerCollectionToCache(uint32 accountId)
-    {
-        PlayerCollectionCache& cache = GetPlayerCache(accountId);
-        cache.Reset();
-
-        // Load mounts
-        if (CharacterTableExists("dc_mount_collection"))
-        {
-            QueryResult result = CharacterDatabase.Query(
-                "SELECT spell_id FROM dc_mount_collection WHERE account_id = {}", accountId);
-            if (result)
-            {
-                do
-                {
-                    cache.mounts.insert(result->Fetch()[0].Get<uint32>());
-                } while (result->NextRow());
-            }
-        }
-
-        // Load pets
-        if (CharacterTableExists("dc_pet_collection"))
-        {
-            QueryResult result = CharacterDatabase.Query(
-                "SELECT pet_entry FROM dc_pet_collection WHERE account_id = {}", accountId);
-            if (result)
-            {
-                do
-                {
-                    cache.pets.insert(result->Fetch()[0].Get<uint32>());
-                } while (result->NextRow());
-            }
-        }
-
-        // Load toys
-        if (CharacterTableExists("dc_toy_collection"))
-        {
-            QueryResult result = CharacterDatabase.Query(
-                "SELECT item_id FROM dc_toy_collection WHERE account_id = {}", accountId);
-            if (result)
-            {
-                do
-                {
-                    cache.toys.insert(result->Fetch()[0].Get<uint32>());
-                } while (result->NextRow());
-            }
-        }
-
-        // Load transmog display IDs
-        if (CharacterTableExists("dc_transmog_collection"))
-        {
-            QueryResult result = CharacterDatabase.Query(
-                "SELECT display_id FROM dc_transmog_collection WHERE account_id = {}", accountId);
-            if (result)
-            {
-                do
-                {
-                    cache.transmogDisplayIds.insert(result->Fetch()[0].Get<uint32>());
-                } while (result->NextRow());
-            }
-        }
-
-        cache.lastUpdate = time(nullptr);
-        cache.valid = true;
-
-        LOG_DEBUG("dc.collection", "Loaded collection cache for account {} ({} mounts, {} pets, {} toys, {} transmog)",
-            accountId, cache.mounts.size(), cache.pets.size(), cache.toys.size(), cache.transmogDisplayIds.size());
-    }
-
     // =======================================================================
     // Database Helpers (forward to the canonical DC::DbSchema implementations)
     // =======================================================================
@@ -218,18 +106,5 @@ namespace DCCollection
         if (type == "transmog") return static_cast<uint8>(CollectionType::TRANSMOG);
         return 0;
     }
-
-    // =======================================================================
-    // Account Helpers
-    // =======================================================================
-
-    // Duplicate definition removed; implemented in dc_addon_collection.cpp
-
-    // =======================================================================
-    // Forward References - Implemented in other split files
-    // =======================================================================
-
-    // These declarations allow CollectionCore to compile without circular deps.
-    // Actual implementations are in CollectionMounts.cpp, CollectionPets.cpp, etc.
 
 }  // namespace DCCollection

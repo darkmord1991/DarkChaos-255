@@ -20,6 +20,7 @@
 #include "GitRevision.h"
 #include "Item.h"
 #include "Log.h"
+#include "LogObserver.h"
 #include "Map.h"
 #include "MapMgr.h"
 #include "MotionMaster.h"
@@ -57,6 +58,10 @@ namespace DC::GameplayTest
         constexpr uint32 FLUSH_PROBE_INTERVAL_MS = 500;
         constexpr uint32 CLEANUP_SETTLE_MS = 10000;
         constexpr std::size_t MAX_SCENARIO_BYTES = 1024 * 1024;
+        // Log capture: what one run keeps in memory at most (about 12 MB), and how many categories a report names.
+        constexpr std::size_t LOG_CAPTURE_MAX_LINES = 20000;
+        constexpr std::size_t LOG_CAPTURE_MAX_TEXT = 600;
+        constexpr std::size_t LOG_REPORT_CATEGORIES = 30;
 
         std::string ToLower(std::string text)
         {
@@ -207,7 +212,142 @@ namespace DC::GameplayTest
         config.allowCreateCharacters = sConfigMgr->GetOption<bool>("DC.GameplayTest.AllowCreateCharacters", true,
             false);
         config.allowDestructive = sConfigMgr->GetOption<bool>("DC.GameplayTest.AllowDestructive", false, false);
+        config.logCapture = sConfigMgr->GetOption<bool>("DC.GameplayTest.LogCapture", true, false);
+        config.logReportLines = std::clamp<uint32>(sConfigMgr->GetOption<uint32>("DC.GameplayTest.LogReportLines", 200,
+            false), 0, 2000);
         return config;
+    }
+
+    // ------------------------------------------------------------------
+    // Log capture
+    // ------------------------------------------------------------------
+
+    bool ParseLogLevel(std::string const& name, uint8& level)
+    {
+        if (name == "fatal")
+            level = LOG_LEVEL_FATAL;
+        else if (name == "error")
+            level = LOG_LEVEL_ERROR;
+        else if (name == "warn")
+            level = LOG_LEVEL_WARN;
+        else if (name == "info")
+            level = LOG_LEVEL_INFO;
+        else if (name == "debug")
+            level = LOG_LEVEL_DEBUG;
+        else
+            return false;
+        return true;
+    }
+
+    char const* LogLevelName(uint8 level)
+    {
+        switch (level)
+        {
+            case LOG_LEVEL_FATAL: return "fatal";
+            case LOG_LEVEL_ERROR: return "error";
+            case LOG_LEVEL_WARN: return "warn";
+            case LOG_LEVEL_INFO: return "info";
+            case LOG_LEVEL_DEBUG: return "debug";
+            default: return "off";
+        }
+    }
+
+    LogCapture& LogCapture::Instance()
+    {
+        static LogCapture instance;
+        return instance;
+    }
+
+    void LogCapture::Begin(uint8 level, std::chrono::steady_clock::time_point origin)
+    {
+        {
+            std::lock_guard<std::mutex> guard(_lock);
+            _lines.clear();
+            _dropped = 0;
+            _origin = origin;
+            _active = true;
+        }
+
+        _stage.store(LOG_STAGE_SETUP, std::memory_order_relaxed);
+        _level.store(level, std::memory_order_release);
+        Acore::Logging::SetObserver(&LogCapture::Observe);
+    }
+
+    void LogCapture::End()
+    {
+        Acore::Logging::SetObserver(nullptr);
+        _level.store(0, std::memory_order_release);
+
+        // A thread that read the observer before it was removed stops at _active.
+        std::lock_guard<std::mutex> guard(_lock);
+        _active = false;
+    }
+
+    // Any thread. No logging from here: it would come straight back in.
+    void LogCapture::Observe(LogLevel level, std::string const& type, std::string_view text)
+    {
+        LogCapture& self = Instance();
+
+        // Most lines are less severe than what the run keeps: refuse them without the lock.
+        if (level == LOG_LEVEL_DISABLED || uint8(level) > self._level.load(std::memory_order_acquire))
+            return;
+
+        if (type == LOG_CATEGORY)
+            return;
+
+        std::lock_guard<std::mutex> guard(self._lock);
+        if (!self._active)
+            return;
+
+        if (self._lines.size() >= LOG_CAPTURE_MAX_LINES)
+        {
+            ++self._dropped;
+            return;
+        }
+
+        CapturedLine line;
+        line.ms = uint64(std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - self._origin).count());
+        line.stage = self._stage.load(std::memory_order_relaxed);
+        line.level = uint8(level);
+        line.category = type;
+        line.text = std::string(text.substr(0, LOG_CAPTURE_MAX_TEXT));
+        self._lines.push_back(std::move(line));
+    }
+
+    LogCapture::Tally LogCapture::Count(uint8 severity, std::string_view category, std::string_view text,
+        std::string_view mention) const
+    {
+        Tally tally;
+        std::lock_guard<std::mutex> guard(_lock);
+        tally.dropped = _dropped;
+        for (CapturedLine const& line : _lines)
+        {
+            if (line.level > severity)
+                continue;
+
+            if (!category.empty())
+            {
+                std::string_view const own(line.category);
+                if (own.substr(0, category.size()) != category ||
+                    (own.size() > category.size() && own[category.size()] != '.'))
+                    continue;
+            }
+
+            if (!text.empty() && line.text.find(text) == std::string::npos)
+                continue;
+            if (!mention.empty() && line.text.find(mention) == std::string::npos)
+                continue;
+
+            ++tally.matched;
+        }
+        return tally;
+    }
+
+    std::vector<CapturedLine> LogCapture::Lines() const
+    {
+        std::lock_guard<std::mutex> guard(_lock);
+        return _lines;
     }
 
     Value Value::Number(double v)
@@ -404,6 +544,7 @@ namespace DC::GameplayTest
         run->setupTimeoutMs = std::min(run->scenario.GetUInt("setup_timeout_ms", DEFAULT_SETUP_TIMEOUT_MS),
             run->timeoutMs);
         run->stopOnFailure = run->scenario.GetBool("stop_on_failure", true);
+        run->logLevel = ScenarioLogLevel(run->scenario, config);
         run->location = DEFAULT_LOCATION;
         if (JsonValue const* location = run->scenario.Find("location"))
             run->location = ReadLocation(*location, DEFAULT_LOCATION);
@@ -451,6 +592,9 @@ namespace DC::GameplayTest
 
         LOG_INFO(LOG_CATEGORY, "GameplayTest: run {} started: '{}' ({}), {} actor(s), {} step(s), phase mask {:#x}",
             run->runId, run->name, run->path, run->actors.size(), run->steps.size(), config.phaseMask);
+
+        if (run->logLevel)
+            LogCapture::Instance().Begin(run->logLevel, run->started);
 
         _run = std::move(run);
         return true;
@@ -549,9 +693,14 @@ namespace DC::GameplayTest
             return lines;
         }
 
+        // log_lines: server log lines captured during the run ("off" without a capture); log_actor_lines: those
+        // that name one of the run's characters. New fields go before report=, the path may hold spaces.
+        std::string const logFields = summary->logCaptured ?
+            Acore::StringFormat("log_lines={} log_actor_lines={}", summary->logLines, summary->logActorLines) :
+            std::string("log_lines=off");
         lines.push_back(Acore::StringFormat("GAMEPLAYTEST run_id={} state=finished result={} passed={} failed={} "
-            "errors={} skipped={} duration_ms={} report={}", summary->runId, summary->result, summary->passed,
-            summary->failed, summary->errors, summary->skipped, summary->durationMs,
+            "errors={} skipped={} duration_ms={} {} report={}", summary->runId, summary->result, summary->passed,
+            summary->failed, summary->errors, summary->skipped, summary->durationMs, logFields,
             summary->reportPath.empty() ? std::string("none") : summary->reportPath));
         if (!summary->error.empty())
             lines.push_back("  error: " + summary->error);
@@ -628,6 +777,7 @@ namespace DC::GameplayTest
 
         // No more world updates will come: do the whole cleanup in one go. Pending
         // teleports are acknowledged first so nobody is logged out between maps.
+        LogCapture::Instance().SetStage(LOG_STAGE_CLEANUP);
         if (run.cleanupStage == 0)
             CleanupWorldState(run);
         for (ActorState& actor : run.actors)
@@ -695,6 +845,9 @@ namespace DC::GameplayTest
 
     void Runner::EnforcePhase(Run& run, Player* player)
     {
+        if (run.worldPhase)
+            return;
+
         uint32 const mask = run.config.phaseMask;
         if (player->GetPhaseMask() == mask)
             return;
@@ -1061,6 +1214,9 @@ namespace DC::GameplayTest
             run.scratch.started = true;
             run.scratch.startMs = run.NowMs();
             record.startedMs = run.scratch.startMs;
+            // Lines logged from here until the next step starts belong to this step, the map update that
+            // carries out its effects included.
+            LogCapture::Instance().SetStage(int32(run.current));
         }
 
         Outcome outcome = ExecuteStep(run, step, record);
@@ -1100,6 +1256,16 @@ namespace DC::GameplayTest
     {
         run.cleanupStage = 1;
         run.cleanupStageMs = run.NowMs();
+
+        // Back into the private phase before anybody goes back to the lab spot.
+        if (run.worldPhase)
+        {
+            run.worldPhase = false;
+            for (ActorState const& actor : run.actors)
+                if (Player* player = actor.captured ? ActorPlayer(actor) : nullptr)
+                    if (player->IsInWorld())
+                        EnforcePhase(run, player);
+        }
 
         for (SpawnRecord const& spawn : run.spawns)
         {
@@ -1315,6 +1481,8 @@ namespace DC::GameplayTest
 
     void Runner::UpdateCleanup(Run& run)
     {
+        LogCapture::Instance().SetStage(LOG_STAGE_CLEANUP);
+
         if (run.cleanupStage == 0)
         {
             if (!run.stepsDoneMs)
@@ -1354,6 +1522,110 @@ namespace DC::GameplayTest
     // ------------------------------------------------------------------
     // Report
     // ------------------------------------------------------------------
+
+    // Ends the capture and turns what it kept into the report's "log" object. Lines that name one of the run's
+    // characters are the ones most likely caused by the run, so they are marked and kept first when the report's
+    // line limit cuts the list; on a busy server most of the rest belongs to other players and bots.
+    void Runner::CollectLog(Run& run)
+    {
+        if (!run.logLevel)
+            return;
+
+        LogCapture& capture = LogCapture::Instance();
+        capture.End();
+        std::vector<CapturedLine> const lines = capture.Lines();
+        LogCapture::Tally const tally = capture.Count(LOG_LEVEL_DEBUG, {}, {}, {});
+
+        std::vector<std::string> owners(lines.size());
+        std::map<std::string, uint32> perCategory;
+        std::map<uint8, uint32> perLevel;
+        for (std::size_t i = 0; i < lines.size(); ++i)
+        {
+            ++perCategory[lines[i].category];
+            ++perLevel[lines[i].level];
+            for (ActorState const& actor : run.actors)
+            {
+                if (!actor.name.empty() && lines[i].text.find(actor.name) != std::string::npos)
+                {
+                    owners[i] = actor.id;
+                    // A marker is the scenario's own words, not something the server said about the character.
+                    if (lines[i].category != LOG_MARK_CATEGORY)
+                        ++run.logActorLines;
+                    break;
+                }
+            }
+        }
+        run.logLines = uint32(lines.size());
+
+        // Which lines the report lists: the actors' first, then the earliest of the rest.
+        std::size_t const limit = run.config.logReportLines;
+        std::vector<bool> listed(lines.size(), false);
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < lines.size() && kept < limit; ++i)
+        {
+            if (!owners[i].empty())
+            {
+                listed[i] = true;
+                ++kept;
+            }
+        }
+        for (std::size_t i = 0; i < lines.size() && kept < limit; ++i)
+        {
+            if (!listed[i])
+            {
+                listed[i] = true;
+                ++kept;
+            }
+        }
+
+        JsonValue levels = JsonValue::MakeObject();
+        for (auto const& [level, count] : perLevel)
+            levels.Set(LogLevelName(level), count);
+
+        std::vector<std::pair<std::string, uint32>> ranked(perCategory.begin(), perCategory.end());
+        std::stable_sort(ranked.begin(), ranked.end(),
+            [](auto const& left, auto const& right) { return left.second > right.second; });
+        JsonValue categories = JsonValue::MakeObject();
+        for (std::size_t i = 0; i < ranked.size() && i < LOG_REPORT_CATEGORIES; ++i)
+            categories.Set(ranked[i].first, ranked[i].second);
+
+        JsonValue entries = JsonValue::MakeArray();
+        for (std::size_t i = 0; i < lines.size(); ++i)
+        {
+            if (!listed[i])
+                continue;
+
+            CapturedLine const& line = lines[i];
+            JsonValue entry = JsonValue::MakeObject();
+            entry.Set("ms", line.ms);
+            if (line.stage == LOG_STAGE_SETUP)
+                entry.Set("stage", "setup");
+            else if (line.stage == LOG_STAGE_CLEANUP)
+                entry.Set("stage", "cleanup");
+            else
+                entry.Set("step", line.stage);
+            entry.Set("level", LogLevelName(line.level));
+            entry.Set("category", line.category);
+            if (!owners[i].empty())
+                entry.Set("actor", owners[i]);
+            entry.Set("text", line.text);
+            entries.Push(std::move(entry));
+        }
+
+        run.logReport = JsonValue::MakeObject();
+        run.logReport.Set("level", LogLevelName(run.logLevel));
+        run.logReport.Set("captured", run.logLines);
+        run.logReport.Set("actor_lines", run.logActorLines);
+        run.logReport.Set("dropped", tally.dropped);
+        run.logReport.Set("listed", uint32(kept));
+        run.logReport.Set("by_level", std::move(levels));
+        run.logReport.Set("by_category", std::move(categories));
+        run.logReport.Set("lines", std::move(entries));
+
+        if (tally.dropped)
+            run.warnings.Push(Acore::StringFormat("log capture: {} line(s) past the limit of {} were not kept, so "
+                "log_count saw only the first {}", tally.dropped, LOG_CAPTURE_MAX_LINES, LOG_CAPTURE_MAX_LINES));
+    }
 
     void Runner::WriteReport(Run& run)
     {
@@ -1429,6 +1701,8 @@ namespace DC::GameplayTest
         report.Set("summary", std::move(summary));
         report.Set("steps", std::move(steps));
         report.Set("cleanup", run.cleanupLog);
+        if (run.logReport.IsObject())
+            report.Set("log", run.logReport);
         if (!run.warnings.Items().empty())
             report.Set("warnings", run.warnings);
 
@@ -1484,6 +1758,7 @@ namespace DC::GameplayTest
         if (run.result.empty())
             run.result = errors ? "error" : failed ? "fail" : skipped ? "error" : "pass";
 
+        CollectLog(run);
         WriteReport(run);
 
         RunSummary summary;
@@ -1497,12 +1772,18 @@ namespace DC::GameplayTest
         summary.errors = errors;
         summary.skipped = skipped;
         summary.durationMs = run.NowMs();
+        summary.logCaptured = run.logLevel != 0;
+        summary.logLines = run.logLines;
+        summary.logActorLines = run.logActorLines;
         for (StepRecord const& record : run.steps)
             summary.stepLines.push_back(StepLine(record));
 
+        std::string const logNote = run.logLevel ? Acore::StringFormat(", {} server log line(s) captured ({} name "
+            "a test character)", run.logLines, run.logActorLines) : std::string();
         std::string const line = Acore::StringFormat("GameplayTest: run {} '{}' finished: {} ({} passed, {} failed, "
-            "{} errors, {} skipped) in {} ms, report {}", run.runId, run.name, run.result, passed, failed, errors,
-            skipped, summary.durationMs, run.reportPath.empty() ? std::string("not written") : run.reportPath);
+            "{} errors, {} skipped) in {} ms{}, report {}", run.runId, run.name, run.result, passed, failed, errors,
+            skipped, summary.durationMs, logNote,
+            run.reportPath.empty() ? std::string("not written") : run.reportPath);
         LOG_INFO(LOG_CATEGORY, "{}", line);
         if (!run.error.empty())
             LOG_INFO(LOG_CATEGORY, "GameplayTest: run {} error: {}", run.runId, run.error);

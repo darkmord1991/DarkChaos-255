@@ -1,8 +1,8 @@
 ## Interface: 30300
 ## Title: |cffFFCC00DC|r Professions
-## Notes: Your professions at a glance (ranks up to Chaos Master 750, the next rank, the kit in your bags, Artisan's Tokens, profession quests, recipes known, titles and the weekly boards), a crafting page that opens in place of the stock trade skill window (hold Shift for the stock one) and the crafting orders board.
+## Notes: Your professions at a glance (ranks up to Azerothian Master 975, the next rank, the kit in your bags, Artisan's Tokens, profession quests, recipes known, titles and the weekly boards), a crafting page that opens in place of the stock trade skill window (hold Shift for the stock one) and the crafting orders board.
 ## Author: DarkChaos-255
-## Version: 1.4.5
+## Version: 1.4.6
 ## OptionalDeps: DC-AddonProtocol
 ## SavedVariables: DCProfessionsDB
 

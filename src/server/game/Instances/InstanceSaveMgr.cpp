@@ -87,8 +87,9 @@ InstanceSave* InstanceSaveMgr::AddInstanceSave(uint32 mapId, uint32 instanceId, 
         return nullptr;
     }
 
+    // DarkChaos: 5-man Mythic has no global reset, so it expires the way normals do
     time_t resetTime, extendedResetTime;
-    if (entry->map_type == MAP_RAID || difficulty > DUNGEON_DIFFICULTY_NORMAL)
+    if (entry->map_type == MAP_RAID || difficulty == DUNGEON_DIFFICULTY_HEROIC)
     {
         resetTime = GetResetTimeFor(mapId, difficulty);
         extendedResetTime = GetExtendedResetTimeFor(mapId, difficulty);

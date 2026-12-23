@@ -7446,9 +7446,9 @@ void ObjectMgr::LoadAccessRequirements()
         Field* fields = access_template_result->Fetch();
 
         //Get the common variables for the access requirements
-        uint8 dungeon_access_id = fields[0].Get<uint8>();
-        uint32 mapid            = fields[1].Get<uint32>();
-        uint8 difficulty        = fields[2].Get<uint8>();
+        uint16 dungeon_access_id = fields[0].Get<uint16>(); // DC: SMALLINT UNSIGNED, the stock TINYINT ends at 255
+        uint32 mapid             = fields[1].Get<uint32>();
+        uint8 difficulty         = fields[2].Get<uint8>();
 
         //Set up the access requirements
         DungeonProgressionRequirements* ar = new DungeonProgressionRequirements();

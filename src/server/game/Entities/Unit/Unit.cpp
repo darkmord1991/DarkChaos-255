@@ -61,6 +61,7 @@
 #include "PetAI.h"
 #include "PetPackets.h"
 #include "Player.h"
+#include "RandomMovementGenerator.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
@@ -71,6 +72,7 @@
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Totem.h"
 #include "Transport.h"
@@ -82,6 +84,7 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -1596,6 +1599,14 @@ void Unit::CalculateSpellDamageTaken(SpellNonMeleeDamage* damageInfo, int32 dama
      // Script Hook For CalculateSpellDamageTaken -- Allow scripts to change the Damage post class mitigation calculations
     sScriptMgr->ModifySpellDamageTaken(damageInfo->target, damageInfo->attacker, damage, spellInfo);
 
+    if (damage > 0)
+    {
+        uint32 scaledDamage = uint32(damage);
+        sScriptMgr->ScaleSpellDamage(victim, damageInfo->attacker, scaledDamage, spellInfo, SPELL_AURA_NONE,
+            attackType);
+        damage = int32(std::min<uint32>(scaledDamage, std::numeric_limits<int32>::max()));
+    }
+
     // DarkChaos: an attack that is a share of attack power alone has no rank to grow into above level 80.
     if (IsPlayer() && GetLevel() > 80 && DarkChaos::BalanceReference::IsPowerAbility(spellInfo->Id))
         damage = int32(damage * DarkChaos::BalanceReference::PowerAbilityGrowth(GetLevel()));
@@ -2244,6 +2255,8 @@ void Unit::DealDamageShieldDamage(Unit* victim)
             damage = caster->SpellDamageBonusDone(this, i_spellProto, damage, SPELL_DIRECT_DAMAGE, (*dmgShieldItr)->GetEffIndex());
             damage = this->SpellDamageBonusTaken(caster, i_spellProto, damage, SPELL_DIRECT_DAMAGE);
         }
+
+        sScriptMgr->ScaleSpellDamage(this, victim, damage, i_spellProto, SPELL_AURA_DAMAGE_SHIELD, BASE_ATTACK);
 
         if ((*dmgShieldItr)->CanApplyResilience())
         {
@@ -3832,6 +3845,71 @@ void Unit::_DeleteRemovedAuras()
     }
 }
 
+namespace
+{
+    // The values of Unit::m_idleOwnedAuras
+    enum OwnedAuraState : uint8
+    {
+        OWNED_AURA_ACTIVE  = 0, // needs a look on every tick
+        OWNED_AURA_IDLE    = 1, // needs a look on every full pass: only its target map update is left (Aura::CanIdle)
+        OWNED_AURA_SETTLED = 2  // its target map update changes nothing either (IsSettledAura)
+    };
+
+    // A settled aura gets a look on one of so many full passes (about every 10 seconds), to find missed wake-ups
+    constexpr uint32 SETTLED_AURA_CHECK_PASSES = 20;
+
+    // True for an idle aura that is applied with all its effects on its owner and can have no other target. As long as
+    // that is so, Aura::UpdateTargetMap finds what is there already. Each change of the application calls _WakeUp.
+    bool IsSettledAura(Aura* aura)
+    {
+        Aura::ApplicationMap const& applications = aura->GetApplicationMap();
+        if (applications.size() != 1)
+            return false;
+
+        AuraApplication const* application = applications.begin()->second;
+        if (application->GetTarget() != aura->GetOwner())
+            return false;
+
+        SpellInfo const* spellInfo = aura->GetSpellInfo();
+        uint8 effectMask = 0;
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+        {
+            if (!aura->HasEffect(i))
+                continue;
+
+            // area auras look for targets
+            if (spellInfo->Effects[i].Effect != SPELL_EFFECT_APPLY_AURA)
+                return false;
+
+            effectMask |= uint8(1 << i);
+        }
+
+        if (!effectMask || application->GetEffectMask() != effectMask)
+            return false;
+
+        // paladin auras of the same spell take the effects from each other
+        if (spellInfo->GetSpellSpecific() == SPELL_SPECIFIC_AURA)
+            return false;
+
+        // the answer of Aura::CanBeAppliedOn can change: owner not in the world, or a script decides
+        if (spellInfo->IsSingleTarget() && aura->GetCasterGUID() != aura->GetOwner()->GetGUID())
+            return false;
+
+        for (AuraScript* script : aura->m_loadedScripts)
+            if (script->DoCheckAreaTarget.size() > 0)
+                return false;
+
+        return true;
+    }
+
+    // Stateless: the guid spreads the units over the passes
+    bool IsSettledAuraCheckDue(Unit const* unit)
+    {
+        uint64 const pass = uint64(GameTime::GetGameTimeMS().count()) / Aura::UPDATE_TARGET_MAP_INTERVAL;
+        return (pass + unit->GetGUID().GetCounter()) % SETTLED_AURA_CHECK_PASSES == 0;
+    }
+}
+
 void Unit::_UpdateSpells(uint32 time)
 {
     DarkChaos::TerrainActivityScope terrainActivity(DarkChaos::MapTickStats::ACT_SPELLS);
@@ -3849,12 +3927,45 @@ void Unit::_UpdateSpells(uint32 time)
         }
     }
 
+    // Most auras are permanent and have nothing to do between two target map updates (see Aura::CanIdle). Reading each
+    // of them on every tick is expensive (cold memory), so only a full pass looks at them, as often as their target
+    // map update is due. Aura::_WakeUp ends the idle state at once when an aura gets something to do. Most of the idle
+    // auras are settled, and even a full pass leaves them out.
+    bool const fullPass = m_auraFullPassTimer <= int32(time);
+    if (fullPass)
+        m_auraFullPassTimer = Aura::UPDATE_TARGET_MAP_INTERVAL;
+    else
+        m_auraFullPassTimer -= time;
+
+    bool const checkSettled = fullPass && IsSettledAuraCheckDue(this);
+
     // snapshot - UpdateOwner can mutate the map; pointers stay valid (removed auras
     // are deleted later in _DeleteRemovedAuras)
     m_auraUpdateSnapshot.clear();
     m_auraUpdateSnapshot.reserve(m_ownedAuras.size());
-    for (auto& [id, aura] : m_ownedAuras)
+    for (std::size_t i = 0; i < m_idleOwnedAuras.size(); ++i)
+    {
+        uint8 const state = m_idleOwnedAuras[i];
+        if (state != OWNED_AURA_ACTIVE && (!fullPass || (state == OWNED_AURA_SETTLED && !checkSettled)))
+            continue;
+
+        Aura* aura = m_ownedAuras.nth(i)->second;
+        if (fullPass)
+        {
+            if (state == OWNED_AURA_SETTLED && !IsSettledAura(aura))
+            {
+                static std::atomic<uint32> missedLogs{0};
+                if (missedLogs.fetch_add(1, std::memory_order_relaxed) < 20)
+                    LOG_ERROR("spells.aura", "Unit::_UpdateSpells: spell {} changed while settled, _WakeUp call missing",
+                        aura->GetId());
+            }
+
+            m_idleOwnedAuras[i] = OWNED_AURA_ACTIVE;
+            aura->_StartFullPass();
+        }
+
         m_auraUpdateSnapshot.push_back(aura);
+    }
 
     for (Aura* aura : m_auraUpdateSnapshot)
         if (!aura->IsRemoved())
@@ -3863,18 +3974,35 @@ void Unit::_UpdateSpells(uint32 time)
     // remove expired auras - do that after updates(used in scripts?)
     for (AuraMap::iterator i = m_ownedAuras.begin(); i != m_ownedAuras.end();)
     {
+        uint8& state = m_idleOwnedAuras[m_ownedAuras.index_of(i)];
+        if (state != OWNED_AURA_ACTIVE)
+        {
+            ++i;
+            continue;
+        }
+
         if (i->second->IsExpired())
             RemoveOwnedAura(i, AURA_REMOVE_BY_EXPIRE);
         // the caster check first: most auras are the unit's own, and it needs no spell data read
         else if (i->second->GetCasterGUID() != GetGUID() && i->second->GetSpellInfo()->IsChanneled() && !ObjectAccessor::GetWorldObject(*this, i->second->GetCasterGUID()))
             RemoveOwnedAura(i, AURA_REMOVE_BY_CANCEL); // remove channeled auras when caster is not on the same map
         else
+        {
+            if (fullPass && i->second->_TryStartIdle())
+                state = IsSettledAura(i->second) ? OWNED_AURA_SETTLED : OWNED_AURA_IDLE;
+
             ++i;
+        }
     }
 
-    for (VisibleAuraMap::iterator itr = m_visibleAuras.begin(); itr != m_visibleAuras.end(); ++itr)
-        if (itr->second->IsNeedClientUpdate())
-            itr->second->ClientUpdate();
+    // Most ticks have no aura to send, and a look at each visible aura to find that out is expensive (cold memory)
+    if (m_visibleAurasNeedClientUpdate)
+    {
+        m_visibleAurasNeedClientUpdate = false;
+        for (VisibleAuraMap::iterator itr = m_visibleAuras.begin(); itr != m_visibleAuras.end(); ++itr)
+            if (itr->second->IsNeedClientUpdate())
+                itr->second->ClientUpdate();
+    }
 
     _DeleteRemovedAuras();
 
@@ -4555,7 +4683,8 @@ Aura* Unit::_TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8
 void Unit::_AddAura(UnitAura* aura, Unit* caster)
 {
     ASSERT(!m_cleanupDone);
-    m_ownedAuras.insert(AuraMap::value_type(aura->GetId(), aura));
+    AuraMap::iterator const position = m_ownedAuras.insert(AuraMap::value_type(aura->GetId(), aura));
+    m_idleOwnedAuras.insert(m_idleOwnedAuras.begin() + m_ownedAuras.index_of(position), OWNED_AURA_ACTIVE);
 
     _RemoveNoStackAurasDueToAura(aura, true);
 
@@ -4836,12 +4965,25 @@ void Unit::_RegisterAuraEffect(AuraEffect* aurEff, bool apply)
         m_modAuras[aurEff->GetAuraType()].erase(std::remove(m_modAuras[aurEff->GetAuraType()].begin(), m_modAuras[aurEff->GetAuraType()].end(), aurEff), m_modAuras[aurEff->GetAuraType()].end());
 }
 
+void Unit::_WakeUpOwnedAura(Aura* aura)
+{
+    // finds nothing when RemoveOwnedAura took the aura out before
+    AuraMapBoundsNonConst range = m_ownedAuras.equal_range(aura->GetId());
+    for (AuraMap::iterator itr = range.first; itr != range.second; ++itr)
+        if (itr->second == aura)
+            m_idleOwnedAuras[m_ownedAuras.index_of(itr)] = OWNED_AURA_ACTIVE;
+
+    // the aura did not count its target map timer down while it was idle
+    aura->_EndIdle(m_auraFullPassTimer);
+}
+
 // All aura base removes should go threw this function!
 void Unit::RemoveOwnedAura(AuraMap::iterator& i, AuraRemoveMode removeMode)
 {
     Aura* aura = i->second;
     ASSERT(!aura->IsRemoved());
 
+    m_idleOwnedAuras.erase(m_idleOwnedAuras.begin() + m_ownedAuras.index_of(i));
     m_ownedAuras.erase(i);
     m_removedAuras.push_back(aura);
 
@@ -16487,6 +16629,34 @@ int32 Unit::CalculateAOEDamageReduction(int32 damage, uint32 schoolMask, bool np
     return damage;
 }
 
+// DarkChaos: the place where a bot renewed its list of seen objects last, kept in WorldObject::CustomData.
+struct BotSightPlace : public DataMap::Base
+{
+    WorldLocation place;
+};
+
+// DarkChaos: a bot on a continent sees DC.Perf.BotSightRange yards far. While it travels, it renews the list of the
+// objects it sees only after a fifth of that range, not at every step: an object that rests can enter or leave the list
+// that much later, which is far beyond any aggro or spell range. A fight, stealth and a borrowed view keep the short
+// way. True: the list is still good. False: the caller renews it now.
+static bool IsBotSightFresh(Player* player)
+{
+    constexpr float REFRESH_PART = 0.2f;
+
+    float const refreshDistance = player->GetBotSightCap() * REFRESH_PART;
+    if (refreshDistance <= 0.0f)
+        return false;
+
+    WorldLocation& last = player->CustomData.GetDefault<BotSightPlace>("DCBotSightPlace")->place;
+    if (last.GetMapId() == player->GetMapId() && !player->IsInCombat() && !player->HasStealthAura() &&
+        player->m_seer == player && !player->GetFarSightDistance() &&
+        last.GetExactDistSq(*player) < refreshDistance * refreshDistance)
+        return true;
+
+    last.WorldRelocate(*player);
+    return false;
+}
+
 void Unit::ExecuteDelayedUnitRelocationEvent()
 {
     this->RemoveFromNotify(NOTIFY_VISIBILITY_CHANGED);
@@ -16561,15 +16731,18 @@ void Unit::ExecuteDelayedUnitRelocationEvent()
             }
         }
 
-        GetMap()->LoadGridsInRange(*player, MAX_VISIBILITY_DISTANCE);
+        if (!IsBotSightFresh(player))
+        {
+            GetMap()->LoadGridsInRange(*player, MAX_VISIBILITY_DISTANCE);
 
-        Acore::PlayerRelocationNotifier notifier(*player);
-        Cell::VisitObjects(player->GetSightPosition().GetPositionX(), player->GetSightPosition().GetPositionY(), player->GetMap(), notifier, player->GetSightRange());
-        Cell::VisitFarVisibleObjects(player->GetSightPosition().GetPositionX(), player->GetSightPosition().GetPositionY(), player->GetMap(), notifier, VISIBILITY_DISTANCE_GIGANTIC);
-        notifier.SendToSelf();
+            Acore::PlayerRelocationNotifier notifier(*player);
+            Cell::VisitObjects(player->GetSightPosition().GetPositionX(), player->GetSightPosition().GetPositionY(), player->GetMap(), notifier, player->GetSightRange());
+            Cell::VisitFarVisibleObjects(player->GetSightPosition().GetPositionX(), player->GetSightPosition().GetPositionY(), player->GetMap(), notifier, VISIBILITY_DISTANCE_GIGANTIC);
+            notifier.SendToSelf();
+        }
 
-        // DarkChaos: a bot's sight is capped on continents (DC.Perf.BotSightRange), so the notifier above reached only
-        // the players within the cap. Real players further out still see the bot up to the map's range.
+        // DarkChaos: a bot's sight is capped on continents (DC.Perf.BotSightRange) and not renewed at every step, so
+        // the notifier above does not reach every real player that sees the bot. This one does, at every step.
         if (player->GetBotSightCap() > 0.0f && player->GetMap()->HasRealPlayers())
         {
             Acore::BotRelocationRealPlayerNotifier realPlayers(*player);
@@ -16595,6 +16768,15 @@ void Unit::ExecuteDelayedUnitRelocationEvent()
 
         Acore::CreatureRelocationNotifier relocate(*unit);
         Cell::VisitObjects(unit, relocate, unit->GetVisibilityRange());
+
+        // DarkChaos: a creature that wanders around its spawn point meets the same creatures again and again, so it
+        // looks for them only after a longer way. The notifier above checks the players at every step. Fights,
+        // patrols, escorts and instances keep the short way.
+        MotionMaster* motion = unit->GetMotionMaster();
+        if (motion->GetCurrentMovementGeneratorType() == RANDOM_MOTION_TYPE && !unit->IsInCombat() &&
+            !unit->GetMap()->Instanceable() &&
+            !static_cast<RandomMovementGenerator<Creature>*>(motion->top())->TryLookAround(*unit))
+            return;
 
         this->AddToNotify(NOTIFY_AI_RELOCATION);
     }

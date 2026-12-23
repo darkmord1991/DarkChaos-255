@@ -44,6 +44,13 @@ void ScriptMgr::ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& dama
     CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN, script->ModifySpellDamageTaken(target, attacker, damage, spellInfo));
 }
 
+void ScriptMgr::ScaleSpellDamage(Unit* target, Unit* attacker, uint32& damage, SpellInfo const* spellInfo,
+                                 AuraType auraType, WeaponAttackType attackType)
+{
+    CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_SCALE_SPELL_DAMAGE,
+                       script->ScaleSpellDamage(target, attacker, damage, spellInfo, auraType, attackType));
+}
+
 void ScriptMgr::ModifyHealReceived(Unit* target, Unit* healer, uint32& heal, SpellInfo const* spellInfo)
 {
     CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_MODIFY_HEAL_RECEIVED, script->ModifyHealReceived(target, healer, heal, spellInfo));

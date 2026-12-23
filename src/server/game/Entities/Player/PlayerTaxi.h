@@ -32,23 +32,28 @@ public:
     void InitTaxiNodesForLevel(uint32 race, uint32 chrClass, uint8 level);
     bool LoadTaxiMask(std::string_view data);
 
+    [[nodiscard]] static bool IsValidTaxiNodeIndex(uint32 nodeidx)
+    {
+        return nodeidx && (nodeidx - 1) / 32 < TaxiMaskSize;
+    }
+
     [[nodiscard]] bool IsTaximaskNodeKnown(uint32 nodeidx) const
     {
-        uint32 field   = (nodeidx - 1) / 32;
-        uint32 submask = 1 << ((nodeidx - 1) % 32);
-        if (field >= TaxiMaskSize) // node 0 wraps around past the mask too
+        if (!IsValidTaxiNodeIndex(nodeidx))
             return false;
 
+        uint32 field   = (nodeidx - 1) / 32;
+        uint32 submask = 1u << ((nodeidx - 1) % 32);
         return (m_taximask[field] & submask) == submask;
     }
 
     bool SetTaximaskNode(uint32 nodeidx)
     {
-        uint32 field   = (nodeidx - 1) / 32;
-        uint32 submask = 1 << ((nodeidx - 1) % 32);
-        if (field >= TaxiMaskSize) // node 0 wraps around past the mask too
+        if (!IsValidTaxiNodeIndex(nodeidx))
             return false;
 
+        uint32 field   = (nodeidx - 1) / 32;
+        uint32 submask = 1u << ((nodeidx - 1) % 32);
         if ((m_taximask[field] & submask) != submask)
         {
             m_taximask[field] |= submask;

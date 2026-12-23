@@ -638,8 +638,15 @@ void LoadDBCStores(std::string const& dataPath)
             }
 
             // valid taxi network node
-            uint8  field   = (uint8)((i - 1) / 32);
-            uint32 submask = 1 << ((i - 1) % 32);
+            uint32 field   = (i - 1) / 32;
+            if (field >= TaxiMaskSize)
+            {
+                LOG_ERROR("server.loading", "TaxiNodes.dbc: node {} is above the taxi mask limit of {} nodes, ignored.",
+                    i, TaxiMaskSize * 32);
+                continue;
+            }
+
+            uint32 submask = 1u << ((i - 1) % 32);
             sTaxiNodesMask[field] |= submask;
 
             if (node->MountCreatureID[0] && node->MountCreatureID[0] != 32981)

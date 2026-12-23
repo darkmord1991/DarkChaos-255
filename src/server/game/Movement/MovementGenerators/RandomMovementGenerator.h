@@ -27,6 +27,7 @@
 #define MIN_WANDER_DISTANCE_GROUND  1.0f
 #define MIN_WANDER_DISTANCE_AIR     10.0f
 #define MAX_PATH_LENGHT_FACTOR      1.85f
+#define LOOK_AROUND_DISTANCE        8.0f
 
 template<class T>
 class RandomMovementGenerator : public MovementGeneratorMedium< T, RandomMovementGenerator<T> >
@@ -61,6 +62,19 @@ public:
     void Pause(uint32 timer = 0) override;
     void Resume(uint32 overrideTimer = 0) override;
 
+    // DarkChaos: true when the creature is LOOK_AROUND_DISTANCE away from the place of its last look for other
+    // creatures, or did not look yet (Unit::ExecuteDelayedUnitRelocationEvent). The new place is then the last one.
+    bool TryLookAround(Position const& position)
+    {
+        if (_lookedAround &&
+            _lastLookPosition.GetExactDistSq(position) < LOOK_AROUND_DISTANCE * LOOK_AROUND_DISTANCE)
+            return false;
+
+        _lastLookPosition.Relocate(position);
+        _lookedAround = true;
+        return true;
+    }
+
 private:
     TimeTrackerSmall _nextMoveTime;
     uint8 _moveCount;
@@ -71,6 +85,8 @@ private:
     uint8 _currentPoint;
     std::map<uint16, Movement::PointsArray> _preComputedPaths;
     Position _initialPosition, _currDestPosition;
+    Position _lastLookPosition;
+    bool _lookedAround = false;
     bool _paused;
 };
 #endif

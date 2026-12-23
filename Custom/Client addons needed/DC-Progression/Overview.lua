@@ -558,7 +558,7 @@ local function DrawRewardsCard()
     local ready = PT:ClaimableRewards()
 
     if not r.loaded then
-        card.value:SetText("Loading...")
+        card.value:SetText(PT.state.enabled and "Loading..." or "Not available")
         card.detail:SetText("")
         card.bar:SetMinMaxValues(0, 1)
         card.bar:SetValue(0)

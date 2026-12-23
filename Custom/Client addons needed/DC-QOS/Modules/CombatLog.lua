@@ -94,9 +94,6 @@ local CombatLog = {
             -- Segments
             keepSegments = 5,
             reportCount = 10,     -- lines posted by /dccombat report
-            -- Timeline capture
-            trackTimeline = true,
-            timelineMaxEvents = 1500,
             -- Position (Skada-style)
             x = nil,              -- Center X relative to screen center
             y = nil,              -- Center Y relative to screen center
@@ -160,7 +157,6 @@ local healingTaken = {}
 local segments = {}
 local activeSegment = nil -- nil or 0 = current fight, >0 = segment index
 local segmentCounter = 0
-local currentTimeline = {}
 
 -- GUID -> last seen name for anything that took part in an event, so
 -- breakdowns keyed by GUID (damage sources, healers) can show a name.
@@ -763,6 +759,9 @@ local function FormatTotalsSummary(totals, duration)
     )
 end
 
+-- Time of the last damage event the group took part in, see CloseIdleFight.
+local lastGroupDamageTime = 0
+
 GetCombatTime = function()
     if inCombat then
         return GetTime() - combatStartTime
@@ -1055,7 +1054,6 @@ local function ResetPlayerData()
     wipe(petOwners)
     wipe(activeShields)
     wipe(healingTaken)
-    currentTimeline = {}
     combatStartTime = GetTime()
     combatEndTime = 0
 end
@@ -1195,54 +1193,6 @@ local function ResolvePetOwner(petGUID, petFlags)
     return ownerGUID
 end
 
--- ============================================================
--- Timeline Capture
--- ============================================================
-
-local function RecordTimelineEvent(timestamp, event, sourceGUID, sourceName, destGUID, destName, spellId, spellName, amount, overkill, absorbed, school)
-    local settings = addon.settings and addon.settings.combatLog
-    if not settings or not settings.trackTimeline then return end
-    if not inCombat then return end
-
-    local limit = settings.timelineMaxEvents or 1500
-    if limit < 200 then
-        limit = 200
-    end
-
-    local elapsed = (combatStartTime and combatStartTime > 0) and (timestamp - combatStartTime) or 0
-    table.insert(currentTimeline, {
-        t = elapsed,
-        event = event,
-        sourceGUID = sourceGUID,
-        sourceName = sourceName,
-        destGUID = destGUID,
-        destName = destName,
-        spellId = spellId,
-        spellName = spellName,
-        amount = amount,
-        overkill = overkill,
-        absorbed = absorbed,
-        school = school,
-    })
-
-    -- Amortized trim: let the array grow past the limit by some slack, then do a
-    -- single compaction pass instead of a per-event table.remove(1) memmove.
-    local count = #currentTimeline
-    local slack = math.floor(limit * 0.25)
-    if slack < 256 then
-        slack = 256
-    end
-    if count > limit + slack then
-        local excess = count - limit
-        for i = 1, limit do
-            currentTimeline[i] = currentTimeline[i + excess]
-        end
-        for i = limit + 1, count do
-            currentTimeline[i] = nil
-        end
-    end
-end
-
 local SEGMENT_TOTAL_KEYS = {
     "damage", "totalDamage", "overkill", "usefulDamage", "healing", "totalHealing", "overhealing",
     "damageTaken", "absorbs", "deaths", "killingBlows", "interrupts", "dispels", "ccDone", "ccTaken",
@@ -1300,7 +1250,6 @@ local function SaveSegment()
         duration = duration,
         data = CopyTable(playerData),
         enemies = CopyTable(enemyData),
-        timeline = currentTimeline,
         totals = { players = players },
     }
 
@@ -1315,7 +1264,6 @@ local function SaveSegment()
     end
 
     table.insert(segments, 1, segment)
-    currentTimeline = {}
 
     -- Trim old segments
     local keep = tonumber(settings.keepSegments) or 5
@@ -1331,6 +1279,20 @@ local function SaveSegment()
             activeSegment = nil
         end
     end
+end
+
+-- A fight that the group's damage started while the player stayed out of combat
+-- gets no PLAYER_REGEN_ENABLED. Without an end its clock would run on, and the
+-- per-second values sink, until the player's own next fight.
+local function CloseIdleFight()
+    if not inCombat or (GetTime() - lastGroupDamageTime) < 6 or UnitAffectingCombat("player") then
+        return
+    end
+
+    inCombat = false
+    combatEndTime = lastGroupDamageTime
+    SaveSegment()
+    meterDataVersion = meterDataVersion + 1
 end
 
 -- ============================================================
@@ -2300,6 +2262,7 @@ local function CreateCombatFrame()
         self.updateElapsed = (self.updateElapsed or 0) + elapsed
         if self.updateElapsed >= 0.1 then
             self.updateElapsed = 0
+            CloseIdleFight()
             if inCombat or self.drawnDataVersion ~= meterDataVersion
                 or addon.settings.combatLog.meterMode == "threat" then
                 CombatLog.UpdateFrame()
@@ -3149,7 +3112,6 @@ local MISS_EVENTS = {
     DAMAGE_SHIELD_MISSED = true,
 }
 local ENERGIZE_EVENTS = { SPELL_ENERGIZE = true, SPELL_PERIODIC_ENERGIZE = true }
-local TIMELINE_AURA_EVENTS = { SPELL_AURA_APPLIED = true, SPELL_AURA_REMOVED = true }
 
 local function EnsureAvoidanceTable(data)
     if not data.avoidanceTable then
@@ -3288,6 +3250,7 @@ end
 local function StartFight(settings, now)
     inCombat = true
     combatStartTime = now
+    lastGroupDamageTime = now
     ResetPlayerData()
     activeSegment = nil
     detailView = nil
@@ -3328,7 +3291,7 @@ local function OnCombatLogEvent(timestamp, event, sourceGUID, sourceName, source
     RememberName(sourceGUID, sourceName)
     RememberName(destGUID, destName)
 
-    local arg9, arg10, arg11, arg12, arg13, arg14, arg15, arg16, arg17, arg18, arg19 = ...
+    local arg9, arg10, arg11, arg12, arg13, arg14, arg15, arg16, arg17, arg18, arg19, arg20 = ...
 
     -- Smart combat start: hostile damage in either direction while the client
     -- has not flagged combat yet (pets pulling, first hit before REGEN_DISABLED).
@@ -3341,23 +3304,8 @@ local function OnCombatLogEvent(timestamp, event, sourceGUID, sourceName, source
             StartFight(settings, now)
             addon:Debug("Smart Combat Start triggered")
         end
-    end
-
-    -- Timeline capture (group-related events only)
-    if settings.trackTimeline and inCombat then
-        local tSpellId, tSpellName, tAmount, tOverkill, tAbsorbed, tSchool
-        if event == "SWING_DAMAGE" then
-            tAmount, tOverkill, tSchool, tAbsorbed = arg9 or 0, arg10 or 0, arg11 or 0, arg14 or 0
-        elseif DAMAGE_EVENTS[event] then
-            tSpellId, tSpellName, tSchool, tAmount, tOverkill, tAbsorbed = arg9, arg10, arg11 or 0, arg12 or 0, arg13 or 0, arg16 or 0
-        elseif HEAL_EVENTS[event] then
-            tSpellId, tSpellName, tAmount, tOverkill, tAbsorbed = arg9, arg10, arg12 or 0, 0, arg14 or 0
-        elseif MISS_EVENTS[event] or ENERGIZE_EVENTS[event] or TIMELINE_AURA_EVENTS[event] then
-            tSpellId, tSpellName = arg9, arg10
-            if ENERGIZE_EVENTS[event] then tAmount = arg12 or 0 end
-        end
-        RecordTimelineEvent(timestamp, event, sourceGUID, sourceName, destGUID, destName,
-            tSpellId, tSpellName, tAmount, tOverkill, tAbsorbed, tSchool)
+    elseif inCombat and DAMAGE_EVENTS[event] then
+        lastGroupDamageTime = GetTime()
     end
 
     -- Pet -> owner attribution
@@ -3397,9 +3345,10 @@ local function OnCombatLogEvent(timestamp, event, sourceGUID, sourceName, source
             amount, overkill, school, resisted, blocked, absorbed, critical, glancing, crushing =
                 arg9 or 0, arg10 or 0, arg11 or 1, arg12 or 0, arg13 or 0, arg14 or 0, arg15, arg16, arg17
         else
+            -- arg14 is the school again, as in SWING_DAMAGE
             spellId, spellName, school = arg9 or 0, arg10, arg11 or 0
             amount, overkill, resisted, blocked, absorbed, critical, glancing, crushing =
-                arg12 or 0, arg13 or 0, arg14 or 0, arg15 or 0, arg16 or 0, arg17, arg18, arg19
+                arg12 or 0, arg13 or 0, arg15 or 0, arg16 or 0, arg17 or 0, arg18, arg19, arg20
         end
 
         if sourceData and not IGNORED_DAMAGE_SPELLS[spellId] then
@@ -3696,7 +3645,7 @@ local function OnCombatEvent(self, event, ...)
             -- A smart start that never turned into real combat: close it out
             -- as its own segment instead of silently discarding it.
             inCombat = false
-            combatEndTime = now
+            combatEndTime = lastGroupDamageTime
             SaveSegment()
         end
         if not inCombat then
@@ -4163,15 +4112,6 @@ function CombatLog.CreateSettings(parent)
     end)
     yOffset = yOffset - 25
 
-    local timelineCb = addon:CreateCheckbox(parent)
-    timelineCb:SetPoint("TOPLEFT", 16, yOffset)
-    timelineCb.Text:SetText("Capture combat timeline events")
-    timelineCb:SetChecked(settings.trackTimeline ~= false)
-    timelineCb:SetScript("OnClick", function(self)
-        addon:SetSetting("combatLog.trackTimeline", self:GetChecked())
-    end)
-    yOffset = yOffset - 25
-    
     local buffCb = addon:CreateCheckbox(parent)
     buffCb:SetPoint("TOPLEFT", 16, yOffset)
     buffCb.Text:SetText("Track buff/debuff uptime & applications")

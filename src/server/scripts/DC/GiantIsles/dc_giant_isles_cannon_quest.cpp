@@ -173,13 +173,15 @@ public:
             auto it = PlayerShipMap.find(player->GetGUID());
             if (it != PlayerShipMap.end())
             {
-                if (Creature* ship = ObjectAccessor::GetCreature(*creature, it->second))
+                // Forgotten first: the despawn calls the ship's script, which erases the same entries.
+                ObjectGuid const shipGuid = it->second;
+                ShipHitCount.erase(shipGuid);
+                PlayerShipMap.erase(it);
+                if (Creature* ship = ObjectAccessor::GetCreature(*creature, shipGuid))
                 {
                     ship->DespawnOrUnsummon();
                     ChatHandler(player->GetSession()).PSendSysMessage("Ship despawned.");
                 }
-                ShipHitCount.erase(it->second);
-                PlayerShipMap.erase(it);
             }
             else
             {
@@ -234,25 +236,24 @@ public:
 
     void SpawnShipForPlayer(Player* player, Creature* creature)
     {
-        LOG_INFO("scripts.dc", "Giant Isles Captain: GM spawning ship for {}", player->GetName());
+        LOG_DEBUG("scripts.dc", "Giant Isles Captain: GM spawning ship for {}", player->GetName());
 
         // Clean up any existing ship
         auto it = PlayerShipMap.find(player->GetGUID());
         if (it != PlayerShipMap.end())
         {
-            if (Creature* oldShip = ObjectAccessor::GetCreature(*creature, it->second))
-            {
-                oldShip->DespawnOrUnsummon();
-            }
-            ShipHitCount.erase(it->second);
+            ObjectGuid const oldShipGuid = it->second;
+            ShipHitCount.erase(oldShipGuid);
             PlayerShipMap.erase(it);
+            if (Creature* oldShip = ObjectAccessor::GetCreature(*creature, oldShipGuid))
+                oldShip->DespawnOrUnsummon();
         }
 
         // Prevent duplicate spawns if a cannon spawn is concurrently creating a ship
         if (PendingShipSpawn.count(player->GetGUID()))
         {
             ChatHandler(player->GetSession()).PSendSysMessage("Spawn already pending for you; skipping duplicate spawn.");
-            LOG_INFO("scripts.dc", "Giant Isles Captain: Duplicate spawn blocked for {}", player->GetName());
+            LOG_DEBUG("scripts.dc", "Giant Isles Captain: Duplicate spawn blocked for {}", player->GetName());
             return;
         }
         PendingShipSpawn.insert(player->GetGUID());
@@ -315,18 +316,18 @@ public:
     {
         npc_coastal_cannonAI(Creature* creature) : VehicleAI(creature)
         {
-            LOG_INFO("scripts.dc", "Giant Isles Cannon: AI created for cannon {}", creature->GetGUID().ToString());
+            LOG_DEBUG("scripts.dc", "Giant Isles Cannon: AI created for cannon {}", creature->GetGUID().ToString());
         }
 
         void Reset() override
         {
             VehicleAI::Reset();
-            LOG_INFO("scripts.dc", "Giant Isles Cannon: AI Reset called");
+            LOG_DEBUG("scripts.dc", "Giant Isles Cannon: AI Reset called");
         }
 
         void PassengerBoarded(Unit* passenger, int8 /*seatId*/, bool apply) override
         {
-            LOG_INFO("scripts.dc", "Giant Isles Cannon: PassengerBoarded called, apply={}", apply);
+            LOG_DEBUG("scripts.dc", "Giant Isles Cannon: PassengerBoarded called, apply={}", apply);
 
             if (!passenger || !passenger->IsPlayer())
                 return;
@@ -347,11 +348,11 @@ public:
 
         void OnPlayerEnterCannon(Player* player)
         {
-            LOG_INFO("scripts.dc", "Giant Isles Cannon: Player {} entered cannon", player->GetName());
+            LOG_DEBUG("scripts.dc", "Giant Isles Cannon: Player {} entered cannon", player->GetName());
 
             // Only quest holders get a ship; staff may bypass for testing.
             QuestStatus questStatus = player->GetQuestStatus(QUEST_SINK_THE_SCOUT);
-            LOG_INFO("scripts.dc", "Giant Isles Cannon: Quest {} status = {}", QUEST_SINK_THE_SCOUT, uint32(questStatus));
+            LOG_DEBUG("scripts.dc", "Giant Isles Cannon: Quest {} status = {}", QUEST_SINK_THE_SCOUT, uint32(questStatus));
 
             if (questStatus != QUEST_STATUS_INCOMPLETE && player->GetSession()->GetSecurity() < SEC_GAMEMASTER)
             {
@@ -384,27 +385,27 @@ public:
 
         void SpawnShipForPlayer(Player* player)
         {
-            LOG_INFO("scripts.dc", "Giant Isles Cannon: SpawnShipForPlayer called for {}", player->GetName());
+            LOG_DEBUG("scripts.dc", "Giant Isles Cannon: SpawnShipForPlayer called for {}", player->GetName());
 
             // Safety check: despawn any existing ship for this player first
             auto it = PlayerShipMap.find(player->GetGUID());
             if (it != PlayerShipMap.end())
             {
-                Creature* oldShip = ObjectAccessor::GetCreature(*me, it->second);
-                if (oldShip)
+                ObjectGuid const oldShipGuid = it->second;
+                ShipHitCount.erase(oldShipGuid);
+                PlayerShipMap.erase(it);
+                if (Creature* oldShip = ObjectAccessor::GetCreature(*me, oldShipGuid))
                 {
-                    LOG_INFO("scripts.dc", "Giant Isles Cannon: Despawning old ship {} before spawning new one", oldShip->GetGUID().ToString());
+                    LOG_DEBUG("scripts.dc", "Giant Isles Cannon: Despawning old ship {} before spawning new one", oldShip->GetGUID().ToString());
                     oldShip->DespawnOrUnsummon();
                 }
-                ShipHitCount.erase(it->second);
-                PlayerShipMap.erase(it);
             }
 
             // Prevent duplicate spawn race with GM-spawned ship
             if (PendingShipSpawn.count(player->GetGUID()))
             {
                 ChatHandler(player->GetSession()).PSendSysMessage("Spawn already pending for you; skipping duplicate spawn.");
-                LOG_INFO("scripts.dc", "Giant Isles Cannon: Duplicate spawn blocked for {}", player->GetName());
+                LOG_DEBUG("scripts.dc", "Giant Isles Cannon: Duplicate spawn blocked for {}", player->GetName());
                 return;
             }
             PendingShipSpawn.insert(player->GetGUID());
@@ -415,7 +416,7 @@ public:
             float shipZ = -1.4322f;   // Water level
             float shipO = 2.186f;     // First waypoint orientation
 
-            LOG_INFO("scripts.dc", "Giant Isles Cannon: Attempting to spawn ship at ({}, {}, {})", shipX, shipY, shipZ);
+            LOG_DEBUG("scripts.dc", "Giant Isles Cannon: Attempting to spawn ship at ({}, {}, {})", shipX, shipY, shipZ);
 
             // Just spawn a single creature - it will be the visual AND hitbox
             // Using NPC_SHIP_HITBOX which should have a visible ship model
@@ -427,12 +428,12 @@ public:
             {
                 LOG_ERROR("scripts.dc", "Giant Isles Cannon: Failed to spawn ship creature for player {}", player->GetName());
                 // Try to send a message to player about failure
-                ChatHandler(player->GetSession()).PSendSysMessage("DEBUG: Ship spawn failed!");
+                ChatHandler(player->GetSession()).PSendSysMessage("The scout ship could not be sent. Try again.");
                 PendingShipSpawn.erase(player->GetGUID());
                 return;
             }
 
-            LOG_INFO("scripts.dc", "Giant Isles Cannon: Ship creature {} spawned successfully", ship->GetGUID().ToString());
+            LOG_DEBUG("scripts.dc", "Giant Isles Cannon: Ship creature {} spawned successfully", ship->GetGUID().ToString());
 
             // Set the ship's creator to this player (for phasing/ownership)
             ship->SetCreatorGUID(player->GetGUID());
@@ -507,7 +508,7 @@ public:
             if (spell->Id != SPELL_CANNON_BLAST && spell->Id != SPELL_INCINERATING_BLAST)
                 return;
 
-            LOG_INFO("scripts.dc", "Giant Isles Cannon: Cannon fired spell {} ({})", spell->Id, spell->SpellName[0]);
+            LOG_DEBUG("scripts.dc", "Giant Isles Cannon: Cannon fired spell {} ({})", spell->Id, spell->SpellName[0]);
 
             // Get the player in the cannon
             Player* player = nullptr;
@@ -519,7 +520,7 @@ public:
 
             if (!player)
             {
-                LOG_INFO("scripts.dc", "Giant Isles Cannon: No player in cannon");
+                LOG_DEBUG("scripts.dc", "Giant Isles Cannon: No player in cannon");
                 return;
             }
 
@@ -527,14 +528,14 @@ public:
             auto it = PlayerShipMap.find(player->GetGUID());
             if (it == PlayerShipMap.end())
             {
-                LOG_INFO("scripts.dc", "Giant Isles Cannon: No ship found for player");
+                LOG_DEBUG("scripts.dc", "Giant Isles Cannon: No ship found for player");
                 return;
             }
 
             Creature* ship = ObjectAccessor::GetCreature(*me, it->second);
             if (!ship || !ship->IsAlive())
             {
-                LOG_INFO("scripts.dc", "Giant Isles Cannon: Ship not found or dead");
+                LOG_DEBUG("scripts.dc", "Giant Isles Cannon: Ship not found or dead");
                 return;
             }
 
@@ -549,7 +550,7 @@ public:
             if (lit != ShipLastRegisteredHitSec.end() && lit->second + 2 > nowSec)
             {
                 // Recently registered hit for this ship; skip duplicate
-                LOG_INFO("scripts.dc", "Giant Isles Cannon: Recent hit already registered for ship {}", ship->GetGUID().ToString());
+                LOG_DEBUG("scripts.dc", "Giant Isles Cannon: Recent hit already registered for ship {}", ship->GetGUID().ToString());
                 return;
             }
 
@@ -558,7 +559,7 @@ public:
             {
                 ship->GetAI()->SetData(1, spell->Id);
                 ShipLastRegisteredHitSec[ship->GetGUID()] = nowSec;
-                LOG_INFO("scripts.dc", "Giant Isles Cannon: Registered hit for ship {} from player {}", ship->GetGUID().ToString(), player->GetName());
+                LOG_DEBUG("scripts.dc", "Giant Isles Cannon: Registered hit for ship {} from player {}", ship->GetGUID().ToString(), player->GetName());
             }
 
             // Note: We still allow the missile/SpellHit path to run; the ship AI will
@@ -624,7 +625,7 @@ public:
         {
             if (type == 1) // Cannon hit event
             {
-                LOG_INFO("scripts.dc", "Giant Isles Ship: SetData received cannon hit, spell={}", data);
+                LOG_DEBUG("scripts.dc", "Giant Isles Ship: SetData received cannon hit, spell={}", data);
 
                 if (_isSinking)
                     return;
@@ -633,7 +634,7 @@ public:
                 Player* player = ObjectAccessor::GetPlayer(*me, me->GetCreatorGUID());
                 if (!player)
                 {
-                    LOG_INFO("scripts.dc", "Giant Isles Ship: No owner player found");
+                    LOG_DEBUG("scripts.dc", "Giant Isles Ship: No owner player found");
                     return;
                 }
 
@@ -650,7 +651,7 @@ public:
             _hitCount++;
             ShipHitCount[me->GetGUID()] = _hitCount;
 
-            LOG_INFO("scripts.dc", "Giant Isles Ship: Hit {} of {} for player {}",
+            LOG_DEBUG("scripts.dc", "Giant Isles Ship: Hit {} of {} for player {}",
                 _hitCount, HITS_REQUIRED, player->GetName());
 
             // Visual feedback - explosion
@@ -676,7 +677,7 @@ public:
             // Ship is selectable and passive - only cannon can hit it
             me->SetReactState(REACT_PASSIVE);
             // Don't disable movement - ship will patrol on waypoints
-            LOG_INFO("scripts.dc", "Giant Isles Ship: AI initialized for ship {}", me->GetGUID().ToString());
+            LOG_DEBUG("scripts.dc", "Giant Isles Ship: AI initialized for ship {}", me->GetGUID().ToString());
 
             // Start waypoint movement after a short delay
             _events.ScheduleEvent(EVENT_START_WAYPOINTS, 2s);
@@ -685,7 +686,7 @@ public:
         // Handle any damage taken (more reliable than SpellHit for vehicle spells)
         void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType /*damagetype*/, SpellSchoolMask /*damageSchoolMask*/) override
         {
-            LOG_INFO("scripts.dc", "Giant Isles Ship: DamageTaken called, damage={}, attacker={}",
+            LOG_DEBUG("scripts.dc", "Giant Isles Ship: DamageTaken called, damage={}, attacker={}",
                 damage, attacker ? attacker->GetName() : "null");
 
             if (!attacker || _isSinking)
@@ -729,7 +730,7 @@ public:
 
             if (!player)
             {
-                LOG_INFO("scripts.dc", "Giant Isles Ship: No player found from attacker");
+                LOG_DEBUG("scripts.dc", "Giant Isles Ship: No player found from attacker");
                 damage = 0;
                 return;
             }
@@ -737,7 +738,7 @@ public:
             // Verify this is the player's ship
             if (me->GetCreatorGUID() != player->GetGUID())
             {
-                LOG_INFO("scripts.dc", "Giant Isles Ship: Ship creator mismatch");
+                LOG_DEBUG("scripts.dc", "Giant Isles Ship: Ship creator mismatch");
                 damage = 0;
                 return;
             }
@@ -749,7 +750,7 @@ public:
             _hitCount++;
             ShipHitCount[me->GetGUID()] = _hitCount;
 
-            LOG_INFO("scripts.dc", "Giant Isles Ship: Hit {} of {} for player {}",
+            LOG_DEBUG("scripts.dc", "Giant Isles Ship: Hit {} of {} for player {}",
                 _hitCount, HITS_REQUIRED, player->GetName());
 
             // Visual feedback - explosion visual
@@ -772,7 +773,7 @@ public:
 
         void SpellHit(Unit* caster, SpellInfo const* spellInfo) override
         {
-            LOG_INFO("scripts.dc", "Giant Isles Ship: SpellHit called, spell={}", spellInfo ? spellInfo->Id : 0);
+            LOG_DEBUG("scripts.dc", "Giant Isles Ship: SpellHit called, spell={}", spellInfo ? spellInfo->Id : 0);
 
             if (!caster || !spellInfo)
                 return;
@@ -827,14 +828,14 @@ public:
 
             if (!player)
             {
-                LOG_INFO("scripts.dc", "Giant Isles Ship: SpellHit - no player found from caster");
+                LOG_DEBUG("scripts.dc", "Giant Isles Ship: SpellHit - no player found from caster");
                 return;
             }
 
             // Verify this is the player's ship
             if (me->GetCreatorGUID() != player->GetGUID())
             {
-                LOG_INFO("scripts.dc", "Giant Isles Ship: SpellHit - wrong player (creator={}, attacker={})",
+                LOG_DEBUG("scripts.dc", "Giant Isles Ship: SpellHit - wrong player (creator={}, attacker={})",
                     me->GetCreatorGUID().ToString(), player->GetGUID().ToString());
                 return;
             }
@@ -843,7 +844,7 @@ public:
             _hitCount++;
             ShipHitCount[me->GetGUID()] = _hitCount;
 
-            LOG_INFO("scripts.dc", "Giant Isles Ship: SpellHit registered! Hit {} of {} for player {}",
+            LOG_DEBUG("scripts.dc", "Giant Isles Ship: SpellHit registered! Hit {} of {} for player {}",
                 _hitCount, HITS_REQUIRED, player->GetName());
 
             // Visual feedback
@@ -895,7 +896,7 @@ public:
             // Grant quest credit (use hitbox entry)
             player->KilledMonsterCredit(NPC_SHIP_HITBOX);
 
-            LOG_INFO("scripts.dc", "Giant Isles: Ship sunk by player {}", player->GetName());
+            LOG_DEBUG("scripts.dc", "Giant Isles: Ship sunk by player {}", player->GetName());
 
             // Clean up player mapping BEFORE ejecting the player. ExitVehicle()
             // triggers the cannon's PassengerBoarded(apply=false) -> OnPlayerExitCannon
@@ -937,7 +938,7 @@ public:
                 {
                     case EVENT_START_WAYPOINTS:
                     {
-                        LOG_INFO("scripts.dc", "Giant Isles Ship: Starting waypoint patrol");
+                        LOG_DEBUG("scripts.dc", "Giant Isles Ship: Starting waypoint patrol");
                         // Use smooth path movement along a patrol route
                         me->GetMotionMaster()->Clear();
 

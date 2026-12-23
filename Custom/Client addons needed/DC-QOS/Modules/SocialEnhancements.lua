@@ -31,9 +31,6 @@ local SocialEnhancements = {
             -- Auto-invite
             autoInviteEnabled = false,
             autoInviteKeyword = "inv",
-            -- Chat
-            showLevelInChat = false,
-            showGuildRankInChat = false,
         },
     },
 }
@@ -80,55 +77,41 @@ end
 -- ============================================================
 -- Enhanced Friend List
 -- ============================================================
+local function EnhanceFriendButton(button)
+    local settings = addon.settings.socialEnhancements
+    if not settings.enabled then return end
+    if button.buttonType ~= FRIENDS_BUTTON_TYPE_WOW or not button.id then return end
+
+    local name, level, class, area, connected = GetFriendInfo(button.id)
+    if not name or not connected then return end
+
+    -- Color by class
+    local classToken = GetClassToken(class)
+    if settings.colorByClass and classToken then
+        button.name:SetText(GetClassColor(classToken) .. name .. "|r")
+    end
+
+    -- Enhanced info display
+    local infoStr = ""
+    if settings.showLevel and level then
+        infoStr = "Lv" .. level
+    end
+    if settings.showClass and class then
+        infoStr = infoStr .. (infoStr ~= "" and " " or "") .. class
+    end
+    if settings.showLocation and area and area ~= "" then
+        infoStr = infoStr .. (infoStr ~= "" and " - " or "") .. area
+    end
+    if infoStr ~= "" then
+        button.info:SetText(infoStr)
+    end
+end
+
 local function EnhanceFriendList()
-    -- Hook FriendsFrame friend button update
-    if not FriendsList_Update then return end
-    
-    hooksecurefunc("FriendsList_Update", function()
-        local settings = addon.settings.socialEnhancements
-        if not settings.enabled then return end
-        
-        for i = 1, FRIENDS_TO_DISPLAY do
-            local button = _G["FriendsFrameFriendsScrollFrameButton" .. i]
-            if button then
-                local nameText = button.name or _G[button:GetName() .. "Name"]
-                local infoText = button.info or _G[button:GetName() .. "Info"]
-                
-                if nameText and infoText then
-                    local friendIndex = button.index
-                    if friendIndex then
-                        local name, level, class, area, connected = GetFriendInfo(friendIndex)
-                        
-                        if name and connected then
-                            local classToken = GetClassToken(class)
-                            
-                            -- Color by class
-                            if settings.colorByClass and classToken then
-                                local colorCode = GetClassColor(classToken)
-                                nameText:SetText(colorCode .. name .. "|r")
-                            end
-                            
-                            -- Enhanced info display
-                            local infoStr = ""
-                            if settings.showLevel and level then
-                                infoStr = "Lv" .. level
-                            end
-                            if settings.showClass and class then
-                                infoStr = infoStr .. (infoStr ~= "" and " " or "") .. class
-                            end
-                            if settings.showLocation and area and area ~= "" then
-                                infoStr = infoStr .. (infoStr ~= "" and " - " or "") .. area
-                            end
-                            
-                            if infoStr ~= "" then
-                                infoText:SetText(infoStr)
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end)
+    -- The list fills its rows through this field, both on an update and while scrolling.
+    if not FriendsFrameFriendsScrollFrame or not FriendsFrameFriendsScrollFrame.buttonFunc then return end
+
+    hooksecurefunc(FriendsFrameFriendsScrollFrame, "buttonFunc", EnhanceFriendButton)
 end
 
 -- ============================================================
@@ -239,10 +222,11 @@ local function SetupAutoInvite()
         local keyword = settings.autoInviteKeyword
         if not keyword or keyword == "" then return end
         
-        -- Check if message matches keyword (case insensitive)
-        if message:lower():match("^" .. keyword:lower() .. "$") or
-           message:lower():match("^" .. keyword:lower() .. "%s") or
-           message:lower():match("%s" .. keyword:lower() .. "$") then
+        -- The keyword alone, or as the first or last word (case insensitive)
+        local text = message:lower()
+        keyword = keyword:lower()
+        if text == keyword or text:sub(1, #keyword + 1) == keyword .. " "
+            or text:sub(-#keyword - 1) == " " .. keyword then
             -- Invite the player
             InviteUnit(sender)
             addon:Debug("Auto-invited " .. sender .. " (keyword: " .. keyword .. ")")
@@ -295,24 +279,6 @@ local function SetupQuickAddFriend()
 end
 
 -- ============================================================
--- Ignore List Enhancement
--- ============================================================
-local function EnhanceIgnoreList()
-    -- Add count to ignore list header
-    if not IgnoreList_Update then return end
-    
-    hooksecurefunc("IgnoreList_Update", function()
-        local settings = addon.settings.socialEnhancements
-        if not settings.enabled then return end
-        
-        local numIgnored = GetNumIgnores()
-        if FriendsFrameIgnoreHeaderText then
-            FriendsFrameIgnoreHeaderText:SetText("Ignore List (" .. numIgnored .. "/50)")
-        end
-    end)
-end
-
--- ============================================================
 -- Module Callbacks
 -- ============================================================
 function SocialEnhancements.OnInitialize()
@@ -331,7 +297,6 @@ function SocialEnhancements.OnEnable()
     EnhanceGuildRoster()
     SetupAutoInvite()
     SetupQuickAddFriend()
-    EnhanceIgnoreList()
 end
 
 function SocialEnhancements.OnDisable()

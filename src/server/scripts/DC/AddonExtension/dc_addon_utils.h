@@ -431,11 +431,6 @@ namespace Utils
             || classId == CLASS_SHAMAN || classId == CLASS_DRUID;
     }
 
-    inline bool ClassCanDps(uint8 /*classId*/)
-    {
-        return true; // every class can DPS
-    }
-
     // -------------------------------------------------------------------------
     // Dungeon map-id -> display name
     // -------------------------------------------------------------------------

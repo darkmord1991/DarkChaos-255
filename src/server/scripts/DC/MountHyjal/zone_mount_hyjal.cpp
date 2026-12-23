@@ -37,6 +37,9 @@ EndScriptData */
 #include "WaypointMgr.h"      // AC: sWaypointMgr, to read path 39436's first node
 #include "GridNotifiers.h"    // AC: player-in-range searcher for GetPlayersInRange shim
 #include "CellImpl.h"
+#include <algorithm>
+#include <array>
+#include <list>
 
 // ---------------------------------------------------------------------------
 // AC 3.3.5 compatibility shims.
@@ -4162,6 +4165,249 @@ public:
     }
 };
 
+// ---------------------------------------------------------------------------
+// Aviana's Guardian: Farden Talonshrike's joust quests (25523, 25525, 25544, 25560 and the daily 29177).
+//
+// The player takes a Twilight Firelance, clicks a standing Guardian and flies into the Twilight riders and the eggs.
+// A rider cannot be targeted, and it gives no credit when its bird dies in a normal fight, so contact is the only way.
+//
+// DarkChaos: the mount flies freely. The original "Flap" button (spell 74183) needs a client patch.
+// ---------------------------------------------------------------------------
+enum AvianasGuardianJoust
+{
+    QUEST_FLIGHT_IN_THE_FIRELANDS   = 25523,
+    QUEST_JOUST_WAVE_ONE            = 25525,
+    QUEST_JOUST_WAVE_TWO            = 25544,
+    QUEST_JOUST_EGG_WAVE            = 25560,
+    QUEST_VIGILANCE_ON_WINGS        = 29177,
+
+    NPC_TWILIGHT_BUZZARD            = 3639833,
+    NPC_TWILIGHT_KNIGHT_RIDER       = 3639835, // sits on the buzzard
+    NPC_TWILIGHT_FIREBIRD           = 3640650,
+    NPC_TWILIGHT_LANCER             = 3640660, // sits on the firebird
+    NPC_AVIANAS_GUARDIAN_MOUNT      = 3640719,
+    NPC_FIRELANDS_EGG               = 3640762,
+    NPC_GUARDIAN_FLAG_CREDIT        = 3647459,
+
+    GO_GUARDIAN_FLAG                = 3802973,
+
+    ITEM_TWILIGHT_FIRELANCE         = 52716,
+
+    SPELL_JOUST_STRIKE_VISUAL       = 42904,
+
+    SAY_GUARDIAN_NEEDS_LANCE        = 0, // standing Guardian
+
+    SAY_JOUST_START                 = 0, // mount
+    SAY_JOUST_TOO_FAR               = 1,
+
+    EVENT_JOUST_NO_RIDER            = 1,
+    EVENT_JOUST_CONTACT             = 2,
+    EVENT_JOUST_CHECK_AREA          = 3,
+    EVENT_JOUST_LEAVE_AREA          = 4
+};
+
+struct JoustTarget
+{
+    uint32 entry;
+    uint32 creditEntry;
+    std::array<uint32, 2> quests;
+};
+
+constexpr std::array<JoustTarget, 3> JOUST_TARGETS =
+{{
+    { NPC_TWILIGHT_BUZZARD,  NPC_TWILIGHT_KNIGHT_RIDER, { QUEST_JOUST_WAVE_ONE, 0 } },
+    { NPC_TWILIGHT_FIREBIRD, NPC_TWILIGHT_LANCER,       { QUEST_JOUST_WAVE_TWO, QUEST_VIGILANCE_ON_WINGS } },
+    { NPC_FIRELANDS_EGG,     NPC_FIRELANDS_EGG,         { QUEST_JOUST_EGG_WAVE, 0 } }
+}};
+
+constexpr std::array<uint32, 5> JOUST_QUESTS =
+{
+    QUEST_FLIGHT_IN_THE_FIRELANDS, QUEST_JOUST_WAVE_ONE, QUEST_JOUST_WAVE_TWO, QUEST_JOUST_EGG_WAVE,
+    QUEST_VIGILANCE_ON_WINGS
+};
+
+// The mount covers about 5 yards between two checks, so it cannot pass a target unseen.
+constexpr Milliseconds JOUST_CONTACT_INTERVAL = 250ms;
+constexpr float JOUST_CONTACT_RANGE = 5.0f;
+constexpr float JOUST_FLAG_RANGE = 12.0f;
+
+// All eggs and all but two birds are less than 300 yards from Farden Talonshrike.
+Position const JOUST_CENTER = { 4605.0f, -2509.0f, 829.0f, 0.0f };
+constexpr float JOUST_AREA_RADIUS = 400.0f;
+
+// The Guardians that stand next to Farden. A click brings the player their own mount.
+struct npc_dc_avianas_guardian : public ScriptedAI
+{
+    npc_dc_avianas_guardian(Creature* creature) : ScriptedAI(creature) { }
+
+    bool BeforeSpellClick(Unit* clicker) override
+    {
+        // Always false: this creature is no vehicle, so the spell of its npc_spellclick_spells row must not run.
+        Player* player = clicker->ToPlayer();
+        if (!player || !player->IsAlive() || player->GetVehicle() || !IsOnJoustQuest(player) ||
+            !player->IsWithinDistInMap(me, INTERACTION_DISTANCE))
+            return false;
+
+        if (!player->HasItemOrGemWithIdEquipped(ITEM_TWILIGHT_FIRELANCE, 1))
+        {
+            Talk(SAY_GUARDIAN_NEEDS_LANCE, player);
+            return false;
+        }
+
+        if (Creature* mount = player->SummonCreature(NPC_AVIANAS_GUARDIAN_MOUNT, player->GetPosition()))
+            player->EnterVehicle(mount, 0);
+
+        return false;
+    }
+
+private:
+    static bool IsOnJoustQuest(Player const* player)
+    {
+        return std::any_of(JOUST_QUESTS.begin(), JOUST_QUESTS.end(), [player](uint32 questId)
+        {
+            QuestStatus const status = player->GetQuestStatus(questId);
+            return status == QUEST_STATUS_INCOMPLETE || status == QUEST_STATUS_COMPLETE;
+        });
+    }
+};
+
+struct npc_dc_avianas_guardian_mount : public VehicleAI
+{
+    npc_dc_avianas_guardian_mount(Creature* creature) : VehicleAI(creature) { }
+
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        // The player can fail to mount, for example in a druid form.
+        _events.ScheduleEvent(EVENT_JOUST_NO_RIDER, 5s);
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 /*seatId*/, bool apply) override
+    {
+        _events.Reset();
+
+        if (!apply)
+        {
+            // The core gives the player a parachute, because the mount has a flight aura.
+            me->DespawnOrUnsummon(2s);
+            return;
+        }
+
+        // The flight aura came before the player took control, so their client must be told now.
+        me->SetCanFly(true);
+
+        Talk(SAY_JOUST_START, passenger);
+        _events.ScheduleEvent(EVENT_JOUST_CONTACT, JOUST_CONTACT_INTERVAL);
+        _events.ScheduleEvent(EVENT_JOUST_CHECK_AREA, 1s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        VehicleAI::UpdateAI(diff);
+
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            Player* rider = GetRider();
+            if (!rider)
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+
+            switch (eventId)
+            {
+                case EVENT_JOUST_CONTACT:
+                    StrikeTargets(rider);
+                    VisitFlag(rider);
+                    _events.ScheduleEvent(EVENT_JOUST_CONTACT, JOUST_CONTACT_INTERVAL);
+                    break;
+                case EVENT_JOUST_CHECK_AREA:
+                    CheckArea(rider);
+                    _events.ScheduleEvent(EVENT_JOUST_CHECK_AREA, 1s);
+                    break;
+                case EVENT_JOUST_LEAVE_AREA:
+                    rider->ExitVehicle();
+                    return;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    Player* GetRider() const
+    {
+        Vehicle* vehicle = me->GetVehicleKit();
+        Unit* passenger = vehicle ? vehicle->GetPassenger(0) : nullptr;
+        return passenger ? passenger->ToPlayer() : nullptr;
+    }
+
+    static bool NeedsTarget(Player const* rider, JoustTarget const& target)
+    {
+        return std::any_of(target.quests.begin(), target.quests.end(), [rider](uint32 questId)
+        {
+            return questId && rider->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE;
+        });
+    }
+
+    void StrikeTargets(Player* rider)
+    {
+        for (JoustTarget const& target : JOUST_TARGETS)
+        {
+            if (!NeedsTarget(rider, target))
+                continue;
+
+            std::list<Creature*> creatures;
+            me->GetCreatureListWithEntryInGrid(creatures, target.entry, JOUST_CONTACT_RANGE);
+
+            for (Creature* creature : creatures)
+            {
+                // The list ignores the height, and a flying mount passes high above many eggs.
+                if (!creature->IsAlive() || !me->IsWithinDist(creature, JOUST_CONTACT_RANGE))
+                    continue;
+
+                me->CastSpell(me, SPELL_JOUST_STRIKE_VISUAL, true);
+
+                // KillSelf on purpose: a kill without a fight gives no experience and no loot.
+                creature->KillSelf();
+                if (target.entry == NPC_FIRELANDS_EGG)
+                    creature->DespawnOrUnsummon(1s);
+
+                rider->KilledMonsterCredit(target.creditEntry);
+            }
+        }
+    }
+
+    void VisitFlag(Player* rider)
+    {
+        if (rider->GetQuestStatus(QUEST_FLIGHT_IN_THE_FIRELANDS) == QUEST_STATUS_INCOMPLETE &&
+            me->FindNearestGameObject(GO_GUARDIAN_FLAG, JOUST_FLAG_RANGE))
+            rider->KilledMonsterCredit(NPC_GUARDIAN_FLAG_CREDIT);
+    }
+
+    // The mount is for the hatchery only. A player who flies away gets a warning, then has to leave it.
+    void CheckArea(Player* rider)
+    {
+        bool const outside = me->GetExactDist2d(&JOUST_CENTER) > JOUST_AREA_RADIUS;
+        if (outside == _outside)
+            return;
+
+        _outside = outside;
+        if (!outside)
+        {
+            _events.CancelEvent(EVENT_JOUST_LEAVE_AREA);
+            return;
+        }
+
+        Talk(SAY_JOUST_TOO_FAR, rider);
+        _events.ScheduleEvent(EVENT_JOUST_LEAVE_AREA, 10s);
+    }
+
+    EventMap _events;
+    bool _outside = false;
+};
+
 void AddSC_dc_mount_hyjal_ported()
 {
     new npc_aronus_vehicle();
@@ -4206,4 +4452,8 @@ void AddSC_dc_mount_hyjal_ported()
     new npc_mh_raging_firestorm();
     new npc_mh_grove_warden();
     new at_mh_hyjal_barrow_dens();
+
+    // Farden Talonshrike's joust quests
+    RegisterCreatureAI(npc_dc_avianas_guardian);
+    RegisterCreatureAI(npc_dc_avianas_guardian_mount);
 }

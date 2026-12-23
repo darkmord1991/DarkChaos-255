@@ -26,9 +26,6 @@
  *   HEIRLOOM  - item id
  *   TITLE     - CharTitles id or bit index (both accepted)
  *   TRANSMOG  - display id          (an item id is resolved to it)
- *
- * NOTE: include this header OR CollectionCore.h in a translation unit, never
- * both - they each declare their own DCCollection::CollectionType.
  */
 
 #ifndef DC_COLLECTION_GRANT_H

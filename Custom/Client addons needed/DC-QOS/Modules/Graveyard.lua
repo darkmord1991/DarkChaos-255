@@ -190,8 +190,10 @@ local function AnchorButton()
     end
     button:ClearAllPoints()
 
+    -- Older versions could save a place above the screen's top edge: not a place the player chose
     local saved = GetSettings().pos
-    if saved and saved.point then
+    local offScreen = saved and saved.relPoint == "TOP" and (saved.y or 0) > 0
+    if saved and saved.point and not offScreen then
         button:SetPoint(saved.point, UIParent, saved.relPoint or saved.point, saved.x or 0, saved.y or 0)
         return
     end
@@ -318,12 +320,16 @@ local function BuildButton()
     b:RegisterForDrag("LeftButton")
     b:SetScript("OnDragStart", function(self)
         if IsShiftKeyDown() then
+            self.isMoving = true
             self:StartMoving()
         end
     end)
     b:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        SavePosition(self)
+        if self.isMoving then
+            self.isMoving = nil
+            self:StopMovingOrSizing()
+            SavePosition(self)
+        end
     end)
 
     button = b

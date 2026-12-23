@@ -272,7 +272,7 @@ local function DrawHeader(page, lineName, rank, maxRank, linkedName)
     header.bar:SetMinMaxValues(0, math.max(1, maxRank or 0))
     header.bar:SetValue(rank or 0)
     header.bar.text:SetText((rank or 0) .. " / " .. (maxRank or 0))
-    UI.ShowKit(header, not linkedName and def or nil)
+    UI.ShowKit(header, not linkedName and def or nil, rank)
     UI.ShowIf(header.stock, not linkedName)
     return def
 end

@@ -101,7 +101,6 @@ namespace DC
         info.respawnCountdown = -1;
 
         _bossesByEntry[entry] = info;
-        _spawnIdToEntry[spawnId] = entry;
 
         LOG_INFO("scripts.dc", "WorldBossMgr: Registered boss {} (entry={}, spawnId={}, zone={})",
                  displayName, entry, spawnId, zoneId);
@@ -111,14 +110,6 @@ namespace DC
     {
         auto it = _bossesByEntry.find(entry);
         return it != _bossesByEntry.end() ? &it->second : nullptr;
-    }
-
-    WorldBossInfo* WorldBossMgr::GetBossInfoBySpawnId(uint32 spawnId)
-    {
-        auto it = _spawnIdToEntry.find(spawnId);
-        if (it == _spawnIdToEntry.end())
-            return nullptr;
-        return GetBossInfo(it->second);
     }
 
     std::vector<WorldBossInfo const*> WorldBossMgr::GetAllBosses() const
@@ -409,7 +400,8 @@ namespace DC
         b.Set("entry", DCAddon::JsonValue(static_cast<int32>(boss->GetEntry())));
         b.Set("spawnId", DCAddon::JsonValue(static_cast<int32>(boss->GetSpawnId())));
         b.Set("name", DCAddon::JsonValue(boss->GetName()));
-        b.Set("mapId", DCAddon::JsonValue(static_cast<int32>(boss->GetMapId())));
+        // Use zoneId as mapId for client WRLD compatibility, as BuildBossInfoJson does
+        b.Set("mapId", DCAddon::JsonValue(static_cast<int32>(zoneId)));
         b.Set("zoneId", DCAddon::JsonValue(static_cast<int32>(zoneId)));
 
         // Zone name from DBC

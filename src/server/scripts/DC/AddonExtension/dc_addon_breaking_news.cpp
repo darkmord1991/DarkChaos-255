@@ -322,13 +322,20 @@ namespace DCBreakingNews
                 return true;
             }
 
+            // The login screen applies every new revision, so an unchanged text keeps its number.
+            Snapshot const& current = sBreakingNewsState.snapshot;
+            bool const unchanged = !force && sBreakingNewsState.loadedOnce
+                && current.title == nextSnapshot.title && current.format == nextSnapshot.format
+                && current.body == nextSnapshot.body;
+            uint32 const revision = unchanged ? current.revision : ++sBreakingNewsState.revisionCounter;
+
             sBreakingNewsState.snapshot = std::move(nextSnapshot);
             sBreakingNewsState.cacheEnabled = cacheEnabled;
             sBreakingNewsState.loadedOnce = true;
             sBreakingNewsState.expiresAt = cacheEnabled
                 ? now + BREAKING_NEWS_CACHE_TTL_SECS
                 : 0;
-            sBreakingNewsState.snapshot.revision = ++sBreakingNewsState.revisionCounter;
+            sBreakingNewsState.snapshot.revision = revision;
 
             if (sConfigMgr->GetOption<bool>(CONFIG_VERBOSE, false))
             {

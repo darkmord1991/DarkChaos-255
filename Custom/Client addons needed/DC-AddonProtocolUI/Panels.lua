@@ -471,7 +471,6 @@ local function CreateTestingPanel()
     yPos = yPos - 25
 
     local presets = {
-        { label = "Handshake", module = "CORE", opcode = 1, json = '{"version":"' .. DC.VERSION .. '"}' },
         { label = "Get AOE Settings", module = "AOE", opcode = 6, json = '{"action":"get_settings"}' },
         { label = "Get Hotspot List", module = "SPOT", opcode = 1, json = '{"action":"list"}' },
         { label = "Get Season Info", module = "SEAS", opcode = 1, json = '{}' },

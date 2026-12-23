@@ -4996,7 +4996,7 @@ namespace DCPerfTest
         result.testName = "Addon Protocol Client Communication (" + std::to_string(iterations)
             + " cycles)";
         result.iterations = iterations;
-        result.throughputCount = iterations * 5;
+        result.throughputCount = iterations * 3;
         result.success = true;
 
         if (iterations == 0)
@@ -5041,7 +5041,6 @@ namespace DCPerfTest
             {
                 std::size_t moduleIndex = i % moduleCount;
                 char const* module = protocolModules[moduleIndex];
-                char const* nextModule = protocolModules[(moduleIndex + 1) % moduleCount];
                 uint32 fakeGuid = 10000 + (i % 5000);
                 uint32 fakeAccount = 1000 + (i % 200);
                 std::string requestId = "stress-" + std::to_string(moduleIndex) + "-" + std::to_string(i);
@@ -5065,30 +5064,6 @@ namespace DCPerfTest
                 digest += parsedInbound.GetUInt32(0);
                 digest += parsedInbound.GetUInt32(1);
                 digest += parsedInbound.GetString(3).size();
-
-                std::ostringstream batchRaw;
-                batchRaw << DCAddon::Batch::MODULE << DCAddon::DELIMITER << 0
-                    << DCAddon::DELIMITER << 2
-                    << DCAddon::DELIMITER << module
-                    << DCAddon::DELIMITER << 0x01
-                    << DCAddon::DELIMITER << fakeGuid
-                    << DCAddon::DELIMITER << (i % 9)
-                    << DCAddon::DELIMITER << nextModule
-                    << DCAddon::DELIMITER << 0x02
-                    << DCAddon::DELIMITER << fakeAccount
-                    << DCAddon::DELIMITER << (i % 13);
-                DCAddon::ParsedMessage batchParsed(batchRaw.str());
-                if (!batchParsed.IsValid())
-                    throw std::runtime_error("Failed to parse addon protocol batch payload");
-
-                std::vector<DCAddon::Batch::BatchEntry> batchEntries = DCAddon::Batch::ParseBatch(batchParsed);
-                if (batchEntries.size() != 2)
-                    throw std::runtime_error("Failed to parse expected addon protocol batch entries");
-
-                digest += batchEntries[0].module.size();
-                digest += batchEntries[1].module.size();
-                digest += batchEntries[0].data.size();
-                digest += batchEntries[1].data.size();
 
                 DCAddon::Message outbound(module, 0x10);
                 outbound.SetRequestId(requestId)
@@ -5151,7 +5126,7 @@ namespace DCPerfTest
             }
 
             result.iterations = static_cast<uint32>(timesNs.size());
-            result.throughputCount = result.iterations * 5;
+            result.throughputCount = result.iterations * 3;
             FinalizeTimingSamplesNs(result, timesNs);
         }
         catch (std::exception const& e)
@@ -5789,6 +5764,7 @@ namespace DCPerfTest
     {
         SpellEntry const* spellEntry = sSpellStore.LookupEntry(spellId);
         if (!spellEntry)
+            return "";
 
         if (spellEntry->Description[0] && *spellEntry->Description[0])
             return spellEntry->Description[0];
@@ -5885,9 +5861,7 @@ namespace DCPerfTest
                 return FormatSignedAmountForStress(baseValue * int32(tickCount));
             }
             case 't':
-                return effect->Amplitude > 0
-                    ? DCAddon::SpellTemplate::FormatDurationTemplate(effect->Amplitude)
-                    : std::string("0 sec");
+                return DCAddon::SpellTemplate::FormatPlainSeconds(effect->Amplitude);
             case 'a':
             {
                 float radius = effect->CalcRadius(player);

@@ -73,7 +73,11 @@ public:
     void SetRemoveMode(AuraRemoveMode mode) { _removeMode = mode; }
     AuraRemoveMode GetRemoveMode() const {return _removeMode;}
 
-    void SetNeedClientUpdate() { _needClientUpdate = true;}
+    void SetNeedClientUpdate()
+    {
+        _needClientUpdate = true;
+        _target->SetVisibleAurasNeedClientUpdate();
+    }
     bool IsNeedClientUpdate() const { return _needClientUpdate;}
     // Flags as the client reads them (also in party aura lists): there AFLAG_POSITIVE means "can be cancelled"
     uint8 GetClientFlags() const;
@@ -91,6 +95,9 @@ class Aura
     friend Aura* Unit::_TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8 effMask, Unit* caster, int32* baseAmount, Item* castItem, ObjectGuid casterGUID, bool noPeriodicReset);
 public:
     typedef std::map<ObjectGuid, AuraApplication*> ApplicationMap;
+
+    // update aura target map every 500 ms instead of every update - reduce amount of grid searcher calls
+    static constexpr int32 UPDATE_TARGET_MAP_INTERVAL = 500;
 
     static uint8 BuildEffectMaskForOwner(SpellInfo const* spellProto, uint8 avalibleEffectMask, WorldObject* owner);
     static Aura* TryRefreshStackOrCreate(SpellInfo const* spellproto, uint8 tryEffMask, WorldObject* owner, Unit* caster, int32* baseAmount = nullptr, Item* castItem = nullptr, ObjectGuid casterGUID = ObjectGuid::Empty, bool* refresh = nullptr, bool periodicReset = false);
@@ -133,9 +140,28 @@ public:
     void _SetEffectPeriodic(uint8 effIndex, bool periodic)
     {
         if (periodic)
+        {
             m_periodicEffectMask |= uint8(1 << effIndex);
+            _WakeUp();
+        }
         else
             m_periodicEffectMask &= uint8(~(1 << effIndex));
+    }
+
+    // Idle auras, see Unit::_UpdateSpells. An aura can be idle when it has nothing to do between two target map
+    // updates. Whoever gives an aura something to do on every tick has to call _WakeUp.
+    bool CanIdle() const;
+    void _StartFullPass();
+    bool _TryStartIdle();
+    void _EndIdle(int32 updateTargetMapInterval)
+    {
+        m_isIdle = false;
+        m_updateTargetMapInterval = updateTargetMapInterval;
+    }
+    void _WakeUp()
+    {
+        if (m_isIdle)
+            GetUnitOwner()->_WakeUpOwnedAura(this);
     }
 
     time_t GetApplyTime() const { return m_applyTime; }
@@ -291,6 +317,7 @@ protected:
     bool m_isRemoved: 1;
     bool m_isSingleTarget: 1;                       // true if it's a single target spell and registered at caster - can change at spell steal for example
     bool m_isUsingCharges: 1;
+    bool m_isIdle: 1;                               // the owner skips this aura between two full passes
 
     TimePoint m_procCooldown;
 

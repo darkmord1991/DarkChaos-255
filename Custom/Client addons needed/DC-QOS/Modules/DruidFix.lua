@@ -125,7 +125,14 @@ local function RestoreHook(globalName)
     hooks[globalName] = nil
 end
 
-local function InstallAllHooks()
+-- The native client reads these tables safely at every level and shows the real values.
+local function HasSafeStatFunctions()
+    return type(GetActionCharges) == "function"
+end
+
+local function InstallStatHooks()
+    if HasSafeStatFunctions() then return end
+
     -- Stat crash workaround: only applies for high-level druids.
     InstallHook("GetCritChanceFromAgility", function(original)
         return function(...)
@@ -179,73 +186,81 @@ local function InstallAllHooks()
             return original(...)
         end
     end)
+end
 
-    -- Icon fixes: applies for all classes when enabled.
-    InstallHook("GetActionTexture", function(original)
-        return function(action)
-            local texture = original(action)
-            if not ShouldApplyIconFix() then
-                return texture
-            end
+-- ============================================================
+-- Icon Fixes (all classes)
+-- ============================================================
+-- Hooks that correct the icon after the stock code has set it. The stock functions that return the icon must stay
+-- as they are: ActionButton_Update calls GetActionTexture first and then shows or hides the secure button, and a
+-- replaced global taints that run, so the client refuses the Show/Hide in combat.
 
-            if texture and string.find(texture, "INV_Misc_QuestionMark") then
-                local actionType, actionId = GetActionInfo(action)
-                if actionType == "item" and actionId then
-                    local _, _, _, _, _, _, _, _, _, itemTexture = GetItemInfo(actionId)
-                    if itemTexture then
-                        texture = itemTexture
-                    end
-                elseif actionType ~= "macro" then
-                    texture = string.gsub(texture, "INV_Misc_QuestionMark", "INV_Misc_Gem_Topaz_02")
-                end
-            end
+local function IsQuestionMark(texture)
+    return type(texture) == "string" and string.find(string.lower(texture), "inv_misc_questionmark", 1, true) ~= nil
+end
 
-            return texture
+-- The item's own icon for a question mark, or the texture as it came. BagEnhancements uses it for its own buttons.
+function addon:FixItemIcon(texture, itemLink)
+    if itemLink and IsQuestionMark(texture) and ShouldApplyIconFix() then
+        local _, _, _, _, _, _, _, _, _, itemTexture = GetItemInfo(itemLink)
+        return itemTexture or texture
+    end
+    return texture
+end
+
+local function FixActionButton(button)
+    local action = button and button.action
+    local texture = action and GetActionTexture(action)
+    if not IsQuestionMark(texture) or not ShouldApplyIconFix() then return end
+
+    local icon = _G[button:GetName() .. "Icon"]
+    if not icon then return end
+
+    local actionType, actionId = GetActionInfo(action)
+    if actionType == "item" and actionId then
+        icon:SetTexture(addon:FixItemIcon(texture, actionId))
+    elseif actionType ~= "macro" then
+        icon:SetTexture("Interface\\Icons\\INV_Misc_Gem_Topaz_02")
+    end
+end
+
+local function FixContainerFrame(frame)
+    if not ShouldApplyIconFix() then return end
+
+    local bag, name = frame:GetID(), frame:GetName()
+    for i = 1, frame.size or 0 do
+        local button = _G[name .. "Item" .. i]
+        local slot = button and button:GetID()
+        local texture = slot and GetContainerItemInfo(bag, slot)
+        if IsQuestionMark(texture) then
+            SetItemButtonTexture(button, addon:FixItemIcon(texture, GetContainerItemLink(bag, slot)))
         end
-    end)
+    end
+end
 
-    InstallHook("GetContainerItemInfo", function(original)
-        return function(bag, slot)
-            local texture, itemCount, locked, quality, readable = original(bag, slot)
-            if not ShouldApplyIconFix() then
-                return texture, itemCount, locked, quality, readable
-            end
+-- The bag slots (20-23) can come without any icon.
+local function FixBagSlotButton(button)
+    local slot = button:GetID()
+    if slot < 20 or slot > 23 or not ShouldApplyIconFix() or GetInventoryItemTexture("player", slot) then return end
 
-            if texture and string.find(texture, "INV_Misc_QuestionMark") then
-                local itemLink = GetContainerItemLink(bag, slot)
-                if itemLink then
-                    local _, _, _, _, _, _, _, _, _, itemTexture = GetItemInfo(itemLink)
-                    if itemTexture then
-                        texture = itemTexture
-                    end
-                end
-            end
-
-            return texture, itemCount, locked, quality, readable
+    local itemLink = GetInventoryItemLink("player", slot)
+    if itemLink then
+        local _, _, _, _, _, _, _, _, _, itemTexture = GetItemInfo(itemLink)
+        if itemTexture then
+            SetItemButtonTexture(button, itemTexture)
         end
-    end)
+    end
+end
 
-    InstallHook("GetInventoryItemTexture", function(original)
-        return function(...)
-            local texture = original(...)
-            if not ShouldApplyIconFix() then
-                return texture
-            end
+local iconHooksInstalled = false
 
-            local unit, slotId = ...
-            if unit == "player" and type(slotId) == "number" and slotId > 19 and slotId < 24 and not texture then
-                local itemLink = GetInventoryItemLink(unit, slotId)
-                if itemLink then
-                    local _, _, _, _, _, _, _, _, _, itemTexture = GetItemInfo(itemLink)
-                    if itemTexture then
-                        texture = itemTexture
-                    end
-                end
-            end
+local function InstallIconHooks()
+    if iconHooksInstalled then return end
+    iconHooksInstalled = true
 
-            return texture
-        end
-    end)
+    hooksecurefunc("ActionButton_Update", FixActionButton)
+    hooksecurefunc("ContainerFrame_Update", FixContainerFrame)
+    hooksecurefunc("PaperDollItemSlotButton_Update", FixBagSlotButton)
 end
 
 -- ============================================================
@@ -258,7 +273,8 @@ end
 
 function DruidFix.OnEnable()
     addon:Debug("DruidFix module enabling")
-    InstallAllHooks()
+    InstallStatHooks()
+    InstallIconHooks()
 end
 
 function DruidFix.OnDisable()
@@ -268,10 +284,6 @@ function DruidFix.OnDisable()
     RestoreHook("GetSpellCritChanceFromIntellect")
     RestoreHook("GetUnitManaRegenRateFromSpirit")
     RestoreHook("GetUnitHealthRegenRateFromSpirit")
-
-    RestoreHook("GetActionTexture")
-    RestoreHook("GetContainerItemInfo")
-    RestoreHook("GetInventoryItemTexture")
 end
 
 -- ============================================================
@@ -290,7 +302,7 @@ function DruidFix.CreateSettings(parent)
     desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
     desc:SetPoint("RIGHT", parent, "RIGHT", -16, 0)
     desc:SetJustifyH("LEFT")
-    desc:SetText("Ports DruidFix into DC-QoS: fixes the high-level druid stats panel crash (level 100+) and replaces missing/question-mark icons.")
+    desc:SetText("Ports DruidFix into DC-QoS: fixes the high-level druid stats panel crash of the old client (level 100+) and replaces missing/question-mark icons.")
 
     yOffset = yOffset - 55
 

@@ -37,6 +37,8 @@
 #include "AchievementMgr.h"
 #include "DC/CrossSystem/CrossSystemSeasonHelper.h"
 #include "DC/CrossSystem/CrossSystemDbSchema.h"
+#include "DC/GreatVault/GreatVault.h"
+#include "DC/Progression/Prestige/dc_prestige_api.h"
 #include "DC/Seasons/DCWeeklyResetHub.h"
 #include <algorithm>
 #include <cctype>
@@ -313,7 +315,7 @@ namespace DCWelcome
                     return std::string(
                         "SELECT COALESCE(r.rating, 0), COALESCE(p.prestige_level, 0), ")
                         + seasonPointsSelect + ", " + weeklyRunsSelect + ", "
-                        + "LEAST(5, COALESCE(alt.alt_count, 0)) "
+                        + "COALESCE(alt.alt_count, 0) "
                         + "FROM (SELECT 1) seed "
                         + "LEFT JOIN dc_mplus_player_ratings r "
                         + "ON r.player_guid = {} AND r.season_id = {} "
@@ -393,7 +395,7 @@ namespace DCWelcome
             snapshot.prestigeLevel = fields[1].Get<uint32>();
             snapshot.seasonPoints = fields[2].Get<uint32>();
             snapshot.completedRunsThisWeek = fields[3].Get<uint32>();
-            snapshot.altBonusLevel = fields[4].Get<uint32>();
+            snapshot.altBonusLevel = PrestigeAPI::GetAltBonusCharCount(fields[4].Get<uint32>());
             return snapshot;
         }
 
@@ -433,9 +435,12 @@ namespace DCWelcome
             ProgressSnapshot snapshot = LoadProgressSnapshot(guid, accountId,
                 activeSeason, weekStart, weekEnd, maxLevel);
             uint32 achievementPoints = CalculateAchievementPoints(player);
-            uint32 weeklyVaultProgress = std::min(static_cast<uint32>(3),
-                snapshot.completedRunsThisWeek);
-            uint32 altBonusPercent = snapshot.altBonusLevel * 5;
+            // Open vault slots, not runs
+            uint32 weeklyVaultProgress = 0;
+            for (uint8 slot = 1; slot <= 3; ++slot)
+                if (snapshot.completedRunsThisWeek >= sGreatVault->GetVaultThreshold(slot))
+                    ++weeklyVaultProgress;
+            uint32 altBonusPercent = snapshot.altBonusLevel * PrestigeAPI::GetAltBonusPercentPerChar();
 
             DCAddon::JsonValue data;
             data.SetObject();
@@ -699,8 +704,10 @@ namespace DCWelcome
         if (json.IsNull())
             return;
 
+        constexpr std::size_t FEATURE_MAX_BYTES = 50; // dc_player_seen_features.feature
+
         std::string feature = json["feature"].AsString();
-        if (feature.empty())
+        if (feature.empty() || feature.size() > FEATURE_MAX_BYTES)
             return;
 
         std::string escapedFeature = feature;
@@ -807,7 +814,8 @@ public:
     // Called when player logs in
     void OnPlayerLogin(Player* player) override
     {
-        if (!player || !sConfigMgr->GetOption<bool>(DCWelcome::Config::ENABLED, true))
+        if (!player || DCAddon::IsBotRecipient(player)
+            || !sConfigMgr->GetOption<bool>(DCWelcome::Config::ENABLED, true))
             return;
 
         // Check if this is a first login (new character - total played time is 0)
@@ -825,7 +833,8 @@ public:
     // Called when player levels up
     void OnPlayerLevelChanged(Player* player, uint8 oldLevel) override
     {
-        if (!player || !sConfigMgr->GetOption<bool>(DCWelcome::Config::PROGRESSIVE_ENABLED, true))
+        if (!player || DCAddon::IsBotRecipient(player)
+            || !sConfigMgr->GetOption<bool>(DCWelcome::Config::PROGRESSIVE_ENABLED, true))
             return;
 
         uint8 newLevel = player->GetLevel();

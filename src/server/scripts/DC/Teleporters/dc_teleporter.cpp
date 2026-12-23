@@ -217,9 +217,9 @@ public:
         }
         else if (option.Type == TELEPORTER_TYPE_GUILDHOUSE)
         {
-            if (player->IsInCombat())
+            if (char const* refusal = GetTeleportRefusal(player))
             {
-                ChatHandler(player->GetSession()).PSendSysMessage("You can't use this while in combat.");
+                ChatHandler(player->GetSession()).SendSysMessage(refusal);
                 ShowMenu(player, creature, option.ParentId);
                 return true;
             }
@@ -237,7 +237,8 @@ public:
                 return true;
             }
 
-            ChatHandler(player->GetSession()).PSendSysMessage("Your guild does not own a Guild House.");
+            ChatHandler(player->GetSession()).SendSysMessage(GuildHouseManager::GetGuildHouseData(player->GetGuildId())
+                ? "Your Guild House cannot be entered right now." : "Your guild does not own a Guild House.");
             ShowMenu(player, creature, option.ParentId);
         }
 
@@ -327,7 +328,7 @@ public:
 class dc_teleporter_world_script : public WorldScript
 {
 public:
-    dc_teleporter_world_script() : WorldScript("dc_teleporter_world_script") { }
+    dc_teleporter_world_script() : WorldScript("dc_teleporter_world_script", { WORLDHOOK_ON_STARTUP }) { }
 
     void OnStartup() override
     {

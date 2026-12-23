@@ -739,7 +739,7 @@ void ApplyRandomEnchants(Player* player, Item* item, char const* source)
 
     if (sConfig.notifyOnApply)
     {
-        if (WorldSession* session = player->GetSession())
+        if (WorldSession* session = player->GetSession(); session && !session->IsBot())
         {
             std::string const& itemName = proto->Name1;
             ChatHandler(session).PSendSysMessage(

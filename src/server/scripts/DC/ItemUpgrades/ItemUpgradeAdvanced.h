@@ -2,12 +2,8 @@
  * DarkChaos Item Upgrade - Advanced Features (Phase 4D)
  *
  * This header defines advanced features including:
- * - Cross-spec optimization and loadouts
- * - Transmog integration
- * - Achievement system
- * - Item trading with upgrade preservation
  * - Respec costs and mechanics
- * - Guild progression tracking
+ * - Guild upgrade statistics
  *
  * Author: DarkChaos Development Team
  * Date: November 4, 2025
@@ -16,306 +12,12 @@
 #pragma once
 
 #include "Define.h"
-#include <map>
-#include <vector>
 #include <string>
-#include <memory>
-#include <unordered_map>
 
 namespace DarkChaos
 {
     namespace ItemUpgrade
     {
-        // =====================================================================
-        // Spec-Based Optimization
-        // =====================================================================
-
-        /**
-         * Represents a stat optimization loadout for a specific spec
-         */
-        struct StatLoadout
-        {
-            uint32 loadout_id;
-            uint32 player_guid;
-            uint8 spec_id;                       // Spec (0-2 typically)
-            std::string loadout_name;            // Custom name
-            std::map<uint32, uint8> item_upgrades;  // Item GUID -> Upgrade Level
-            std::map<std::string, int> stat_weights;  // Stat -> Weight (for optimization)
-            uint32 created_timestamp;
-            uint32 last_used_timestamp;
-            bool is_active;                      // Currently active loadout?
-
-            StatLoadout() :
-                loadout_id(0), player_guid(0), spec_id(0),
-                created_timestamp(0), last_used_timestamp(0), is_active(false) {}
-
-            /**
-             * Get stat weight for a specific stat
-             */
-            int GetStatWeight(std::string const& stat) const
-            {
-                auto it = stat_weights.find(stat);
-                return it != stat_weights.end() ? it->second : 0;
-            }
-
-            /**
-             * Set stat weight
-             */
-            void SetStatWeight(std::string const& stat, int weight)
-            {
-                stat_weights[stat] = weight;
-            }
-        };
-
-        /**
-         * Manages optimization loadouts
-         */
-        class OptimizationManager
-        {
-        public:
-            virtual ~OptimizationManager() = default;
-
-            /**
-             * Create a new loadout
-             */
-            virtual uint32 CreateLoadout(StatLoadout const& loadout) = 0;
-
-            /**
-             * Get player's loadouts
-             */
-            virtual std::vector<StatLoadout> GetPlayerLoadouts(uint32 player_guid) = 0;
-
-            /**
-             * Get active loadout for player
-             */
-            virtual StatLoadout* GetActiveLoadout(uint32 player_guid) = 0;
-
-            /**
-             * Switch to a loadout
-             */
-            virtual bool SwitchLoadout(uint32 player_guid, uint32 loadout_id) = 0;
-
-            /**
-             * Auto-optimize loadout based on stat weights
-             */
-            virtual void AutoOptimizeLoadout(uint32 loadout_id) = 0;
-
-            /**
-             * Calculate total stat bonus for loadout
-             */
-            virtual float CalculateTotalStatBonus(StatLoadout const& loadout) = 0;
-
-            /**
-             * Save loadout to database
-             */
-            virtual void SaveLoadout(StatLoadout const& loadout) = 0;
-        };
-
-        // =====================================================================
-        // Transmog Integration
-        // =====================================================================
-
-        /**
-         * Transmog preset linked with upgrades
-         */
-        struct UpgradeTransmogPreset
-        {
-            uint32 preset_id;
-            uint32 player_guid;
-            std::string preset_name;
-            std::map<uint32, uint32> item_display_map;  // Slot -> Display Item ID
-            std::map<uint32, uint8> item_upgrades;      // Item -> Upgrade Level
-            bool preserve_on_transmog;           // Keep upgrades when transmog changing?
-            uint32 created_timestamp;
-
-            UpgradeTransmogPreset() :
-                preset_id(0), player_guid(0), preserve_on_transmog(true),
-                created_timestamp(0) {}
-        };
-
-        /**
-         * Manages transmog integration with upgrades
-         */
-        class TransmogManager
-        {
-        public:
-            virtual ~TransmogManager() = default;
-
-            /**
-             * Create transmog preset
-             */
-            virtual uint32 CreateTransmogPreset(UpgradeTransmogPreset const& preset) = 0;
-
-            /**
-             * Get player's transmog presets
-             */
-            virtual std::vector<UpgradeTransmogPreset> GetTransmogPresets(uint32 player_guid) = 0;
-
-            /**
-             * Apply transmog preset
-             */
-            virtual bool ApplyTransmogPreset(uint32 player_guid, uint32 preset_id) = 0;
-
-            /**
-             * Check if upgrade is preserved on transmog
-             */
-            virtual bool WillUpgradesTransmog(uint32 source_item, uint32 target_item) = 0;
-
-            /**
-             * Transfer upgrades from one item to another
-             */
-            virtual bool TransferUpgrades(uint32 source_item_guid, uint32 target_item_guid) = 0;
-        };
-
-        // =====================================================================
-        // Achievement System
-        // =====================================================================
-
-        /**
-         * Custom upgrade achievement definition
-         */
-        struct UpgradeAchievement
-        {
-            uint32 achievement_id;
-            std::string name;
-            std::string description;
-            uint32 reward_prestige_points;
-            uint32 reward_tokens;
-            bool is_hidden;                      // Hidden until earned?
-            uint32 unlock_requirement;           // What must be completed?
-            std::string unlock_type;             // Type of requirement
-
-            UpgradeAchievement() :
-                achievement_id(0), reward_prestige_points(0),
-                reward_tokens(0), is_hidden(false), unlock_requirement(0) {}
-        };
-
-        /**
-         * Manages upgrade achievements
-         */
-        class AchievementManager
-        {
-        public:
-            virtual ~AchievementManager() = default;
-
-            /**
-             * Get all achievements
-             */
-            virtual std::vector<UpgradeAchievement> GetAllAchievements() = 0;
-
-            /**
-             * Check if player has achievement
-             */
-            virtual bool PlayerHasAchievement(uint32 player_guid, uint32 achievement_id) = 0;
-
-            /**
-             * Award achievement to player
-             */
-            virtual void AwardAchievement(uint32 player_guid, uint32 achievement_id) = 0;
-
-            /**
-             * Get player's achievements
-             */
-            virtual std::vector<UpgradeAchievement> GetPlayerAchievements(uint32 player_guid) = 0;
-
-            /**
-             * Check achievement progress
-             */
-            virtual uint32 GetAchievementProgress(uint32 player_guid, uint32 achievement_id) = 0;
-
-            /**
-             * Define new achievement
-             */
-            virtual void DefineAchievement(UpgradeAchievement const& achievement) = 0;
-
-            /**
-             * Check and award achievements (called after upgrades)
-             */
-            virtual void CheckAndAwardAchievements(uint32 player_guid) = 0;
-        };
-
-        // =====================================================================
-        // Item Trading
-        // =====================================================================
-
-        /**
-         * Configuration for trading mechanics
-         */
-        struct TradingConfig
-        {
-            bool allow_upgrade_trading;          // Can upgrades be traded?
-            bool preserve_upgrades_on_trade;     // Do upgrades transfer?
-            uint32 trade_tax_percent;            // Tax on trades (%)
-            uint32 min_level_to_trade;           // Minimum upgrade level to trade
-            bool require_same_ilvl;              // Both items must be same ilvl?
-            uint32 cooldown_minutes;             // Cooldown between trades
-
-            TradingConfig() :
-                allow_upgrade_trading(true), preserve_upgrades_on_trade(true),
-                trade_tax_percent(10), min_level_to_trade(3),
-                require_same_ilvl(false), cooldown_minutes(60) {}
-        };
-
-        /**
-         * Trade record
-         */
-        struct TradeRecord
-        {
-            uint32 trade_id;
-            uint32 player_from;
-            uint32 player_to;
-            uint32 item_from_guid;
-            uint32 item_to_guid;
-            uint32 upgrade_level_transferred;
-            uint64 timestamp;
-            bool was_taxed;
-            uint32 tax_amount;
-
-            TradeRecord() :
-                trade_id(0), player_from(0), player_to(0),
-                item_from_guid(0), item_to_guid(0),
-                upgrade_level_transferred(0), timestamp(0),
-                was_taxed(false), tax_amount(0) {}
-        };
-
-        /**
-         * Manages item trading with upgrades
-         */
-        class TradingManager
-        {
-        private:
-            TradingConfig config;
-
-        public:
-            TradingManager() = default;
-
-            /**
-             * Can player trade this item?
-             */
-            virtual bool CanTradeItem(uint32 player_guid, uint32 item_guid) = 0;
-
-            /**
-             * Execute a trade
-             */
-            virtual bool ExecuteTrade(uint32 player_from, uint32 item_from_guid,
-                                     uint32 player_to, uint32 item_to_guid) = 0;
-
-            /**
-             * Get trade history for player
-             */
-            virtual std::vector<TradeRecord> GetTradeHistory(uint32 player_guid, uint32 limit = 50) = 0;
-
-            /**
-             * Check trade cooldown
-             */
-            virtual bool CanTradeAgain(uint32 player_guid) = 0;
-
-            /**
-             * Get configuration
-             */
-            TradingConfig const& GetConfig() const { return config; }
-        };
-
         // =====================================================================
         // Respec System
         // =====================================================================
@@ -429,21 +131,6 @@ namespace DarkChaos
             virtual GuildUpgradeStats GetGuildStats(uint32 guild_id) = 0;
 
             /**
-             * Update guild stats
-             */
-            virtual void UpdateGuildStats(uint32 guild_id) = 0;
-
-            /**
-             * Get guild leaderboard
-             */
-            virtual std::vector<GuildUpgradeStats> GetGuildLeaderboard(uint32 limit = 10) = 0;
-
-            /**
-             * Award guild bonuses based on progression
-             */
-            virtual void AwardGuildBonuses(uint32 guild_id) = 0;
-
-            /**
              * Get guild progression tier
              */
             virtual uint8 GetGuildTier(uint32 guild_id) = 0;
@@ -453,10 +140,6 @@ namespace DarkChaos
         // Factory Functions
         // =====================================================================
 
-        OptimizationManager* GetOptimizationManager();
-        TransmogManager* GetTransmogManager();
-        AchievementManager* GetAchievementManager();
-        TradingManager* GetTradingManager();
         RespecManager* GetRespecManager();
         GuildProgressionManager* GetGuildProgressionManager();
 

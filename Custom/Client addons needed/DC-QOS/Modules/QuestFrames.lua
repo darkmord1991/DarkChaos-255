@@ -26,7 +26,6 @@ local QuestFrames = {
 }
 
 local ASSET_ROOT = "Interface\\AddOns\\DC-QOS\\Textures\\QuestFrame\\"
-local DC_ADDON_BACKGROUND_TEXTURE = "Interface\\DC\\Shared\\FelLeather_512.tga"
 local QUEST_BACKGROUND_TEXTURE = ASSET_ROOT .. "questbookbg"
 local QUEST_LOG_BACKGROUND_TEXTURE = ASSET_ROOT .. "questlogbackground"
 local QUEST_LOG_FRAME_TEXTURE = ASSET_ROOT .. "questlogframe"
@@ -47,8 +46,6 @@ local QUEST_GREETING_TOPRIGHT_TEXTURE = ASSET_ROOT .. "ui-questgreeting-topright
 local QUEST_GREETING_BOTTOMLEFT_TEXTURE = ASSET_ROOT .. "ui-questgreeting-botleft"
 local QUEST_GREETING_BOTTOMRIGHT_TEXTURE = ASSET_ROOT .. "ui-questgreeting-botright"
 local QUEST_ITEM_HIGHLIGHT_TEXTURE = ASSET_ROOT .. "ui-questitemhighlight"
-local QUEST_ITEM_ICON_FRAME_TEXTURE = "Interface\\Buttons\\UI-Quickslot2"
-local QUEST_LOG_TITLE_HIGHLIGHT_TEXTURE = ASSET_ROOT .. "ui-questlogtitlehighlight"
 local QUEST_TITLE_HIGHLIGHT_TEXTURE = ASSET_ROOT .. "ui-questtitlehighlight"
 local QUEST_AVAILABLE_ICON_TEXTURE = ASSET_ROOT .. "availablequesticon"
 local QUEST_ACTIVE_ICON_TEXTURE = ASSET_ROOT .. "activequesticon"
@@ -67,55 +64,6 @@ local ROOT_FRAME_NAMES = {
     "GreetingFrame",
     "QuestLogDetailFrame",
 }
-
-local WORLD_MAP_PANEL_LAYOUTS = {
-    WorldMapQuestScrollFrame = {
-        texture = QUEST_LOG_BACKGROUND_TEXTURE,
-        left = 0,
-        right = 1,
-        top = 0,
-        bottom = 1,
-        tint = { 0.10, 0.07, 0.02, 0.22 },
-    },
-    WorldMapQuestDetailScrollFrame = {
-        texture = QUEST_BACKGROUND_TEXTURE,
-        left = 0.08,
-        right = 0.92,
-        top = 0.06,
-        bottom = 0.94,
-        tint = { 0.18, 0.11, 0.03, 0.14 },
-    },
-    WorldMapQuestRewardScrollFrame = {
-        texture = QUEST_BACKGROUND_TEXTURE,
-        left = 0.08,
-        right = 0.92,
-        top = 0.06,
-        bottom = 0.94,
-        tint = { 0.18, 0.11, 0.03, 0.14 },
-    },
-}
-
-local COMBINED_WORLD_MAP_LAYOUT = {
-    rightInset = 12,
-    topInset = 38,
-    bottomInset = 32,
-    shellWidth = 316,
-    panelInset = 14,
-    headerHeight = 54,
-    headerGap = 14,
-    contentBottomInset = 14,
-    panelShadeInset = 8,
-    panelGap = 6,
-    listRatio = 0.34,
-    minShellHeight = 620,
-    minListHeight = 176,
-    minDetailHeight = 192,
-    rewardHeight = 132,
-    trackButtonHeight = 22,
-}
-
-local COMBINED_WORLD_MAP_FRAME_WIDTH = 900
-local COMBINED_WORLD_MAP_FRAME_HEIGHT = 640
 
 local TITLE_TEXT_NAMES = {
     "QuestInfoTitleHeader",
@@ -183,7 +131,6 @@ local state = {
     hooksInstalled = false,
     worldMapHooksInstalled = false,
     worldMapRefreshListener = nil,
-    worldMapLayoutApplying = false,
     lastWorldMapRefreshRequestAt = 0,
     movableHandles = {},
     questRegionLookup = nil,
@@ -284,10 +231,6 @@ local function SetWorldMapHoverQuestId(questId)
 
     state.worldMapHoverQuestId = questId
     QueueRefresh(0)
-end
-
-local ParseQuestIdFromLink = questTrackingUtils and questTrackingUtils.ParseQuestIdFromLink or function()
-    return nil
 end
 
 local function ParseItemIdFromLink(link)
@@ -471,21 +414,53 @@ local function GetQuestLogInfo(questLogIndex)
     }
 end
 
-local function FindQuestLogIndexByQuestId(questId)
-    questId = tonumber(questId)
-    if not questId or questId <= 0 or type(GetNumQuestLogEntries) ~= "function" then
+-- Rows under a collapsed header come after the ones GetNumQuestLogEntries counts
+-- first, so the search goes on for as many rows as there are quests.
+local function GetQuestLogScanEnd()
+    if type(GetNumQuestLogEntries) ~= "function" then
+        return 0
+    end
+    local shown, quests = GetNumQuestLogEntries()
+    return (tonumber(shown) or 0) + (tonumber(quests) or 0)
+end
+
+local function GetQuestIdOfLogRow(questLogIndex)
+    local title, _, _, _, isHeader, _, _, _, questId = GetQuestLogTitle(questLogIndex)
+    if not title or isHeader then
         return nil
     end
 
-    local numEntries = GetNumQuestLogEntries() or 0
-    for questLogIndex = 1, numEntries do
-        local info = GetQuestLogInfo(questLogIndex)
-        if info and info.questId == questId then
-            return questLogIndex, info
+    questId = tonumber(questId)
+    if not questId or questId <= 0 then
+        questId = GetQuestIdFromLogIndex(questLogIndex)
+    end
+    return questId
+end
+
+local function FindQuestLogIndexByQuestId(questId)
+    questId = tonumber(questId)
+    if not questId or questId <= 0 then
+        return nil
+    end
+
+    for questLogIndex = 1, GetQuestLogScanEnd() do
+        if GetQuestIdOfLogRow(questLogIndex) == questId then
+            return questLogIndex, GetQuestLogInfo(questLogIndex)
         end
     end
 
     return nil
+end
+
+local function BuildQuestLogIndexLookup()
+    local lookup = {}
+    for questLogIndex = 1, GetQuestLogScanEnd() do
+        local questId = GetQuestIdOfLogRow(questLogIndex)
+        if questId and not lookup[questId] then
+            lookup[questId] = questLogIndex
+        end
+    end
+    return lookup
 end
 
 local function FindQuestLogInfoByTitle(title)
@@ -1267,11 +1242,6 @@ local function CollectQuestItemIconRegions(button)
     return regions
 end
 
-local function GetQuestItemIconRegion(button)
-    local regions = CollectQuestItemIconRegions(button)
-    return regions[1]
-end
-
 local function ResolveQuestItemTexture(button)
     if not button then
         return nil
@@ -1590,268 +1560,6 @@ local function EnsureMovableFrame(frame)
     return handle
 end
 
-local function EnsureWorldMapPanelSkin(frame, layout)
-    if not frame or not layout then
-        return nil
-    end
-
-    if frame.__dcqosWorldMapQuestSkin then
-        return frame.__dcqosWorldMapQuestSkin
-    end
-
-    local skin = CreateFrame("Frame", nil, frame)
-    skin:SetAllPoints(frame)
-    skin:SetFrameStrata(frame:GetFrameStrata())
-    skin:SetFrameLevel(math.max(frame:GetFrameLevel() - 1, 0))
-    skin:EnableMouse(false)
-
-    local bg = skin:CreateTexture(nil, "BORDER")
-    bg:SetAllPoints(skin)
-    bg:SetTexture(layout.texture)
-    bg:SetTexCoord(layout.left or 0, layout.right or 1, layout.top or 0, layout.bottom or 1)
-    bg:SetAlpha(0.96)
-    skin.bg = bg
-
-    local tint = skin:CreateTexture(nil, "ARTWORK")
-    tint:SetAllPoints(skin)
-    tint:SetTexture("Interface\\Buttons\\WHITE8x8")
-    local tintColor = layout.tint or { 0.12, 0.08, 0.02, 0.18 }
-    tint:SetVertexColor(tintColor[1], tintColor[2], tintColor[3], tintColor[4])
-    skin.tint = tint
-
-    local border = skin:CreateTexture(nil, "OVERLAY")
-    border:SetPoint("TOPLEFT", skin, "TOPLEFT", -1, 1)
-    border:SetPoint("BOTTOMRIGHT", skin, "BOTTOMRIGHT", 1, -1)
-    border:SetTexture("Interface\\Buttons\\WHITE8x8")
-    border:SetVertexColor(0.22, 0.17, 0.08, 0.72)
-    skin.border = border
-
-    frame.__dcqosWorldMapQuestSkin = skin
-    return skin
-end
-
-local function CreateCombinedWorldMapSectionChrome(parent)
-    local chrome = CreateFrame("Frame", nil, parent)
-    chrome:EnableMouse(false)
-    chrome:SetBackdrop({
-        bgFile = DC_ADDON_BACKGROUND_TEXTURE,
-        edgeFile = "Interface\\Buttons\\WHITE8x8",
-        tile = true,
-        tileSize = 32,
-        edgeSize = 1,
-        insets = { left = 1, right = 1, top = 1, bottom = 1 },
-    })
-    chrome:SetBackdropColor(0.05, 0.04, 0.02, 0.74)
-    chrome:SetBackdropBorderColor(0.28, 0.20, 0.10, 0.28)
-
-    local tint = chrome:CreateTexture(nil, "BACKGROUND")
-    tint:SetAllPoints(chrome)
-    tint:SetTexture("Interface\\Buttons\\WHITE8x8")
-    tint:SetVertexColor(0.52, 0.34, 0.08, 0.06)
-    chrome.tint = tint
-
-    local glow = chrome:CreateTexture(nil, "ARTWORK")
-    glow:SetAllPoints(chrome)
-    glow:SetTexture("Interface\\Buttons\\UI-Listbox-Highlight2")
-    glow:SetBlendMode("ADD")
-    glow:SetAlpha(0.08)
-    chrome.glow = glow
-
-    local accent = chrome:CreateTexture(nil, "ARTWORK")
-    accent:SetPoint("TOPLEFT", chrome, "TOPLEFT", 0, 0)
-    accent:SetPoint("BOTTOMLEFT", chrome, "BOTTOMLEFT", 0, 0)
-    accent:SetWidth(3)
-    accent:SetTexture("Interface\\Buttons\\WHITE8x8")
-    accent:SetVertexColor(0.90, 0.74, 0.28, 1)
-    accent:SetAlpha(0.42)
-    chrome.accent = accent
-
-    return chrome
-end
-
-local function UpdateCombinedWorldMapSectionChrome(chrome, targetFrame, shown, r, g, b, emphasized)
-    if not chrome then
-        return
-    end
-
-    if not shown or not targetFrame then
-        chrome:Hide()
-        return
-    end
-
-    local inset = COMBINED_WORLD_MAP_LAYOUT.panelShadeInset + 2
-    chrome:SetFrameStrata(targetFrame:GetFrameStrata())
-    chrome:SetFrameLevel(math.max((targetFrame.GetFrameLevel and targetFrame:GetFrameLevel() or 1) - 1, 0))
-    chrome:ClearAllPoints()
-    chrome:SetPoint("TOPLEFT", targetFrame, "TOPLEFT", -inset, inset)
-    chrome:SetPoint("BOTTOMRIGHT", targetFrame, "BOTTOMRIGHT", inset, -inset)
-    chrome:SetBackdropColor(0.05, 0.04, 0.02, emphasized and 0.82 or 0.74)
-    chrome:SetBackdropBorderColor(r, g, b, emphasized and 0.54 or 0.30)
-    chrome.tint:SetVertexColor(r, g, b, emphasized and 0.10 or 0.06)
-    chrome.glow:SetVertexColor(r, g, b, 1)
-    chrome.glow:SetAlpha(emphasized and 0.18 or 0.08)
-    chrome.accent:SetVertexColor(r, g, b, 1)
-    chrome.accent:SetAlpha(emphasized and 0.76 or 0.42)
-    chrome:Show()
-end
-
-local function EnsureCombinedWorldMapShell()
-    if not WorldMapFrame then
-        return nil
-    end
-
-    if WorldMapFrame.__dcqosCombinedQuestShell then
-        return WorldMapFrame.__dcqosCombinedQuestShell
-    end
-
-    local shell = CreateFrame("Frame", nil, WorldMapFrame)
-    shell:SetFrameStrata(WorldMapFrame:GetFrameStrata())
-
-    local worldMapLevel = WorldMapFrame.GetFrameLevel and WorldMapFrame:GetFrameLevel() or 0
-    local questFrameLevel = WorldMapQuestScrollFrame and WorldMapQuestScrollFrame.GetFrameLevel and WorldMapQuestScrollFrame:GetFrameLevel() or (worldMapLevel + 3)
-    shell:SetFrameLevel(math.max(worldMapLevel + 1, questFrameLevel - 2))
-    shell:EnableMouse(false)
-
-    local leatherBg = shell:CreateTexture(nil, "BACKGROUND")
-    leatherBg:SetAllPoints(shell)
-    leatherBg:SetTexture(DC_ADDON_BACKGROUND_TEXTURE)
-    if leatherBg.SetHorizTile then
-        leatherBg:SetHorizTile(true)
-    end
-    if leatherBg.SetVertTile then
-        leatherBg:SetVertTile(true)
-    end
-    shell.leatherBg = leatherBg
-
-    shell:SetScript("OnSizeChanged", function(self, width, height)
-        if not width or not height then
-            return
-        end
-
-        local texRight = math.max(width, 1) / 512
-        local texBottom = math.max(height, 1) / 512
-        self.leatherBg:SetTexCoord(0, texRight, 0, texBottom)
-    end)
-
-    local bg = shell:CreateTexture(nil, "BORDER")
-    bg:SetAllPoints(shell)
-    bg:SetTexture(QUEST_LOG_BACKGROUND_TEXTURE)
-    bg:SetAlpha(0.76)
-    shell.bg = bg
-
-    local topTint = shell:CreateTexture(nil, "ARTWORK")
-    topTint:SetPoint("TOPLEFT", shell, "TOPLEFT", 0, 0)
-    topTint:SetPoint("TOPRIGHT", shell, "TOPRIGHT", 0, 0)
-    topTint:SetHeight(84)
-    topTint:SetTexture("Interface\\Buttons\\WHITE8x8")
-    topTint:SetVertexColor(0.30, 0.18, 0.04, 0.10)
-    shell.topTint = topTint
-
-    local border = shell:CreateTexture(nil, "OVERLAY")
-    border:SetPoint("TOPLEFT", shell, "TOPLEFT", -1, 1)
-    border:SetPoint("BOTTOMRIGHT", shell, "BOTTOMRIGHT", 1, -1)
-    border:SetTexture("Interface\\Buttons\\WHITE8x8")
-    border:SetVertexColor(0.24, 0.18, 0.08, 0.74)
-    shell.border = border
-
-    local topLeft = shell:CreateTexture(nil, "OVERLAY")
-    topLeft:SetPoint("TOPLEFT", shell, "TOPLEFT", 0, 0)
-    topLeft:SetPoint("TOPRIGHT", shell, "TOP", 0, 0)
-    topLeft:SetHeight(88)
-    topLeft:SetTexture(QUEST_LOG_TOPLEFT_TEXTURE)
-    topLeft:SetAlpha(0.92)
-    shell.topLeft = topLeft
-
-    local topRight = shell:CreateTexture(nil, "OVERLAY")
-    topRight:SetPoint("TOPLEFT", shell, "TOP", 0, 0)
-    topRight:SetPoint("TOPRIGHT", shell, "TOPRIGHT", 0, 0)
-    topRight:SetHeight(88)
-    topRight:SetTexture(QUEST_LOG_TOPRIGHT_TEXTURE)
-    topRight:SetAlpha(0.92)
-    shell.topRight = topRight
-
-    local bottomLeft = shell:CreateTexture(nil, "OVERLAY")
-    bottomLeft:SetPoint("BOTTOMLEFT", shell, "BOTTOMLEFT", 0, 0)
-    bottomLeft:SetPoint("BOTTOMRIGHT", shell, "BOTTOM", 0, 0)
-    bottomLeft:SetHeight(106)
-    bottomLeft:SetTexture(QUEST_LOG_BOTTOMLEFT_TEXTURE)
-    bottomLeft:SetAlpha(0.94)
-    shell.bottomLeft = bottomLeft
-
-    local bottomRight = shell:CreateTexture(nil, "OVERLAY")
-    bottomRight:SetPoint("BOTTOMLEFT", shell, "BOTTOM", 0, 0)
-    bottomRight:SetPoint("BOTTOMRIGHT", shell, "BOTTOMRIGHT", 0, 0)
-    bottomRight:SetHeight(106)
-    bottomRight:SetTexture(QUEST_LOG_BOTTOMRIGHT_TEXTURE)
-    bottomRight:SetAlpha(0.94)
-    shell.bottomRight = bottomRight
-
-    local icon = shell:CreateTexture(nil, "ARTWORK")
-    icon:SetPoint("TOPLEFT", shell, "TOPLEFT", 12, -8)
-    icon:SetSize(38, 38)
-    icon:SetTexture("Interface\\QuestFrame\\UI-QuestLog-BookIcon")
-    icon:SetAlpha(0.95)
-    shell.icon = icon
-
-    local title = shell:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 6, -2)
-    title:SetPoint("RIGHT", shell, "RIGHT", -16, 0)
-    title:SetJustifyH("LEFT")
-    title:SetTextColor(1.0, 0.88, 0.36)
-    title:SetShadowOffset(1, -1)
-    title:SetShadowColor(0, 0, 0, 0.8)
-    shell.title = title
-
-    local meta = shell:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    meta:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
-    meta:SetPoint("RIGHT", shell, "RIGHT", -16, 0)
-    meta:SetJustifyH("LEFT")
-    meta:SetTextColor(0.88, 0.80, 0.62)
-    shell.meta = meta
-
-    local divider = shell:CreateTexture(nil, "ARTWORK")
-    divider:SetHeight(18)
-    divider:SetTexture(QUEST_DIVIDER_TEXTURE)
-    divider:SetAlpha(0.82)
-    shell.divider = divider
-
-    local listFill = shell:CreateTexture(nil, "BACKGROUND")
-    listFill:SetTexture(QUEST_LOG_BACKGROUND_TEXTURE)
-    listFill:SetAlpha(0.24)
-    shell.listFill = listFill
-
-    local detailFill = shell:CreateTexture(nil, "BACKGROUND")
-    detailFill:SetTexture(QUEST_BACKGROUND_TEXTURE)
-    detailFill:SetTexCoord(0.08, 0.92, 0.06, 0.94)
-    detailFill:SetAlpha(0.18)
-    shell.detailFill = detailFill
-
-    local rewardFill = shell:CreateTexture(nil, "BACKGROUND")
-    rewardFill:SetTexture(QUEST_BACKGROUND_TEXTURE)
-    rewardFill:SetTexCoord(0.08, 0.92, 0.06, 0.94)
-    rewardFill:SetAlpha(0.16)
-    shell.rewardFill = rewardFill
-
-    shell.listChrome = CreateCombinedWorldMapSectionChrome(shell)
-    shell.detailChrome = CreateCombinedWorldMapSectionChrome(shell)
-    shell.rewardChrome = CreateCombinedWorldMapSectionChrome(shell)
-
-    local detailDivider = shell:CreateTexture(nil, "ARTWORK")
-    detailDivider:SetHeight(14)
-    detailDivider:SetTexture(QUEST_DIVIDER_TEXTURE)
-    detailDivider:SetAlpha(0.64)
-    shell.detailDivider = detailDivider
-
-    local rewardDivider = shell:CreateTexture(nil, "ARTWORK")
-    rewardDivider:SetHeight(14)
-    rewardDivider:SetTexture(QUEST_DIVIDER_TEXTURE)
-    rewardDivider:SetAlpha(0.58)
-    shell.rewardDivider = rewardDivider
-
-    WorldMapFrame.__dcqosCombinedQuestShell = shell
-    return shell
-end
-
 local function GetSelectedWorldMapQuestInfo()
     local selectedQuest = GetSelectedWorldMapQuestFrame()
     if not selectedQuest then
@@ -1887,142 +1595,6 @@ local function GetSelectedWorldMapQuestInfo()
     return nil
 end
 
-local function GetWorldMapQuestCount()
-    local numQuests = tonumber(WorldMapFrame and WorldMapFrame.numQuests) or 0
-    if numQuests > 0 then
-        return numQuests
-    end
-
-    if WorldMapQuestScrollChildFrame and type(WorldMapQuestScrollChildFrame.GetChildren) == "function" then
-        local total = 0
-        local children = { WorldMapQuestScrollChildFrame:GetChildren() }
-        for i = 1, #children do
-            local child = children[i]
-            if child and tonumber(child.questId or child.questID) then
-                total = total + 1
-            end
-        end
-        return total
-    end
-
-    return 0
-end
-
-local function GetCombinedWorldMapRewardHeight()
-    local minHeight = COMBINED_WORLD_MAP_LAYOUT.rewardHeight
-    local maxHeight = 248
-    local scrollChild = WorldMapQuestRewardScrollChildFrame
-    if not scrollChild or type(scrollChild.GetHeight) ~= "function" then
-        return minHeight
-    end
-
-    local contentHeight = math.ceil(scrollChild:GetHeight() or 0)
-    if contentHeight <= 0 then
-        return minHeight
-    end
-
-    local preferredHeight = contentHeight + 18
-    if preferredHeight < minHeight then
-        return minHeight
-    end
-    if preferredHeight > maxHeight then
-        return maxHeight
-    end
-
-    return preferredHeight
-end
-
-local function UpdateCombinedWorldMapShell(shell, selectedQuestInfo)
-    if not shell then
-        return
-    end
-
-    local questCount = GetWorldMapQuestCount()
-    local titleText = QUESTS_LABEL or "Quest Log"
-    local metaText
-
-    if selectedQuestInfo and selectedQuestInfo.title then
-        titleText = BuildQuestDisplayTitle(selectedQuestInfo.title, selectedQuestInfo.level)
-        titleText = DecorateQuestTitle(titleText, selectedQuestInfo.questId)
-        metaText = BuildQuestMeta(selectedQuestInfo)
-    end
-
-    if not metaText or metaText == "" then
-        if questCount > 0 then
-            metaText = string.format("%d quest%s on this map", questCount, questCount == 1 and "" or "s")
-        else
-            metaText = "Select a quest to view details and rewards."
-        end
-    end
-
-    shell.title:SetText(titleText or (QUESTS_LABEL or "Quest Log"))
-    shell.meta:SetText(metaText)
-
-    shell.divider:ClearAllPoints()
-    shell.divider:SetPoint("TOPLEFT", shell, "TOPLEFT", 12, -(COMBINED_WORLD_MAP_LAYOUT.headerHeight + 2))
-    shell.divider:SetPoint("TOPRIGHT", shell, "TOPRIGHT", -12, -(COMBINED_WORLD_MAP_LAYOUT.headerHeight + 2))
-end
-
-local function UpdateCombinedWorldMapShellSections(shell, hasSelection)
-    if not shell or not WorldMapQuestScrollFrame then
-        return
-    end
-
-    local selectedQuestInfo = hasSelection
-    if selectedQuestInfo == true then
-        selectedQuestInfo = GetSelectedWorldMapQuestInfo()
-    end
-
-    local hasSelectedQuest = selectedQuestInfo and true or false
-    local detailR, detailG, detailB = 0.90, 0.72, 0.28
-    if selectedQuestInfo then
-        if selectedQuestInfo.isComplete then
-            detailR, detailG, detailB = 0.56, 0.82, 0.40
-        elseif IsQuestTracked(selectedQuestInfo) then
-            detailR, detailG, detailB = 0.95, 0.78, 0.26
-        end
-    end
-
-    local inset = COMBINED_WORLD_MAP_LAYOUT.panelShadeInset
-
-    shell.listFill:ClearAllPoints()
-    shell.listFill:SetPoint("TOPLEFT", WorldMapQuestScrollFrame, "TOPLEFT", -inset, inset)
-    shell.listFill:SetPoint("BOTTOMRIGHT", WorldMapQuestScrollFrame, "BOTTOMRIGHT", inset, -inset)
-    shell.listFill:Show()
-    UpdateCombinedWorldMapSectionChrome(shell.listChrome, WorldMapQuestScrollFrame, true, 0.70, 0.58, 0.28, false)
-
-    if hasSelectedQuest and WorldMapQuestDetailScrollFrame and WorldMapQuestRewardScrollFrame then
-        shell.detailFill:ClearAllPoints()
-        shell.detailFill:SetPoint("TOPLEFT", WorldMapQuestDetailScrollFrame, "TOPLEFT", -inset, inset)
-        shell.detailFill:SetPoint("BOTTOMRIGHT", WorldMapQuestDetailScrollFrame, "BOTTOMRIGHT", inset, -inset)
-        shell.detailFill:Show()
-        UpdateCombinedWorldMapSectionChrome(shell.detailChrome, WorldMapQuestDetailScrollFrame, true, detailR, detailG, detailB, true)
-
-        shell.rewardFill:ClearAllPoints()
-        shell.rewardFill:SetPoint("TOPLEFT", WorldMapQuestRewardScrollFrame, "TOPLEFT", -inset, inset)
-        shell.rewardFill:SetPoint("BOTTOMRIGHT", WorldMapQuestRewardScrollFrame, "BOTTOMRIGHT", inset, -inset)
-        shell.rewardFill:Show()
-        UpdateCombinedWorldMapSectionChrome(shell.rewardChrome, WorldMapQuestRewardScrollFrame, true, detailR, detailG, detailB, false)
-
-        shell.detailDivider:ClearAllPoints()
-        shell.detailDivider:SetPoint("BOTTOMLEFT", WorldMapQuestDetailScrollFrame, "TOPLEFT", 0, 4)
-        shell.detailDivider:SetPoint("BOTTOMRIGHT", WorldMapQuestDetailScrollFrame, "TOPRIGHT", 0, 4)
-        shell.detailDivider:Show()
-
-        shell.rewardDivider:ClearAllPoints()
-        shell.rewardDivider:SetPoint("BOTTOMLEFT", WorldMapQuestRewardScrollFrame, "TOPLEFT", 0, 4)
-        shell.rewardDivider:SetPoint("BOTTOMRIGHT", WorldMapQuestRewardScrollFrame, "TOPRIGHT", 0, 4)
-        shell.rewardDivider:Show()
-    else
-        shell.detailFill:Hide()
-        shell.rewardFill:Hide()
-        shell.detailDivider:Hide()
-        shell.rewardDivider:Hide()
-        UpdateCombinedWorldMapSectionChrome(shell.detailChrome, nil, false, 0, 0, 0, false)
-        UpdateCombinedWorldMapSectionChrome(shell.rewardChrome, nil, false, 0, 0, 0, false)
-    end
-end
-
 GetSelectedWorldMapQuestFrame = function()
     if WorldMapQuestScrollChildFrame and WorldMapQuestScrollChildFrame.selected then
         return WorldMapQuestScrollChildFrame.selected
@@ -2035,314 +1607,12 @@ GetSelectedWorldMapQuestFrame = function()
     return nil
 end
 
-local function ShouldApplyCombinedWorldMapLayout()
-    -- RETIRED. The combined map now hosts the STOCK quest-map layout inside
-    -- Interface.lua's movable 1024x768 window (the same geometry Ascension
-    -- ships fullscreen): quest list on the right column, details + rewards on
-    -- the parchment book at the bottom — all on their stock XML anchors, with
-    -- visibility owned by stock WorldMapFrame_DisplayQuests. This shell
-    -- (a re-anchored strip) fought that geometry everywhere and is disabled
-    -- for good; the chrome/styling helpers below are unreferenced while this
-    -- returns false.
-    return false
-end
-
-local function EnsureCombinedWorldMapObjectiveDisplay()
-    local changed = false
-
-    if WatchFrame and WatchFrame.showObjectives == false then
-        WatchFrame.showObjectives = true
-        changed = true
-    end
-
-    if WorldMapQuestShowObjectives and type(WorldMapQuestShowObjectives.GetChecked) == "function"
-        and type(WorldMapQuestShowObjectives.SetChecked) == "function"
-        and not WorldMapQuestShowObjectives:GetChecked() then
-        WorldMapQuestShowObjectives:SetChecked(true)
-        changed = true
-    end
-
-    if changed and type(WorldMapQuestShowObjectives_Toggle) == "function" then
-        pcall(WorldMapQuestShowObjectives_Toggle)
-    end
-end
-
-local function EnsureCombinedWorldMapQuestView()
-    local questListScale = tonumber(WORLDMAP_QUESTLIST_SIZE) or 1
-
-    EnsureCombinedWorldMapObjectiveDisplay()
-
-    if type(WorldMapFrame_SetQuestMapView) == "function" then
-        pcall(WorldMapFrame_SetQuestMapView)
-    end
-
-    if WORLDMAP_SETTINGS then
-        WORLDMAP_SETTINGS.size = questListScale
-    end
-end
-
-local function EnforceCombinedWorldMapWindowGeometry()
-    if not WorldMapFrame then
-        return
-    end
-
-    if WorldMapFrame.SetScale then
-        WorldMapFrame:SetScale(1)
-    end
-    if WorldMapFrame.SetWidth then
-        WorldMapFrame:SetWidth(COMBINED_WORLD_MAP_FRAME_WIDTH)
-    end
-    if WorldMapFrame.SetHeight then
-        WorldMapFrame:SetHeight(COMBINED_WORLD_MAP_FRAME_HEIGHT)
-    end
-
-    if WorldMapPositioningGuide
-        and WorldMapPositioningGuide.ClearAllPoints
-        and WorldMapPositioningGuide.SetAllPoints then
-        WorldMapPositioningGuide:ClearAllPoints()
-        WorldMapPositioningGuide:SetAllPoints(WorldMapFrame)
-    end
-
-    if not WorldMapFrame.__dcqosCombinedMapPlaced
-        and WorldMapFrame.ClearAllPoints
-        and WorldMapFrame.SetPoint then
-        WorldMapFrame:ClearAllPoints()
-        WorldMapFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-        WorldMapFrame.__dcqosCombinedMapPlaced = true
-    end
-end
-
-local function CloseStandaloneQuestLogPanelsForCombinedMap()
-    if not ShouldApplyCombinedWorldMapLayout() then
-        return
-    end
-
-    for _, frame in ipairs({ QuestLogDetailFrame, QuestLogFrame }) do
-        if frame and frame.IsShown and frame:IsShown() then
-            if type(HideUIPanel) == "function" then
-                pcall(HideUIPanel, frame)
-            else
-                frame:Hide()
-            end
-        end
-    end
-end
-
-local function ApplyCombinedWorldMapLayout()
-    local shell = WorldMapFrame and WorldMapFrame.__dcqosCombinedQuestShell or nil
-    if not ShouldApplyCombinedWorldMapLayout() then
-        if shell then
-            shell:Hide()
-        end
-        return
-    end
-
-    if not WorldMapPositioningGuide
-        or not WorldMapQuestScrollFrame
-        or not WorldMapQuestDetailScrollFrame
-        or not WorldMapQuestRewardScrollFrame
-        or not WorldMapTrackQuest then
-        return
-    end
-
-    shell = EnsureCombinedWorldMapShell()
-    if not shell then
-        return
-    end
-
-    CloseStandaloneQuestLogPanelsForCombinedMap()
-
-    local selectedQuest = GetSelectedWorldMapQuestFrame()
-    local hasSelectedQuest = selectedQuest and true or false
-    local selectedQuestInfo = GetSelectedWorldMapQuestInfo()
-    local objectiveQuestLogIndex = selectedQuestInfo and tonumber(selectedQuestInfo.questLogIndex) or nil
-
-    if (not objectiveQuestLogIndex or objectiveQuestLogIndex <= 0)
-        and type(GetQuestLogSelection) == "function" then
-        local selectedLogIndex = tonumber(GetQuestLogSelection())
-        if selectedLogIndex and selectedLogIndex > 0 then
-            objectiveQuestLogIndex = selectedLogIndex
-        end
-    end
-
-    state.worldMapLayoutApplying = true
-    state.worldMapLayoutApplyingAt = GetTime and GetTime() or 0
-
-    -- NO window/canvas geometry from here: Interface.lua owns WorldMapFrame's
-    -- size/scale/position and the canvas fill (WORLDMAP_SETTINGS.size, blob
-    -- scale, POI bounds). This function only lays out the quest-panel shell
-    -- inside the strip Interface reserves on the right.
-
-    if type(WorldMapFrame_UpdateQuests) == "function" then
-        pcall(WorldMapFrame_UpdateQuests)
-    end
-
-    -- Size strictly from the WINDOW. The old guide-height source read
-    -- WorldMapPositioningGuide's stale XML size, and the minShellHeight floor
-    -- (620) pushed the shell past the window bottom on short windows — the
-    -- "running out of its borders" chaos. The shell must never exceed the
-    -- window's inner height.
-    local windowHeight = (WorldMapFrame and WorldMapFrame.GetHeight and WorldMapFrame:GetHeight()) or 768
-    local shellHeight = math.max(
-        300,
-        windowHeight - COMBINED_WORLD_MAP_LAYOUT.topInset - COMBINED_WORLD_MAP_LAYOUT.bottomInset
-    )
-    local contentHeight = shellHeight
-        - COMBINED_WORLD_MAP_LAYOUT.headerHeight
-        - COMBINED_WORLD_MAP_LAYOUT.headerGap
-        - COMBINED_WORLD_MAP_LAYOUT.contentBottomInset
-    local contentWidth = COMBINED_WORLD_MAP_LAYOUT.shellWidth - (COMBINED_WORLD_MAP_LAYOUT.panelInset * 2)
-
-    local listHeight = contentHeight
-    local detailHeight = 0
-    local rewardHeight = 0
-
-    if hasSelectedQuest then
-        rewardHeight = GetCombinedWorldMapRewardHeight()
-        local dynamicHeight = contentHeight
-            - rewardHeight
-            - COMBINED_WORLD_MAP_LAYOUT.trackButtonHeight
-            - (COMBINED_WORLD_MAP_LAYOUT.panelGap * 3)
-
-        listHeight = math.max(
-            COMBINED_WORLD_MAP_LAYOUT.minListHeight,
-            math.floor(dynamicHeight * COMBINED_WORLD_MAP_LAYOUT.listRatio)
-        )
-        detailHeight = math.max(
-            COMBINED_WORLD_MAP_LAYOUT.minDetailHeight,
-            dynamicHeight - listHeight
-        )
-
-        local overflow = (listHeight + detailHeight) - dynamicHeight
-        if overflow > 0 then
-            listHeight = math.max(COMBINED_WORLD_MAP_LAYOUT.minListHeight, listHeight - overflow)
-            detailHeight = math.max(COMBINED_WORLD_MAP_LAYOUT.minDetailHeight, dynamicHeight - listHeight)
-        end
-    end
-
-    shell:Show()
-    shell:ClearAllPoints()
-    -- Anchor to the WINDOW, not WorldMapPositioningGuide: under the standalone
-    -- layout the guide is collapsed to a centre point, which would park the
-    -- shell in the middle of the map. Interface widens the window by the shell
-    -- width so this strip has its own reserved space on the right.
-    shell:SetPoint(
-        "TOPRIGHT",
-        WorldMapFrame,
-        "TOPRIGHT",
-        -COMBINED_WORLD_MAP_LAYOUT.rightInset,
-        -COMBINED_WORLD_MAP_LAYOUT.topInset
-    )
-    shell:SetWidth(COMBINED_WORLD_MAP_LAYOUT.shellWidth)
-    shell:SetHeight(shellHeight)
-
-    UpdateCombinedWorldMapShell(shell, selectedQuestInfo)
-
-    WorldMapQuestScrollFrame:Show()
-    WorldMapQuestScrollFrame:ClearAllPoints()
-    WorldMapQuestScrollFrame:SetPoint(
-        "TOPLEFT",
-        shell,
-        "TOPLEFT",
-        COMBINED_WORLD_MAP_LAYOUT.panelInset,
-        -(COMBINED_WORLD_MAP_LAYOUT.headerHeight + COMBINED_WORLD_MAP_LAYOUT.headerGap)
-    )
-    WorldMapQuestScrollFrame:SetWidth(contentWidth)
-    WorldMapQuestScrollFrame:SetHeight(listHeight)
-
-    if WorldMapQuestScrollChildFrame and WorldMapQuestScrollChildFrame.SetWidth then
-        WorldMapQuestScrollChildFrame:SetWidth(contentWidth - 20)
-    end
-    if WorldMapQuestDetailScrollChildFrame and WorldMapQuestDetailScrollChildFrame.SetWidth then
-        WorldMapQuestDetailScrollChildFrame:SetWidth(contentWidth - 20)
-    end
-    if WorldMapQuestRewardScrollChildFrame and WorldMapQuestRewardScrollChildFrame.SetWidth then
-        WorldMapQuestRewardScrollChildFrame:SetWidth(contentWidth - 20)
-    end
-
-    if hasSelectedQuest then
-        WorldMapQuestDetailScrollFrame:Show()
-        WorldMapQuestDetailScrollFrame:ClearAllPoints()
-        WorldMapQuestDetailScrollFrame:SetPoint(
-            "TOPLEFT",
-            WorldMapQuestScrollFrame,
-            "BOTTOMLEFT",
-            0,
-            -COMBINED_WORLD_MAP_LAYOUT.panelGap
-        )
-        WorldMapQuestDetailScrollFrame:SetWidth(contentWidth)
-        WorldMapQuestDetailScrollFrame:SetHeight(detailHeight)
-
-        WorldMapQuestRewardScrollFrame:Show()
-        WorldMapQuestRewardScrollFrame:ClearAllPoints()
-        WorldMapQuestRewardScrollFrame:SetPoint(
-            "TOPLEFT",
-            WorldMapQuestDetailScrollFrame,
-            "BOTTOMLEFT",
-            0,
-            -COMBINED_WORLD_MAP_LAYOUT.panelGap
-        )
-        WorldMapQuestRewardScrollFrame:SetWidth(contentWidth)
-        WorldMapQuestRewardScrollFrame:SetHeight(rewardHeight)
-
-        WorldMapTrackQuest:Show()
-        WorldMapTrackQuest:ClearAllPoints()
-        WorldMapTrackQuest:SetPoint("TOPLEFT", WorldMapQuestRewardScrollFrame, "BOTTOMLEFT", 2, -COMBINED_WORLD_MAP_LAYOUT.panelGap)
-    else
-        WorldMapQuestDetailScrollFrame:Hide()
-        WorldMapQuestRewardScrollFrame:Hide()
-        WorldMapTrackQuest:Hide()
-    end
-
-    UpdateCombinedWorldMapShellSections(shell, selectedQuestInfo)
-
-    if objectiveQuestLogIndex and objectiveQuestLogIndex > 0 then
-        local now = GetTime and GetTime() or 0
-        local isSameObjective = state.lastWorldMapObjectiveQuestLogIndex == objectiveQuestLogIndex
-        local lastRefreshAt = state.lastWorldMapObjectiveRefreshAt or 0
-        local shouldRefreshObjective = (not isSameObjective) or ((now - lastRefreshAt) > 0.25)
-
-        if shouldRefreshObjective and type(WorldMapQuestShowObjectives) == "function" then
-            state.lastWorldMapObjectiveQuestLogIndex = objectiveQuestLogIndex
-            state.lastWorldMapObjectiveRefreshAt = now
-            pcall(WorldMapQuestShowObjectives, objectiveQuestLogIndex)
-            if addon and addon.DelayedCall then
-                addon:DelayedCall(0, function()
-                    pcall(WorldMapQuestShowObjectives, objectiveQuestLogIndex)
-                end)
-                addon:DelayedCall(0.05, function()
-                    pcall(WorldMapQuestShowObjectives, objectiveQuestLogIndex)
-                end)
-            end
-        end
-    else
-        state.lastWorldMapObjectiveQuestLogIndex = nil
-        state.lastWorldMapObjectiveRefreshAt = nil
-    end
-
-    state.worldMapLayoutApplying = false
-    state.worldMapLayoutApplyingAt = nil
-end
-
 local function InstallWorldMapHooks()
     if state.worldMapHooksInstalled then
         return
     end
 
     local function RequestRefresh()
-        if state.worldMapLayoutApplying then
-            local startedAt = state.worldMapLayoutApplyingAt or 0
-            local now = GetTime and GetTime() or 0
-            if (now - startedAt) < 1.0 then
-                return
-            end
-
-            state.worldMapLayoutApplying = false
-            state.worldMapLayoutApplyingAt = nil
-        end
-
-        CloseStandaloneQuestLogPanelsForCombinedMap()
-
         local now = (type(GetTime) == "function" and GetTime()) or 0
         if (now - (state.lastWorldMapRefreshRequestAt or 0)) < 0.08 then
             return
@@ -2412,13 +1682,8 @@ local function GetQuestRowIconRegion(button)
         return nil
     end
 
-    local kind = button.__dcqosQuestRow.kind
     local buttonName = button.GetName and button:GetName() or nil
-    if kind == "greeting" then
-        return button.QuestIcon or (buttonName and _G[buttonName .. "QuestIcon"]) or nil
-    end
-
-    return button.check or (buttonName and _G[buttonName .. "Check"]) or nil
+    return button.QuestIcon or (buttonName and _G[buttonName .. "QuestIcon"]) or nil
 end
 
 local function GetGreetingQuestButtonInfo(button)
@@ -2465,13 +1730,13 @@ local function GetGreetingQuestButtonInfo(button)
     }
 end
 
-local function EnsureQuestRowButton(button, highlightTexture, kind)
+local function EnsureQuestRowButton(button, highlightTexture)
     if not button then
         return
     end
 
     if button.__dcqosQuestRow == nil then
-        button.__dcqosQuestRow = { kind = kind }
+        button.__dcqosQuestRow = true
 
         local fontString = GetButtonFontString(button)
 
@@ -2487,20 +1752,6 @@ local function EnsureQuestRowButton(button, highlightTexture, kind)
         end
         button.__dcqosQuestRowHighlight = highlight
 
-        local accent = button:CreateTexture(nil, "ARTWORK")
-        accent:SetTexture("Interface\\Buttons\\WHITE8x8")
-        if fontString then
-            accent:SetPoint("TOPLEFT", fontString, "TOPLEFT", -10, 2)
-            accent:SetPoint("BOTTOMLEFT", fontString, "BOTTOMLEFT", -10, -2)
-        else
-            accent:SetPoint("TOPLEFT", button, "TOPLEFT", 4, -4)
-            accent:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 4, 4)
-        end
-        accent:SetWidth(3)
-        accent:SetVertexColor(0.95, 0.78, 0.26, 1)
-        accent:SetAlpha(0)
-        button.__dcqosQuestRowAccent = accent
-
         if type(button.HookScript) == "function" then
             button:HookScript("OnEnter", function(self)
                 QueueRefresh(0)
@@ -2513,8 +1764,6 @@ local function EnsureQuestRowButton(button, highlightTexture, kind)
             end)
         end
     end
-
-    button.__dcqosQuestRow.kind = kind
 end
 
 local function UpdateQuestRowButton(button)
@@ -2522,81 +1771,19 @@ local function UpdateQuestRowButton(button)
         return
     end
 
-    local kind = button.__dcqosQuestRow.kind
     local fontString = GetButtonFontString(button)
-    local highlight = button.__dcqosQuestRowHighlight
-    local accent = button.__dcqosQuestRowAccent
-
-    local selected = false
-    local tracked = false
-    local completed = false
-    local isHeader = false
-    local level
-    local recurrenceType
-    local titleText
     local textVisible = fontString and fontString.GetText and fontString:GetText()
-    local greetingInfo
-
-    if kind == "log" then
-        local questLogIndex = tonumber(button:GetID())
-        if questLogIndex and questLogIndex > 0 and type(GetQuestLogTitle) == "function" then
-            local title, levelValue, _, _, headerFlag, _, completeFlag = GetQuestLogTitle(questLogIndex)
-            level = tonumber(levelValue)
-            titleText = title
-            isHeader = (headerFlag == true or headerFlag == 1)
-            completed = (completeFlag == true or completeFlag == 1)
-            selected = not isHeader and type(GetQuestLogSelection) == "function" and tonumber(GetQuestLogSelection()) == questLogIndex
-            if not isHeader then
-                local info = GetQuestLogInfo(questLogIndex)
-                tracked = info and IsQuestTracked(info) or false
-                recurrenceType = info and info.recurrenceType or nil
-            end
-            if not textVisible or textVisible == "" then
-                textVisible = title
-            end
-        end
-    else
-        greetingInfo = GetGreetingQuestButtonInfo(button)
-        if greetingInfo then
-            titleText = greetingInfo.title or titleText
-            completed = greetingInfo.isComplete
-            recurrenceType = greetingInfo.recurrenceType
-        end
-        tracked = false
-    end
-
+    local greetingInfo = GetGreetingQuestButtonInfo(button)
     local hover = type(button.IsMouseOver) == "function" and button:IsMouseOver() or false
-    local alpha = 0
-    if selected then
-        alpha = 0.88
-    elseif tracked then
-        alpha = 0.45
-    elseif hover then
-        alpha = 0.30
-    end
 
-    if highlight then
-        highlight:SetAlpha((textVisible and textVisible ~= "") and alpha or 0)
-    end
-
-    if accent then
-        accent:SetAlpha((selected or tracked) and 1 or 0)
+    if button.__dcqosQuestRowHighlight then
+        button.__dcqosQuestRowHighlight:SetAlpha((hover and textVisible and textVisible ~= "") and 0.30 or 0)
     end
 
     local icon = GetQuestRowIconRegion(button)
     if icon and icon.SetTexture then
-        local texturePath
-        if kind == "log" then
-            if not isHeader and textVisible and textVisible ~= "" then
-                if recurrenceType then
-                    texturePath = QUEST_DAILY_ACTIVE_ICON_TEXTURE
-                elseif completed then
-                    texturePath = QUEST_ACTIVE_ICON_TEXTURE
-                else
-                    texturePath = QUEST_INCOMPLETE_ICON_TEXTURE
-                end
-            end
-        elseif greetingInfo then
+        if greetingInfo then
+            local texturePath
             if greetingInfo.isActive then
                 if greetingInfo.isRecurring then
                     texturePath = QUEST_DAILY_ACTIVE_ICON_TEXTURE
@@ -2608,9 +1795,7 @@ local function UpdateQuestRowButton(button)
             else
                 texturePath = greetingInfo.isRecurring and QUEST_DAILY_ICON_TEXTURE or QUEST_AVAILABLE_ICON_TEXTURE
             end
-        end
 
-        if texturePath then
             icon:SetTexture(texturePath)
             if icon.SetTexCoord then
                 icon:SetTexCoord(0, 1, 0, 1)
@@ -2627,21 +1812,7 @@ local function UpdateQuestRowButton(button)
     end
 
     if fontString then
-        if kind == "log" and not isHeader then
-            local displayText = BuildQuestDisplayTitle(textVisible or titleText or "", level)
-            if displayText and displayText ~= "" and fontString:GetText() ~= displayText then
-                fontString:SetText(displayText)
-                textVisible = displayText
-            end
-        end
-
-        if isHeader then
-            ApplyFontStyle(fontString, 11, 1, 0.94, 0.80, 0.32)
-        elseif selected then
-            ApplyFontStyle(fontString, 11, 1, 1.00, 0.90, 0.42)
-        elseif tracked then
-            ApplyFontStyle(fontString, 11, 1, 0.98, 0.92, 0.66)
-        elseif completed then
+        if greetingInfo and greetingInfo.isComplete then
             ApplyFontStyle(fontString, 11, 1, 0.74, 0.88, 0.60)
         else
             ApplyFontStyle(fontString, 11, 1, 0.92, 0.84, 0.60)
@@ -2662,42 +1833,6 @@ local function EnsureWorldMapQuestRowChrome(button)
             return state.worldMapHoverQuestId
         end,
         queueRefresh = QueueRefresh,
-    })
-end
-
-local function EnsureWorldMapQuestPoiChrome(button)
-    local markers = addon and addon.QuestTrackerMarkers or nil
-    if not markers or type(markers.EnsureWorldMapQuestPoiChrome) ~= "function" then
-        return nil
-    end
-
-    return markers.EnsureWorldMapQuestPoiChrome(button, {
-        setHoverQuestId = SetWorldMapHoverQuestId,
-        getHoverQuestId = function()
-            return state.worldMapHoverQuestId
-        end,
-        selectQuest = function(ownerButton)
-            if not ownerButton then
-                return
-            end
-
-            local questLogIndex = tonumber(ownerButton.questLogIndex or ownerButton.questIndex)
-            local questId = tonumber(ownerButton.questId or ownerButton.questID)
-
-            if (not questLogIndex or questLogIndex <= 0) and questId and questId > 0 then
-                questLogIndex = FindQuestLogIndexByQuestId(questId)
-            end
-
-            if questLogIndex and questLogIndex > 0 and type(QuestLog_SetSelection) == "function" then
-                pcall(QuestLog_SetSelection, questLogIndex)
-            end
-
-            if type(WorldMapFrame_SelectQuestFrame) == "function" then
-                pcall(WorldMapFrame_SelectQuestFrame, ownerButton)
-            end
-
-            QueueRefresh(0)
-        end,
     })
 end
 
@@ -2744,36 +1879,31 @@ local function UpdateWorldMapQuestPoi(button, isTracked, isSelected, isWatched, 
     })
 end
 
+-- The areas of the hovered, selected and tracked quest are drawn on the map. An
+-- area drawn here stays until it is taken off again, so the ones no longer
+-- wanted are.
+local drawnQuestBlobs = {}
 local function UpdateWorldMapQuestBlobState(selectedQuestId, hoveredQuestId, trackedQuestId)
     if not WorldMapBlobFrame or type(WorldMapBlobFrame.DrawQuestBlob) ~= "function" then
         return
     end
 
-    local primaryQuestId = hoveredQuestId or selectedQuestId or trackedQuestId
-    if (not primaryQuestId or primaryQuestId <= 0) and type(GetQuestLogSelection) == "function" then
-        local selectedQuestLogIndex = tonumber(GetQuestLogSelection())
-        if selectedQuestLogIndex and selectedQuestLogIndex > 0 then
-            primaryQuestId = GetQuestIdFromLogIndex(selectedQuestLogIndex)
+    for questId in pairs(drawnQuestBlobs) do
+        if questId ~= selectedQuestId and questId ~= hoveredQuestId and questId ~= trackedQuestId then
+            drawnQuestBlobs[questId] = nil
+            pcall(WorldMapBlobFrame.DrawQuestBlob, WorldMapBlobFrame, questId, false)
         end
     end
 
-    if not primaryQuestId or primaryQuestId <= 0 then
-        return
+    local function Draw(questId)
+        if questId and questId > 0 then
+            drawnQuestBlobs[questId] = true
+            pcall(WorldMapBlobFrame.DrawQuestBlob, WorldMapBlobFrame, questId, true)
+        end
     end
-
-    if selectedQuestId and selectedQuestId > 0 and selectedQuestId ~= primaryQuestId then
-        pcall(WorldMapBlobFrame.DrawQuestBlob, WorldMapBlobFrame, selectedQuestId, true)
-    end
-
-    if trackedQuestId and trackedQuestId > 0 and trackedQuestId ~= primaryQuestId and trackedQuestId ~= selectedQuestId then
-        pcall(WorldMapBlobFrame.DrawQuestBlob, WorldMapBlobFrame, trackedQuestId, true)
-    end
-
-    local emphasizePrimary = (hoveredQuestId == primaryQuestId)
-        or (selectedQuestId == primaryQuestId)
-        or (trackedQuestId == primaryQuestId)
-
-    pcall(WorldMapBlobFrame.DrawQuestBlob, WorldMapBlobFrame, primaryQuestId, emphasizePrimary)
+    Draw(selectedQuestId)
+    Draw(trackedQuestId)
+    Draw(hoveredQuestId)
 end
 
 local function IsWorldMapQuestSectionHeaderText(text)
@@ -2856,6 +1986,7 @@ local function StyleWorldMapQuestRows()
     local selectedQuest = GetSelectedWorldMapQuestFrame()
     local selectedQuestId = tonumber(selectedQuest and (selectedQuest.questId or selectedQuest.questID) or nil)
     local children = { scrollChild:GetChildren() }
+    local questLogIndexById = BuildQuestLogIndexLookup()
     local entries = {}
 
     for i = 1, #children do
@@ -2863,18 +1994,13 @@ local function StyleWorldMapQuestRows()
         local questId = child and (child.questId or child.questID) or nil
         questId = tonumber(questId)
         if questId and questId > 0 then
-            local questLogIndex, info = FindQuestLogIndexByQuestId(questId)
-            if not questLogIndex then
-                -- The log scan only covers rows GetNumQuestLogEntries() reports, so it can
-                -- miss a quest the stock map did place (e.g. under a collapsed header). The
-                -- stock row already carries a valid index, and WorldMapQuestPOI_OnEnter reads
-                -- it for the tooltip: keep it rather than overwrite it with nil below.
-                local stockIndex = tonumber(child.questLogIndex)
-                if stockIndex and stockIndex > 0 then
-                    questLogIndex = stockIndex
-                    info = GetQuestLogInfo(stockIndex)
-                end
+            -- The stock row already carries a valid index, and WorldMapQuestPOI_OnEnter reads
+            -- it for the tooltip: keep it when the log scan does not find the quest.
+            local questLogIndex = questLogIndexById[questId] or tonumber(child.questLogIndex)
+            if questLogIndex and questLogIndex <= 0 then
+                questLogIndex = nil
             end
+            local info = questLogIndex and GetQuestLogInfo(questLogIndex) or nil
             table.insert(entries, {
                 button = child,
                 questId = questId,
@@ -3144,18 +2270,6 @@ local function StyleQuestRewardValueText()
 end
 
 local function StyleWorldMapQuestPanels()
-    ApplyCombinedWorldMapLayout()
-
-    for frameName in pairs(WORLD_MAP_PANEL_LAYOUTS) do
-        local frame = _G[frameName]
-        if frame then
-            local skin = frame.__dcqosWorldMapQuestSkin
-            if skin then
-                skin:Hide()
-            end
-        end
-    end
-
     -- WorldMapTrackQuest stays a plain stock checkbox: the StyleActionButton
     -- box/border frame around it read as clutter on the map art.
 
@@ -3174,24 +2288,9 @@ end
 local function StyleQuestRowButtons()
     local misses = 0
     for index = 1, 64 do
-        local button = _G["QuestLogTitle" .. index]
-        if button then
-            EnsureQuestRowButton(button, QUEST_LOG_TITLE_HIGHLIGHT_TEXTURE, "log")
-            UpdateQuestRowButton(button)
-            misses = 0
-        else
-            misses = misses + 1
-            if misses >= 8 and index > 8 then
-                break
-            end
-        end
-    end
-
-    misses = 0
-    for index = 1, 64 do
         local button = _G["QuestTitleButton" .. index]
         if button then
-            EnsureQuestRowButton(button, QUEST_TITLE_HIGHLIGHT_TEXTURE, "greeting")
+            EnsureQuestRowButton(button, QUEST_TITLE_HIGHLIGHT_TEXTURE)
             UpdateQuestRowButton(button)
             misses = 0
         else
@@ -3412,7 +2511,7 @@ local function StyleQuestItemButton(button)
     end
 end
 
-local function StyleQuestItems()
+local function StyleQuestItems(mapShown)
     if not GetSettings().decorateRewards then
         return
     end
@@ -3433,6 +2532,10 @@ local function StyleQuestItems()
             end
             highlight.__dcqosQuestItemSharedHighlight = true
         end
+    end
+
+    if not mapShown then
+        return
     end
 
     local function StyleButtonsInFrame(root, depth)
@@ -3572,19 +2675,6 @@ local function InstallHooks()
         end
     end
 
-    for _, frame in ipairs({ QuestLogDetailFrame, QuestLogFrame }) do
-        if frame and type(frame.HookScript) == "function" then
-            frame:HookScript("OnShow", function()
-                CloseStandaloneQuestLogPanelsForCombinedMap()
-                if ShouldApplyCombinedWorldMapLayout() then
-                    QueueRefresh(0)
-                    QueueRefresh(0.05)
-                    QueueRefresh(0.15)
-                end
-            end)
-        end
-    end
-
     InstallWorldMapHooks()
     state.hooksInstalled = true
 end
@@ -3594,14 +2684,33 @@ function QuestFrames:Refresh()
         return
     end
 
+    -- Only what is on screen is styled. The windows get one more pass after the
+    -- last one closed, and one at the start to create their parts.
+    local mapShown = WorldMapFrame and WorldMapFrame:IsShown()
+    local windowShown = IsShownFrame(QuestLogFrame)
+    for _, name in ipairs(ROOT_FRAME_NAMES) do
+        windowShown = windowShown or IsShownFrame(_G[name])
+    end
+    local windowPass = windowShown or state.windowsStyled ~= false
+    state.windowsStyled = windowShown and true or false
+    if not mapShown and not windowPass then
+        return
+    end
+
     state.questRegionLookup = nil
 
     StyleQuestText()
-    StyleQuestRowButtons()
-    StyleActionButtons()
-    StyleWorldMapQuestPanels()
-    StyleQuestItems()
-    RefreshAllFrames()
+    if windowPass then
+        StyleQuestRowButtons()
+        StyleActionButtons()
+    end
+    if mapShown then
+        StyleWorldMapQuestPanels()
+    end
+    StyleQuestItems(mapShown)
+    if windowPass then
+        RefreshAllFrames()
+    end
 end
 
 function QuestFrames.OnInitialize()
@@ -3633,9 +2742,12 @@ function QuestFrames.OnEnable()
 
     if not state.eventFrame then
         state.eventFrame = CreateFrame("Frame")
-        state.eventFrame:SetScript("OnEvent", function()
+        state.eventFrame:SetScript("OnEvent", function(_, event)
             QueueRefresh(0)
-            QueueRefresh(0.05)
+            -- A window that just opened may still be filled by its own handler.
+            if event ~= "QUEST_LOG_UPDATE" and event ~= "QUEST_WATCH_UPDATE" then
+                QueueRefresh(0.05)
+            end
         end)
     end
 
@@ -3661,10 +2773,6 @@ function QuestFrames.OnDisable()
 
     if state.eventFrame then
         state.eventFrame:UnregisterAllEvents()
-    end
-
-    if WorldMapFrame and WorldMapFrame.__dcqosCombinedQuestShell then
-        WorldMapFrame.__dcqosCombinedQuestShell:Hide()
     end
 
     for _, name in ipairs(ROOT_FRAME_NAMES) do

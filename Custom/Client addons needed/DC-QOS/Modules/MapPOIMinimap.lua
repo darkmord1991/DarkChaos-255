@@ -30,7 +30,7 @@
 -- offset from the minimap centre -- and the centre IS the player -- so it rides
 -- along until a fresh read arrives. That is what the world path removes.
 --
--- The scan/draw split matters: the POI scan is throttled but drawing runs every
+-- The scan/draw split matters: the POI scan runs rarely but drawing runs every
 -- frame, because doing both at the scan rate is what made pins visibly step and
 -- lurch as the player moved or the minimap rotated.
 -- ============================================================
@@ -63,13 +63,13 @@ local MapPOIMinimap = {
     },
 }
 
--- How often the POI set is re-scanned. Scanning walks every POI the server sent
--- (hundreds), so it stays throttled -- but the pins themselves are re-placed
--- EVERY frame from that cached set, which is what keeps them still. Placing at
--- the scan rate instead made pins step ~5 times a second while the player moved,
--- and with a rotating minimap they lurched around the ring, because the heading
--- was only recomputed at the same 5 Hz.
-local RESCAN_INTERVAL_SECONDS = 0.2
+-- Scanning walks every POI the server sent (hundreds), so it only runs when the
+-- cached set can miss something: the player left the area it was taken for, the
+-- map changed, or Refresh was called. This slow rescan is the safety net. The
+-- pins themselves are re-placed EVERY frame from the cached set, which is what
+-- keeps them still. Placing at the scan rate instead made pins step while the
+-- player moved, and with a rotating minimap they lurched around the ring.
+local RESCAN_INTERVAL_SECONDS = 10
 local EDGE_PADDING_PIXELS = 10
 local MIN_PIN_SIZE = 10
 local MAX_PIN_SIZE = 28
@@ -86,10 +86,9 @@ local CLAMP_HYSTERESIS = 0.08
 -- a pin that travels with the player.
 local POSITION_GRACE_SECONDS = 0.35
 
--- How far past the visible ring the throttled scan collects POIs, as a multiple
--- of the minimap's radius in yards. The surplus is what lets the scan stay on
--- its 0.2s throttle while the player keeps moving: anything that could enter the
--- ring before the next scan is already in the candidate list.
+-- How far past the visible ring the scan collects POIs, as a multiple of the
+-- minimap's radius in yards. The surplus is how far the player can move before
+-- the next scan is due.
 local SCAN_RADIUS_MULTIPLIER = 2.0
 
 local state = {
@@ -101,11 +100,10 @@ local state = {
     candidateMapId = nil,
     candidateMode = nil,
     candidatesStale = true,
-    -- Where the last scan was taken from, and how far the player may travel
-    -- from it before the collected set could be missing something (world mode).
+    -- Where the last scan was taken from and how far it reached (world mode).
     scanX = nil,
     scanY = nil,
-    scanSlackYards = 0,
+    scanRadiusYards = 0,
     rescanElapsed = 0,
     driver = nil,
     eventFrame = nil,
@@ -338,8 +336,8 @@ local function IsPOIVisibleNow(poiData, poi)
 end
 
 -- Re-scan every POI for the ones that could be on the minimap, so the per-frame
--- pass walks a handful of entries instead of the whole server list. Throttled;
--- see RESCAN_INTERVAL_SECONDS.
+-- pass walks a handful of entries instead of the whole server list. See
+-- RESCAN_INTERVAL_SECONDS for when it runs.
 --
 -- In world mode the entry keeps no position of its own: the POI's world x/y is
 -- already what the projection wants, so there is nothing to cache and nothing to
@@ -354,7 +352,7 @@ local function RebuildCandidates(poiData, mapUtils, mode, anchorA, anchorB, mapI
     local candidates = state.candidates
     local count = 0
     -- Whether any slot now holds a different POI (or position), so Reposition
-    -- knows the throttled rescan found something new to place.
+    -- knows the rescan found something new to place.
     local changed = false
 
     local typeKeys = poiData:GetTypeKeys()
@@ -425,6 +423,7 @@ local function RebuildCandidates(poiData, mapUtils, mode, anchorA, anchorB, mapI
 
     if mode == "world" then
         state.scanX, state.scanY = anchorA, anchorB
+        state.scanRadiusYards = scanRadiusYards
     else
         state.scanX, state.scanY = nil, nil
     end
@@ -495,12 +494,12 @@ local function Reposition()
         or state.candidateMapId ~= mapId
         or state.candidateMode ~= mode
     if not rescan and mode == "world" and state.scanX then
-        -- A teleport, or simply the ring growing after a zoom out, can put the
-        -- player further from the last scan point than its surplus covers before
-        -- the throttle comes round again.
+        -- The set covers scanRadiusYards around the scan point. Once the ring
+        -- around the player reaches past that -- by walking, a teleport or a zoom
+        -- out -- it could miss a POI.
         local dx, dy = anchorA - state.scanX, anchorB - state.scanY
-        local slack = scanRadiusYards - halfDiameterYards
-        rescan = ((dx * dx) + (dy * dy)) > (slack * slack)
+        local slack = state.scanRadiusYards - halfDiameterYards
+        rescan = slack <= 0 or ((dx * dx) + (dy * dy)) > (slack * slack)
     end
     if rescan then
         RebuildCandidates(poiData, mapUtils, mode, anchorA, anchorB, mapId, scanRadiusYards)

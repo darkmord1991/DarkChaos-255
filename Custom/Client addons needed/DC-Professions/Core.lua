@@ -5,13 +5,16 @@
     The Professions window: professions above Grand Master, as Dark Chaos runs them.
 
     - Ranks go on past Grand Master (450): Illustrious Grand Master 525 at level 100, Zen Master
-      600 at 120, Exalted Master 675 at 140 and Chaos Master 750 at 160.
+      600 at 120, Exalted Master 675 at 140, Chaos Master 750 at 160, Draenor Master 825 at 180,
+      Legion Master 900 at 200 and Azerothian Master 975 at 220.
     - A third primary profession opens at level 80.
     - Mining, Herbalism, Skinning, Alchemy, Enchanting, Jewelcrafting and Inscription have a kit
       that works from the bags: a tool and two accessories, uncommon (5 Artisan's Tokens) or rare
       (15 tokens and two of a zone's signature material), sold by the Artisan Quartermaster in the
       Jade Forest, or epic, crafted by another profession from a pattern the Quartermaster sells
-      for 25 tokens. The crafting kits work on recipes past Grand Master only.
+      for 25 tokens. A legendary tier for skill 750 and up comes the same way; Blacksmithing, Engineering,
+      Leatherworking and Tailoring have a tool of it. The crafting kits work on recipes past Grand Master
+      only, and a piece counts only while the skill reaches the one it asks for.
     - The Grand Master trainers give one profession daily a day, and trade NPCs in Winterspring
       and Hyjal run supply lines and master's tasks.
 
@@ -37,14 +40,16 @@
 DCProfessions = DCProfessions or {}
 local P = DCProfessions
 
-P.VERSION = "1.4.1"
+P.VERSION = "1.4.6"
 P.ADDON_NAME = "DC-Professions"
 
 -- ============================================================================
 -- Data
 -- ============================================================================
 
-P.MAX_SKILL = 750
+P.MAX_SKILL = 975
+-- Chaos Master's cap earns the profession's title.
+P.TITLE_SKILL = 750
 P.TOKEN_ITEM = 380000
 -- DC.ThirdProfession.UnlockLevel as the realm ships it
 P.THIRD_SLOT_LEVEL = 80
@@ -62,6 +67,9 @@ P.RANKS = {
     { cap = 600, name = "Zen Master", level = 120, skill = 500 },
     { cap = 675, name = "Exalted Master", level = 140, skill = 575 },
     { cap = 750, name = "Chaos Master", level = 160, skill = 650 },
+    { cap = 825, name = "Draenor Master", level = 180, skill = 725 },
+    { cap = 900, name = "Legion Master", level = 200, skill = 800 },
+    { cap = 975, name = "Azerothian Master", level = 220, skill = 875 },
 }
 
 -- The kit: what each piece does while it is in the bags (dc_profession_kit). A gathering kit's tool works on
@@ -69,8 +77,10 @@ P.RANKS = {
 -- Master (dc_professions.cpp: ApplyKitPerks, NewTierYellowSkill). Only the best piece of a kind counts.
 P.KIT_SLOTS = {
     { label = "Tool", perk = "%d%% chance of twice the %s from a %s." },
-    { label = "First accessory", perk = "%d%% chance of a bonus %s from a %s that is not grey." },
-    { label = "Second accessory", perk = "%d%% chance of the zone's signature material from a %s that is not grey." },
+    { label = "First accessory", perk = "%d%% chance of a bonus %s from a %s that is not grey.",
+      legendary = " From Draenor on, a material of that land instead." },
+    { label = "Second accessory", perk = "%d%% chance of the zone's signature material from a %s that is not grey.",
+      legendary = " Where the zone has none, a rare material of its land." },
 }
 
 P.CRAFT_KIT_SLOTS = {
@@ -79,13 +89,15 @@ P.CRAFT_KIT_SLOTS = {
     { label = "Second accessory", perk = "%d%% chance of one more skill point from a recipe that is not grey." },
 }
 
--- Tier 1 (uncommon) and tier 2 (rare): the quality name and what the Quartermaster asks. Tier 3 (epic) is
--- crafted by another profession; the Quartermaster sells its pattern.
+-- Tier 1 (uncommon) and tier 2 (rare): the quality name and what the Quartermaster asks. Tiers 3 (epic) and 4
+-- (legendary) are crafted by another profession; the Quartermaster sells their patterns.
 P.KIT_TIERS = {
     { name = "Uncommon", tokens = 5 },
     { name = "Rare", tokens = 15, materials = 2 },
     { name = "Epic", tokens = 25 },
+    { name = "Legendary", tokens = 25 },
 }
+P.MAX_KIT_TIER = 4
 
 -- What each crafting profession calls its recipes, for the epic pieces' patterns.
 P.PATTERN_WORDS = {
@@ -93,16 +105,44 @@ P.PATTERN_WORDS = {
     [773] = "technique", [333] = "formula", [171] = "recipe",
 }
 
-function P:KitChance(def, slot, tier)
-    if not def.kit then
-        return def.kitToolChance
+-- The piece of a tier for a slot, or nil. A one-piece kit's capstone tool is tier 2.
+function P:KitPiece(def, slot, tier)
+    local pieces
+    if tier == 4 then
+        pieces = def.kitLegendary
+    elseif tier == 3 then
+        pieces = def.kitEpic
+    elseif tier == 2 then
+        pieces = def.kitRare or (def.kitTool and { def.kitTool })
+    else
+        pieces = def.kit
     end
-    if tier == 3 then
+    return pieces and pieces[slot]
+end
+
+function P:KitChance(def, slot, tier)
+    if tier == 4 then
+        return def.kitLegendaryChance[slot]
+    elseif not def.kit then
+        return def.kitToolChance
+    elseif tier == 3 then
         return def.kitEpicChance[slot]
     elseif tier == 2 then
         return def.kitRareChance[slot]
     end
     return def.kitChance[slot]
+end
+
+-- The skill below which a piece in the bags does nothing (its item's RequiredSkillRank).
+function P:KitSkill(def, tier)
+    if tier == 4 then
+        return 750
+    elseif tier == 3 then
+        return 675
+    elseif tier == 2 then
+        return def.kitToolSkill or 525
+    end
+    return def.crafting and 450 or 425
 end
 
 -- What one kit piece of a profession does, with its chance (tier 1 unless told otherwise).
@@ -115,10 +155,13 @@ function P:KitPerk(def, slot, tier)
         return string.format(self.CRAFT_KIT_SLOTS[slot].perk, chance)
     end
     local perk = self.KIT_SLOTS[slot].perk
+    if tier == 4 then
+        perk = perk .. (self.KIT_SLOTS[slot].legendary or "")
+    end
     if slot == 1 then
         return string.format(perk, chance, def.yield, def.source)
     elseif slot == 2 then
-        return string.format(perk, chance, (tier == 3 and def.epicBonus) or def.bonus, def.source)
+        return string.format(perk, chance, ((tier or 1) >= 3 and def.epicBonus) or def.bonus, def.source)
     end
     return string.format(perk, chance, def.source)
 end
@@ -134,10 +177,12 @@ end
     kitChance   each piece's chance in percent, as dc_profession_kit has it
     kitRare     the rare pieces, with kitRareChance, and kitMaterial: the signature material they cost
     kitEpic     the epic pieces, with kitEpicChance, and kitEpicMakers: the profession that crafts each
-                one; epicBonus replaces bonus for a gathering kit's epic first accessory
+                one; epicBonus replaces bonus for a gathering kit's epic and legendary first accessory
+    kitLegendary the legendary pieces (one, the tool, for a one-piece kit), with kitLegendaryChance and
+                kitLegendaryMakers
     kitTool     a kit of one piece instead: the rare tool a capstone quest gives (phase 4.4d: Blacksmithing,
-                Engineering, Leatherworking, Tailoring), with kitToolChance, kitToolQuest (the quest's title)
-                and kitToolSource (the boss that drops its quest item, and where)
+                Engineering, Leatherworking, Tailoring), with kitToolChance, kitToolSkill (the skill it asks for),
+                kitToolQuest (the quest's title) and kitToolSource (the boss that drops its quest item, and where)
     crafting    the kit works on crafts (Crafting perks); toolPerk replaces the tool's perk text
     crafts      opens a trade skill window: the crafting page lists it
 ]]
@@ -148,49 +193,67 @@ P.PROFESSIONS = {
     { id = 171, name = "Alchemy", spell = 2259, icon = "Trade_Alchemy", primary = true, crafts = true,
       kit = { 380050, 380051, 380052 }, kitChance = { 5, 5, 5 }, crafting = true,
       kitRare = { 380053, 380054, 380055 }, kitRareChance = { 10, 10, 10 }, kitMaterial = 380031,
-      kitEpic = { 380089, 380090, 380091 }, kitEpicChance = { 15, 15, 15 }, kitEpicMakers = { 755, 202, 773 } },
+      kitEpic = { 380089, 380090, 380091 }, kitEpicChance = { 15, 15, 15 }, kitEpicMakers = { 755, 202, 773 },
+      kitLegendary = { 380179, 380180, 380181 }, kitLegendaryChance = { 20, 20, 20 },
+      kitLegendaryMakers = { 755, 202, 773 } },
     { id = 164, name = "Blacksmithing", spell = 2018, icon = "Trade_BlackSmithing", primary = true, crafts = true,
-      crafting = true, kitTool = 380148, kitToolChance = 10, toolPerk = GEAR_TOOL_PERK,
+      crafting = true, kitTool = 380148, kitToolChance = 10, kitToolSkill = 450,
+      toolPerk = GEAR_TOOL_PERK, kitLegendary = { 380191 }, kitLegendaryChance = { 20 }, kitLegendaryMakers = { 202 },
       kitToolQuest = "Blackfathom Deeps: Swallowed by the Deep", kitToolSource = "Aku'mai in Blackfathom Deeps" },
     { id = 333, name = "Enchanting", spell = 7411, icon = "Trade_Engraving", primary = true, crafts = true,
       kit = { 380056, 380057, 380058 }, kitChance = { 5, 5, 5 }, crafting = true,
       kitRare = { 380059, 380060, 380061 }, kitRareChance = { 10, 10, 10 }, kitMaterial = 380034,
       kitEpic = { 380092, 380093, 380094 }, kitEpicChance = { 15, 15, 15 }, kitEpicMakers = { 164, 197, 773 },
+      kitLegendary = { 380182, 380183, 380184 }, kitLegendaryChance = { 20, 20, 20 },
+      kitLegendaryMakers = { 164, 197, 773 },
       toolPerk = "%d%% chance of one more of a stackable product; an enchant keeps a reagent instead." },
     { id = 202, name = "Engineering", spell = 4036, icon = "Trade_Engineering", primary = true, crafts = true,
-      crafting = true, kitTool = 380150, kitToolChance = 10, toolPerk = GEAR_TOOL_PERK,
+      crafting = true, kitTool = 380150, kitToolChance = 10, kitToolSkill = 450,
+      toolPerk = GEAR_TOOL_PERK, kitLegendary = { 380192 }, kitLegendaryChance = { 20 }, kitLegendaryMakers = { 164 },
       kitToolQuest = "Crescent Grove: Salvaged from the Legion", kitToolSource = "Master Raxxieth in Crescent Grove" },
     { id = 182, name = "Herbalism", spell = 2366, icon = "Spell_Nature_NatureTouchGrow", primary = true,
       kit = { 380013, 380014, 380015 }, kitChance = { 5, 5, 5 }, yield = "herbs", source = "plant",
       bonus = "Volatile Life",
       kitRare = { 380043, 380044, 380045 }, kitRareChance = { 10, 10, 10 }, kitMaterial = 380031,
       kitEpic = { 380083, 380084, 380085 }, kitEpicChance = { 15, 15, 15 }, kitEpicMakers = { 202, 197, 755 },
+      kitLegendary = { 380173, 380174, 380175 }, kitLegendaryChance = { 20, 20, 20 },
+      kitLegendaryMakers = { 202, 197, 755 },
       epicBonus = "Mote of Harmony" },
     { id = 773, name = "Inscription", spell = 45357, icon = "INV_Inscription_Tradeskill01", primary = true,
       crafts = true, kit = { 380068, 380069, 380070 }, kitChance = { 5, 5, 5 }, crafting = true,
       kitRare = { 380071, 380072, 380073 }, kitRareChance = { 10, 10, 10 }, kitMaterial = 380033,
-      kitEpic = { 380098, 380099, 380100 }, kitEpicChance = { 15, 15, 15 }, kitEpicMakers = { 165, 171, 197 } },
+      kitEpic = { 380098, 380099, 380100 }, kitEpicChance = { 15, 15, 15 }, kitEpicMakers = { 165, 171, 197 },
+      kitLegendary = { 380188, 380189, 380190 }, kitLegendaryChance = { 20, 20, 20 },
+      kitLegendaryMakers = { 165, 171, 197 } },
     { id = 755, name = "Jewelcrafting", spell = 25229, icon = "INV_Misc_Gem_01", primary = true, crafts = true,
       kit = { 380062, 380063, 380064 }, kitChance = { 5, 5, 5 }, crafting = true,
       kitRare = { 380065, 380066, 380067 }, kitRareChance = { 10, 10, 10 }, kitMaterial = 380030,
-      kitEpic = { 380095, 380096, 380097 }, kitEpicChance = { 15, 15, 15 }, kitEpicMakers = { 202, 164, 202 } },
+      kitEpic = { 380095, 380096, 380097 }, kitEpicChance = { 15, 15, 15 }, kitEpicMakers = { 202, 164, 202 },
+      kitLegendary = { 380185, 380186, 380187 }, kitLegendaryChance = { 20, 20, 20 },
+      kitLegendaryMakers = { 202, 164, 202 } },
     { id = 165, name = "Leatherworking", spell = 2108, icon = "INV_Misc_ArmorKit_17", primary = true, crafts = true,
-      crafting = true, kitTool = 380152, kitToolChance = 10, toolPerk = GEAR_TOOL_PERK,
+      crafting = true, kitTool = 380152, kitToolChance = 10, kitToolSkill = 525,
+      toolPerk = GEAR_TOOL_PERK, kitLegendary = { 380193 }, kitLegendaryChance = { 20 }, kitLegendaryMakers = { 164 },
       kitToolQuest = "Timbermaw Hold: The First Den", kitToolSource = "Ursol in Timbermaw Hold" },
     { id = 186, name = "Mining", spell = 2575, icon = "Trade_Mining", primary = true, crafts = true,
       kit = { 380010, 380011, 380012 }, kitChance = { 5, 5, 5 }, yield = "ore", source = "deposit or vein",
       bonus = "Volatile Earth",
       kitRare = { 380040, 380041, 380042 }, kitRareChance = { 10, 10, 10 }, kitMaterial = 380032,
       kitEpic = { 380080, 380081, 380082 }, kitEpicChance = { 15, 15, 15 }, kitEpicMakers = { 164, 755, 333 },
+      kitLegendary = { 380170, 380171, 380172 }, kitLegendaryChance = { 20, 20, 20 },
+      kitLegendaryMakers = { 164, 755, 333 },
       epicBonus = "Mote of Harmony" },
     { id = 393, name = "Skinning", spell = 8613, icon = "INV_Misc_Pelt_Wolf_01", primary = true,
       kit = { 380016, 380017, 380018 }, kitChance = { 5, 1, 5 }, yield = "leather", source = "corpse",
       bonus = "Pristine Hide",
       kitRare = { 380046, 380047, 380048 }, kitRareChance = { 10, 2, 10 }, kitMaterial = 380033,
       kitEpic = { 380086, 380087, 380088 }, kitEpicChance = { 15, 3, 15 }, kitEpicMakers = { 164, 165, 333 },
+      kitLegendary = { 380176, 380177, 380178 }, kitLegendaryChance = { 20, 4, 20 },
+      kitLegendaryMakers = { 164, 165, 333 },
       epicBonus = "Magnificent Hide" },
     { id = 197, name = "Tailoring", spell = 3908, icon = "Trade_Tailoring", primary = true, crafts = true,
-      crafting = true, kitTool = 380154, kitToolChance = 10, toolPerk = GEAR_TOOL_PERK,
+      crafting = true, kitTool = 380154, kitToolChance = 10, kitToolSkill = 525,
+      toolPerk = GEAR_TOOL_PERK, kitLegendary = { 380194 }, kitLegendaryChance = { 20 }, kitLegendaryMakers = { 333 },
       kitToolQuest = "Emerald Sanctum: Threads of the Dream", kitToolSource = "the Wakener in the Emerald Sanctum" },
     { id = 185, name = "Cooking", spell = 2550, icon = "INV_Misc_Food_15", crafts = true },
     { id = 129, name = "First Aid", spell = 3273, icon = "Spell_Holy_SealOfSacrifice", crafts = true },
@@ -235,6 +298,17 @@ P.KIT_NAMES = {
     [380093] = "Imperial Silk Essence Pouch", [380094] = "Codex of Harmony", [380095] = "Clockwork Jeweler's Kit",
     [380096] = "Trillium Gem Setter", [380097] = "Serpent's Eye Monocle", [380098] = "Magnificent Inking Set",
     [380099] = "Inkwell of Starlight", [380100] = "Silkbound Folio",
+    [380170] = "Monelite Prospector's Pick", [380171] = "Primal Lodestone", [380172] = "Veinseeker's Charm",
+    [380173] = "Ley-Powered Harvesting Kit", [380174] = "Shal'dorei Seed Pouch",
+    [380175] = "Rootseeker's Charm", [380176] = "Demonsteel Skinning Knife",
+    [380177] = "Stormscale Stretching Rack", [380178] = "Huntmaster's Charm",
+    [380179] = "Sargerite Transmuter Stone", [380180] = "Ley-Infused Vial Rack",
+    [380181] = "Formulae of the Broken Isles", [380182] = "Runed Demonsteel Rod",
+    [380183] = "Shal'dorei Essence Pouch", [380184] = "Codex of the Ley Lines",
+    [380185] = "Gyroscopic Jeweler's Kit", [380186] = "Felslate Gem Setter", [380187] = "Storm-Lens Monocle",
+    [380188] = "Stormscale Inking Set", [380189] = "Leyblood Inkwell", [380190] = "Shal'dorei Folio",
+    [380191] = "Gyro-Balanced Forgehammer", [380192] = "Storm Silver Gyro-Spanner",
+    [380193] = "Leystone Hidecrafter's Kit", [380194] = "Leyspun Spindle",
     [380148] = "Fathom-Tempered Smithing Hammer", [380150] = "Infernal Gyro-Spanner",
     [380152] = "Timbermaw Hidecrafter's Kit", [380154] = "Dreamweaver's Spindle",
     [380030] = "Tidewrought Pearl", [380031] = "Wildheart Amber", [380032] = "Felslate Shard",
@@ -410,22 +484,24 @@ function P:HasKitPiece(item)
 end
 
 --[[
-    The piece of a kit slot that counts: the best tier in the bags (epic, then rare, then uncommon).
-        item, tier, owned
-    With none in the bags: the uncommon piece, tier 1, false.
+    The piece of a kit slot that counts: the best tier in the bags that the skill is enough for.
+        item, tier, owned, waiting
+    With none: the first piece to get, its tier, false. waiting is the tier of a better piece in the bags the
+    skill is still too low for. Without a skill every piece counts.
 ]]
-function P:BestKitPiece(def, slot)
-    if def.kitEpic and self:HasKitPiece(def.kitEpic[slot]) then
-        return def.kitEpic[slot], 3, true
+function P:BestKitPiece(def, slot, skill)
+    local waiting
+    for tier = self.MAX_KIT_TIER, 1, -1 do
+        local item = self:KitPiece(def, slot, tier)
+        if item and self:HasKitPiece(item) then
+            if not skill or skill >= self:KitSkill(def, tier) then
+                return item, tier, true, waiting
+            end
+            waiting = waiting or tier
+        end
     end
-    if def.kitRare and self:HasKitPiece(def.kitRare[slot]) then
-        return def.kitRare[slot], 2, true
-    end
-    if not def.kit then
-        return def.kitTool, 2, self:HasKitPiece(def.kitTool)
-    end
-    local item = def.kit[slot]
-    return item, 1, self:HasKitPiece(item)
+    local first = def.kit and 1 or 2
+    return self:KitPiece(def, slot, first), first, false, waiting
 end
 
 -- Where a one-piece kit's tool comes from: its capstone quest.
@@ -449,13 +525,14 @@ function P:KitPrice(def, tier)
     return text
 end
 
--- Where the epic piece of a slot comes from: the profession that crafts it and what its pattern costs.
-function P:KitEpicSource(def, slot)
-    local maker = def.kitEpicMakers[slot]
+-- Where the epic (or legendary: tier 4) piece of a slot comes from: the profession that crafts it and what its
+-- pattern costs.
+function P:KitEpicSource(def, slot, tier)
+    local maker = (tier == 4 and def.kitLegendaryMakers or def.kitEpicMakers)[slot]
     local makerDef = self.byId[maker]
     return string.format("%s crafts it; the Quartermaster sells the %s for %s.",
         makerDef and makerDef.name or "Another profession", self.PATTERN_WORDS[maker] or "pattern",
-        self:KitPrice(def, 3))
+        self:KitPrice(def, tier or 3))
 end
 
 -- Tokens are a currency: GetItemCount with the bank flag counts the currency slots too.

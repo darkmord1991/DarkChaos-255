@@ -13,18 +13,35 @@ local Keybinds = {
 local binderFrame
 local currentButton
 
+local MODIFIER_KEYS = {
+    LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true,
+}
+
 local function NormalizeKey(key)
-    if not key or key == "" then return nil end
+    if not key or key == "" or key == "UNKNOWN" then return nil end
     if key == "ESCAPE" then return "ESCAPE" end
     if key == "BUTTON1" or key == "BUTTON2" then return nil end
-    if key == "UNKNOWN" then return nil end
+    if MODIFIER_KEYS[key] then return nil end
 
+    -- The client knows a combination only in this order: ALT-CTRL-SHIFT-key
     local mod = ""
-    if IsControlKeyDown() then mod = mod .. "CTRL-" end
     if IsAltKeyDown() then mod = mod .. "ALT-" end
+    if IsControlKeyDown() then mod = mod .. "CTRL-" end
     if IsShiftKeyDown() then mod = mod .. "SHIFT-" end
 
     return mod .. key
+end
+
+-- ACTIONBUTTON1, MULTIACTIONBAR1BUTTON1, ...: the commands of the stock key binding window. They follow the
+-- stance and vehicle pages, which a click binding on one button does not.
+local function GetButtonCommand(button)
+    return (button.buttonType or "ACTIONBUTTON") .. button:GetID()
+end
+
+local function ClearCommand(command)
+    local key1, key2 = GetBindingKey(command)
+    if key1 then SetBinding(key1) end
+    if key2 then SetBinding(key2) end
 end
 
 local function BindKeyToButton(key, button)
@@ -32,27 +49,33 @@ local function BindKeyToButton(key, button)
     local name = button:GetName()
     if not name then return end
 
-    if key == "ESCAPE" or key == "BACKSPACE" then
-        local binding = "CLICK " .. name .. ":LeftButton"
-        local key1, key2 = GetBindingKey(binding)
-        if key1 then SetBinding(key1) end
-        if key2 then SetBinding(key2) end
+    if InCombatLockdown() then
+        addon:Print("Key bindings cannot be changed in combat.", true)
+        return
+    end
+
+    local clear = key == "ESCAPE" or key == "BACKSPACE"
+    if clear then
+        ClearCommand(GetButtonCommand(button))
+        ClearCommand("CLICK " .. name .. ":LeftButton")
     else
-        SetBindingClick(key, name)
+        SetBinding(key, GetButtonCommand(button))
     end
 
-    if SaveBindings then
-        SaveBindings(GetCurrentBindingSet())
-    end
+    SaveBindings(GetCurrentBindingSet())
 
-    addon:Print("Bound " .. (key == "ESCAPE" and "(cleared)" or key) .. " to " .. name, true)
+    if clear then
+        addon:Print("Cleared the key bindings of " .. name, true)
+    else
+        addon:Print("Bound " .. key .. " to " .. name, true)
+    end
 end
 
 local function EnsureBinderFrame()
     if binderFrame then return end
     binderFrame = CreateFrame("Frame", "DCQOS_KeybindBinder", UIParent)
+    binderFrame:Hide()
     binderFrame:EnableKeyboard(true)
-    binderFrame:SetPropagateKeyboardInput(false)
     binderFrame:SetFrameStrata("TOOLTIP")
     binderFrame:SetAllPoints(UIParent)
 

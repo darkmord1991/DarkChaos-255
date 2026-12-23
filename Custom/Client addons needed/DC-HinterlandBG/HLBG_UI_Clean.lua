@@ -169,18 +169,6 @@ if not HLBG.UI.Tabs then
         HLBG.UI.Tabs[i].highlight:Hide()
     end
 end
--- Legacy in-window History/Stats/Settings panels were removed.
--- Keep lightweight state tables for protocol handlers and compatibility paths.
-HLBG.UI.History = HLBG.UI.History or {}
-HLBG.UI.History.rows = HLBG.UI.History.rows or {}
-HLBG.UI.History.page = HLBG.UI.History.page or 1
-HLBG.UI.History.per = HLBG.UI.History.per or 15
-HLBG.UI.History.total = HLBG.UI.History.total or 0
-HLBG.UI.History.sortKey = HLBG.UI.History.sortKey or 'id'
-HLBG.UI.History.sortDir = HLBG.UI.History.sortDir or 'DESC'
-HLBG.UI.History.lastRows = HLBG.UI.History.lastRows or {}
-HLBG.UI.Stats = HLBG.UI.Stats or {}
-
 if not HLBG.UI.Info.Content then
     HLBG.UI.Info.Content = CreateFrame("Frame", nil, HLBG.UI.Info)
     HLBG.UI.Info.Content:SetAllPoints()
@@ -378,12 +366,6 @@ local function HLBG_ShowTab(i)
 end
 
 HLBG.ShowTab = HLBG_ShowTab
-_G.HLBG_ShowTab = HLBG_ShowTab
-
--- Backward-compatible global used by legacy helpers.
-function ShowTab(i)
-    return HLBG_ShowTab(i)
-end
 
 function HLBG.OpenMainWindow(tabIndex)
     if not (HLBG.UI and HLBG.UI.Frame) then
@@ -453,6 +435,5 @@ function HLBG._ensureUI(name)
 
     return HLBG.UI[name] ~= nil
 end
-DEFAULT_CHAT_FRAME:AddMessage("|cFF00FF00HLBG:|r Clean UI loaded successfully")
 
 

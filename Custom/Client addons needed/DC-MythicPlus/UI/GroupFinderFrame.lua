@@ -716,18 +716,6 @@ local function ApplyCompactRoleButtonArt(button, checked)
     end
 end
 
-local function HasCapabilityBit(mask, capability)
-    mask = tonumber(mask) or 0
-    capability = tonumber(capability) or 0
-    if capability <= 0 then return false end
-
-    if bit and bit.band then
-        return bit.band(mask, capability) ~= 0
-    end
-
-    return (mask % (capability * 2)) >= capability
-end
-
 local function GetDCProtocol()
     return rawget(_G, "DCAddonProtocol")
 end
@@ -858,15 +846,9 @@ function GF:SearchCustomCategory(kind, filters)
         return false
     end
 
-    local roleFilters = self:GetCompactRoleFilters()
     local payload = CopyTableValues(filters, {
         category = config.category,
         listingType = config.listingType,
-        role = roleFilters.role,
-        tank = roleFilters.tank,
-        healer = roleFilters.healer,
-        dps = roleFilters.dps,
-        leader = roleFilters.leader,
     })
     DC.GroupFinder.Search(payload)
     return true
@@ -977,30 +959,6 @@ function GF:JoinHinterlandQueue(joinAsGroup)
     return false
 end
 
-function GF:GetBlizzardSideStatus()
-    local DC = GetDCProtocol()
-    local capabilities = 0
-    if DC and type(DC.GetClientCapabilities) == "function" then
-        local ok, value = pcall(DC.GetClientCapabilities, DC)
-        if ok then
-            capabilities = tonumber(value) or 0
-        end
-    end
-
-    local genericEnvelopeCap = DC and DC.Capability
-        and DC.Capability.GENERIC_NATIVE_ENVELOPE or 0x00100000
-
-    return {
-        legacyLFG = type(GetLookingForGroup) == "function"
-            and type(GetNumLFGResults) == "function",
-        legacyLFM = type(SetLookingForMore) == "function"
-            or type(ClearLookingForMore) == "function",
-        pvpQueue = type(GetBattlegroundInfo) == "function"
-            and type(JoinBattlefield) == "function",
-        nativeEnvelope = HasCapabilityBit(capabilities, genericEnvelopeCap),
-        hinterlandBG = rawget(_G, "HLBG") ~= nil,
-    }
-end
 
 local function NormalizeCompactEntries(entries)
     if type(entries) == "string" then
@@ -1062,6 +1020,19 @@ local function CompactEntryName(entry, kind)
         or entry.name or "Group Listing")
 end
 
+-- Kinds whose list shows premade listings (apply, delist).
+local LISTING_KINDS = { mythic = true, raid = true, quest = true, other = true }
+
+local function IsOwnListing(entry)
+    return type(entry) == "table" and entry.leader ~= nil
+        and entry.leader == (UnitName and UnitName("player"))
+end
+
+-- GroupFinderApplicationStatus on the server.
+local APPLICATION_STATUS = {
+    [0] = "Pending", [1] = "Accepted", [2] = "Declined", [3] = "Withdrawn", [4] = "Expired",
+}
+
 local function CompactEntryMeta(entry, kind)
     if kind == "live" then
         if GF.DescribeLiveEntry then
@@ -1076,7 +1047,7 @@ local function CompactEntryMeta(entry, kind)
     end
 
     if kind == "queues" then
-        return entry.status or entry.difficultyName or "Pending"
+        return APPLICATION_STATUS[tonumber(entry.status) or 0] or "Pending"
     end
 
     local parts = {}
@@ -1625,16 +1596,21 @@ function GF:UpdateCompactButtons()
         return
     end
 
-    if selected and (kind == "mythic" or kind == "raid" or kind == "quest" or kind == "other") then
+    local own = LISTING_KINDS[kind] and IsOwnListing(selected)
+    if own then
+        primary:SetText("Delist")
+    elseif selected and LISTING_KINDS[kind] then
         primary:SetText("Apply")
     elseif selected and kind == "live" then
         primary:SetText("Spectate")
+    elseif selected and kind == "queues" then
+        primary:SetText("Withdraw")
     else
         primary:SetText(option.actionText or "Find Group")
     end
 
     if create then
-        create:SetText("Start a Group")
+        create:SetText(own and "Applicants" or "Start a Group")
     end
     LayoutActionButtons(self, true, option.create and true or false)
 end
@@ -1799,6 +1775,9 @@ function GF:SelectCompactType(kind)
         self.compactListFrame:SetPoint("TOPLEFT", self.compactBrowserFrame, "TOPLEFT", 8, -top)
     end
     self:UpdateRewardRow()
+    if self.UpdateQueueStatusView then
+        self:UpdateQueueStatusView()
+    end
 
     if finderMode then
         self:SetContentTitle(option.title or option.label or "Group Finder")
@@ -1873,11 +1852,23 @@ function GF:CompactPrimaryAction()
         return
     end
 
-    if selected and (kind == "mythic" or kind == "raid" or kind == "quest" or kind == "other") then
+    if selected and LISTING_KINDS[kind] then
         local listingId = selected.id or selected.listingId
-        if listingId then
+        if listingId and IsOwnListing(selected) then
+            local DC = GetDCProtocol()
+            if DC and DC.GroupFinder and DC.GroupFinder.Delist then
+                self:SetStatusMessage("Removing your listing...")
+                DC.GroupFinder.Delist(listingId) -- the reply asks for the list again (OnGroupUpdated)
+            end
+        elseif listingId then
             self:ShowApplicationDialog(listingId, CompactEntryName(selected, kind))
         end
+        return
+    end
+
+    if selected and kind == "queues" and selected.listingId then
+        self:SetStatusMessage("Withdrawing your application...")
+        self:CancelMyApplication(selected.listingId) -- the reply refreshes the list
         return
     end
 
@@ -2104,7 +2095,7 @@ function GF:ShowCompactCreateDialog(kind)
             else
                 dungeonName = frame.nameBox:GetText()
                 if not dungeonName or dungeonName == "" then
-                    dungeonName = option.label
+                    dungeonName = (GF.COMPACT_OPTIONS[dialogKind] or GF.COMPACT_OPTIONS.mythic).label
                 end
             end
 
@@ -2116,6 +2107,8 @@ function GF:ShowCompactCreateDialog(kind)
                 needHealer = isRaid and 5 or 1,
                 needDps = isRaid and 18 or 3,
                 note = frame.noteBox:GetText() or "",
+                -- Without it the server takes the leader's current dungeon difficulty.
+                difficultyId = dialogKind == "mythic" and 2 or nil,
             }
 
             if GF:CreateCustomListing(dialogKind, payload) then
@@ -3028,6 +3021,11 @@ function GF:CreateCompactMainFrame()
     local create = CreateRetailActionButton(contentPane, 135, 22, "Start a Group")
     create:Hide()
     create:SetScript("OnClick", function()
+        -- Reads "Applicants" while the player's own listing is selected (UpdateCompactButtons).
+        if not GF.retailHomeShown and IsOwnListing(GF.compactSelectedEntry) then
+            GF:ShowApplicantPanel()
+            return
+        end
         GF:ShowCompactCreateDialog(GF.retailHomeShown and GF.premadeSelectedKind
             or GF.compactSelectedKind or "mythic")
     end)
@@ -3087,9 +3085,9 @@ end
 
 function GF:OpenMythicPlusPanel()
     -- Retail's Mythic+ tab opens the keystone/season panel. Our analogue is the
-    -- Seasonal Portal (dungeon grid with art + timer + level + rating).
+    -- Seasonal Portal (dungeon grid with art + timer).
     local portal = namespace.SeasonalPortalUI
-    if not (portal and type(portal.Show) == "function") then
+    if not (portal and type(portal.Preview) == "function") then
         -- Fallback: keep the player in the group finder on the Mythic+ dungeon
         -- view and pull the live dungeon list so rows populate.
         self:SelectCompactType("mythic")
@@ -3103,22 +3101,20 @@ function GF:OpenMythicPlusPanel()
     local dungeons = self:GetMythicPortalDungeons()
     local DC = GetDCProtocol()
 
-    if dungeons and type(portal.Preview) == "function" then
+    local seasonId
+    if DC and type(DC._serverContext) == "table" then
+        seasonId = tonumber(DC._serverContext.seasonId)
+    end
+
+    if dungeons then
         self._pendingMythicPortalSeed = nil
-        local seasonId
-        if DC and type(DC._serverContext) == "table" then
-            seasonId = tonumber(DC._serverContext.seasonId)
-        end
         portal:Preview({ dungeons = dungeons, difficulty = 3, seasonId = seasonId })
-        if portal.frame and portal.frame.result then
-            portal.frame.result:SetText("")
-        end
     else
         -- Nothing cached yet: open the portal with a loading note and fill the
         -- grid when the server data arrives (UpdateDungeonList/OnQueueCatalog
         -- call TrySeedPendingMythicPortal).
         self._pendingMythicPortalSeed = true
-        portal:Show()
+        portal:Preview({ difficulty = 3, seasonId = seasonId })
         if portal.frame and portal.frame.result then
             portal.frame.result:SetText("Requesting dungeon list from the server...")
         end
@@ -3395,9 +3391,7 @@ function GF:ShowMythicPanel()
         local vaultBtn = CreateRetailActionButton(panel, 130, 22, "Great Vault")
         vaultBtn:SetPoint("BOTTOMRIGHT", -12, 36)
         vaultBtn:SetScript("OnClick", function()
-            if namespace.RequestVaultInfo then
-                namespace.RequestVaultInfo()
-            end
+            -- Show asks for the vault data itself.
             if namespace.GreatVault and namespace.GreatVault.Show then
                 namespace.GreatVault:Show()
             end
@@ -3469,7 +3463,7 @@ function GF:RefreshMythicPanel()
     for i, line in ipairs(panel.runLines) do
         local run = type(runs) == "table" and runs[i] or nil
         if type(run) == "table" then
-            local name = run.dungeonName or ("Dungeon " .. tostring(run.dungeonId or "?"))
+            local name = run.dungeonName or namespace.MapNameForId(run.dungeonId)
             local level = tonumber(run.level) or 0
             local secs = tonumber(run.time)
             local timeStr = secs
@@ -3836,8 +3830,8 @@ end
 -- The old multi-tab system (CreateTabButtons/SelectTab + the Mythic/Raid/
 -- World/LiveRuns/Scheduled tab panels) was unreachable: the compact retail
 -- shell is always active and those panels parented to a contentFrame that was
--- never created. Removed; the tab files remain loaded only for their live
--- data providers (dungeon/raid catalogs, applicant panel, spectator HUD).
+-- never created. Removed; MythicTab.lua, RaidTab.lua and LiveRunsTab.lua hold
+-- only the live rest (dungeon/raid catalogs, applicant panel, spectator HUD).
 
 -- =====================================================================
 -- Toggle & Visibility

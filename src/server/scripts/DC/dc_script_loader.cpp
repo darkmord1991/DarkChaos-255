@@ -37,6 +37,7 @@ void AddSC_dc_login_announce();               // Progression/FirstStart/dc_login
 void AddSC_ac_quest_npc_800009();             // AC/ac_quest_npc_800009.cpp
 void AddSC_flightmasters();                   // AC/ac_flightmasters.cpp
 void AddSC_dc_downport_taxi();                // AC/dc_downport_taxi.cpp
+void AddSC_dc_downport_teleport_pads();       // AC/dc_downport_teleport_pads.cpp
 
 // --- Jadeforest zone ---
 void AddSC_jadeforest_flightmaster();         // Jadeforest/jadeforest_flightmaster.cpp
@@ -178,6 +179,10 @@ void AddSC_dc_silverpine_cities_in_dust();    // Plaguelands/Silverpine/silverpi
 // --- Uldum downport (map 752) ---
 void AddSC_dc_uldum_quest_items();            // Uldum/zone_uldum_quest_items.cpp
 
+// --- Pandaria port (map 870) ---
+// Wrapper loader only - do NOT also declare its internal AddSC_* entries here.
+void AddDCPandariaScripts();                  // Pandaria/dc_pandaria_loader.cpp
+
 // --- Worldforged pickups (maps 750 / 751, ported from Ascension CoA) ---
 void AddSC_dc_worldforged_pickups();          // Worldforged/dc_worldforged_pickups.cpp
 
@@ -245,6 +250,7 @@ void AddSC_dc_accountwide_taxi();             // Progression/Accountwide/dc_acco
 void AddSC_dc_third_profession();             // Progression/dc_third_profession.cpp
 void AddSC_dc_professions();                  // Professions/dc_professions.cpp
 void AddSC_dc_xp_rate();                      // Progression/dc_xp_rate.cpp
+void AddSC_dc_release_level_cap();            // Progression/dc_release_level_cap.cpp
 void AddSC_dc_well_rested();                  // Progression/dc_well_rested.cpp
 void AddSC_dc_flight_license();               // Progression/dc_flight_license.cpp
 void AddSC_dc_mount_speed();                  // Progression/dc_mount_speed.cpp
@@ -423,6 +429,7 @@ void AddDCScripts()
     DC_LOAD(AddSC_ac_quest_npc_800009);
     DC_LOAD(AddSC_flightmasters);
     DC_LOAD(AddSC_dc_downport_taxi);
+    DC_LOAD(AddSC_dc_downport_teleport_pads);
 
     LogSection("DC Core Services");
     DC_LOAD(AddSC_dc_worgoblin);
@@ -574,6 +581,9 @@ void AddDCScripts()
 
     LogSection("Uldum Downport (map 752)");
     DC_LOAD(AddSC_dc_uldum_quest_items);
+
+    LogSection("Pandaria (map 870)");
+    DC_LOAD(AddDCPandariaScripts);
 
     LogSection("Worldforged Pickups (maps 750 / 751)");
     DC_LOAD(AddSC_dc_worldforged_pickups);
@@ -763,6 +773,9 @@ void AddDCScripts()
     DC_LOAD(AddSC_dc_accountwide_taxi);
     DC_LOAD(AddSC_dc_third_profession);
     DC_LOAD(AddSC_dc_xp_rate);
+
+    // Release level cap (DC.LevelCap.Max, off by default): experience stops at the current Pandaria release's cap.
+    DC_LOAD(AddSC_dc_release_level_cap);
 
     // Professions above Grand Master (ranks 7-10, skill 750 at level 160): rank rewards, fishing skill-ups.
     DC_LOAD(AddSC_dc_professions);

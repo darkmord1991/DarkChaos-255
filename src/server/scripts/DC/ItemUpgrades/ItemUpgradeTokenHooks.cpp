@@ -176,10 +176,12 @@ namespace DarkChaos
             uint32 cacheTtlMs = GetLogMinIntervalMs("ItemUpgrade.Perf.AchievementClaimCacheMs", 5000);
             uint64 nowMs = GameTime::GetGameTimeMS().count();
 
-            std::lock_guard<std::mutex> guard(s_claimMutex);
-
+            // The claim is noted before the read below, so the lock is not held during a database round
+            // trip: every map thread that completes an achievement comes through here.
             if (cacheTtlMs > 0)
             {
+                std::lock_guard<std::mutex> guard(s_claimMutex);
+
                 auto cached = s_claimedUntilMs.find(claimKey);
                 if (cached != s_claimedUntilMs.end())
                 {
@@ -196,6 +198,8 @@ namespace DarkChaos
                         it = (nowMs >= it->second) ? s_claimedUntilMs.erase(it) : std::next(it);
                     }
                 }
+
+                s_claimedUntilMs[claimKey] = nowMs + cacheTtlMs;
             }
 
             QueryResult existing = CharacterDatabase.Query(
@@ -204,26 +208,12 @@ namespace DarkChaos
                 playerGuid, achievementId);
 
             if (existing)
-            {
-                if (cacheTtlMs > 0)
-                    s_claimedUntilMs[claimKey] = nowMs + cacheTtlMs;
                 return false;
-            }
 
-            try
-            {
-                CharacterDatabase.Execute(
-                    "INSERT IGNORE INTO dc_player_artifact_discoveries (player_guid, artifact_id, discovery_type, discovered_at) "
-                    "VALUES ({}, {}, 'event', NOW())",
-                    playerGuid, achievementId);
-            }
-            catch (...)
-            {
-                return false;
-            }
-
-            if (cacheTtlMs > 0)
-                s_claimedUntilMs[claimKey] = nowMs + cacheTtlMs;
+            CharacterDatabase.Execute(
+                "INSERT IGNORE INTO dc_player_artifact_discoveries (player_guid, artifact_id, discovery_type, discovered_at) "
+                "VALUES ({}, {}, 'event', NOW())",
+                playerGuid, achievementId);
             return true;
         }
 
@@ -641,8 +631,9 @@ namespace DarkChaos
                     return;
 
                 // Award tokens using centralized utility
-                DarkChaos::CrossSystem::CurrencyUtils::AddCurrencyAndSync(
-                    killerGuid, CURRENCY_UPGRADE_TOKEN, reward, season, killer, true);
+                if (!DarkChaos::CrossSystem::CurrencyUtils::AddCurrencyAndSync(
+                    killerGuid, CURRENCY_UPGRADE_TOKEN, reward, season, killer, true))
+                    return;
 
                 RecordWeeklyTokensEarned(killerGuid, reward);
 
@@ -694,8 +685,9 @@ namespace DarkChaos
 
                 // Award tokens using centralized utility
                 uint32 playerGuid = player->GetGUID().GetCounter();
-                DarkChaos::CrossSystem::CurrencyUtils::AddCurrencyAndSync(
-                    playerGuid, CURRENCY_UPGRADE_TOKEN, reward, season, player, true);
+                if (!DarkChaos::CrossSystem::CurrencyUtils::AddCurrencyAndSync(
+                    playerGuid, CURRENCY_UPGRADE_TOKEN, reward, season, player, true))
+                    return;
 
                 RecordWeeklyTokensEarned(playerGuid, reward);
 
@@ -742,8 +734,9 @@ namespace DarkChaos
                 std::string achName = achievement->name[loc] ? achievement->name[loc] : "<unknown>";
 
                 // Award essence using centralized utility
-                DarkChaos::CrossSystem::CurrencyUtils::AddCurrencyAndSync(
-                    playerGuid, CURRENCY_ARTIFACT_ESSENCE, essence_reward, season, player, true);
+                if (!DarkChaos::CrossSystem::CurrencyUtils::AddCurrencyAndSync(
+                    playerGuid, CURRENCY_ARTIFACT_ESSENCE, essence_reward, season, player, true))
+                    return;
 
                 // Log transaction
                 std::ostringstream reason;
@@ -857,20 +850,24 @@ namespace DarkChaos
                 uint32 playerGuid = player->GetGUID().GetCounter();
                 if (token_reward > 0)
                 {
-                    DarkChaos::CrossSystem::CurrencyUtils::AddCurrencyAndSync(
-                        playerGuid, CURRENCY_UPGRADE_TOKEN, token_reward, season, player, true);
-
-                    RecordWeeklyTokensEarned(playerGuid, token_reward);
+                    if (DarkChaos::CrossSystem::CurrencyUtils::AddCurrencyAndSync(
+                        playerGuid, CURRENCY_UPGRADE_TOKEN, token_reward, season, player, true))
+                        RecordWeeklyTokensEarned(playerGuid, token_reward);
+                    else
+                        token_reward = 0;
                 }
-                if (essence_reward > 0)
-                {
-                    DarkChaos::CrossSystem::CurrencyUtils::AddCurrencyAndSync(
-                        playerGuid, CURRENCY_ARTIFACT_ESSENCE, essence_reward, season, player, true);
-                }
+                if (essence_reward > 0 &&
+                    !DarkChaos::CrossSystem::CurrencyUtils::AddCurrencyAndSync(
+                        playerGuid, CURRENCY_ARTIFACT_ESSENCE, essence_reward, season, player, true))
+                    essence_reward = 0;
 
-                // Log transaction
-                LogTokenTransaction(player->GetGUID().GetCounter(), "reward", reward_reason.str().c_str(),
-                                   token_reward, essence_reward);
+                if (token_reward == 0 && essence_reward == 0)
+                    return;
+
+                // Log transaction: one row per currency, the weekly total is read back from the token rows
+                std::string const reasonText = reward_reason.str();
+                LogTokenTransaction(playerGuid, "reward", reasonText.c_str(), token_reward, 0);
+                LogTokenTransaction(playerGuid, "reward", reasonText.c_str(), 0, essence_reward);
 
                 // Send notification
                 if (ShouldEmitTokenLog("ItemUpgrade.Perf.CreatureRewardChat.SamplePct",

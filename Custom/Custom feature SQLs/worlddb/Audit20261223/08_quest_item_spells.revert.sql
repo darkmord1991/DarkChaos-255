@@ -1,0 +1,22 @@
+-- Undo of 08_quest_item_spells.sql; the spells may stay in the tables
+UPDATE `item_template` SET `spellid_1` = 0 WHERE `entry` = 45545;
+UPDATE `item_template` SET `spellid_1` = 0 WHERE `entry` = 53120;
+UPDATE `item_template` SET `spellid_1` = 0 WHERE `entry` = 54463;
+UPDATE `item_template` SET `spellid_1` = 0 WHERE `entry` = 56016;
+UPDATE `item_template` SET `spellid_1` = 0 WHERE `entry` = 60501;
+UPDATE `item_template` SET `spellid_1` = 0 WHERE `entry` = 61036;
+UPDATE `item_template` SET `spellid_1` = 0 WHERE `entry` = 61369;
+UPDATE `item_template` SET `spellid_1` = 0 WHERE `entry` = 61375;
+UPDATE `item_template` SET `spellid_1` = 0 WHERE `entry` = 63513;
+UPDATE `item_template` SET `spellid_1` = 0 WHERE `entry` = 63514;
+UPDATE `item_template` SET `spellid_1` = 0, `spellcharges_1` = 0 WHERE `entry` = 63515;
+UPDATE `spell_dbc` SET `ImplicitTargetA_1` = 25 WHERE `ID` = 75192;
+UPDATE `spell_dbc` SET `Effect_1` = 0, `ImplicitTargetA_1` = 0, `RangeIndex` = 1 WHERE `ID` = 75193;
+DELETE FROM `creature_template` WHERE `entry` = 3645921;
+DELETE FROM `creature_template_model` WHERE `CreatureID` = 3645921;
+UPDATE `creature_template` SET `minlevel` = 48, `maxlevel` = 49, `exp` = 0, `HealthModifier` = 1, `DamageModifier` = 1 WHERE `entry` = 3748311;
+DELETE FROM `creature` WHERE `id` = 3748311 AND `guid` BETWEEN 3886001 AND 3886008;
+UPDATE `creature_template` SET `AIName` = '' WHERE `entry` IN (3633767, 3641300, 3645486, 3645487, 3645488, 3645886, 3645893, 3645895);
+DELETE FROM `smart_scripts` WHERE `source_type` = 0 AND `id` BETWEEN 20 AND 22 AND `entryorguid` IN (44930, 44931, 3633767, 3639974, 3640147, 3641300, 3645486, 3645487, 3645488, 3645851, 3645886, 3645893, 3645895, 3645921, 3748259, 4148319);
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 13 AND `SourceEntry` IN (63578, 74763, 75192, 77394, 83883, 84964, 85555, 85593, 89822, 89828);
+UPDATE `quest_template_addon` SET `PrevQuestID` = 28251 WHERE `ID` = 28324;

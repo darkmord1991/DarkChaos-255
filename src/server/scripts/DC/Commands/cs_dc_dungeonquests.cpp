@@ -35,6 +35,7 @@
 #include "ScriptMgr.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "WorldDatabase.h"
 #include "CharacterDatabase.h"
@@ -117,26 +118,15 @@ namespace DC_DungeonQuests
 
         std::string type = args && *args ? args : "all";
 
-        // Query DC quest templates directly (IDs in our DC ranges)
-        QueryResult result = WorldDatabase.Query(
-            "SELECT `Id`, `Title` FROM `quest_template` WHERE `Id` BETWEEN {} AND {}",
-            DungeonQuest::QUEST_SYSTEM_MIN, DungeonQuest::QUEST_SYSTEM_MAX);
-
-        if (!result)
-        {
-            SendCommandError(handler, "No quests found in database!");
-            return false;
-        }
-
         handler->SendSysMessage("DC Dungeon Quests:");
         handler->SendSysMessage("==================");
 
         int count = 0;
-        do
+        for (uint32 questId = DungeonQuest::QUEST_SYSTEM_MIN; questId <= DungeonQuest::QUEST_SYSTEM_MAX; ++questId)
         {
-            Field* fields = result->Fetch();
-            uint32 questId = fields[0].Get<uint32>();
-            std::string questName = fields[1].Get<std::string>();
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+            if (!quest)
+                continue;
 
             if (type == "all" ||
                 (type == "daily" && questId >= DungeonQuest::QUEST_DAILY_MIN && questId <= DungeonQuest::QUEST_DAILY_MAX) ||
@@ -144,10 +134,10 @@ namespace DC_DungeonQuests
                 (type == "dungeon" && questId >= DungeonQuest::QUEST_DUNGEON_MIN && questId <= DungeonQuest::QUEST_DUNGEON_MAX))
             {
                 std::string questType = GetQuestType(questId);
-                handler->PSendSysMessage("[{}] {} ({})", questId, questName.c_str(), questType.c_str());
+                handler->PSendSysMessage("[{}] {} ({})", questId, quest->GetTitle(), questType);
                 ++count;
             }
-        } while (result->NextRow());
+        }
 
         handler->PSendSysMessage("Total: {} quests", count);
         return true;
@@ -169,33 +159,24 @@ namespace DC_DungeonQuests
         }
         uint32 questId = *questIdOpt;
 
-        // Fetch quest by id directly
-        QueryResult result = WorldDatabase.Query(
-            "SELECT `Id`, `Title`, `Description`, `Flags` FROM `quest_template` WHERE `Id` = {}",
-            questId);
-
-        if (!result)
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+        if (!quest)
         {
             handler->PSendSysMessage("Quest {} not found!", questId);
             return false;
         }
 
-        Field* fields = result->Fetch();
-        uint32 id = fields[0].Get<uint32>();
-        std::string title = fields[1].Get<std::string>();
-        std::string description = fields[2].Get<std::string>();
-        uint16 flags = fields[3].Get<uint16>();
-
         handler->SendSysMessage("Quest Information:");
-        handler->PSendSysMessage("  ID: {}", id);
-        handler->PSendSysMessage("  Title: {}", title.c_str());
-        handler->PSendSysMessage("  Description: {}", description.c_str());
-        handler->PSendSysMessage("  Type: {}", GetQuestType(id).c_str());
-        handler->PSendSysMessage("  Flags: 0x{:04X}", flags);
+        handler->PSendSysMessage("  ID: {}", questId);
+        handler->PSendSysMessage("  Title: {}", quest->GetTitle());
+        handler->PSendSysMessage("  Description: {}", quest->GetDetails());
+        handler->PSendSysMessage("  Type: {}", GetQuestType(questId));
+        handler->PSendSysMessage("  Flags: 0x{:04X}", quest->GetFlags());
 
-        // Check if daily/weekly
-        if (flags & 0x0800) handler->SendSysMessage("  - DAILY quest (resets every 24h)");
-        if (flags & 0x1000) handler->SendSysMessage("  - WEEKLY quest (resets every 7d)");
+        if (quest->IsDaily())
+            handler->SendSysMessage("  - DAILY quest (resets every 24h)");
+        if (quest->IsWeekly())
+            handler->SendSysMessage("  - WEEKLY quest (resets every 7d)");
 
         DebugLog("Quest info requested for ID: " + std::to_string(questId));
         return true;
@@ -435,6 +416,23 @@ namespace DC_DungeonQuests
         return true;
     }
 
+    // Out of the quest log, the active and the rewarded quests, as `.quest remove` does it. The daily and weekly marks
+    // are the core's own and stay until their reset.
+    static void ResetQuest(Player* player, uint32 questId)
+    {
+        for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        {
+            if (player->GetQuestSlotQuestId(slot) != questId)
+                continue;
+
+            player->SetQuestSlot(slot, 0);
+            player->TakeQuestSourceItem(questId, false);
+        }
+
+        player->RemoveRewardedQuest(questId);
+        player->RemoveActiveQuest(questId, false);
+    }
+
     static bool HandleDCQuestsReset(ChatHandler* handler, char const* args)
     {
         if (!handler || !args || !*args)
@@ -461,19 +459,28 @@ namespace DC_DungeonQuests
 
         if (questId > 0)
         {
-            // Reset specific quest
-            player->SetQuestStatus(questId, QUEST_STATUS_NONE);
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+            if (!quest)
+            {
+                handler->PSendSysMessage("Quest {} not found!", questId);
+                return false;
+            }
+
+            ResetQuest(player, questId);
             handler->PSendSysMessage("Quest {} reset for player {}", questId, playerName);
+            if (!player->SatisfyQuestDay(quest, false) || !player->SatisfyQuestWeek(quest, false))
+                handler->PSendSysMessage("It was already done {}: {} can take it again after the {} reset.",
+                    quest->IsWeekly() ? "this week" : "today", playerName, quest->IsWeekly() ? "weekly" : "daily");
             DebugLog("Quest reset - Player: " + std::string(playerName) + ", Quest: " + std::to_string(questId));
         }
         else
         {
-            // Reset all DC dungeon quests
             for (uint32 i = DungeonQuest::QUEST_DAILY_MIN; i <= DungeonQuest::QUEST_DAILY_MAX; ++i)
-                player->SetQuestStatus(i, QUEST_STATUS_NONE);
+                ResetQuest(player, i);
             for (uint32 i = DungeonQuest::QUEST_WEEKLY_MIN; i <= DungeonQuest::QUEST_WEEKLY_MAX; ++i)
-                player->SetQuestStatus(i, QUEST_STATUS_NONE);
-            handler->PSendSysMessage("All DC dungeon quests reset for player {}", playerName);
+                ResetQuest(player, i);
+            handler->PSendSysMessage("Daily and weekly DC dungeon quests reset for player {}. Those already done "
+                "can be taken again after the daily or weekly reset.", playerName);
             DebugLog("All quests reset for player: " + std::string(playerName));
         }
 

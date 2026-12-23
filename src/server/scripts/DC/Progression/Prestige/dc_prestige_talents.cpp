@@ -55,7 +55,9 @@
 #include "DC/CrossSystem/CrossSystemDbSchema.h"
 #include "DC/Progression/Path/DCPath.h"
 #include "DC/Progression/dc_xp_rate.h"
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -219,8 +221,22 @@ namespace
     // ------------------------------------------------------------------
     using RankVector = std::vector<uint8>;
 
+    // Online characters with at least one talent effect. The damage hooks run for every hit of
+    // every unit, and nearly always nobody has one.
+    std::atomic<uint32> g_statesWithEffects{ 0 };
+
     struct PrestigeTalentState : public DataMap::Base
     {
+        PrestigeTalentState() = default;
+        PrestigeTalentState(PrestigeTalentState const&) = delete;
+        PrestigeTalentState& operator=(PrestigeTalentState const&) = delete;
+
+        ~PrestigeTalentState() override
+        {
+            if (hasEffects)
+                --g_statesWithEffects;
+        }
+
         bool loaded = false;
         bool pushWhenLoaded = false;
         uint32 accountPrestigeLevels = 0;              // SUM(prestige_level) over the account
@@ -229,6 +245,7 @@ namespace
         std::unordered_set<uint32> claimedRewards;      // account-wide, thresholds
         RankVector ranks = RankVector(TALENTS.size(), 0);
         std::array<float, MAX_PRESTIGE_EFFECTS> effects{};
+        bool hasEffects = false;                        // counted in g_statesWithEffects
 
         uint32 PrestigePoints() const
         {
@@ -336,6 +353,16 @@ namespace
             effects.fill(0.0f);
             for (size_t i = 0; i < TALENTS.size(); ++i)
                 effects[TALENTS[i].effect] += ranks[i] * TALENTS[i].valuePerRank;
+
+            bool const any = std::any_of(effects.begin(), effects.end(), [](float value) { return value != 0.0f; });
+            if (any == hasEffects)
+                return;
+
+            hasEffects = any;
+            if (any)
+                ++g_statesWithEffects;
+            else
+                --g_statesWithEffects;
         }
     };
 
@@ -665,6 +692,9 @@ namespace
     template<typename T>
     void ApplyDamageTalents(Unit* target, Unit* attacker, T& damage)
     {
+        if (!g_statesWithEffects.load(std::memory_order_relaxed))
+            return;
+
         if (!g_config.enabled || !target || !attacker || !(damage > 0))
             return;
 
@@ -683,8 +713,9 @@ namespace
         if (attackerPlayer)
         {
             done = Effect(attackerPlayer, PRESTIGE_EFFECT_DAMAGE_DONE_PCT);
-            if (IsBoss(target))
-                done += Effect(attackerPlayer, PRESTIGE_EFFECT_BOSS_DAMAGE_PCT);
+            float const bossDone = Effect(attackerPlayer, PRESTIGE_EFFECT_BOSS_DAMAGE_PCT);
+            if (bossDone > 0.0f && IsBoss(target))
+                done += bossDone;
         }
 
         float taken = targetPlayer ? Effect(targetPlayer, PRESTIGE_EFFECT_DAMAGE_TAKEN_PCT) : 0.0f;
@@ -719,13 +750,13 @@ public:
         PLAYERHOOK_ON_UPDATE_GATHERING_SKILL,
         PLAYERHOOK_ON_UPDATE_CRAFTING_SKILL,
         PLAYERHOOK_ON_CREATURE_KILL,
-        PLAYERHOOK_ON_ACHI_COMPLETE,
-        PLAYERHOOK_ON_DELETE_FROM_DB
+        PLAYERHOOK_ON_ACHI_COMPLETE
     }) { }
 
     void OnPlayerLogin(Player* player) override
     {
-        if (!g_config.enabled || !PrestigeAPI::IsEnabled())
+        // Five queries per login. A bot spends no talents; an unloaded state means no effect.
+        if (!g_config.enabled || !PrestigeAPI::IsEnabled() || DCAddon::IsBotRecipient(player))
             return;
 
         LoadTalentsAsync(player);
@@ -807,11 +838,6 @@ public:
         killer->ModifyHealth(static_cast<int32>(CalculatePct(killer->GetMaxHealth(), pct)));
         if (killer->GetMaxPower(POWER_MANA))
             killer->ModifyPower(POWER_MANA, static_cast<int32>(CalculatePct(killer->GetMaxPower(POWER_MANA), pct)));
-    }
-
-    void OnPlayerDeleteFromDB(CharacterDatabaseTransaction trans, uint32 guid) override
-    {
-        trans->Append("DELETE FROM dc_character_prestige_talents WHERE guid = {}", guid);
     }
 
 private:

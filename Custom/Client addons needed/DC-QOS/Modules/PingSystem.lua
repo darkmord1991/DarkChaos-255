@@ -45,6 +45,7 @@ local state = {
     pool = {},
     active = {},
     lastPingAt = 0,
+    remotePingAt = {}, -- sender name -> time of the last ping
     relayStateRequestPending = false,
     relayStateRefreshQueued = false,
     relayStateQueuedReason = nil,
@@ -58,10 +59,6 @@ local state = {
     serverRelayState = nil,
     settingsStatusUpdater = nil,
     settingsRefreshButton = nil,
-    protocolHooked = false,
-    protocolModule = nil,
-    protocolOpcode = nil,
-    protocolHandler = nil,
     slashRegistered = false,
     featureEventBridgeInstalled = false,
     menuFrame = nil,
@@ -849,8 +846,10 @@ local function ComputeRelativeHeading(facing, playerX, playerY, targetX, targetY
         direction = -direction
     end
 
-    local relative = NormalizeRadians(direction - (facing or 0))
-    return relative
+    -- `direction` runs clockwise from north, GetPlayerFacing counter-clockwise,
+    -- so turning into the facing-up frame is an addition (see Navigation.lua).
+    -- The result is clockwise from straight ahead: x = sin, y = cos.
+    return NormalizeRadians(direction + (facing or 0))
 end
 
 local function GetStyleForPingType(pingType)
@@ -1478,20 +1477,9 @@ DebugQuickPing = function(message)
         return
     end
 
-    if not addon then
-        return
-    end
-
-    local line = "Ping quick: " .. message
     local comm = addon.settings and addon.settings.communication
-
-    if comm and comm.debugMode == true and type(addon.Debug) == "function" then
-        addon:Debug(line)
-        return
-    end
-
-    if type(addon.Print) == "function" then
-        addon:Print("|cff888888[DC-QoS Debug]|r " .. line, true)
+    if comm and comm.debugMode then
+        addon:Debug("Ping quick: " .. message)
     end
 end
 
@@ -2738,8 +2726,6 @@ local function CreatePingFrame()
     frame.ClampedPin = CreateFrame("Frame", nil, frame)
     frame.ClampedPin:SetSize(200, 200)
     frame.ClampedPin:SetPoint("CENTER")
-    frame.__dcqosIsWorldPoint = (isWorldPoint == true)
-    frame.__dcqosUiTextureKit = uiTextureKit
     frame.ClampedPin:Hide()
 
     frame.PointerBG = frame.ClampedPin:CreateTexture(nil, "BACKGROUND")
@@ -2853,7 +2839,7 @@ local function ResolveProjection(payload)
 
     if not relative and payload.bearingDegrees then
         local facing = (type(GetPlayerFacing) == "function") and (GetPlayerFacing() or 0) or 0
-        relative = NormalizeRadians(math_rad(payload.bearingDegrees) - facing)
+        relative = NormalizeRadians(math_rad(payload.bearingDegrees) + facing)
     end
 
     -- Prefer world-space projection whenever world coordinates are available.
@@ -2899,8 +2885,8 @@ local function ResolveProjection(payload)
             radius = math_min(radius, math_max(60, projected))
         end
 
-        screenX = -math_sin(relative) * radius
-        screenY = -math_cos(relative) * radius + centerYOffset
+        screenX = math_sin(relative) * radius
+        screenY = math_cos(relative) * radius + centerYOffset
     end
 
     if type(screenX) == "number" and type(screenY) == "number" then
@@ -3329,7 +3315,7 @@ local function ResolveRelayMapPosition(normalized)
 
     if not relative and normalized.bearingDegrees then
         local facing = (type(GetPlayerFacing) == "function") and (GetPlayerFacing() or 0) or 0
-        relative = NormalizeRadians(math_rad(normalized.bearingDegrees) - facing)
+        relative = NormalizeRadians(math_rad(normalized.bearingDegrees) + facing)
     end
 
     if not relative and type(normalized.screenX) == "number" and type(normalized.screenY) == "number" then
@@ -3337,7 +3323,7 @@ local function ResolveRelayMapPosition(normalized)
         local offsetX = normalized.screenX
         local offsetY = normalized.screenY - centerYOffset
         if ((offsetX * offsetX) + (offsetY * offsetY)) > 1 then
-            relative = Atan2(-offsetX, -offsetY)
+            relative = Atan2(offsetX, offsetY)
         end
     end
 
@@ -3352,9 +3338,10 @@ local function ResolveRelayMapPosition(normalized)
     distanceYards = Clamp(distanceYards, 1, 5000)
 
     local facing = (type(GetPlayerFacing) == "function") and (GetPlayerFacing() or 0) or 0
-    local direction = NormalizeRadians(facing + relative)
+    -- Back to clockwise from north; map Y grows to the south.
+    local direction = NormalizeRadians(relative - facing)
     local deltaX = math_sin(direction) * distanceYards
-    local deltaY = math_cos(direction) * distanceYards
+    local deltaY = -math_cos(direction) * distanceYards
 
     local mapWidth, mapHeight = GetMapAreaYards(mapId)
     mapX = Clamp(playerX + (deltaX / mapWidth), 0, 1)
@@ -3701,7 +3688,10 @@ local function HandlePingRelayStateResponse(rawPayload, source)
             .. tostring(source) .. " context="
             .. tostring(payload.context))
 
-        RequestCurrentPingRelayState(refreshReason)
+        -- Only the settings page shows this state, and it asks when it opens
+        if state.settingsPage and state.settingsPage:IsVisible() then
+            RequestCurrentPingRelayState(refreshReason)
+        end
         return
     end
 
@@ -3763,7 +3753,9 @@ end
 RequestCurrentPingRelayState = function(reason)
     local requestReason = reason or "client-request"
 
-    if state.relayStateRequestPending then
+    -- A lost reply must not block every later request
+    if state.relayStateRequestPending
+        and GetRelayStateTimestamp() - (state.relayStateLastRequestAt or 0) < 5 then
         state.relayStateRefreshQueued = true
         state.relayStateQueuedReason = requestReason
         addon:Debug("Ping System relay state refresh queued: reason="
@@ -4165,49 +4157,6 @@ HandleProtocolFeatureData = function(rawPayload)
     PingSystem:Push(payload)
 end
 
-local function InstallProtocolHandler()
-    if state.protocolHooked then
-        return true
-    end
-
-    local DC = rawget(_G, "DCAddonProtocol")
-    if not DC or type(DC.RegisterHandler) ~= "function" then
-        return false
-    end
-
-    local moduleId = (addon.protocol and addon.protocol.MODULE_ID) or "QOS"
-    local opcode = (addon.protocol and addon.protocol.Opcodes and addon.protocol.Opcodes.SMSG_FEATURE_DATA) or 0x15
-
-    state.protocolHandler = function(...)
-        local payload = select(1, ...)
-        HandleProtocolFeatureData(payload)
-    end
-
-    DC:RegisterHandler(moduleId, opcode, state.protocolHandler)
-    state.protocolHooked = true
-    state.protocolModule = moduleId
-    state.protocolOpcode = opcode
-
-    addon:Debug("Ping System protocol hook registered: " .. tostring(moduleId) .. " op=" .. tostring(opcode))
-    return true
-end
-
-local function UninstallProtocolHandler()
-    if not state.protocolHooked then
-        return
-    end
-
-    local DC = rawget(_G, "DCAddonProtocol")
-    if DC and type(DC.UnregisterHandler) == "function" and state.protocolHandler then
-        pcall(DC.UnregisterHandler, DC, state.protocolModule, state.protocolOpcode, state.protocolHandler)
-    end
-
-    state.protocolHooked = false
-    state.protocolModule = nil
-    state.protocolOpcode = nil
-    state.protocolHandler = nil
-end
-
 local function EnsureFeatureEventBridge()
     if state.featureEventBridgeInstalled then
         return
@@ -4373,16 +4322,21 @@ function PingSystem:Push(payload)
         return false, "Invalid ping payload."
     end
 
+    -- Each sender has its own limit, or two group members pinging at the same
+    -- moment would lose one of the pings.
     local now = GetTime() or 0
     local throttleMs = tonumber(settings.throttleMs) or 0
-    if not payload.ignoreThrottle and throttleMs > 0 then
-        local diff = now - (state.lastPingAt or 0)
-        if diff < (throttleMs / 1000) then
-            return false, "Ping throttled."
-        end
+    local sender = payload.__dcqosRemote and tostring(normalized.source or "?") or nil
+    local lastPingAt = sender and state.remotePingAt[sender] or not sender and state.lastPingAt or 0
+    if not payload.ignoreThrottle and throttleMs > 0 and now - lastPingAt < throttleMs / 1000 then
+        return false, "Ping throttled."
     end
 
-    state.lastPingAt = now
+    if sender then
+        state.remotePingAt[sender] = now
+    else
+        state.lastPingAt = now
+    end
 
     local style = GetStyleForPingType(normalized.type)
     local duration = tonumber(normalized.duration) or tonumber(settings.lifetimeSeconds) or 3.0
@@ -4975,20 +4929,10 @@ function PingSystem.OnEnable()
         EnsureNativePingRelayPollFrame()
     end
 
-    if not InstallProtocolHandler() and addon.DelayedCall then
-        addon:DelayedCall(2.0, function()
-            if IsEnabled() then
-                InstallProtocolHandler()
-            end
-        end)
-    end
-
-    SchedulePingRelayStateRequest("enable", 1.25)
 end
 
 function PingSystem.OnDisable()
     addon:Debug("Ping System module disabling")
-    UninstallProtocolHandler()
     PingSystem:CloseRadialMenu(false)
     PingSystem:Clear()
 end
@@ -5025,6 +4969,7 @@ function PingSystem.CreateSettings(parent)
         end
     end)
 
+    state.settingsPage = parent
     state.settingsRefreshButton = relayRefreshBtn
     state.settingsStatusUpdater = function()
         relayStateText:SetText(BuildServerRelayStateText() .. "\n"

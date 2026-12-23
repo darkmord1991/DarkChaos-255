@@ -879,7 +879,12 @@ ticker:SetScript("OnUpdate", function(self, elapsed)
     end
     self.elapsed = 0
     if not state.homeValidated then
-        CaptureHomeMap()
+        -- Moves the client's map to the own zone, so not with each refresh.
+        self.homeWait = (self.homeWait or 0) - REFRESH_INTERVAL
+        if self.homeWait <= 0 then
+            self.homeWait = 1
+            CaptureHomeMap()
+        end
     end
     SpectatorMap.RefreshMinimap()
     if WorldMapShown() then

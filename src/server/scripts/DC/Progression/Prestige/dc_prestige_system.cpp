@@ -20,7 +20,6 @@
 #include "Chat.h"
 #include "World.h"
 #include "DatabaseEnv.h"
-#include "GameTime.h"
 #include "LFGMgr.h"
 #include "ObjectAccessor.h"
 #include "SpellAuras.h"
@@ -230,6 +229,35 @@ public:
         std::lock_guard<std::mutex> lock(cacheMutex);
         auto it = prestigeCache.find(playerGuid.GetCounter());
         return it != prestigeCache.end() ? it->second.level : 0;
+    }
+
+    // Gives every prestiged player in the world a missing prestige aura back. World thread only
+    // (no map update runs then). A per-player update hook did this before, at the price of one
+    // global lock per player and update to learn that nearly everyone is level 0.
+    void ReapplyMissingAuras()
+    {
+        std::vector<std::pair<uint32, uint32>> prestiged; // guid, level
+        {
+            std::lock_guard<std::mutex> lock(cacheMutex);
+            for (auto const& [guid, cached] : prestigeCache)
+                if (cached.level)
+                    prestiged.emplace_back(guid, cached.level);
+        }
+
+        for (auto const& [guid, level] : prestiged)
+        {
+            uint32 const spellId = GetPrestigeSpell(level);
+            if (!spellId)
+                continue;
+
+            Player* player = ObjectAccessor::FindPlayer(ObjectGuid::Create<HighGuid::Player>(guid));
+            if (!player || player->HasAura(spellId) || !sSpellMgr->GetSpellInfo(spellId))
+                continue;
+
+            player->AddAura(spellId, player);
+            LOG_INFO("scripts.dc", "Prestige: Reapplied missing prestige aura {} to player {}",
+                spellId, player->GetName());
+        }
     }
 
     // Load + cache the prestige level asynchronously (the cache is cold after
@@ -1126,9 +1154,8 @@ private:
             return;
 
         for (PrestigeReward const& reward : it->second)
-        {
-            player->AddItem(reward.itemEntry, reward.count);
-        }
+            DarkChaos::CrossSystem::RewardDistributor::instance()->DistributeItem(player, reward.itemEntry,
+                reward.count, DarkChaos::CrossSystem::SystemId::Prestige, "prestige_reward");
     }
 
     void GrantPrestigeTitle(Player* player, uint32 prestigeLevel)
@@ -1234,7 +1261,8 @@ private:
         {
             if (Optional<uint32> itemEntry = Acore::StringTo<uint32>(itemStr))
             {
-                player->AddItem(*itemEntry, 1);
+                DarkChaos::CrossSystem::RewardDistributor::instance()->DistributeItem(player, *itemEntry, 1,
+                    DarkChaos::CrossSystem::SystemId::Prestige, "prestige_starter_gear");
             }
         }
     }
@@ -1297,14 +1325,9 @@ private:
 // PlayerScript for applying prestige bonuses on login
 class PrestigePlayerScript : public PlayerScript
 {
-private:
-    std::mutex auraCheckMutex;
-    // Throttle aura checking to once per 30 seconds instead of every frame
-    std::unordered_map<uint32, uint32> lastAuraCheckTime;
-
 public:
     PrestigePlayerScript() : PlayerScript("PrestigePlayerScript",
-        { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOGOUT, PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LEARN_SPELL,
+        { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_LOGOUT, PLAYERHOOK_ON_LEARN_SPELL,
           PLAYERHOOK_CAN_GIVE_MAIL_REWARD_AT_GIVE_LEVEL }) { }
 
     // mail_level_reward keeps no record of who already had a letter, so a prestiged character
@@ -1332,12 +1355,14 @@ public:
 
     void OnPlayerLogin(Player* player) override
     {
-        if (!PrestigeSystem::instance()->IsEnabled())
+        // Bots do not prestige: thousands of them would each start this query only to learn "level 0". A prestiged
+        // character played as a bot goes without its prestige bonus for that time.
+        if (!PrestigeSystem::instance()->IsEnabled() || DCAddon::IsBotRecipient(player))
             return;
 
         // The prestige level is loaded asynchronously so login never blocks
         // the world thread; buffs and welcome messages apply moments later in
-        // the continuation (which also warms the cache for OnPlayerUpdate).
+        // the continuation (which also warms the cache for ReapplyMissingAuras).
         PrestigeSystem::instance()->WarmPrestigeCacheAsync(player->GetGUID(),
             [](Player* player, uint32 prestigeLevel)
         {
@@ -1366,56 +1391,6 @@ public:
 
         // Clear cached prestige level to prevent memory leak
         PrestigeSystem::instance()->ClearPrestigeCache(player->GetGUID());
-
-        // Clean up throttle map
-        uint32 guid = player->GetGUID().GetCounter();
-        std::lock_guard<std::mutex> lock(auraCheckMutex);
-        auto it = lastAuraCheckTime.find(guid);
-        if (it != lastAuraCheckTime.end())
-        {
-            lastAuraCheckTime.erase(it);
-        }
-    }
-
-    void OnPlayerUpdate(Player* player, uint32 /*p_time*/) override
-    {
-        if (!PrestigeSystem::instance()->IsEnabled())
-            return;
-
-        // Cache-only read: this runs every tick and must never block on the
-        // database (login warms the cache asynchronously).
-        uint32 prestigeLevel = PrestigeSystem::instance()->GetCachedPrestigeLevel(player->GetGUID());
-        if (prestigeLevel == 0)
-            return;
-
-        // Throttle aura check to once per 30 seconds (30000ms)
-        uint32 guid = player->GetGUID().GetCounter();
-        uint32 currentTime = GameTime::GetGameTimeMS().count();
-
-        {
-            std::lock_guard<std::mutex> lock(auraCheckMutex);
-            auto it = lastAuraCheckTime.find(guid);
-            if (it != lastAuraCheckTime.end())
-            {
-                if (currentTime - it->second < 30000)
-                    return; // Too soon, skip this check
-            }
-
-            lastAuraCheckTime[guid] = currentTime;
-        }
-
-        // Check if prestige aura is missing and reapply it
-        uint32 spellId = PrestigeSystem::instance()->GetPrestigeSpell(prestigeLevel);
-        if (spellId && !player->HasAura(spellId))
-        {
-            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
-            if (spellInfo)
-            {
-                player->AddAura(spellId, player);
-                LOG_INFO("scripts.dc", "Prestige: Reapplied missing prestige aura {} to player {}",
-                    spellId, player->GetName());
-            }
-        }
     }
 };
 
@@ -1423,11 +1398,23 @@ public:
 class PrestigeWorldScript : public WorldScript
 {
 public:
-    PrestigeWorldScript() : WorldScript("PrestigeWorldScript") { }
+    PrestigeWorldScript() : WorldScript("PrestigeWorldScript",
+        { WORLDHOOK_ON_AFTER_CONFIG_LOAD, WORLDHOOK_ON_STARTUP, WORLDHOOK_ON_UPDATE }) { }
 
     void OnAfterConfigLoad(bool /*reload*/) override
     {
         PrestigeSystem::instance()->LoadConfig();
+    }
+
+    void OnUpdate(uint32 diff) override
+    {
+        _auraCheckTimer += diff;
+        if (_auraCheckTimer < AURA_CHECK_INTERVAL_MS)
+            return;
+
+        _auraCheckTimer = 0;
+        if (PrestigeSystem::instance()->IsEnabled())
+            PrestigeSystem::instance()->ReapplyMissingAuras();
     }
 
     void OnStartup() override
@@ -1478,6 +1465,11 @@ public:
             LOG_ERROR("scripts.dc", "Prestige: CRITICAL - Some prestige titles are missing! Players may not receive titles.");
         }
     }
+
+private:
+    static constexpr uint32 AURA_CHECK_INTERVAL_MS = 30000;
+
+    uint32 _auraCheckTimer = 0;
 };
 
 void AddSC_dc_prestige_system()

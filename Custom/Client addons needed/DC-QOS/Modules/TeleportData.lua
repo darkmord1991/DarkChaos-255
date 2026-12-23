@@ -23,12 +23,17 @@ local state = {
     cache = {},            -- id -> { id, name, map, x, y, z }
     list = {},             -- array mirror of cache for fast iteration
     requested = false,     -- we have kicked off a sync
+    requestedAt = 0,       -- when its last page was asked for
     complete = false,      -- the full list has been received
     total = 0,
     received = 0,
     handlerRegistered = false,
     pageLimit = 200,
 }
+
+-- A sync whose answer never came (sent while the connection was still being set
+-- up, or a page that got lost) may be asked for again after this long.
+local SYNC_RETRY_SECONDS = 30
 
 local function GetDC()
     return rawget(_G, "DCAddonProtocol")
@@ -48,6 +53,7 @@ function TeleportData:RequestPage(offset, reset)
         return
     end
 
+    state.requestedAt = GetTime()
     DC:Request("TELE", 0x01, {
         offset = tonumber(offset) or 0,
         limit = state.pageLimit,
@@ -135,7 +141,7 @@ end
 -- Kick off a one-time sync of the teleport list. Safe to call repeatedly.
 function TeleportData:EnsureRequested()
     self:EnsureHandler()
-    if state.requested or state.complete then
+    if state.complete or (state.requested and GetTime() - state.requestedAt < SYNC_RETRY_SECONDS) then
         return
     end
 

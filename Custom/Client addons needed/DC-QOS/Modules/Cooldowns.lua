@@ -25,6 +25,7 @@ local Cooldowns = {
 -- ============================================================
 local DAY, HOUR, MINUTE = 86400, 3600, 60
 local ICON_SIZE = 36 -- standard action button size
+local MIN_SCALE = 0.5 -- a button drawn smaller than half a standard one gets no text
 
 -- Formats for time display
 local function FormatTime(s)
@@ -37,13 +38,13 @@ local function FormatTime(s)
     elseif s >= 10 then
         return math.floor(s + 0.5), s - math.floor(s)
     end
-    return string.format("%.1f", s), s - math.floor(s)
+    return string.format("%.1f", s), 0.1
 end
 
 -- ============================================================
 -- Timer Management
 -- ============================================================
-local activeTimers = {}
+local timers = {} -- every timer created, for OnDisable
 
 local function Timer_OnUpdate(self, elapsed)
     if self.nextUpdate > 0 then
@@ -53,7 +54,7 @@ local function Timer_OnUpdate(self, elapsed)
 
     local remain = self.duration - (GetTime() - self.start)
     if remain > 0.1 then
-        if (self.fontScale * self:GetEffectiveScale() / UIParent:GetScale()) < addon.settings.cooldowns.fontSize then
+        if (self.fontScale * self:GetEffectiveScale() / UIParent:GetEffectiveScale()) < MIN_SCALE then
             self.text:SetText("")
             self.nextUpdate = 1
         else
@@ -87,16 +88,22 @@ local function CreateTimer(parent)
     timer.text = timer:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     timer.text:SetPoint("CENTER", 0, 0)
     timer.text:SetFont("Fonts\\FRIZQT__.TTF", addon.settings.cooldowns.fontSize, "OUTLINE")
-    
+    timer.fontScale = 1
+
+    timers[#timers + 1] = timer
     return timer
 end
 
-local function OnSetCooldown(self, start, duration)
+local function OnSetCooldown(self, start, duration, enable)
     local settings = addon.settings.cooldowns
     if not settings.enabled then return end
-    
+
+    -- The stock function shows no swipe for these: nothing running, or a cooldown that has not started yet.
+    -- noCooldownCount is the usual flag of addons that draw their own numbers.
+    local running = start > 0 and (enable == nil or enable > 0) and not self.noCooldownCount
+
     -- Ignore global cooldown or very short cooldowns
-    if duration > 1.5 and duration >= settings.minDuration then
+    if running and duration > 1.5 and duration >= settings.minDuration then
         local timer = self.timer or CreateTimer(self)
         timer.start = start
         timer.duration = duration
@@ -234,7 +241,7 @@ end
 function Cooldowns.OnDisable()
     addon.settings.cooldowns.enabled = false
     -- Hide existing timers
-    for _, timer in pairs(activeTimers) do
+    for _, timer in ipairs(timers) do
         timer:Hide()
     end
     RefreshChargeCooldowns(true)

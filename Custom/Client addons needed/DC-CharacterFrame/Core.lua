@@ -430,6 +430,7 @@ function DCCF:OnPaperDollShow()
     SafeCall(self.UpdateModelBackground, self)
     SafeCall(self.UpdateWeaponRow, self)
     SafeCall(self.UpdateAllSlotOverlays, self)
+    SafeCall(self.RequestMissingUpgradeInfo, self)
     SafeCall(self.UpdateSidebarTabs, self)
     SafeCall(self.RefreshSidebar, self)
     SafeCall(self.RefreshOutfits, self)
@@ -464,11 +465,17 @@ local function Initialize()
         DCCF:ApplySavedPosition()
     end)
     -- Every UIPanel re-layout (open/close of any panel) re-anchors the frame;
-    -- put it back where the player dragged it.
-    if FramePositionDelegate and type(FramePositionDelegate.UpdateUIPanelPositions) == "function" then
-        hooksecurefunc(FramePositionDelegate, "UpdateUIPanelPositions", function()
+    -- put it back where the player dragged it. The function that does it belongs
+    -- to a local frame of UIParent.lua, these globals are the ways to reach it.
+    local function RestorePosition()
+        if CharacterFrame:IsShown() then
             DCCF:ApplySavedPosition()
-        end)
+        end
+    end
+    for _, name in ipairs({ "ShowUIPanel", "HideUIPanel", "UpdateUIPanelPositions" }) do
+        if type(_G[name]) == "function" then
+            hooksecurefunc(name, RestorePosition)
+        end
     end
     PaperDollFrame:HookScript("OnShow", function()
         DCCF:OnPaperDollShow()
@@ -507,6 +514,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
         if PaperDollFrame:IsShown() then
             SafeCall(DCCF.UpdateWeaponRow, DCCF)
             SafeCall(DCCF.UpdateAllSlotOverlays, DCCF)
+            SafeCall(DCCF.RequestMissingUpgradeInfo, DCCF)
             SafeCall(DCCF.OnEquipmentChanged, DCCF)
         end
     end

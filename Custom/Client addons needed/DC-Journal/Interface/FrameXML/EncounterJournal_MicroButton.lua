@@ -56,15 +56,14 @@ function EncounterJournal_SetupMicroButton()
 
 	if not EncounterJournalMicroButtonHooked and UpdateMicroButtons then
 		EncounterJournalMicroButtonHooked = true
-		local orig = UpdateMicroButtons
-		UpdateMicroButtons = function()
-			orig()
+		-- A hook, not a replacement: stock main bar code calls this and must stay untainted.
+		hooksecurefunc("UpdateMicroButtons", function()
 			if EncounterJournal and EncounterJournal:IsShown() then
 				btn:SetButtonState("PUSHED", 1)
 			else
 				btn:SetButtonState("NORMAL")
 			end
-		end
+		end)
 	end
 end
 

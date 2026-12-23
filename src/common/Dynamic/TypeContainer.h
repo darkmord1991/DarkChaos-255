@@ -172,6 +172,8 @@ public:
         return (t != nullptr);
     }
 
+    [[nodiscard]] bool IsEmpty() const { return Acore::IsEmpty(i_elements); }
+
     ContainerVector<OBJECT_TYPES>& GetElements() { return i_elements; }
     [[nodiscard]] ContainerVector<OBJECT_TYPES> const& GetElements() const { return i_elements; }
 

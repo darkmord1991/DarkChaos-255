@@ -317,7 +317,7 @@ function Wardrobe:CreateCommunityGrid()
             if btn.outfit and btn.outfit.id then
                 if DC.Protocol and DC.Protocol.CopyCommunityOutfitToAccount then
                     DC.Protocol:CopyCommunityOutfitToAccount(btn.outfit.id)
-                    DC:Print("Outfit '" .. (btn.outfit.name or "Unknown") .. "' added to your collection!")
+                    DC:Print("Adding outfit '" .. (btn.outfit.name or "Unknown") .. "' to your collection...")
                 end
             end
         end)

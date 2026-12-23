@@ -149,6 +149,9 @@ namespace DCPhasedDuels
         uint32 savedMapId = 0;
         Position savedPosition;
         bool wasSpectator = false;
+        // Asked to stop while still on the way to the duel: done after the arrival.
+        bool stopRequested = false;
+        std::string stopReason;
     };
 
     static std::unordered_map<ObjectGuid, DuelSpectatorState> sDuelSpectators;
@@ -659,7 +662,7 @@ namespace DCPhasedDuels
             return false;
         }
 
-        if (spectator->GetVehicle() || spectator->IsInCombat() ||
+        if (spectator->GetVehicle() || spectator->IsInCombat() || spectator->IsInFlight() ||
             spectator->InBattlegroundQueue() || !spectator->IsAlive())
         {
             error = "You cannot spectate from your current state.";
@@ -761,6 +764,16 @@ namespace DCPhasedDuels
             if (it == sDuelSpectators.end())
                 return false;
 
+            // On the loading screen GetMapId() still is the map the spectator came from. The way back
+            // would then be taken as a move on that same map, which cancels the running teleport and
+            // leaves the client without a map. A logout never gets here in transit.
+            if (spectator->IsBeingTeleportedFar())
+            {
+                it->second.stopRequested = true;
+                it->second.stopReason = reason;
+                return true;
+            }
+
             state = it->second;
             sDuelSpectators.erase(it);
         }
@@ -776,6 +789,32 @@ namespace DCPhasedDuels
         DCSpectator::NotifySessionEnded(spectator, DCSpectator::SystemId::Duel,
             reason.empty() ? std::string("Stopped spectating.") : reason);
         return true;
+    }
+
+    // World thread: ends the sessions StopSpectating had to leave open during a teleport.
+    void ProcessDeferredSpectatorStops()
+    {
+        std::vector<std::pair<ObjectGuid, std::string>> stops;
+        {
+            std::lock_guard<std::mutex> lock(sDuelMutex);
+            for (auto const& [guid, state] : sDuelSpectators)
+                if (state.stopRequested)
+                    stops.emplace_back(guid, state.stopReason);
+        }
+
+        for (auto const& [guid, reason] : stops)
+        {
+            Player* spectator = ObjectAccessor::FindConnectedPlayer(guid);
+            if (!spectator)
+            {
+                std::lock_guard<std::mutex> lock(sDuelMutex);
+                sDuelSpectators.erase(guid);
+                continue;
+            }
+
+            if (!spectator->IsBeingTeleportedFar() && spectator->IsInWorld())
+                StopSpectating(spectator, reason);
+        }
     }
 
     DuelStartSnapshot MakeDuelStartSnapshot(Player* player, bool eligible)
@@ -1069,7 +1108,8 @@ public:
 
     void OnPlayerLogin(Player* player) override
     {
-        if (!player || !sConfig.enabled)
+        // Bots: a query and a chat line per login for numbers nobody looks up.
+        if (!player || !sConfig.enabled || DCAddon::IsBotRecipient(player))
             return;
 
         if (sConfig.announceOnLogin)
@@ -1407,7 +1447,8 @@ public:
 class DCPhasedDuelsWorldScript : public WorldScript
 {
 public:
-    DCPhasedDuelsWorldScript() : WorldScript("DCPhasedDuelsWorldScript") { }
+    DCPhasedDuelsWorldScript()
+        : WorldScript("DCPhasedDuelsWorldScript", { WORLDHOOK_ON_STARTUP, WORLDHOOK_ON_UPDATE }) { }
 
     void OnStartup() override
     {
@@ -1417,6 +1458,19 @@ public:
         LOG_INFO("scripts.dc", "DarkChaos Phased Duels system initialized (Enabled: {})",
                  sConfig.enabled ? "Yes" : "No");
     }
+
+    void OnUpdate(uint32 diff) override
+    {
+        _spectatorTimer += diff;
+        if (_spectatorTimer < IN_MILLISECONDS)
+            return;
+
+        _spectatorTimer = 0;
+        ProcessDeferredSpectatorStops();
+    }
+
+private:
+    uint32 _spectatorTimer = 0;
 };
 
 void AddSC_dc_phased_duels()

@@ -97,44 +97,29 @@ public:
 
     static bool SpawnPresetsHaveMapColumn()
     {
-        static std::optional<bool> cached;
-        if (cached.has_value())
-            return cached.value();
-
-        cached = DC::DbSchema::WorldColumnExists("dc_guild_house_spawns", "map");
-        return cached.value();
+        // A magic static: the greeting runs on the map threads of several houses at once.
+        static bool const hasColumn = DC::DbSchema::WorldColumnExists("dc_guild_house_spawns", "map");
+        return hasColumn;
     }
 
     static bool SpawnPresetsHaveMetadataColumns()
     {
-        static std::optional<bool> cached;
-        if (cached.has_value())
-            return cached.value();
-
-        QueryResult result = WorldDatabase.Query(
-            "SELECT COUNT(*) FROM information_schema.COLUMNS "
-            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dc_guild_house_spawns' "
-            "AND COLUMN_NAME IN ('spawn_type','category','label','enabled','sort_order','preset')");
-
-        if (!result)
+        static bool const hasColumns = []()
         {
-            cached = false;
-            return false;
-        }
-
-        Field* fields = result->Fetch();
-        cached = (fields[0].Get<uint64>() >= 6);
-        return cached.value();
+            QueryResult result = WorldDatabase.Query(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dc_guild_house_spawns' "
+                "AND COLUMN_NAME IN ('spawn_type','category','label','enabled','sort_order','preset')");
+            return result && result->Fetch()[0].Get<uint64>() >= 6;
+        }();
+        return hasColumns;
     }
 
     static bool SpawnPresetsHaveLevelColumn()
     {
-        static std::optional<bool> cached;
-        if (cached.has_value())
-            return cached.value();
-
-        cached = DC::DbSchema::WorldColumnExists("dc_guild_house_spawns", "guildhouse_level");
-        return cached.value();
+        // A magic static: the greeting runs on the map threads of several houses at once.
+        static bool const hasColumn = DC::DbSchema::WorldColumnExists("dc_guild_house_spawns", "guildhouse_level");
+        return hasColumn;
     }
 
     static uint8 GetCurrentGuildHouseLevel(Player* player)
@@ -551,21 +536,12 @@ public:
             AddGossipItemFor(player, GOSSIP_ICON_CHAT,
                 DCUtils::MakeLargeGossipText("Interface\\Icons\\Ability_Rogue_Disguise", "GM: Despawn everything"),
                 GOSSIP_SENDER_MAIN, ACTION_GM_DESPAWN_ALL);
-            AddGossipItemFor(player, GOSSIP_ICON_CHAT,
-                DCUtils::MakeLargeGossipText("Interface\\Icons\\INV_Misc_Herb_11", "GM: Set Guild House Level 0"),
-                GOSSIP_SENDER_MAIN, ACTION_GM_LEVEL_BASE + 0);
-            AddGossipItemFor(player, GOSSIP_ICON_CHAT,
-                DCUtils::MakeLargeGossipText("Interface\\Icons\\INV_Misc_Herb_12", "GM: Set Guild House Level 1"),
-                GOSSIP_SENDER_MAIN, ACTION_GM_LEVEL_BASE + 1);
-            AddGossipItemFor(player, GOSSIP_ICON_CHAT,
-                DCUtils::MakeLargeGossipText("Interface\\Icons\\INV_Misc_Herb_13", "GM: Set Guild House Level 2"),
-                GOSSIP_SENDER_MAIN, ACTION_GM_LEVEL_BASE + 2);
-            AddGossipItemFor(player, GOSSIP_ICON_CHAT,
-                DCUtils::MakeLargeGossipText("Interface\\Icons\\INV_Misc_Herb_14", "GM: Set Guild House Level 3"),
-                GOSSIP_SENDER_MAIN, ACTION_GM_LEVEL_BASE + 3);
-            AddGossipItemFor(player, GOSSIP_ICON_CHAT,
-                DCUtils::MakeLargeGossipText("Interface\\Icons\\INV_Misc_Herb_15", "GM: Set Guild House Level 4"),
-                GOSSIP_SENDER_MAIN, ACTION_GM_LEVEL_BASE + 4);
+            for (uint32 level = 0; level <= GuildHouseManager::HIGHEST_LEVEL; ++level)
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT,
+                    DCUtils::MakeLargeGossipText(
+                        Acore::StringFormat("Interface\\Icons\\INV_Misc_Herb_{}", 11 + level),
+                        Acore::StringFormat("GM: Set Guild House Level {}", level)),
+                    GOSSIP_SENDER_MAIN, ACTION_GM_LEVEL_BASE + level);
             AddGossipItemFor(player, GOSSIP_ICON_CHAT,
                 DCUtils::MakeLargeGossipText("Interface\\Icons\\Ability_Arrow_Up", "Go Back!"),
                 GOSSIP_SENDER_MAIN, ACTION_BACK);
@@ -587,7 +563,7 @@ public:
             return true;
         }
 
-        if (action >= ACTION_GM_LEVEL_BASE && action <= ACTION_GM_LEVEL_BASE + 10)
+        if (action >= ACTION_GM_LEVEL_BASE && action <= ACTION_GM_LEVEL_BASE + GuildHouseManager::HIGHEST_LEVEL)
         {
             if (!player || !player->GetGuildId())
             {
@@ -1219,7 +1195,7 @@ public:
 class GuildHouseButlerConf : public WorldScript
 {
 public:
-    GuildHouseButlerConf() : WorldScript("GuildHouseButlerConf") {}
+    GuildHouseButlerConf() : WorldScript("GuildHouseButlerConf", { WORLDHOOK_ON_BEFORE_CONFIG_LOAD }) {}
 
     void OnBeforeConfigLoad(bool /*reload*/) override
     {

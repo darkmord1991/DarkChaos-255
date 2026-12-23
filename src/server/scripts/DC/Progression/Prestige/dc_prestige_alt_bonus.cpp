@@ -88,6 +88,10 @@ namespace
 
         uint32 GetMaxLevel() const { return maxLevel; }
 
+        uint32 GetCountedChars(uint32 maxLevelChars) const { return enabled ? std::min(maxLevelChars, maxBonusChars) : 0; }
+
+        uint32 GetBonusPerChar() const { return enabled ? bonusPerChar : 0; }
+
         // Cache-only read: never touches the database. Returns 0 (no bonus)
         // on a cold cache and kicks an async warm so the NEXT read is a hit.
         // Safe to call from hot paths (OnPlayerGiveXP fires on every kill).
@@ -393,6 +397,16 @@ namespace PrestigeAPI
     uint32 GetAltBonusPercent(Player* player)
     {
         return PrestigeAltBonusSystem::instance()->CalculateXPBonus(player);
+    }
+
+    uint32 GetAltBonusCharCount(uint32 maxLevelChars)
+    {
+        return PrestigeAltBonusSystem::instance()->GetCountedChars(maxLevelChars);
+    }
+
+    uint32 GetAltBonusPercentPerChar()
+    {
+        return PrestigeAltBonusSystem::instance()->GetBonusPerChar();
     }
 
     uint32 GetAccountMaxLevelCount(uint32 accountId)

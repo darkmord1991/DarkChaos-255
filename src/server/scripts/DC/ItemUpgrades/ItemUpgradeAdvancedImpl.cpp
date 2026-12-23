@@ -3,34 +3,25 @@
  *
  * Implements:
  * - Respec system (reset upgrades)
- * - Spec-based loadouts
- * - Achievement system
- * - Guild progression tracking
+ * - Guild upgrade statistics
  *
  * Author: DarkChaos Development Team
  * Date: November 5, 2025
  */
 
-#include "ScriptMgr.h"
 #include "Player.h"
-#include "Chat.h"
-#include "ChatCommand.h"
 #include "DatabaseEnv.h"
-#include "Guild.h"
+#include "Log.h"
 #include "ItemUpgradeAdvanced.h"
 #include "ItemUpgradeManager.h"
 #include "Item.h"
 #include "ObjectAccessor.h"
 #include "Timer.h"
 #include "DC/CrossSystem/SeasonResolver.h"
-#include <sstream>
-#include <iomanip>
-#include <cstdlib>
+#include <ctime>
 #include <vector>
 
 namespace DarkChaos { namespace ItemUpgrade {
-
-using namespace Acore::ChatCommands;
 
 // =====================================================================
 // Respec Manager Implementation
@@ -121,10 +112,14 @@ public:
             auto mgr = GetUpgradeManager();
             if (mgr)
             {
-                if (essence_refund > 0)
-                    mgr->AddCurrency(player_guid, CURRENCY_ARTIFACT_ESSENCE, essence_refund, season);
-                if (tokens_refund > 0 && refund_currency != CURRENCY_ARTIFACT_ESSENCE)
-                    mgr->AddCurrency(player_guid, refund_currency, tokens_refund, season);
+                if (essence_refund > 0 &&
+                    !mgr->AddCurrency(player_guid, CURRENCY_ARTIFACT_ESSENCE, essence_refund, season))
+                    LOG_ERROR("scripts.dc", "ItemUpgrade: Respec refund of {} essence for player {} (item {}) failed",
+                        essence_refund, player_guid, item_guid);
+                if (tokens_refund > 0 && refund_currency != CURRENCY_ARTIFACT_ESSENCE &&
+                    !mgr->AddCurrency(player_guid, refund_currency, tokens_refund, season))
+                    LOG_ERROR("scripts.dc", "ItemUpgrade: Respec refund of {} x currency {} for player {} (item {}) failed",
+                        tokens_refund, static_cast<uint32>(refund_currency), player_guid, item_guid);
 
                 LOG_INFO("scripts.dc", "ItemUpgrade: Respec refund for player {} (tier {}) - {} of currency {}, {} essence",
                     player_guid, tier_id, tokens_refund, static_cast<uint32>(refund_currency), essence_refund);
@@ -205,6 +200,9 @@ public:
             RefundRespecCost(player_guid);
             return false;
         }
+
+        // The equipped items are at level 0 now: take their old bonus off the character.
+        ForcePlayerStatUpdate(player);
 
         // Record full respec. Synchronous: CanRespec reads this log for the cooldown and the
         // daily limit, so a second command right behind this one must already see the row.
@@ -316,310 +314,6 @@ public:
 };
 
 // =====================================================================
-// Missing Manager Implementations (Stubs)
-// =====================================================================
-
-class TradingManagerImpl : public TradingManager
-{
-public:
-    bool CanTradeItem(uint32 /*player_guid*/, uint32 /*item_guid*/) override { return false; }
-    bool ExecuteTrade(uint32 /*player_from*/, uint32 /*item_from_guid*/, uint32 /*player_to*/, uint32 /*item_to_guid*/) override { return false; }
-    std::vector<TradeRecord> GetTradeHistory(uint32 /*player_guid*/, uint32 /*limit*/) override { return {}; }
-    bool CanTradeAgain(uint32 /*player_guid*/) override { return true; }
-};
-
-class TransmogManagerImpl : public TransmogManager
-{
-public:
-    uint32 CreateTransmogPreset(UpgradeTransmogPreset const& /*preset*/) override { return 0; }
-    std::vector<UpgradeTransmogPreset> GetTransmogPresets(uint32 /*player_guid*/) override { return {}; }
-    bool ApplyTransmogPreset(uint32 /*player_guid*/, uint32 /*preset_id*/) override { return false; }
-    bool WillUpgradesTransmog(uint32 /*source_item*/, uint32 /*target_item*/) override { return true; }
-    bool TransferUpgrades(uint32 /*source_item_guid*/, uint32 /*target_item_guid*/) override { return false; }
-};
-
-class OptimizationManagerImpl : public OptimizationManager
-{
-public:
-    uint32 CreateLoadout(StatLoadout const& /*loadout*/) override { return 0; }
-    std::vector<StatLoadout> GetPlayerLoadouts(uint32 /*player_guid*/) override { return {}; }
-    StatLoadout* GetActiveLoadout(uint32 /*player_guid*/) override { return nullptr; }
-    bool SwitchLoadout(uint32 /*player_guid*/, uint32 /*loadout_id*/) override { return false; }
-    void AutoOptimizeLoadout(uint32 /*loadout_id*/) override {}
-    float CalculateTotalStatBonus(StatLoadout const& /*loadout*/) override { return 0.0f; }
-    void SaveLoadout(StatLoadout const& /*loadout*/) override {}
-};
-
-// =====================================================================
-// Achievement Manager Implementation
-// =====================================================================
-
-class AchievementManagerImpl : public AchievementManager
-{
-private:
-    std::vector<UpgradeAchievement> achievements;
-
-public:
-    AchievementManagerImpl()
-    {
-        InitializeAchievements();
-    }
-
-    void InitializeAchievements()
-    {
-        // Load from database or define hardcoded
-        UpgradeAchievement ach;
-
-        // First Blood
-        ach.achievement_id = 1;
-        ach.name = "First Blood";
-        ach.description = "Perform your first item upgrade";
-        ach.reward_prestige_points = 10;
-        ach.reward_tokens = 50;
-        ach.is_hidden = false;
-        ach.unlock_type = "UPGRADE_COUNT";
-        ach.unlock_requirement = 1;
-        achievements.push_back(ach);
-
-        // Dedicated Upgrader
-        ach.achievement_id = 2;
-        ach.name = "Dedicated Upgrader";
-        ach.description = "Perform 100 upgrades";
-        ach.reward_prestige_points = 100;
-        ach.reward_tokens = 500;
-        ach.unlock_type = "UPGRADE_COUNT";
-        ach.unlock_requirement = 100;
-        achievements.push_back(ach);
-
-        // Maxed Out
-        ach.achievement_id = 3;
-        ach.name = "Maxed Out";
-        ach.description = "Fully upgrade an item (reach its tier max level)";
-        ach.reward_prestige_points = 50;
-        ach.reward_tokens = 250;
-        ach.unlock_type = "MAX_LEVEL";
-        ach.unlock_requirement = 1;
-        achievements.push_back(ach);
-
-        // Legendary Ascension
-        ach.achievement_id = 4;
-        ach.name = "Legendary Ascension";
-        ach.description = "Fully upgrade a top-tier item (highest tier in this season)";
-        ach.reward_prestige_points = 200;
-        ach.reward_tokens = 1000;
-        ach.unlock_type = "MAX_LEGENDARY";
-        ach.unlock_requirement = 1;
-        achievements.push_back(ach);
-    }
-
-    std::vector<UpgradeAchievement> GetAllAchievements() override
-    {
-        return achievements;
-    }
-
-    bool PlayerHasAchievement(uint32 player_guid, uint32 achievement_id) override
-    {
-        QueryResult result = CharacterDatabase.Query(
-            "SELECT 1 FROM dc_player_achievements "
-            "WHERE player_guid = {} AND achievement_id = {}",
-            player_guid, achievement_id);
-
-        return result != nullptr;
-    }
-
-    void AwardAchievement(uint32 player_guid, uint32 achievement_id) override
-    {
-        if (PlayerHasAchievement(player_guid, achievement_id))
-            return;
-
-        // Find achievement
-        UpgradeAchievement* ach = nullptr;
-        for (auto& a : achievements)
-        {
-            if (a.achievement_id == achievement_id)
-            {
-                ach = &a;
-                break;
-            }
-        }
-
-        if (!ach)
-            return;
-
-        // Award achievement
-        CharacterDatabase.Execute(
-            "INSERT INTO dc_player_achievements "
-            "(player_guid, achievement_id, earned_timestamp) "
-            "VALUES ({}, {}, UNIX_TIMESTAMP())",
-            player_guid, achievement_id);
-
-        // Award rewards
-        if (ach->reward_prestige_points > 0)
-        {
-            CharacterDatabase.Execute(
-                "UPDATE dc_player_artifact_mastery "
-                "SET total_mastery_points = total_mastery_points + {}, "
-                "mastery_points_this_rank = mastery_points_this_rank + {} "
-                "WHERE player_guid = {}",
-                ach->reward_prestige_points, ach->reward_prestige_points, player_guid);
-        }
-
-        if (ach->reward_tokens > 0)
-        {
-            // Award tokens using item-based currency system
-            uint32 season = GetCurrentSeasonId();
-            auto mgr = GetUpgradeManager();
-            if (mgr)
-                mgr->AddCurrency(player_guid, CURRENCY_UPGRADE_TOKEN, ach->reward_tokens, season);
-        }
-    }
-
-    std::vector<UpgradeAchievement> GetPlayerAchievements(uint32 player_guid) override
-    {
-        std::vector<UpgradeAchievement> player_achievements;
-
-        QueryResult result = CharacterDatabase.Query(
-            "SELECT achievement_id FROM dc_player_achievements WHERE player_guid = {}",
-            player_guid);
-
-        if (!result)
-            return player_achievements;
-
-        do
-        {
-            uint32 ach_id = result->Fetch()[0].Get<uint32>();
-            for (auto const& ach : achievements)
-            {
-                if (ach.achievement_id == ach_id)
-                {
-                    player_achievements.push_back(ach);
-                    break;
-                }
-            }
-        } while (result->NextRow());
-
-        return player_achievements;
-    }
-
-    uint32 GetAchievementProgress(uint32 player_guid, uint32 achievement_id) override
-    {
-        // Find achievement to check type
-        UpgradeAchievement* ach = nullptr;
-        for (auto& a : achievements)
-        {
-            if (a.achievement_id == achievement_id)
-            {
-                ach = &a;
-                break;
-            }
-        }
-
-        if (!ach)
-            return 0;
-
-        if (ach->unlock_type == "UPGRADE_COUNT")
-        {
-            QueryResult result = CharacterDatabase.Query(
-                "SELECT total_upgrades_applied FROM dc_player_artifact_mastery WHERE player_guid = {}",
-                player_guid);
-            return result ? result->Fetch()[0].Get<uint32>() : 0;
-        }
-        else if (ach->unlock_type == "MAX_LEVEL")
-        {
-            uint32 fullyUpgradedCount = 0;
-
-            auto* mgr = DarkChaos::ItemUpgrade::GetUpgradeManager();
-            if (!mgr)
-                return 0;
-
-            QueryResult result = CharacterDatabase.Query(
-                "SELECT tier_id, upgrade_level FROM {} WHERE player_guid = {}",
-                ITEM_UPGRADES_TABLE, player_guid);
-
-            if (!result)
-                return 0;
-
-            do
-            {
-                Field* fields = result->Fetch();
-                uint8 tierId = fields[0].Get<uint8>();
-                uint8 upgradeLevel = fields[1].Get<uint8>();
-
-                uint8 maxLevel = mgr->GetTierMaxLevel(tierId);
-                if (maxLevel > 0 && upgradeLevel >= maxLevel)
-                    ++fullyUpgradedCount;
-
-            } while (result->NextRow());
-
-            return fullyUpgradedCount;
-        }
-        else if (ach->unlock_type == "MAX_LEGENDARY")
-        {
-            auto* mgr = DarkChaos::ItemUpgrade::GetUpgradeManager();
-            if (!mgr)
-                return 0;
-
-            // Resolve the highest tier configured for the current season.
-            uint8 highestTierId = 0;
-            for (uint16 tierId = 1; tierId <= 255; ++tierId)
-            {
-                if (mgr->GetTierDefinition(static_cast<uint8>(tierId)))
-                    highestTierId = static_cast<uint8>(tierId);
-            }
-
-            if (highestTierId == 0)
-                return 0;
-
-            uint8 highestTierMax = mgr->GetTierMaxLevel(highestTierId);
-            if (highestTierMax == 0)
-                return 0;
-
-            uint32 fullyUpgradedTopTierCount = 0;
-            QueryResult result = CharacterDatabase.Query(
-                "SELECT tier_id, upgrade_level FROM {} WHERE player_guid = {} AND tier_id = {}",
-                ITEM_UPGRADES_TABLE, player_guid, static_cast<uint32>(highestTierId));
-
-            if (!result)
-                return 0;
-
-            do
-            {
-                Field* fields = result->Fetch();
-                uint8 upgradeLevel = fields[1].Get<uint8>();
-
-                if (upgradeLevel >= highestTierMax)
-                    ++fullyUpgradedTopTierCount;
-
-            } while (result->NextRow());
-
-            return fullyUpgradedTopTierCount;
-        }
-
-        return 0;
-    }
-
-    void DefineAchievement(UpgradeAchievement const& achievement) override
-    {
-        achievements.push_back(achievement);
-    }
-
-    void CheckAndAwardAchievements(uint32 player_guid) override
-    {
-        for (auto const& ach : achievements)
-        {
-            if (PlayerHasAchievement(player_guid, ach.achievement_id))
-                continue;
-
-            uint32 progress = GetAchievementProgress(player_guid, ach.achievement_id);
-            if (progress >= ach.unlock_requirement)
-            {
-                AwardAchievement(player_guid, ach.achievement_id);
-            }
-        }
-    }
-};
-
-// =====================================================================
 // Guild Progression Manager Implementation
 // =====================================================================
 
@@ -666,92 +360,6 @@ public:
         return stats;
     }
 
-    void UpdateGuildStats(uint32 guild_id) override
-    {
-        GuildUpgradeStats stats = GetGuildStats(guild_id);
-
-        CharacterDatabase.Execute(
-            "REPLACE INTO dc_guild_upgrade_stats "
-            "(guild_id, total_members, members_with_upgrades, total_guild_upgrades, "
-            "total_items_upgraded, average_ilvl_increase, total_essence_invested, "
-            "total_tokens_invested, last_updated) "
-            "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {})",
-            stats.guild_id, stats.total_members, stats.members_with_upgrades,
-            stats.total_guild_upgrades, stats.total_items_upgraded,
-            stats.average_ilvl_increase, stats.total_essence_invested,
-            stats.total_tokens_invested, stats.last_updated);
-    }
-
-    std::vector<GuildUpgradeStats> GetGuildLeaderboard(uint32 limit = 10) override
-    {
-        std::vector<GuildUpgradeStats> leaderboard;
-
-        QueryResult result = CharacterDatabase.Query(
-            "SELECT guild_id, total_members, members_with_upgrades, total_guild_upgrades, "
-            "total_items_upgraded, average_ilvl_increase, total_essence_invested, "
-            "total_tokens_invested, last_updated "
-            "FROM dc_guild_upgrade_stats "
-            "ORDER BY total_guild_upgrades DESC "
-            "LIMIT {}",
-            limit);
-
-        if (!result)
-            return leaderboard;
-
-        do
-        {
-            GuildUpgradeStats stats;
-            Field* fields = result->Fetch();
-            stats.guild_id = fields[0].Get<uint32>();
-            stats.total_members = fields[1].Get<uint32>();
-            stats.members_with_upgrades = fields[2].Get<uint32>();
-            stats.total_guild_upgrades = fields[3].Get<uint32>();
-            stats.total_items_upgraded = fields[4].Get<uint32>();
-            stats.average_ilvl_increase = fields[5].Get<float>();
-            stats.total_essence_invested = fields[6].Get<uint32>();
-            stats.total_tokens_invested = fields[7].Get<uint32>();
-            stats.last_updated = fields[8].Get<uint64>();
-
-            leaderboard.push_back(stats);
-        } while (result->NextRow());
-
-        return leaderboard;
-    }
-
-    void AwardGuildBonuses(uint32 guild_id) override
-    {
-        uint8 tier = GetGuildTier(guild_id);
-
-        // Award bonus tokens to all guild members based on tier
-        uint32 bonus_tokens = tier * 10;  // 10 tokens per tier
-
-        // NOTE: With item-based currency, guild bonuses must be awarded to online members
-        // or queued for delivery via in-game mail. For now, get online guild members.
-        uint32 season = GetCurrentSeasonId();
-        auto mgr = GetUpgradeManager();
-        if (!mgr)
-            return;
-
-        // Query guild members
-        QueryResult result = CharacterDatabase.Query(
-            "SELECT guid FROM guild_member WHERE guildid = {}", guild_id);
-
-        if (!result)
-            return;
-
-        uint32 awarded_count = 0;
-        do
-        {
-            uint32 member_guid = result->Fetch()[0].Get<uint32>();
-            // Award tokens - AddCurrency will add items if player online, otherwise queued
-            mgr->AddCurrency(member_guid, CURRENCY_UPGRADE_TOKEN, bonus_tokens, season);
-            awarded_count++;
-        } while (result->NextRow());
-
-        LOG_INFO("scripts.dc", "ItemUpgrade: Guild {} (tier {}) awarded {} tokens to {} members",
-            guild_id, tier, bonus_tokens, awarded_count);
-    }
-
     uint8 GetGuildTier(uint32 guild_id) override
     {
         GuildUpgradeStats stats = GetGuildStats(guild_id);
@@ -766,154 +374,6 @@ public:
     }
 };
 
-class ItemUpgradeAdvancedCommands : public CommandScript
-{
-public:
-    ItemUpgradeAdvancedCommands() : CommandScript("ItemUpgradeAdvancedCommands") { }
-
-    ChatCommandTable GetCommands() const override
-    {
-        static ChatCommandTable upgradeAdvCommandTable =
-        {
-            { "respec",       HandleRespecCommand,        SEC_PLAYER, Console::No },
-            { "achievements", HandleAchievementsCommand,  SEC_PLAYER, Console::No },
-            { "guildstats",   HandleGuildStatsCommand,    SEC_PLAYER, Console::No },
-        };
-
-        static ChatCommandTable commandTable =
-        {
-            { "upgradeadv", upgradeAdvCommandTable }
-        };
-
-        return commandTable;
-    }
-
-    static bool HandleRespecCommand(ChatHandler* handler, char const* args)
-    {
-        Player* player = handler->GetSession()->GetPlayer();
-        if (!player)
-            return false;
-
-        RespecManager& respecMgr = *GetRespecManager();
-        uint32 cooldown = respecMgr.GetRespecCooldown(player->GetGUID().GetCounter());
-        uint32 count_today = respecMgr.GetRespecCountToday(player->GetGUID().GetCounter());
-
-        if (!*args)
-        {
-            handler->PSendSysMessage("|cffffd700===== Respec Information =====|r");
-            handler->PSendSysMessage("|cff00ff00Respecs Today:|r {} / {}",
-                count_today, respecMgr.GetConfig().daily_respec_limit);
-            handler->PSendSysMessage("|cff00ff00Cooldown:|r {} seconds", cooldown);
-            handler->PSendSysMessage("|cff00ff00Refund Rate:|r {}%", respecMgr.GetConfig().refund_percent);
-            handler->PSendSysMessage("");
-            handler->PSendSysMessage("Usage: .upgradeadv respec <all|item_guid>");
-            return true;
-        }
-
-        std::string arg = args;
-        if (arg == "all")
-        {
-            if (!respecMgr.CanRespec(player->GetGUID().GetCounter()))
-            {
-                handler->PSendSysMessage("|cffff0000Cannot respec: daily limit reached or on cooldown.|r");
-                return false;
-            }
-
-            if (respecMgr.RespecAll(player->GetGUID().GetCounter()))
-            {
-                handler->PSendSysMessage("|cff00ff00Successfully reset all upgrades!|r");
-                handler->PSendSysMessage("Currencies have been refunded at {}% rate.",
-                    respecMgr.GetConfig().refund_percent);
-            }
-            else
-            {
-                handler->PSendSysMessage("|cffff0000Respec failed.|r");
-            }
-        }
-        else
-        {
-            uint32 item_guid = static_cast<uint32>(std::strtoul(args, nullptr, 10));
-            if (respecMgr.RespecItem(player->GetGUID().GetCounter(), item_guid))
-            {
-                handler->PSendSysMessage("|cff00ff00Successfully reset item upgrade!|r");
-            }
-            else
-            {
-                handler->PSendSysMessage("|cffff0000Respec failed. Item not found or not upgraded.|r");
-            }
-        }
-
-        return true;
-    }
-
-    static bool HandleAchievementsCommand(ChatHandler* handler, char const* /*args*/)
-    {
-        Player* player = handler->GetSession()->GetPlayer();
-        if (!player)
-            return false;
-
-        AchievementManagerImpl achMgr;
-        auto player_achievements = achMgr.GetPlayerAchievements(player->GetGUID().GetCounter());
-
-        handler->PSendSysMessage("|cffffd700===== Your Upgrade Achievements =====|r");
-        handler->PSendSysMessage("Earned: {} achievements", static_cast<uint32>(player_achievements.size()));
-        handler->PSendSysMessage("");
-
-        for (auto const& ach : player_achievements)
-        {
-            handler->PSendSysMessage("|cff00ff00{}|r - {} (Reward: {} prestige, {} tokens)",
-                ach.name.c_str(), ach.description.c_str(),
-                ach.reward_prestige_points, ach.reward_tokens);
-        }
-
-        handler->PSendSysMessage("");
-        handler->PSendSysMessage("|cffffd700Available Achievements:|r");
-
-        auto all_achievements = achMgr.GetAllAchievements();
-        for (auto const& ach : all_achievements)
-        {
-            if (achMgr.PlayerHasAchievement(player->GetGUID().GetCounter(), ach.achievement_id))
-                continue;
-
-            uint32 progress = achMgr.GetAchievementProgress(player->GetGUID().GetCounter(), ach.achievement_id);
-            handler->PSendSysMessage("|cffaaaaaa{}|r - {} / {}",
-                ach.name.c_str(), progress, ach.unlock_requirement);
-        }
-
-        return true;
-    }
-
-    static bool HandleGuildStatsCommand(ChatHandler* handler, char const* /*args*/)
-    {
-        Player* player = handler->GetSession()->GetPlayer();
-        if (!player)
-            return false;
-
-        Guild* guild = player->GetGuild();
-        if (!guild)
-        {
-            handler->PSendSysMessage("You are not in a guild.");
-            return false;
-        }
-
-        GuildProgressionManagerImpl guildMgr;
-        GuildUpgradeStats stats = guildMgr.GetGuildStats(guild->GetId());
-
-        handler->PSendSysMessage("|cffffd700===== Guild Upgrade Statistics =====|r");
-        handler->PSendSysMessage("|cff00ff00Guild:|r {}", guild->GetName().c_str());
-        handler->PSendSysMessage("|cff00ff00Total Members:|r {}", stats.total_members);
-        handler->PSendSysMessage("|cff00ff00Members with Upgrades:|r {}", stats.members_with_upgrades);
-        handler->PSendSysMessage("|cff00ff00Total Guild Upgrades:|r {}", stats.total_guild_upgrades);
-        handler->PSendSysMessage("|cff00ff00Total Items Upgraded:|r {}", stats.total_items_upgraded);
-        handler->PSendSysMessage("|cff00ff00Average iLvL Gain:|r {:.1f}", stats.average_ilvl_increase);
-        handler->PSendSysMessage("|cff00ff00Total Essence Invested:|r {}", stats.total_essence_invested);
-        handler->PSendSysMessage("|cff00ff00Total Tokens Invested:|r {}", stats.total_tokens_invested);
-        handler->PSendSysMessage("|cff00ff00Guild Tier:|r {}", guildMgr.GetGuildTier(guild->GetId()));
-
-        return true;
-    }
-};
-
 // =====================================================================
 // Factory Function Implementations (Optimized for Singleton Access)
 // =====================================================================
@@ -924,33 +384,9 @@ RespecManager* GetRespecManager()
     return &instance;
 }
 
-AchievementManager* GetAchievementManager()
-{
-    static AchievementManagerImpl instance;
-    return &instance;
-}
-
 GuildProgressionManager* GetGuildProgressionManager()
 {
     static GuildProgressionManagerImpl instance;
-    return &instance;
-}
-
-TradingManager* GetTradingManager()
-{
-    static TradingManagerImpl instance;
-    return &instance;
-}
-
-TransmogManager* GetTransmogManager()
-{
-    static TransmogManagerImpl instance;
-    return &instance;
-}
-
-OptimizationManager* GetOptimizationManager()
-{
-    static OptimizationManagerImpl instance;
     return &instance;
 }
 

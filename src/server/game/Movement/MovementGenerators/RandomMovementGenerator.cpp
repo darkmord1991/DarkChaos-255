@@ -255,6 +255,8 @@ void RandomMovementGenerator<Creature>::DoInitialize(Creature* creature)
     if (!creature->IsAlive())
         return;
 
+    _lookedAround = false;
+
     if (!_wanderDistance)
         _wanderDistance = creature->GetWanderDistance();
 

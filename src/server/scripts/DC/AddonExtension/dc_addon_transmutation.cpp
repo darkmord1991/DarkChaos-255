@@ -44,12 +44,6 @@ namespace Upgrade
         return defaultVal;
     }
 
-    static void CacheContext(Player* player)
-    {
-        if (player)
-            DarkChaos::ItemUpgrade::CachePlayerMapContext(player);
-    }
-
     static char const* CurrencyDisplayName(DarkChaos::ItemUpgrade::CurrencyType currency)
     {
         using namespace DarkChaos::ItemUpgrade;
@@ -71,16 +65,11 @@ namespace Upgrade
     // Send Currency Exchange Info (Rates, Status)
     static void SendTransmutationInfo(Player* player)
     {
-        CacheContext(player);
         using namespace DarkChaos::ItemUpgrade;
 
         TransmutationManager* transMgr = GetTransmutationManager();
 
-        // 1. Get Exchange Rates
         std::vector<CurrencyExchangeRate> rateTable = transMgr->GetExchangeRateTable();
-
-        // 2. Get Transmutation Status
-        TransmutationSession session = transMgr->GetTransmutationStatus(player->GetGUID().GetCounter());
 
         JsonValue exchange;
         exchange.SetObject();
@@ -130,17 +119,17 @@ namespace Upgrade
                 exchange.Set("essenceToTokens", JsonValue(rate.to_units));
         }
 
-        bool sessionActive = (session.player_guid != 0 && !session.completed);
+        // The synthesis system is gone, so no session ever runs and there are no recipes.
+        // Both stay in the message with fixed values: addons in circulation may still read them.
         JsonValue sessionObj;
         sessionObj.SetObject();
-        sessionObj.Set("active", JsonValue(sessionActive));
-        sessionObj.Set("completed", JsonValue(session.completed));
-        sessionObj.Set("recipeId", JsonValue(session.recipe_id));
-        sessionObj.Set("success", JsonValue(session.success));
-        sessionObj.Set("startTime", JsonValue(static_cast<double>(session.start_time)));
-        sessionObj.Set("endTime", JsonValue(static_cast<double>(session.end_time)));
+        sessionObj.Set("active", JsonValue(false));
+        sessionObj.Set("completed", JsonValue(false));
+        sessionObj.Set("recipeId", JsonValue(uint32(0)));
+        sessionObj.Set("success", JsonValue(false));
+        sessionObj.Set("startTime", JsonValue(0.0));
+        sessionObj.Set("endTime", JsonValue(0.0));
 
-        // Empty recipes array - Synthesis system removed
         JsonValue recipesArray;
         recipesArray.SetArray();
 
@@ -153,17 +142,13 @@ namespace Upgrade
 
     static void HandleGetTransmuteInfo(Player* player, ParsedMessage const& /*msg*/)
     {
-        CacheContext(player);
         SendTransmutationInfo(player);
     }
 
     static void HandleDoTransmute(Player* player, ParsedMessage const& msg)
     {
-        CacheContext(player);
         // Format: Type|Arg1|Arg2...
-        // Type 1: Tier Conversion (ItemGUID, TargetTier) - Not implemented
-        // Type 2: Currency Exchange (from, to, amount -- amount is SOURCE units)
-        // Type 3: Synthesis - REMOVED
+        // Type 2: Currency Exchange (from, to, amount -- amount is SOURCE units), the only type
 
         LOG_DEBUG("scripts.dc", "HandleDoTransmute called for player {} with {} data fields",
                   player->GetGUID().GetCounter(), msg.GetDataCount());
@@ -205,18 +190,9 @@ namespace Upgrade
                 LOG_DEBUG("scripts.dc", "HandleDoTransmute exchange: type={} exchangeType={} from={} to={} amount={}",
                           type, exchangeType, fromCurrency, toCurrency, amount);
             }
-            else if (action == "synthesis")
-            {
-                type = 3;
-                amount = static_cast<uint32>(JsonGetInt(json, "recipeId", 0));
-            }
         }
 
-        if (type == 1) // Tier Conversion
-        {
-            // Not fully implemented in this snippet, requires ItemGUID parsing
-        }
-        else if (type == 2) // Currency Exchange
+        if (type == 2) // Currency Exchange
         {
             TransmutationManager* transMgr = GetTransmutationManager();
             bool success = false;
@@ -290,16 +266,6 @@ namespace Upgrade
             {
                 ChatHandler(player->GetSession()).PSendSysMessage("|cFFFF0000[Exchange]|r Exchange failed - insufficient currency, or less than one full trade.");
             }
-        }
-        else if (type == 3) // Synthesis
-        {
-            // Need to gather input items from player inventory... complex logic
-            // For now, just send error
-            JsonMessage(Module::UPGRADE, Opcode::Upgrade::SMSG_TRANSMUTE_RESULT)
-                .Set("success", false)
-                .Set("type", static_cast<int32>(type))
-                .Set("message", "Not implemented via addon yet")
-                .Send(player);
         }
         else
         {

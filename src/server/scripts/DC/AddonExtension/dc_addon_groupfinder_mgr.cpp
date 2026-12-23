@@ -21,6 +21,7 @@
 #include "DC/ItemUpgrades/ItemUpgradeManager.h"
 #include "DC/CrossSystem/CrossSystemUtilities.h"
 #include "DC/CrossSystem/EventBus.h"
+#include "DC/CrossSystem/RewardDistributor.h"
 #include "GroupMgr.h"
 #include "CharacterCache.h"
 #include "ScriptMgr.h"
@@ -877,15 +878,8 @@ bool GroupFinderMgr::ApplyToListing(Player* player, uint32 listingId, uint8 role
         if (it->second.minIlvl > 0 && playerIlvl < it->second.minIlvl)
             return false;
 
-        // Check rating requirement for M+
-        uint16 playerRating = 0;
-        if (it->second.listingType == GF_LISTING_MYTHIC_PLUS &&
-            it->second.minRating > 0)
-        {
-            playerRating = GetPlayerMythicRating(guid);
-            if (playerRating < it->second.minRating)
-                return false;
-        }
+        // Nothing awards a Mythic+ rating yet, so everybody has 0. Testing it against the listing's minRating
+        // refused every applicant without a word.
 
         std::string storedNote = note;
         TruncateGroupFinderText(storedNote, GF_MAX_NOTE_CHARS);
@@ -925,7 +919,6 @@ bool GroupFinderMgr::ApplyToListing(Player* player, uint32 listingId, uint8 role
             app.playerClass = player->getClass();
             app.playerLevel = player->GetLevel();
             app.playerIlvl = playerIlvl;
-            app.playerRating = playerRating;
             app.note = storedNote;
             app.status = GF_APP_PENDING;
             app.createdAt = GameTime::GetGameTime().count();
@@ -1003,6 +996,14 @@ bool GroupFinderMgr::AcceptApplication(Player* leader, uint32 listingId, uint32 
 
             // Notify applicant
             NotifyApplicationStatus(applicantGuid, listingId, GF_APP_ACCEPTED, "Your application was accepted!");
+
+            // The leader's window drops the applicant with this, also when TryAutoMatch accepted. Before "ready",
+            // which closes the listing.
+            JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_GROUP_UPDATED)
+                .Set("action", "accepted")
+                .Set("listingId", static_cast<int32>(listingId))
+                .Set("playerGuid", static_cast<int32>(applicantGuid))
+                .Send(leader);
 
             // Persist the final group GUID so completion rewards can verify
             // this run was created through Group Finder. (The party joined,
@@ -1357,18 +1358,6 @@ void GroupFinderMgr::CancelCachedEvent(uint32 eventId)
 // PLAYER DATA
 // ========================================================================
 
-uint16 GroupFinderMgr::GetPlayerMythicRating(uint32 playerGuid)
-{
-    QueryResult result = CharacterDatabase.Query(
-        "SELECT rating FROM dc_mplus_player_ratings WHERE player_guid = {}",
-        playerGuid);
-
-    if (result)
-        return (*result)[0].Get<uint16>();
-
-    return 0;
-}
-
 uint16 GroupFinderMgr::GetPlayerItemLevel(Player* player)
 {
     if (!player)
@@ -1563,51 +1552,8 @@ void GroupFinderMgr::CleanupPlayerData(uint32 playerGuid)
             ++appsIt;
     }
 
-    // Cancel the player's event signups and rebalance signup counts.
-    for (auto& [eventId, signups] : _eventSignups)
-    {
-        uint32 removedCount = 0;
-
-        signups.erase(
-            std::remove_if(signups.begin(), signups.end(),
-                [&](EventSignup const& signup)
-                {
-                    if (signup.playerGuid != playerGuid)
-                        return false;
-
-                    CharacterDatabase.Execute(
-                        "UPDATE dc_group_finder_event_signups SET status = 3 WHERE id = {}",
-                        signup.id);
-                    ++removedCount;
-                    return true;
-                }),
-            signups.end());
-
-        if (removedCount == 0)
-            continue;
-
-        auto eventIt = _events.find(eventId);
-        if (eventIt == _events.end())
-            continue;
-
-        eventIt->second.currentSignups =
-            eventIt->second.currentSignups > removedCount
-                ? eventIt->second.currentSignups - removedCount
-                : 0;
-
-        CharacterDatabase.Execute(
-            "UPDATE dc_group_finder_scheduled_events SET current_signups = {}, status = CASE WHEN status = {} THEN {} ELSE status END WHERE id = {}",
-            eventIt->second.currentSignups,
-            static_cast<uint8>(GF_EVENT_FULL),
-            static_cast<uint8>(GF_EVENT_OPEN),
-            eventId);
-
-        if (eventIt->second.status == GF_EVENT_FULL &&
-            eventIt->second.currentSignups < eventIt->second.maxSignups)
-        {
-            eventIt->second.status = GF_EVENT_OPEN;
-        }
-    }
+    // Event signups stay: an event can be weeks ahead, and the player will not be online until then.
+    // They end with a cancel or with the event.
 }
 
 std::vector<GroupFinderApplication> GroupFinderMgr::GetPlayerApplications(uint32 playerGuid)
@@ -1738,7 +1684,8 @@ void GroupFinderMgr::GiveReward(Player* player)
     // Give Item
     if (_rewardItemId > 0 && _rewardItemCount > 0)
     {
-        player->AddItem(_rewardItemId, _rewardItemCount);
+        DarkChaos::CrossSystem::RewardDistributor::instance()->DistributeItem(player, _rewardItemId, _rewardItemCount,
+            DarkChaos::CrossSystem::SystemId::None, "groupfinder_reward");
     }
 
     // Give Currency
@@ -1753,8 +1700,9 @@ void GroupFinderMgr::GiveReward(Player* player)
             player,
             true))
         {
-            // Fall back to ModifyMoney for gold-based rewards (if configured as such)
-            player->ModifyMoney(static_cast<int32>(_rewardCurrencyCount));
+            // Every currency id maps to an item, so this is a full bag or a missing item, never a gold reward.
+            LOG_WARN("module.dc", "[GroupFinder] Could not give currency {} x{} to {}",
+                _rewardCurrencyId, _rewardCurrencyCount, player->GetName());
         }
     }
 

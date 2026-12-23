@@ -95,7 +95,7 @@ end
 ]]
 local O = {
     mode = "board", filter = FILTER_ALL, skill = 0, page = 1, search = "", offset = 0,
-    catalogs = {}, names = {}, staging = {}, asked = {}, req = 0,
+    catalogs = {}, names = {}, staging = {}, asked = {}, answered = {}, req = 0,
 }
 P.orders = O
 
@@ -266,17 +266,25 @@ function P:GetOrderCatalog(skill)
 end
 
 local function StoreCatalog(skill, raw)
+    O.answered[skill] = true
     SavedCatalogs()[skill] = raw
     O.catalogs[skill] = BuildCatalog(raw)
 end
 
--- Once a session per profession: the server answers "current" when the one held is.
+-- Once a session per profession: the server answers "current" when the one held is. Asked again when the answer
+-- (or a page of it) got lost.
+local CATALOG_TIMEOUT = 15
+
 local function RequestCatalog(skill)
     local protocol = P.Protocol()
-    if not protocol or not skill or skill == 0 or O.asked[skill] then
+    if not protocol or not skill or skill == 0 or O.answered[skill] then
         return
     end
-    O.asked[skill] = true
+    local now = GetTime()
+    if O.asked[skill] and now - O.asked[skill] < CATALOG_TIMEOUT then
+        return
+    end
+    O.asked[skill] = now
     local held = P:GetOrderCatalog(skill)
     protocol:Request(protocol.Module.PROFESSIONS, Opcode(protocol, "CMSG_ORDER_RECIPES"),
         { skill = skill, rev = held and held.rev or 0 })
@@ -288,6 +296,7 @@ local function OnRecipes(data)
     end
     local skill = data.skill
     if data.current then
+        O.answered[skill] = true
         -- The one held is current; with none held (or one of a revision the server no longer has) the
         -- profession takes no orders.
         local held = P:GetOrderCatalog(skill)
@@ -388,9 +397,16 @@ local function OnList(data)
     if O.mode == "new" then
         RequestCatalog(O.newSkill)
     end
+    -- The first order at the start and on another page or filter. An order that went away selects nothing (false):
+    -- a click on "Fill order" must not reach another one than the one read.
     if not FindOrder(O.selected) then
-        O.selected = list.orders[1] and list.orders[1].id or nil
+        if O.selected == nil or O.newView then
+            O.selected = list.orders[1] and list.orders[1].id or nil
+        elseif O.selected then
+            O.selected, O.gone = false, true
+        end
     end
+    O.newView = nil
     P:RequestRefresh()
 end
 
@@ -428,8 +444,9 @@ local function OnResult(data)
     local text = type(data.msg) == "string" and data.msg ~= "" and data.msg or (ok and "Done." or "The board refused.")
     O.result = { text = text, ok = ok }
     if ok and data.op == "post" then
-        O.tip = 0
         O.resetTip = true
+    elseif ok then
+        O.selected, O.gone = false, false -- filled or cancelled
     end
     P:RequestOrders(true)
     P:RequestRefresh()
@@ -726,7 +743,8 @@ local function DrawOrderDetail(page)
     page.recipeView:Hide()
     if not order then
         view:Hide()
-        page.none:SetText(O.list and #O.list.orders > 0 and "Choose an order." or "")
+        page.none:SetText(O.list and #O.list.orders > 0
+            and (O.gone and "That order is gone. Choose another." or "Choose an order.") or "")
         page.none:Show()
         return
     end
@@ -970,6 +988,7 @@ end
 local function SetFilter(value)
     O.filter = value
     O.page = 1
+    O.newView = true
     P:RequestOrders(true)
     Redraw()
 end
@@ -977,6 +996,7 @@ end
 local function SetBoardSkill(skill)
     O.skill = skill
     O.page = 1
+    O.newView = true
     P:RequestOrders(true)
     Redraw()
 end
@@ -995,6 +1015,7 @@ local function TurnPage(delta)
     local target = math.max(1, math.min(pages, O.page + delta))
     if target ~= O.page then
         O.page = target
+        O.newView = true
         P:RequestOrders(true)
     end
 end

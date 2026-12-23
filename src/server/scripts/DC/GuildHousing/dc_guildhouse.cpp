@@ -170,6 +170,8 @@ public:
         {
             LOG_INFO("modules.dc", "GUILDHOUSE: Error deleting Guild House data during disbanding of guild!!");
         }
+
+        GuildHouseManager::ForgetGuild(guild->GetId());
     }
 
     bool RemoveGuildHouse(Guild* guild)

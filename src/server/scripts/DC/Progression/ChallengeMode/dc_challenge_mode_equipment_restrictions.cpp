@@ -11,11 +11,9 @@ namespace
         if (!sChallengeModes->enabled())
             return true;
 
-        bool selfCraftedActive = sChallengeModes->challengeEnabledForPlayer(SETTING_SELF_CRAFTED, player) ||
-            sChallengeModes->challengeEnabledForPlayer(SETTING_IRON_MAN, player) ||
-            sChallengeModes->challengeEnabledForPlayer(SETTING_IRON_MAN_PLUS, player);
-
-        if (!selfCraftedActive)
+        // Not the Iron modes: they forbid crafting, so nothing at all could be worn. Their rule is
+        // white and gray items only, in dc_challenge_mode_enforcement.cpp.
+        if (!sChallengeModes->challengeEnabledForPlayer(SETTING_SELF_CRAFTED, player))
             return true;
 
         ObjectGuid creatorGuid = item->GetGuidValue(ITEM_FIELD_CREATOR);

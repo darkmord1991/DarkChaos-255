@@ -5,19 +5,17 @@
  * Commands: .upgrade
  *
  * Subcommands:
- * - mech (cost, stats, ilvl, reset, procs)
+ * - mech (stats, ilvl, reset, procs)
  * - token (add, remove, set, info)
  * - status, list, info
- * - adv (respec, achievements, guild)
- * - prog (mastery, unlocktier, weekcap, tiercap, testset)
- * - season (info, leaderboard, history, reset)
+ * - adv (respec, guild)
+ * - prog (testset, reload)
+ * - season (info)
  *
  * Unified from:
  * - ItemUpgradeMechanicsCommands.cpp
  * - ItemUpgradeGMCommands.cpp
  * - ItemUpgradeAdvancedImpl.cpp
- * - ItemUpgradeProgressionImpl.cpp
- * - ItemUpgradeSeasonalImpl.cpp
  *
  */
 
@@ -34,8 +32,6 @@
 #include "DC/ItemUpgrades/ItemUpgradeMechanics.h"
 #include "DC/ItemUpgrades/ItemUpgradeProcScaling.h"
 #include "DC/ItemUpgrades/ItemUpgradeAdvanced.h"
-#include "DC/ItemUpgrades/ItemUpgradeProgression.h"
-#include "DC/ItemUpgrades/ItemUpgradeSeasonal.h"
 #include <sstream>
 #include <iomanip>
 #include <map>
@@ -212,7 +208,6 @@ public:
         // Mechanics Subcommands
         static ChatCommandTable mechCommandTable =
         {
-            { "cost",       HandleMechCostCommand,      SEC_ADMINISTRATOR, Console::No },
             { "stats",      HandleMechStatsCommand,     SEC_ADMINISTRATOR, Console::No },
             { "ilvl",       HandleMechILvLCommand,      SEC_ADMINISTRATOR, Console::No },
             { "reset",      HandleMechResetCommand,     SEC_ADMINISTRATOR, Console::No },
@@ -232,17 +227,12 @@ public:
         static ChatCommandTable advCommandTable =
         {
             { "respec",       HandleAdvRespecCommand,      SEC_PLAYER, Console::No },
-            { "achievements", HandleAdvAchievementsCommand, SEC_PLAYER, Console::No },
             { "guild",        HandleAdvGuildStatsCommand,   SEC_PLAYER, Console::No }
         };
 
         // Progression Subcommands
         static ChatCommandTable progCommandTable =
         {
-            { "mastery",    HandleProgMasteryCommand,       SEC_PLAYER,     Console::No },
-            { "unlocktier", HandleProgUnlockTierCommand,    SEC_GAMEMASTER, Console::No },
-            { "weekcap",    HandleProgWeekCapCommand,       SEC_PLAYER,     Console::No },
-            { "tiercap",    HandleProgTierCapCommand,       SEC_GAMEMASTER, Console::No },
             { "testset",    HandleProgTestSetCommand,       SEC_GAMEMASTER, Console::No },
             { "reload",     HandleProgReloadCommand,        SEC_GAMEMASTER, Console::No }
         };
@@ -250,10 +240,7 @@ public:
         // Seasonal Subcommands
         static ChatCommandTable seasonCommandTable =
         {
-            { "info",       HandleSeasonInfoCommand,        SEC_PLAYER,        Console::No },
-            { "leaderboard", HandleSeasonLeaderboardCommand, SEC_PLAYER,        Console::No },
-            { "history",    HandleSeasonHistoryCommand,     SEC_PLAYER,        Console::No },
-            { "reset",      HandleSeasonResetCommand,       SEC_ADMINISTRATOR, Console::No }
+            { "info",       HandleSeasonInfoCommand,        SEC_PLAYER,        Console::No }
         };
 
         // Main .upgrade Table
@@ -280,50 +267,6 @@ public:
     // =================================================================
     // Mechanics Handlers
     // =================================================================
-
-    static bool HandleMechCostCommand(ChatHandler* handler, char const* args)
-    {
-        uint8 tier, level;
-
-        if (sscanf(args, "%hhu %hhu", &tier, &level) != 2)
-        {
-            handler->PSendSysMessage("|cffff0000Usage: .upgrade mech cost <tier 1-5> <level 0-14>|r");
-            return false;
-        }
-
-        if (tier < 1 || tier > 5)
-        {
-            handler->PSendSysMessage("|cffff0000Tier must be 1-5|r");
-            return false;
-        }
-
-        if (level > 14)
-        {
-            handler->PSendSysMessage("|cffff0000Level must be 0-14 (upgrades to max 15)|r");
-            return false;
-        }
-
-        std::string tier_names[] = { "", "Common", "Uncommon", "Rare", "Epic", "Legendary" };
-
-        uint32 essence = UpgradeCostCalculator::GetEssenceCost(tier, level);
-        uint32 tokens = UpgradeCostCalculator::GetTokenCost(tier, level);
-        uint32 total_essence, total_tokens;
-
-        // Get cumulative cost (out_essence, out_tokens)
-        UpgradeCostCalculator::GetCumulativeCost(tier, level + 1, total_essence, total_tokens);
-
-        std::ostringstream oss;
-        oss << "|cffffd700===== Upgrade Cost: " << tier_names[tier] << " Level " << (int)level << " -> " << (int)(level + 1) << " =====|r\n";
-        oss << "|cff00ff00Current Level Cost:|r\n";
-        oss << "  Essence: " << essence << "\n";
-        oss << "  Tokens: " << tokens << "\n";
-        oss << "|cff00ff00Cumulative Cost (0 -> " << (int)(level + 1) << "):|r\n";
-        oss << "  Essence: " << total_essence << "\n";
-        oss << "  Tokens: " << total_tokens << "\n";
-
-        handler->PSendSysMessage("{}", oss.str());
-        return true;
-    }
 
     static bool HandleMechStatsCommand(ChatHandler* handler, char const* args)
     {
@@ -368,8 +311,9 @@ public:
 
     static bool HandleMechILvLCommand(ChatHandler* handler, char const* args)
     {
-        uint8 tier, level;
-        uint16 base_ilvl;
+        uint8 tier = 0;
+        uint8 level = 0;
+        uint16 base_ilvl = 0;   // optional
 
         if (sscanf(args, "%hhu %hhu %hu", &tier, &level, &base_ilvl) < 2)
         {
@@ -452,15 +396,6 @@ public:
             return false;
         }
 
-        // Confirm action
-        handler->PSendSysMessage("|cffff0000WARNING:|r About to reset {} upgrades for {}",
-            count, target->GetName().c_str());
-        handler->PSendSysMessage("|cffff0000Type the command again to confirm|r");
-
-        // For safety, require second confirmation
-        // In a real implementation, would use player session flag, skipping here for consolidation simplicity
-        // as this command is likely for testing/admin use.
-
         std::string deleteSql = Acore::StringFormat("DELETE FROM {} WHERE player_guid = {}", ITEM_UPGRADES_TABLE, player_guid);
         CharacterDatabase.Execute(deleteSql.c_str());
 
@@ -489,7 +424,7 @@ public:
     {
         if (!args || !*args)
         {
-            handler->SendSysMessage("Usage: .upgrade token add <player_name_or_guid> <amount> [upgrade_token|artifact_essence]");
+            handler->SendSysMessage("Usage: .upgrade token add <player_name> <amount> [upgrade_token|artifact_essence]");
             return false;
         }
 
@@ -499,7 +434,7 @@ public:
 
         if (!playerName || !amountStr)
         {
-            handler->SendSysMessage("Usage: .upgrade token add <player_name_or_guid> <amount> [upgrade_token|artifact_essence]");
+            handler->SendSysMessage("Usage: .upgrade token add <player_name> <amount> [upgrade_token|artifact_essence]");
             return false;
         }
 
@@ -546,7 +481,7 @@ public:
     {
         if (!args || !*args)
         {
-            handler->SendSysMessage("Usage: .upgrade token remove <player_name_or_guid> <amount> [upgrade_token|artifact_essence]");
+            handler->SendSysMessage("Usage: .upgrade token remove <player_name> <amount> [upgrade_token|artifact_essence]");
             return false;
         }
 
@@ -556,7 +491,7 @@ public:
 
         if (!playerName || !amountStr)
         {
-            handler->SendSysMessage("Usage: .upgrade token remove <player_name_or_guid> <amount> [upgrade_token|artifact_essence]");
+            handler->SendSysMessage("Usage: .upgrade token remove <player_name> <amount> [upgrade_token|artifact_essence]");
             return false;
         }
 
@@ -600,7 +535,7 @@ public:
     {
         if (!args || !*args)
         {
-            handler->SendSysMessage("Usage: .upgrade token set <player_name_or_guid> <amount> [upgrade_token|artifact_essence]");
+            handler->SendSysMessage("Usage: .upgrade token set <player_name> <amount> [upgrade_token|artifact_essence]");
             return false;
         }
 
@@ -610,7 +545,7 @@ public:
 
         if (!playerName || !amountStr)
         {
-            handler->SendSysMessage("Usage: .upgrade token set <player_name_or_guid> <amount> [upgrade_token|artifact_essence]");
+            handler->SendSysMessage("Usage: .upgrade token set <player_name> <amount> [upgrade_token|artifact_essence]");
             return false;
         }
 
@@ -677,7 +612,7 @@ public:
         }
         else
         {
-            player = handler->GetSession()->GetPlayer();
+            player = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
             if (!player)
             {
                 handler->SendSysMessage("No player specified and not in-game.");
@@ -943,7 +878,8 @@ public:
              char* confirm = strtok(nullptr, " ");
              if (!confirm || std::string(confirm) != "confirm")
              {
-                  uint32 tokens, essence;
+                  uint32 tokens = 0;
+                  uint32 essence = 0;
                   respecMgr->CalculateRespecCost(player->GetGUID().GetCounter(), true, tokens, essence);
                   handler->PSendSysMessage("WARNING: About to reset ALL item upgrades.");
                   handler->PSendSysMessage("Cost: {} Tokens, {} Essence.", tokens, essence);
@@ -964,31 +900,6 @@ public:
             handler->SendSysMessage("Item respec via command not fully implemented yet. Use 'all'.");
         }
 
-        return true;
-    }
-
-    static bool HandleAdvAchievementsCommand(ChatHandler* handler, char const* /*args*/)
-    {
-        Player* player = handler->GetSession()->GetPlayer();
-        if (!player) return false;
-
-        auto achMgr = GetAchievementManager();
-        if (!achMgr) return false;
-
-        auto achievements = achMgr->GetPlayerAchievements(player->GetGUID().GetCounter());
-
-        handler->PSendSysMessage("|cffffd700===== Upgrade Achievements =====|r");
-        if (achievements.empty())
-        {
-            handler->SendSysMessage("You have not earned any upgrade achievements yet.");
-        }
-        else
-        {
-            for (auto const& ach : achievements)
-            {
-                handler->PSendSysMessage("|cff00ff00[{}]|r: {}", ach.name.c_str(), ach.description.c_str());
-            }
-        }
         return true;
     }
 
@@ -1018,143 +929,6 @@ public:
     // =================================================================
     // Progression Handlers
     // =================================================================
-
-    static bool HandleProgMasteryCommand(ChatHandler* handler, char const* /*args*/)
-    {
-        Player* player = handler->GetSession()->GetPlayer();
-        if (!player)
-            return false;
-
-        auto masteryMgr = GetArtifactMasteryManager();
-        if (!masteryMgr)
-        {
-             handler->SendSysMessage("Artifact Mastery Manager not available.");
-             return true;
-        }
-
-        PlayerArtifactMasteryInfo* info = masteryMgr->GetMasteryInfo(player->GetGUID().GetCounter());
-
-        if (info)
-        {
-            handler->PSendSysMessage("|cffffd700===== Artifact Mastery =====|r");
-            handler->PSendSysMessage("Title: {}", info->GetMasteryTitle().c_str());
-            handler->PSendSysMessage("Rank: {} (Points: {})", info->mastery_rank, info->total_mastery_points);
-            handler->PSendSysMessage("Progress to next rank: {}%", info->GetProgressToNextRank());
-            handler->PSendSysMessage("Fully upgraded items: {}", info->items_fully_upgraded);
-        }
-        else
-        {
-            handler->SendSysMessage("Could not retrieve mastery info.");
-        }
-
-        return true;
-    }
-
-    static bool HandleProgUnlockTierCommand(ChatHandler* handler, char const* args)
-    {
-        if (!*args)
-        {
-            handler->PSendSysMessage("Usage: .upgrade prog unlocktier <player_name> <tier_id>");
-            return false;
-        }
-
-        char* playerName = strtok((char*)args, " ");
-        char* tierStr = strtok(nullptr, " ");
-
-        if (!playerName || !tierStr)
-            return false;
-
-        Player* target = ObjectAccessor::FindPlayerByName(playerName);
-        if (!target)
-        {
-            handler->SendSysMessage("Player not found.");
-            return false;
-        }
-
-        uint32 tierId = atoi(tierStr);
-
-        auto levelCapMgr = GetLevelCapManager();
-        if (levelCapMgr)
-        {
-            levelCapMgr->UnlockTier(target->GetGUID().GetCounter(), tierId);
-            handler->PSendSysMessage("Unlocked tier {} for {}", tierId, target->GetName().c_str());
-        }
-        else
-        {
-            handler->SendSysMessage("Level Cap Manager not available.");
-        }
-
-        return true;
-    }
-
-    static bool HandleProgWeekCapCommand(ChatHandler* handler, char const* /*args*/)
-    {
-        Player* player = handler->GetSession()->GetPlayer();
-        if (!player) return false;
-
-        auto costMgr = GetCostScalingManager();
-        if (!costMgr) return false;
-
-        CostScalingConfig const& config = costMgr->GetConfig();
-
-        uint32 spentEssence = costMgr->GetWeeklySpending(player->GetGUID().GetCounter(), CURRENCY_ARTIFACT_ESSENCE);
-        uint32 spentTokens = costMgr->GetWeeklySpending(player->GetGUID().GetCounter(), CURRENCY_UPGRADE_TOKEN);
-
-        handler->PSendSysMessage("|cffffd700===== Weekly Spending =====|r");
-        handler->PSendSysMessage("Essence: {} / {} (Hard Cap: {})",
-            spentEssence, config.softcap_weekly_essence, config.hardcap_weekly_essence);
-        handler->PSendSysMessage("Tokens: {} / {} (Hard Cap: {})",
-            spentTokens, config.softcap_weekly_tokens, config.hardcap_weekly_tokens);
-
-        return true;
-    }
-
-    static bool HandleProgTierCapCommand(ChatHandler* handler, char const* args)
-    {
-        if (!handler)
-            return false;
-
-        if (!args || !*args)
-        {
-            handler->PSendSysMessage("Usage: .upgrade prog tiercap <tier_id> <max_level>");
-            return false;
-        }
-
-        char* tierStr = strtok((char*)args, " ");
-        char* levelStr = strtok(nullptr, " ");
-
-        if (!tierStr || !levelStr)
-        {
-            handler->PSendSysMessage("Usage: .upgrade prog tiercap <tier_id> <max_level>");
-            return false;
-        }
-
-        uint8 tierId = static_cast<uint8>(std::strtoul(tierStr, nullptr, 10));
-        uint8 maxLevel = static_cast<uint8>(std::strtoul(levelStr, nullptr, 10));
-
-        Player* target = handler->getSelectedPlayer();
-        if (!target)
-            target = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
-
-        if (!target)
-        {
-            handler->SendSysMessage("No player selected.");
-            return false;
-        }
-
-        auto levelCapMgr = GetLevelCapManager();
-        if (!levelCapMgr)
-        {
-            handler->SendSysMessage("Level Cap Manager not available.");
-            return false;
-        }
-
-        levelCapMgr->SetPlayerTierCap(target->GetGUID().GetCounter(), tierId, maxLevel);
-        handler->PSendSysMessage("Set tier {} max level to {} for {}.",
-            tierId, maxLevel, target->GetName().c_str());
-
-        return true;
-    }
 
     static bool HandleProgTestSetCommand(ChatHandler* handler, char const* /*args*/)
     {
@@ -1260,127 +1034,6 @@ public:
         handler->PSendSysMessage("|cffffd700===== Season Information =====|r");
         handler->PSendSysMessage("|cff00ff00Current Season:|r {} (ID: {})", season_name.c_str(), season_id);
         handler->PSendSysMessage("|cff00ff00Season Duration:|r {} days", days);
-
-        // Get player's season stats
-        Player* player = handler->GetSession()->GetPlayer();
-        if (player)
-        {
-            result = CharacterDatabase.Query(
-                "SELECT essence_earned, tokens_earned, essence_spent, tokens_spent, "
-                "items_upgraded, upgrades_applied FROM dc_player_season_data "
-                "WHERE player_guid = {} AND season_id = {}",
-                player->GetGUID().GetCounter(), season_id);
-
-            if (result)
-            {
-                fields = result->Fetch();
-                handler->PSendSysMessage("");
-                handler->PSendSysMessage("|cffffd700=== Your Season Stats ===|r");
-                handler->PSendSysMessage("|cff00ff00Essence Earned:|r {} (Spent: {})",
-                    fields[0].Get<uint32>(), fields[2].Get<uint32>());
-                handler->PSendSysMessage("|cff00ff00Tokens Earned:|r {} (Spent: {})",
-                    fields[1].Get<uint32>(), fields[3].Get<uint32>());
-                handler->PSendSysMessage("|cff00ff00Items Upgraded:|r {}", fields[4].Get<uint32>());
-                handler->PSendSysMessage("|cff00ff00Total Upgrades:|r {}", fields[5].Get<uint32>());
-            }
-        }
-
-        return true;
-    }
-
-    static bool HandleSeasonLeaderboardCommand(ChatHandler* handler, char const* args)
-    {
-        std::string type = "upgrades";
-        if (*args)
-            type = args;
-
-        uint32 season_id = GetCurrentSeasonId();
-
-        auto leaderboardMgr = GetLeaderboardManager();
-        if (!leaderboardMgr) return false;
-
-        std::vector<LeaderboardEntry> entries;
-
-        if (type == "prestige")
-            entries = leaderboardMgr->GetPrestigeLeaderboard(season_id, 10);
-        else if (type == "efficiency")
-            entries = leaderboardMgr->GetEfficiencyLeaderboard(season_id, 10);
-        else
-            entries = leaderboardMgr->GetUpgradeLeaderboard(season_id, 10);
-
-        handler->PSendSysMessage("|cffffd700===== {} Leaderboard =====|r", type.c_str());
-        handler->PSendSysMessage("");
-
-        for (auto const& entry : entries)
-        {
-            handler->PSendSysMessage("#{} - {} (Score: {}, Items: {}, Prestige: {})",
-                entry.rank, entry.player_name.c_str(), entry.score,
-                entry.items_upgraded, entry.prestige_points);
-        }
-
-        return true;
-    }
-
-    static bool HandleSeasonHistoryCommand(ChatHandler* handler, char const* args)
-    {
-        Player* player = handler->GetSession()->GetPlayer();
-        if (!player)
-            return false;
-
-        uint32 limit = 10;
-        if (*args)
-            limit = static_cast<uint32>(std::strtoul(args, nullptr, 10));
-
-        // Reaches SQL LIMIT and one chat line per row.
-        if (limit < 1)
-            limit = 1;
-        else if (limit > 50)
-            limit = 50;
-
-        auto historyMgr = GetHistoryManager();
-        if (!historyMgr) return false;
-
-        auto history = historyMgr->GetPlayerHistory(player->GetGUID().GetCounter(), limit);
-
-        handler->PSendSysMessage("|cffffd700===== Your Upgrade History =====|r");
-        handler->PSendSysMessage("(Showing last {} upgrades)", limit);
-        handler->PSendSysMessage("");
-
-        for (auto const& entry : history)
-        {
-            std::string time_buf = DarkChaos::CrossSystem::Utils::FormatLocalTimestamp(entry.timestamp, "%Y-%m-%d %H:%M");
-
-            handler->PSendSysMessage("{}: Item {} ({}->{}) | Cost: {}E/{}T | iLvl: {}->{}",
-                time_buf.c_str(), entry.item_id, entry.upgrade_from, entry.upgrade_to,
-                entry.essence_cost, entry.token_cost, entry.old_ilvl, entry.new_ilvl);
-        }
-
-        return true;
-    }
-
-    static bool HandleSeasonResetCommand(ChatHandler* handler, char const* args)
-    {
-        if (!*args)
-        {
-            handler->PSendSysMessage("Usage: .season reset <new_season_id>");
-            handler->PSendSysMessage("WARNING: This will reset all player progress!");
-            return false;
-        }
-
-        uint32 new_season_id = static_cast<uint32>(std::strtoul(args, nullptr, 10));
-
-        handler->PSendSysMessage("Starting global season reset to Season {}...", new_season_id);
-
-        auto resetMgr = GetSeasonResetManager();
-        if (resetMgr)
-        {
-             resetMgr->ExecuteGlobalSeasonReset(new_season_id);
-             handler->PSendSysMessage("Season reset complete! Season {} is now active.", new_season_id);
-        }
-        else
-        {
-            handler->PSendSysMessage("Season Reset Manager not available.");
-        }
 
         return true;
     }

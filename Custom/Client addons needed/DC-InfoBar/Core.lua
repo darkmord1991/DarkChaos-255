@@ -96,8 +96,7 @@ end
 -- Server Data Cache (populated by DCAddonProtocol)
 -- ============================================================================
 
--- Shape is read by other addons (DC-MythicPlus WorldTab, DC-Mapupgrades,
--- DC-Welcome): keep field names stable.
+-- Shape is read by other addons (DC-Mapupgrades, DC-Welcome): keep field names stable.
 DCInfoBar.serverData = {
     -- Seasonal data (SEAS). endsIn/weeklyReset are live seconds maintained by
     -- TickServerTimers from the _endsAt/_weeklyResetAt local-clock anchors.
@@ -564,7 +563,7 @@ function DCInfoBar:GetVisibleEvents(includeStopped)
 end
 
 -- ============================================================================
--- Hotspots (single store, shared with DC-MythicPlus WorldTab)
+-- Hotspots (single store)
 -- ============================================================================
 
 -- Accepts both the verbose WRLD keys and the compact SPOT keys
@@ -706,7 +705,7 @@ function DCInfoBar:NormName(s)
     return s
 end
 
--- spawnIn is kept for consumers (DC-MythicPlus WorldTab, DC-Mapupgrades);
+-- spawnIn is kept for consumers (DC-Mapupgrades);
 -- spawnAt is the local-clock anchor TickServerTimers derives it from.
 local function StampBossSpawn(rec, spawnIn)
     spawnIn = tonumber(spawnIn)

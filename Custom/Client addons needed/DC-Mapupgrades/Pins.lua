@@ -3,7 +3,6 @@ addonTable = addonTable or {}
 local Pins = {}
 addonTable.Pins = Pins
 
-local Astrolabe = _G.HotspotDisplay_Astrolabe
 local Debug = _G.DC_DebugUtils
 local DEBUG_FLAG = false
 
@@ -144,9 +143,6 @@ local MAP_TO_ZONE = {
     [462] = 3430, -- Eversong Woods
     [463] = 3433, -- Ghostlands
     [464] = 3487, -- Silvermoon City
-    [465] = 3525, -- Bloodmyst Isle
-    [466] = 3524, -- Azuremyst Isle
-    [467] = 3557, -- The Exodar
     
     -- Outland (MapAreaID -> AreaID)
     [465] = 3483, -- Hellfire Peninsula
@@ -371,14 +367,22 @@ end
 -- which then drew another zone's rares across the wrong map.
 -- nil when the DLL is absent or the row carries no zone (continent rows, the
 -- degenerate 0/0/0/0 dungeon rows).
-local function WorldMapZoneFor(uiMapId)
+local function WorldMapBoxFor(uiMapId)
     local fn = rawget(_G, "GetWorldMapAreaBounds") or rawget(_G, "C_Map_GetWorldMapAreaBounds")
     uiMapId = tonumber(uiMapId)
     if not uiMapId or type(fn) ~= "function" then
         return nil
     end
-    local ok, _, _, _, _, _, areaId = pcall(fn, uiMapId)
-    areaId = ok and tonumber(areaId) or nil
+    local ok, gameMap, left, right, top, bottom, areaId = pcall(fn, uiMapId)
+    if not ok then
+        return nil
+    end
+    return tonumber(areaId), tonumber(gameMap), tonumber(left), tonumber(right),
+        tonumber(top), tonumber(bottom)
+end
+
+local function WorldMapZoneFor(uiMapId)
+    local areaId = WorldMapBoxFor(uiMapId)
     if areaId and areaId > 0 then
         return areaId
     end
@@ -883,12 +887,6 @@ local function ResolveTexture(state, hotspot)
     return "Interface\\AddOns\\DC-Mapupgrades\\Textures\\MapIcons\\Simple_XP\\Icon_64"
 end
 
-local function CopyTable(tbl)
-    local copy = {}
-    for k,v in pairs(tbl) do copy[k] = v end
-    return copy
-end
-
 -- How long a stale player position may still be used on the legacy path.
 --
 -- This used to be unbounded: a failed read returned state.lastPlayerPos with no
@@ -978,95 +976,33 @@ local function PlayerAnchor(state)
     return nil
 end
 
-local function NormalizeCoords(data)
-    -- Lazy-load Astrolabe (might not be loaded when this file loads)
-    local Astrolabe = _G.HotspotDisplay_Astrolabe
-    
-    -- Debug: Check Astrolabe status once
-    if not _G.DC_HOTSPOT_ASTRO_CHECK then
-        print("|cff00ffff[DC-Hotspot] NormalizeCoords called|r")
-        print("  Astrolabe exists: " .. tostring(Astrolabe ~= nil))
-        if Astrolabe then
-            print("  WorldCoordsToNormalized: " .. tostring(Astrolabe.WorldCoordsToNormalized ~= nil))
-            print("  MapBounds: " .. tostring(Astrolabe.MapBounds ~= nil))
-            if Astrolabe.MapBounds then
-                local count = 0
-                for _ in pairs(Astrolabe.MapBounds) do count = count + 1 end
-                print("  MapBounds entries: " .. count)
+-- Where a hotspot lies on a map, 0..1; nil when it is not on that map. The box the
+-- client draws the map from comes first. A client without it uses the position the
+-- server sends, which belongs to the map of the hotspot's own zone.
+local function NormalizeCoords(data, uiMapId)
+    local x, y = tonumber(data.x), tonumber(data.y)
+    if x and y then
+        local areaId, gameMap, left, right, top, bottom = WorldMapBoxFor(uiMapId)
+        if left and right and top and bottom and left ~= right and top ~= bottom then
+            if gameMap ~= tonumber(data.map) and areaId ~= tonumber(data.zoneId) then
+                return nil
             end
-        end
-        if data then
-            print("  data.map: " .. tostring(data.map))
-            print("  data.x: " .. tostring(data.x))
-            print("  data.y: " .. tostring(data.y))
-        end
-        _G.DC_HOTSPOT_ASTRO_CHECK = true
-    end
-    
-    -- Priority 1: Use pre-normalized coordinates if available
-    if data.nx and data.ny then
-        local nx, ny = tonumber(data.nx), tonumber(data.ny)
-        if nx and ny then
-            -- Handle percentages (0-100) vs normalized (0-1)
-            if nx > 1 then nx = nx / 100 end
-            if ny > 1 then ny = ny / 100 end
+            -- Left and right are world Y, top and bottom are world X.
+            local nx = (left - y) / (left - right)
+            local ny = (top - x) / (top - bottom)
+            if nx < 0 or nx > 1 or ny < 0 or ny > 1 then
+                return nil
+            end
             return nx, ny
         end
     end
-    
-    -- Priority 2: Convert world coordinates using Astrolabe
-    if data.x and data.y then
-        local x = tonumber(data.x)
-        local y = tonumber(data.y)
-        
-        if x and y then
-            -- Try Astrolabe conversion with CONTINENT map ID (not zone ID!)
-            -- Astrolabe bounds are defined for continents (0, 1, 530, 571, 37)
-            if Astrolabe and Astrolabe.WorldCoordsToNormalized and Astrolabe.MapBounds and data.map then
-                local mapId = tonumber(data.map)
-                if mapId then
-                    -- Check if bounds exist for this mapId
-                    if not Astrolabe.MapBounds[mapId] then
-                        DebugPrint("No map bounds for continent", mapId)
-                        -- List what bounds ARE available (once only)
-                        if not _G.DC_HOTSPOT_BOUNDS_LOGGED then
-                            local available = {}
-                            for mid in pairs(Astrolabe.MapBounds) do
-                                table.insert(available, tostring(mid))
-                            end
-                            if #available > 0 then
-                                print("|cffff00ff[DC-Hotspot] Available continents: " .. table.concat(available, ", ") .. "|r")
-                            else
-                                print("|cffff0000[DC-Hotspot] MapBounds table is EMPTY!|r")
-                            end
-                            _G.DC_HOTSPOT_BOUNDS_LOGGED = true
-                        end
-                    else
-                        local nx, ny = Astrolabe.WorldCoordsToNormalized(mapId, x, y)
-                        if nx and ny then
-                            return nx, ny
-                        else
-                            DebugPrint("Astrolabe returned nil for map", mapId, "coords", x, y)
-                        end
-                    end
-                end
-            end
-            
-            -- Fallback: treat as percentage if in reasonable range
-            if x > 1 and x <= 100 and y > 1 and y <= 100 then
-                return x / 100, y / 100
-            end
-            
-            -- Fallback: already normalized (0-1)
-            if x >= 0 and x <= 1 and y >= 0 and y <= 1 then
-                return x, y
-            end
-            
-            -- Cannot convert without map bounds
-            DebugPrint("Cannot normalize: map=", data.map, "zone=", data.zoneId, "x=", x, "y=", y)
-        end
+
+    local nx, ny = tonumber(data.nx), tonumber(data.ny)
+    if nx and ny then
+        return nx, ny
     end
-    
+
+    DebugPrint("No position for hotspot on map", uiMapId, "map=", data.map, "zone=", data.zoneId)
     return nil
 end
 
@@ -1098,24 +1034,6 @@ function Pins:Init(state)
                 DebugPrint("Purged stale continent zone mapping for map", mapId)
             end
         end
-    end
-
-    -- Check Astrolabe status (debug-gated: this is a login diagnostic, not
-    -- something every user needs in their chat frame)
-    local Astrolabe = _G.HotspotDisplay_Astrolabe
-    if Astrolabe then
-        DebugPrint("Astrolabe loaded")
-        if Astrolabe.MapBounds then
-            local count = 0
-            for mapId in pairs(Astrolabe.MapBounds) do
-                count = count + 1
-            end
-            DebugPrint(string.format("Map bounds defined for %d continents", count))
-        else
-            DebugPrint("ERROR: Astrolabe.MapBounds is nil!")
-        end
-    else
-        DebugPrint("ERROR: Astrolabe not loaded!")
     end
 
     -- Retry logic for map open: sometimes MapID is not ready immediately (especially with Mapster/Carbonite)
@@ -1658,96 +1576,85 @@ function Pins:UpdateWorldPinsInternal()
     end
     
     for id, hotspot in pairs(self.state.hotspots) do
-        local pin = self:AcquireWorldPin(id, hotspot)
-        if pin then
-            if not canShowHotspots then
-                dbgGated = dbgGated + 1
-                pin:Hide()
-            else
-                local matches = HotspotMatchesMap(hotspot, activeMapId, showAllHotspots)
-            
-                if not matches then
-                    dbgNoMatch = dbgNoMatch + 1
-                    if db.debug and not dbgNoMatchSample then
-                        local expectedZone = MAP_TO_ZONE and MAP_TO_ZONE[activeMapId]
-                        local learned = db and db.customZoneMapping and db.customZoneMapping[activeMapId]
-                        local resolvedZoneId = WorldMapZoneFor(activeMapId) or learned
-                            or CUSTOM_ZONE_MAPPING[activeMapId] or activeMapId
-                        local mapName = (GetMapNameByID and GetMapNameByID(activeMapId)) or nil
-                        dbgNoMatchSample = {
-                            id = id,
-                            hotspotZoneId = hotspot and hotspot.zoneId,
-                            hotspotMap = hotspot and hotspot.map,
-                            hotspotZone = hotspot and hotspot.zone,
-                            activeMapId = activeMapId,
-                            activeMapName = mapName,
-                            expectedZone = expectedZone,
-                            resolvedZoneId = resolvedZoneId,
-                        }
+        -- A frame is made only for a hotspot this map really shows.
+        local matches = canShowHotspots and HotspotMatchesMap(hotspot, activeMapId, showAllHotspots)
+        local pin = matches and self:AcquireWorldPin(id, hotspot) or self.worldPins[id]
+        if not canShowHotspots then
+            dbgGated = dbgGated + 1
+            if pin then pin:Hide() end
+        elseif not matches then
+            dbgNoMatch = dbgNoMatch + 1
+            if db.debug and not dbgNoMatchSample then
+                local expectedZone = MAP_TO_ZONE and MAP_TO_ZONE[activeMapId]
+                local learned = db and db.customZoneMapping and db.customZoneMapping[activeMapId]
+                local resolvedZoneId = WorldMapZoneFor(activeMapId) or learned
+                    or CUSTOM_ZONE_MAPPING[activeMapId] or activeMapId
+                local mapName = (GetMapNameByID and GetMapNameByID(activeMapId)) or nil
+                dbgNoMatchSample = {
+                    id = id,
+                    hotspotZoneId = hotspot and hotspot.zoneId,
+                    hotspotMap = hotspot and hotspot.map,
+                    hotspotZone = hotspot and hotspot.zone,
+                    activeMapId = activeMapId,
+                    activeMapName = mapName,
+                    expectedZone = expectedZone,
+                    resolvedZoneId = resolvedZoneId,
+                }
+            end
+            if pin then pin:Hide() end
+        elseif pin then
+            local nx, ny = NormalizeCoords(hotspot, activeMapId)
+            if nx and ny then
+                visibleCount = visibleCount + 1
+                DebugPrint("Showing hotspot", id, "on map", activeMapId, "- coords:", nx, ny)
+                local parent = WorldMapButton or (WorldMapFrame and WorldMapFrame.ScrollContainer) or WorldMapFrame
+                if parent then
+                    local px = nx * parent:GetWidth()
+                    local py = ny * parent:GetHeight()
+
+                    pin:ClearAllPoints()
+                    pin:SetPoint("CENTER", parent, "TOPLEFT", px, -py)
+
+                    -- Set pin texture
+                    local texture = ResolveTexture(self.state, hotspot)
+                    pin.texture:SetTexture(texture)
+
+                    if db.showWorldLabels and not pin.label then
+                        pin.label = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                        pin.label:SetPoint("TOP", pin, "BOTTOM", 0, -2)
+                        pin.label:SetTextColor(1, 0.84, 0)
                     end
-                    pin:Hide()
-                else
-                    local nx, ny = NormalizeCoords(hotspot)
-                    if nx and ny then
-                        visibleCount = visibleCount + 1
-                        DebugPrint("Showing hotspot", id, "on map", activeMapId, "- coords:", nx, ny)
-                        local parent = WorldMapButton or (WorldMapFrame and WorldMapFrame.ScrollContainer) or WorldMapFrame
-                        if parent then
-                            local px, py
-                            if Astrolabe and Astrolabe.WorldToMapPixels then
-                                px, py = Astrolabe.WorldToMapPixels(parent, nx, ny)
-                            else
-                                local width = parent:GetWidth()
-                                local height = parent:GetHeight()
-                                px = nx * width
-                                py = ny * height
-                            end
-
-                            pin:ClearAllPoints()
-                            pin:SetPoint("CENTER", parent, "TOPLEFT", px, -py)
-
-                            -- Set pin texture
-                            local texture = ResolveTexture(self.state, hotspot)
-                            pin.texture:SetTexture(texture)
-
-                            if db.showWorldLabels and not pin.label then
-                                pin.label = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-                                pin.label:SetPoint("TOP", pin, "BOTTOM", 0, -2)
-                                pin.label:SetTextColor(1, 0.84, 0)
-                            end
-                            if pin.label then
-                                local bonusText = hotspot.bonus and ("+" .. hotspot.bonus .. "% XP") or "XP"
-                                pin.label:SetText(bonusText)
-                                if db.showWorldLabels then
-                                    pin.label:Show()
-                                else
-                                    pin.label:Hide()
-                                end
-                            end
-
-                            pin:Show()
-                            seen[id] = true
+                    if pin.label then
+                        local bonusText = hotspot.bonus and ("+" .. hotspot.bonus .. "% XP") or "XP"
+                        pin.label:SetText(bonusText)
+                        if db.showWorldLabels then
+                            pin.label:Show()
                         else
-                            dbgNoParent = dbgNoParent + 1
-                            pin:Hide()
+                            pin.label:Hide()
                         end
-                    else
-                        dbgNoCoords = dbgNoCoords + 1
-                        if db.debug and not dbgSample then
-                            dbgSample = {
-                                id = id,
-                                zoneId = hotspot and hotspot.zoneId,
-                                map = hotspot and hotspot.map,
-                                x = hotspot and hotspot.x,
-                                y = hotspot and hotspot.y,
-                                nx = hotspot and hotspot.nx,
-                                ny = hotspot and hotspot.ny,
-                                zone = hotspot and hotspot.zone,
-                            }
-                        end
-                        pin:Hide()
                     end
+
+                    pin:Show()
+                    seen[id] = true
+                else
+                    dbgNoParent = dbgNoParent + 1
+                    pin:Hide()
                 end
+            else
+                dbgNoCoords = dbgNoCoords + 1
+                if db.debug and not dbgSample then
+                    dbgSample = {
+                        id = id,
+                        zoneId = hotspot and hotspot.zoneId,
+                        map = hotspot and hotspot.map,
+                        x = hotspot and hotspot.x,
+                        y = hotspot and hotspot.y,
+                        nx = hotspot and hotspot.nx,
+                        ny = hotspot and hotspot.ny,
+                        zone = hotspot and hotspot.zone,
+                    }
+                end
+                pin:Hide()
             end
         end
     end
@@ -1840,13 +1747,8 @@ function Pins:UpdateWorldPinsInternal()
                 if matches then
                     local pin = self:AcquireEntityWorldPin(ent.id, ent)
                     if pin and parent then
-                        local px, py
-                        if Astrolabe and Astrolabe.WorldToMapPixels then
-                            px, py = Astrolabe.WorldToMapPixels(parent, ent.nx, ent.ny)
-                        else
-                            px = ent.nx * parent:GetWidth()
-                            py = ent.ny * parent:GetHeight()
-                        end
+                        local px = ent.nx * parent:GetWidth()
+                        local py = ent.ny * parent:GetHeight()
                         pin:ClearAllPoints()
                         pin:SetPoint("CENTER", parent, "TOPLEFT", px, -py)
 
@@ -2018,7 +1920,9 @@ function Pins:UpdateMinimapPins()
     local px, py, playerMap, pwx, pwy, playerGameMap = PlayerAnchor(self.state)
     local worldMode = (pwx and pwy and playerGameMap) and true or false
     if not worldMode and (not px or not py) then
-        for _, pin in pairs(self.minimapPins) do pin:Hide() end
+        -- dcTracked off as well: the per-frame pass must not bring them back.
+        for _, pin in pairs(self.minimapPins) do pin:Hide(); pin.dcTracked = false end
+        for _, pin in pairs(self.entityMinimapPins) do pin:Hide(); pin.dcTracked = false end
         self:InvalidateMinimapView()
         return
     end
@@ -2050,14 +1954,12 @@ function Pins:UpdateMinimapPins()
         for id, hotspot in pairs(self.state.hotspots) do
             -- hotspot.map is a GAME map id (the server sends the map the hotspot
             -- spawned on), so it is only comparable to the player's game map --
-            -- never to a UI map id, which is what the legacy path had to make do
-            -- with.
+            -- never to a UI map id. Without the game map the zone decides.
             local sameMap
             if worldMode then
                 sameMap = not hotspot.map or tonumber(hotspot.map) == playerGameMap
             else
-                sameMap = not playerMap or not hotspot.map
-                    or tonumber(hotspot.map) == tonumber(playerMap)
+                sameMap = HotspotMatchesMap(hotspot, playerMap, false)
             end
 
             if sameMap then
@@ -2074,15 +1976,10 @@ function Pins:UpdateMinimapPins()
                 end
 
                 if not worldX then
-                    targetNx, targetNy = NormalizeCoords(hotspot)
+                    targetNx, targetNy = NormalizeCoords(hotspot, playerMap)
                     if targetNx and targetNy then
-                        if Astrolabe and Astrolabe.WorldToMinimapOffset then
-                            offsetX, offsetY = Astrolabe.WorldToMinimapOffset(Minimap, px, py, targetNx, targetNy)
-                        else
-                            -- Same unit bug as the entity pins had; see ProjectToMinimap.
-                            offsetX, offsetY = ProjectToMinimap(
-                                playerMap, px, py, targetNx, targetNy, minimapRadius)
-                        end
+                        offsetX, offsetY = ProjectToMinimap(
+                            playerMap, px, py, targetNx, targetNy, minimapRadius)
                     end
                 end
 
@@ -2237,12 +2134,8 @@ function Pins:RepositionMinimapPins()
                 offsetX, offsetY = ProjectWorldToMinimap(
                     pwx, pwy, pin.targetWorldX, pin.targetWorldY, minimapRadius)
             elseif px and py and pin.targetNx then
-                if Astrolabe and Astrolabe.WorldToMinimapOffset then
-                    offsetX, offsetY = Astrolabe.WorldToMinimapOffset(Minimap, px, py, pin.targetNx, pin.targetNy)
-                else
-                    offsetX, offsetY = ProjectToMinimap(
-                        playerMap, px, py, pin.targetNx, pin.targetNy, minimapRadius)
-                end
+                offsetX, offsetY = ProjectToMinimap(
+                    playerMap, px, py, pin.targetNx, pin.targetNy, minimapRadius)
             end
             if offsetX then
                 pin:ClearAllPoints()

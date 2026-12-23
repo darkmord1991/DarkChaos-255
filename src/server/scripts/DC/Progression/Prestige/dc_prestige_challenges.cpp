@@ -640,7 +640,8 @@ namespace
 
         void OnPlayerLogin(Player* player) override
         {
-            if (!PrestigeChallengeSystem::instance()->IsEnabled())
+            // Bots take no prestige challenges and get no prestige bonus (PrestigePlayerScript::OnPlayerLogin).
+            if (!PrestigeChallengeSystem::instance()->IsEnabled() || DCAddon::IsBotRecipient(player))
                 return;
 
             // Loads asynchronously; the "active challenges" chat line is sent
@@ -683,11 +684,6 @@ namespace
             PrestigeChallengeSystem::instance()->OnDeath(player, nullptr);
         }
 
-        void OnPlayerJoinedGroup(Player* player, Group* /*group*/)
-        {
-            PrestigeChallengeSystem::instance()->OnJoinGroup(player);
-        }
-
         void OnPlayerLevelChanged(Player* player, uint8 /*oldLevel*/) override
         {
             // A Solo challenge must not complete (or carry on) for a player found in a group.
@@ -706,6 +702,10 @@ namespace
         void OnAddMember(Group* group, ObjectGuid guid) override
         {
             if (!group || !PrestigeChallengeSystem::instance()->IsEnabled())
+                return;
+
+            // The raid of a battleground or battlefield is not a group the player joined.
+            if (group->isBGGroup() || group->isBFGroup())
                 return;
 
             Player* player = ObjectAccessor::FindConnectedPlayer(guid);

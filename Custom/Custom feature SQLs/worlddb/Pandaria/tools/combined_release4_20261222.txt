@@ -1,0 +1,27 @@
+# Pandaria release 4 (Townlong Steppes, Siege of Niuzao Temple): apply order
+Pandaria/05_spell_dbc.sql
+Pandaria/Townlong/02_templates.sql
+Pandaria/Townlong/03_items.sql
+Pandaria/Townlong/04_spawns.sql
+Pandaria/Townlong/05_quests.sql
+Pandaria/Townlong/06_loot.sql
+Pandaria/Townlong/07_gossip_texts_vendors.sql
+Pandaria/Townlong/08_smartai.sql
+Pandaria/Townlong/09_conditions.sql
+Pandaria/Townlong/10_band_quest_rewards.sql
+Pandaria/Townlong/13_treasures.sql
+Pandaria/Townlong/15_trinket_procs.sql
+Pandaria/Townlong/16_band_loot_items.sql
+Pandaria/Townlong/17_vendor_trinket_procs.sql
+Pandaria/21_rare_families.sql
+Pandaria/SiegeOfNiuzaoTemple/01_spell_dbc.sql
+Pandaria/SiegeOfNiuzaoTemple/02_creature_model_info.sql
+Pandaria/SiegeOfNiuzaoTemple/03_creature_templates.sql
+Pandaria/SiegeOfNiuzaoTemple/04_spawns.sql
+Pandaria/SiegeOfNiuzaoTemple/05_scripts.sql
+Pandaria/SiegeOfNiuzaoTemple/06_loot.sql
+Pandaria/SiegeOfNiuzaoTemple/07_instance.sql
+Pandaria/SiegeOfNiuzaoTemple/08_quests.sql
+Pandaria/SiegeOfNiuzaoTemple/09_cpp_port_bindings.sql
+Pandaria/SiegeOfNiuzaoTemple/11_band_loot_items.sql
+Pandaria/SiegeOfNiuzaoTemple/12_dungeon_quest_master.sql

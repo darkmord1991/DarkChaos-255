@@ -223,6 +223,8 @@ public:
 
     // Participation tracking
     void RegisterPlayerEnter(Player* player);
+    // For a player leaving the map while the start countdown holds everybody in place.
+    void ReleaseCountdownRoot(Map* map, Player* player);
     void HandlePlayerDeath(Player* player, Creature* killer);
     void HandleBossEvade(Creature* creature);
     void HandleBossDeath(Creature* creature, Unit* killer);
@@ -250,9 +252,9 @@ public:
 
     // Keystone item management
     uint8 GetPlayerKeystoneLevel(ObjectGuid::LowType playerGuid) const;
+    // Level of the best keystone in the player's bags, 0 without one. A keystone fits every dungeon.
+    static uint8 GetCarriedKeystoneLevel(Player* player);
     bool GiveKeystoneToPlayer(Player* player, uint8 keystoneLevel);
-    void UpgradeKeystone(ObjectGuid::LowType playerGuid);
-    void DowngradeKeystone(ObjectGuid::LowType playerGuid);
     void GenerateNewKeystone(ObjectGuid::LowType playerGuid, uint8 level);
 
     // Run cancellation and management
@@ -282,6 +284,8 @@ public:
     bool SelectPooledItemForPlayer(Player* player, uint32 targetItemLevel, uint32& outItemId,
                                    std::unordered_set<uint32> const* exclude = nullptr) const;
     uint32 GetTotalBossesForDungeon(uint32 mapId) const;
+    // Par time of a run in seconds.
+    uint32 GetHudTimerDuration(uint32 mapId, uint8 keystoneLevel) const;
     bool IsMythicPlusActive(Map* map) const;
     bool IsMythicPlusDungeon(uint32 mapId) const;
     bool ShouldSuppressLoot(Creature* creature) const;
@@ -334,7 +338,6 @@ private:
     bool LoadGroupKeystone(Player* activator, uint32 expectedMap, KeystoneDescriptor& outDescriptor);
     void ConsumePlayerKeystone(Player* player, uint32* consumedItemId = nullptr, uint8* consumedLevel = nullptr);
     void AnnounceToInstance(Map* map, std::string_view message) const;
-    void ApplyEntryBarrier(Map* map) const;
     void ApplyCountdownRoot(Map* map) const;
     void ResetDungeonForRunStart(Map* map) const;
     void ApplyKeystoneScaling(Map* map, uint8 keystoneLevel) const;
@@ -361,7 +364,6 @@ private:
     void AutoUpgradeKeystone(InstanceState* state);
     void ProcessAchievements(InstanceState* state, Player* player, bool success);
     void InsertTokenLog(ObjectGuid::LowType playerGuid, uint32 mapId, Difficulty difficulty, uint8 keystoneLevel, uint8 playerLevel, uint32 bossEntry, uint32 tokenCount);
-    void SendVaultError(Player* player, std::string_view text);
     void SendGenericError(Player* player, std::string_view text);
     std::string SerializeParticipants(InstanceState const* state) const;
 
@@ -413,7 +415,6 @@ private:
     void SyncHudToPlayer(InstanceState* state, Player* player) const;
     void UpdateHud(InstanceState* state, Map* map, bool forceBroadcast, std::string_view reason = {});
     void ProcessHudUpdatesInternal(InstanceState* state, Map* map);
-    uint32 GetHudTimerDuration(uint32 mapId, uint8 keystoneLevel) const;
     void MaybeSendAioSnapshot(InstanceState* state, Map* map, std::string_view reason, bool forceBroadcast);
     void PersistHudSnapshot(InstanceState* state, std::string_view payload, bool forceUpdate);
     void ClearHudSnapshot(InstanceState* state);

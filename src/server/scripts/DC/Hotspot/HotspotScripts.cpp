@@ -3,27 +3,15 @@
 #include "ScriptMgr.h"
 #include "Player.h"
 #include "GameTime.h"
-#include "DataMap.h"
 #include "dc_update_profiler.h"
 
-#include <string>
-
-// Per-player poll throttle, stored on the player object so it dies with it.
-struct HotspotCheckTimer : public DataMap::Base
-{
-    uint32 elapsed = 0;
-};
-
-// DataMap is keyed by std::string, and this key is 16 characters - one past the
-// small-string capacity on both libstdc++ and MSVC. Passing the literal built a
-// heap-allocated temporary on every lookup, and the lookup runs once per player
-// per world tick. Hold the key instead.
-static std::string const HOTSPOT_CHECK_TIMER_KEY = "dc_hotspot_check";
+constexpr uint64 HOTSPOT_CHECK_INTERVAL_MS = 2000;
 
 class HotspotsWorldScript : public WorldScript
 {
 public:
-    HotspotsWorldScript() : WorldScript("HotspotsWorldScript") { }
+    HotspotsWorldScript() : WorldScript("HotspotsWorldScript",
+        { WORLDHOOK_ON_AFTER_CONFIG_LOAD, WORLDHOOK_ON_STARTUP, WORLDHOOK_ON_UPDATE }) { }
 
     void OnAfterConfigLoad(bool /*reload*/) override
     {
@@ -97,11 +85,12 @@ public:
     {
         if (!sHotspotsConfig.enabled || !player) return;
 
-        auto* timer = player->CustomData.GetDefault<HotspotCheckTimer>(HOTSPOT_CHECK_TIMER_KEY);
-        timer->elapsed += diff;
-        if (timer->elapsed < 2000) return;
-        timer->elapsed = 0;
-        sHotspotMgr->CheckPlayerHotspotStatus(player);
+        // Stateless timer: the guid gives each player a fixed slot in the cycle, and the player is
+        // checked in the update whose time step crosses it (as in QuestPhaseLayer.cpp).
+        uint64 const now = uint64(GameTime::GetGameTimeMS().count());
+        uint64 const slot = (now + uint64(player->GetGUID().GetCounter()) * 977) % HOTSPOT_CHECK_INTERVAL_MS;
+        if (slot < diff)
+            sHotspotMgr->CheckPlayerHotspotStatus(player);
     }
 
     void OnPlayerResurrect(Player* player, float, bool&) override

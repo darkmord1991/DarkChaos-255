@@ -48,6 +48,18 @@ struct CachedRankPermission
 static std::mutex s_permissionCacheMutex;
 static std::unordered_map<uint64, CachedRankPermission> s_permissionCache;
 
+// Instance id -> guild that owns the house in it. Asked for by every decoration edit; a hit never goes stale,
+// because an instance id is only given to another guild by EnsureGuildInstanceId, which writes it here.
+static std::mutex s_instanceGuildMutex;
+static std::unordered_map<uint32, uint32> s_instanceGuild;
+
+static void RememberInstanceGuild(uint32 instanceId, uint32 guildId)
+{
+    std::lock_guard<std::mutex> lock(s_instanceGuildMutex);
+    std::erase_if(s_instanceGuild, [guildId](auto const& entry) { return entry.second == guildId; });
+    s_instanceGuild[instanceId] = guildId;
+}
+
 static uint64 PermissionCacheKey(uint32 guildId, uint8 rankId)
 {
     return (uint64(guildId) << 8) | rankId;
@@ -347,7 +359,10 @@ uint32 GuildHouseManager::EnsureGuildInstanceId(uint32 guildId)
         if (InstanceSave* save = sInstanceSaveMgr->GetInstanceSave(storedId))
         {
             if (save->GetMapId() == ghMap)
+            {
+                RememberInstanceGuild(storedId, guildId);
                 return storedId;
+            }
         }
     }
 
@@ -362,6 +377,7 @@ uint32 GuildHouseManager::EnsureGuildInstanceId(uint32 guildId)
     CharacterDatabase.Execute(
         "REPLACE INTO `dc_guild_house_instance` (`guild_id`, `instance_id`) VALUES ({}, {})",
         guildId, newId);
+    RememberInstanceGuild(newId, guildId);
 
     return newId;
 }
@@ -387,9 +403,20 @@ uint32 GuildHouseManager::GetGuildByInstanceId(uint32 instanceId)
     if (!instanceId)
         return 0;
 
+    {
+        std::lock_guard<std::mutex> lock(s_instanceGuildMutex);
+        auto const it = s_instanceGuild.find(instanceId);
+        if (it != s_instanceGuild.end())
+            return it->second;
+    }
+
     if (QueryResult result = CharacterDatabase.Query(
             "SELECT `guild_id` FROM `dc_guild_house_instance` WHERE `instance_id` = {}", instanceId))
-        return result->Fetch()[0].Get<uint32>();
+    {
+        uint32 const guildId = result->Fetch()[0].Get<uint32>();
+        RememberInstanceGuild(instanceId, guildId);
+        return guildId;
+    }
 
     return 0;
 }
@@ -673,6 +700,20 @@ bool GuildHouseManager::RemoveGuildHouse(Guild* guild)
     // Delete the guild house ownership record.
     CharacterDatabase.Query("DELETE FROM `dc_guild_house` WHERE `guild` = {}", guildId);
     return true;
+}
+
+void GuildHouseManager::ForgetGuild(uint32 guildId)
+{
+    CharacterDatabase.Execute("DELETE FROM `dc_guild_house_permissions` WHERE `guildId` = {}", guildId);
+    CharacterDatabase.Execute("DELETE FROM `dc_guild_house_instance` WHERE `guild_id` = {}", guildId);
+
+    {
+        std::lock_guard<std::mutex> lock(s_permissionCacheMutex);
+        std::erase_if(s_permissionCache, [guildId](auto const& entry) { return (entry.first >> 8) == guildId; });
+    }
+
+    std::lock_guard<std::mutex> lock(s_instanceGuildMutex);
+    std::erase_if(s_instanceGuild, [guildId](auto const& entry) { return entry.second == guildId; });
 }
 
 // Legacy phasing machinery removed (CleanupGuildHouseSpawns, HasSpawn,

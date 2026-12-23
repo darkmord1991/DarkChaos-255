@@ -2,7 +2,8 @@
  * Copyright (C) 2016+ AzerothCore <www.azerothcore.org>, released under GNU AGPL v3 license
  * Copyright (C) 2025+ DarkChaos-255 Custom Scripts
  *
- * Heroic / plain-Mythic dungeon loot for the Classic and TBC maps.
+ * Heroic / plain-Mythic dungeon loot for the Classic and TBC maps, and for
+ * the dungeons with a reward band (level 230, dc_mplus_reward_band).
  *
  * WHY THIS EXISTS
  * ---------------------------------------------------------------------
@@ -52,6 +53,7 @@
 #include "AllMapScript.h"
 #include "Config.h"
 #include "Creature.h"
+#include "GameObject.h"
 #include "Group.h"
 #include "Item.h"
 #include "ItemTemplate.h"
@@ -62,10 +64,10 @@
 #include "Player.h"
 #include "Random.h"
 #include "SharedDefines.h"
-#include "dc_mythicplus_constants.h"
 #include "dc_mythicplus_difficulty_scaling.h"
 #include "dc_mythicplus_run_manager.h"
 #include <algorithm>
+#include <array>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -77,6 +79,17 @@ namespace
 // they behave as currency rather than inventory pressure.
 constexpr uint32 ITEM_UPGRADE_TOKEN  = 300311;  // "DC Item Upgrade Token"
 constexpr uint32 ITEM_ARTIFACT_ESSENCE = 300312; // "DC Artifact Essence"
+
+// The gear of a boss who leaves no body lies in a chest. Named one by one: other chests of these dungeons hold
+// nothing but quest items.
+constexpr std::array<uint32, 5> BOSS_CHESTS =
+{
+    211277, // Lilian Voss
+    213888, // Taran Zhu
+    214519, // Master Snowdrift
+    214520, // Trial of the King
+    214794  // Gekkan
+};
 
 // Gear already dropped in this dungeon instance, keyed by instance id.
 //
@@ -241,7 +254,8 @@ public:
         // This hook fires for every loot fill on the server, so the
         // cheap structural tests come before anything that reads config
         // or takes a lock.
-        if (!loot || !lootOwner || &store != &LootTemplates_Creature)
+        bool const fromChest = &store == &LootTemplates_Gameobject;
+        if (!loot || !lootOwner || (!fromChest && &store != &LootTemplates_Creature))
             return;
 
         Map* map = lootOwner->GetMap();
@@ -252,10 +266,11 @@ public:
         if (difficulty != DUNGEON_DIFFICULTY_HEROIC && difficulty != DUNGEON_DIFFICULTY_EPIC)
             return;
 
-        // Only the maps that have no heroic templates of their own. WotLK
-        // dungeons already fork into real ilvl 200 heroic loot tables and
-        // must keep them.
-        if (!sMythicScaling->UsesLegacyStatCurve(map->GetId()))
+        // Only the maps that have no heroic loot of their own: Classic, TBC
+        // and the reward band dungeons, whose loot tables hold the gear of
+        // their Normal level. WotLK dungeons already fork into real ilvl 200
+        // heroic loot tables and must keep them.
+        if (!sMythicScaling->UsesLegacyStatCurve(map->GetId()) && !sMythicScaling->UsesRewardBand(map->GetId()))
             return;
 
         DungeonProfile* profile = sMythicScaling->GetDungeonProfile(map->GetId());
@@ -276,11 +291,22 @@ public:
         if (!HeroicLootEnabled())
             return;
 
-        Creature* creature = map->GetCreature(loot->sourceWorldObjectGUID);
-        if (!creature || creature->IsCritter() || creature->IsTrigger())
-            return;
+        bool isBoss = true;
+        if (fromChest)
+        {
+            GameObject* chest = map->GetGameObject(loot->sourceWorldObjectGUID);
+            if (!chest || std::find(BOSS_CHESTS.begin(), BOSS_CHESTS.end(), chest->GetEntry()) == BOSS_CHESTS.end())
+                return;
+        }
+        else
+        {
+            Creature* creature = map->GetCreature(loot->sourceWorldObjectGUID);
+            if (!creature || creature->IsCritter() || creature->IsTrigger())
+                return;
 
-        bool isBoss = sMythicScaling->IsBossEntry(creature->GetEntry());
+            // The run manager also knows the stand-ins, whose encounter names another creature.
+            isBoss = sMythicScaling->IsBossEntry(creature->GetEntry()) || sMythicRuns->IsBossCreature(creature);
+        }
 
         std::vector<Player*> players = CollectEligiblePlayers(map);
 
@@ -300,7 +326,7 @@ public:
         ReAddKeptItems(loot, kept);
 
         if (isBoss)
-            AwardBossLoot(loot, map, creature, profile, difficulty, players);
+            AwardBossLoot(loot, map, difficulty, players);
         else
             AwardTrashLoot(difficulty, players);
     }
@@ -322,8 +348,8 @@ private:
             GiveCurrency(player, ITEM_ARTIFACT_ESSENCE, 1);
     }
 
-    void AwardBossLoot(Loot* loot, Map* map, Creature* creature, DungeonProfile const* profile,
-                       Difficulty difficulty, std::vector<Player*> const& players) const
+    void AwardBossLoot(Loot* loot, Map* map, Difficulty difficulty,
+                       std::vector<Player*> const& players) const
     {
         bool isMythic = difficulty == DUNGEON_DIFFICULTY_EPIC;
 
@@ -350,10 +376,11 @@ private:
 
         // Heroic reads the dungeon's own hand-tuned loot_ilvl; plain
         // Mythic sits one tier up on the shared keystone-0 value so it
-        // stays strictly better than Heroic in the same dungeon.
+        // stays strictly better than Heroic in the same dungeon. A dungeon
+        // with a reward band takes both from the band.
         uint32 targetItemLevel = isMythic
-            ? MythicPlusConstants::GetItemLevelForKeystoneLevel(0)
-            : MythicPlusConstants::GetHeroicItemLevel(profile->lootItemLevel);
+            ? sMythicScaling->GetMythicItemLevel(map->GetId(), 0)
+            : sMythicScaling->GetHeroicItemLevel(map->GetId());
 
         if (players.empty())
             return;
@@ -387,8 +414,8 @@ private:
         }
 
         LOG_DEBUG("mythic.loot",
-                  "Heroic pool: {} (entry {}) on map {} difficulty {} paid {} item(s) at ilvl {}",
-                  creature->GetName(), creature->GetEntry(), map->GetId(), uint32(difficulty),
+                  "Heroic pool: {} on map {} difficulty {} paid {} item(s) at ilvl {}",
+                  loot->sourceWorldObjectGUID.ToString(), map->GetId(), uint32(difficulty),
                   awarded.size() - awardedBefore, targetItemLevel);
     }
 };

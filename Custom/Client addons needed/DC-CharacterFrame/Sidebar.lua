@@ -23,6 +23,10 @@ local function CreateSidebarTab(strip, index, def)
     tab:SetWidth(TAB_W)
     tab:SetHeight(TAB_H)
     tab:SetID(index)
+    -- A disabled tab still has to say why it is off.
+    if tab.SetMotionScriptsWhileDisabled then
+        tab:SetMotionScriptsWhileDisabled(true)
+    end
     local S = DCCF.SIDEBAR
 
     local bg = Tex(tab, "BACKGROUND", DCCF.TEX_SIDEBAR, S.TabInactive)

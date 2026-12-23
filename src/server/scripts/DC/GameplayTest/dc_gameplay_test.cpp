@@ -219,7 +219,8 @@ public:
 class dc_gameplay_test_creature_level : public AllCreatureScript
 {
 public:
-    dc_gameplay_test_creature_level() : AllCreatureScript("dc_gameplay_test_creature_level") { }
+    dc_gameplay_test_creature_level() : AllCreatureScript("dc_gameplay_test_creature_level",
+        { ALLCREATUREHOOK_ON_BEFORE_CREATURE_SELECT_LEVEL }) { }
 
     void OnBeforeCreatureSelectLevel(CreatureTemplate const* /*cinfo*/, Creature* creature, uint8& level) override
     {

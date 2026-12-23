@@ -227,7 +227,8 @@ namespace
     {
     public:
         DCQuestgiverStatusOverrideWorldScript()
-            : WorldScript("DCQuestgiverStatusOverrideWorldScript")
+            : WorldScript("DCQuestgiverStatusOverrideWorldScript",
+                { WORLDHOOK_ON_STARTUP, WORLDHOOK_ON_AFTER_CONFIG_LOAD })
         {
         }
 

@@ -17,6 +17,7 @@
 #include <string>
 #include <map>
 #include <mutex>
+#include <set>
 #include <vector>
 
 class Creature;
@@ -181,8 +182,12 @@ namespace DarkChaos
             // Player Stats
             PlayerSeasonStats* GetPlayerStats(uint32 playerGuid);
             PlayerSeasonStats* GetOrCreatePlayerStats(Player* player);
-            void UpdatePlayerStats(Player* player, PlayerSeasonStats const& stats);
+            // Notes the player's row for the next FlushPlayerStats(). One award changes the stats two or
+            // three times, and with several database workers whole rows sent one after another could
+            // arrive in any order, leaving an older one behind.
             void SavePlayerStats(PlayerSeasonStats const& stats);
+            // Writes the noted rows. Once a second from Update(), and at shutdown.
+            void FlushPlayerStats();
 
             // Achievement Tracking
             void CheckAchievements(Player* player);
@@ -210,6 +215,10 @@ namespace DarkChaos
             void UpdateWeeklyEarnings(Player* player, uint32 tokens, uint32 essence);
             void NotifyPlayer(Player* player, uint32 tokens, uint32 essence, std::string const& source);
 
+            void WritePlayerStats(PlayerSeasonStats const& stats);
+            // Saves the stats in memory and loads those of config_.activeSeason instead.
+            void SwitchPlayerStats();
+
             // Counts a dungeon or world boss kill, rewarded or not.
             void RecordBossKill(Player* player, bool isDungeonBoss, bool isWorldBoss);
 
@@ -217,6 +226,7 @@ namespace DarkChaos
             SeasonalConfig config_;
             std::map<uint32, PlayerSeasonStats> playerStats_;
             std::map<uint32, WeeklyChest> weeklyChests_;
+            std::set<uint32> pendingStatSaves_;     // playerStats_ keys with unsaved changes
 
             // Kill and quest hooks run on map threads, so the per-player maps
             // above are guarded. Recursive: AwardCurrency -> CheckWeeklyCap ->
@@ -234,6 +244,7 @@ namespace DarkChaos
 
             // Update tracker
             uint32 updateTimer_ = 0;
+            uint32 saveTimer_ = 0;
             time_t lastWeeklyCheck_ = 0;
         };
 

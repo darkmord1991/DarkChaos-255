@@ -32,7 +32,6 @@ namespace Affixes
     AffixDefinition const* GetDefinition(SystemId systemId, uint32 affixId);
     AffixDefinition const* FindDefinitionByName(SystemId systemId, std::string_view name);
     char const* GetName(SystemId systemId, uint32 affixId);
-    char const* GetLegacyName(SystemId systemId, uint32 affixId);
     char const* GetDescription(SystemId systemId, uint32 affixId);
 }
 }

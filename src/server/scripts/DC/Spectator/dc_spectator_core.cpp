@@ -469,7 +469,7 @@ namespace
                 DCAddon::LogNativeC2SMessageWithStatus(player,
                     DCAddon::Module::SPECTATOR, 0,
                     BridgeOpcode::CMSG_REQUEST_LIVE_SNAPSHOT,
-                    packet.size(), "request|outside-session", "ignored",
+                    packet.size(), "request|outside-session", "completed",
                     "Native spectator live snapshot requested without active "
                     "spectator session",
                     false);

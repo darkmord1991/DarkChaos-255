@@ -1995,14 +1995,14 @@ ItemUpgrade.QuestReward.LevelDivisor = 40
 
 #
 #    ItemUpgrade.Test.EssenceGrant
-#        Description: Essence amount granted by .upgradeprog testset command
+#        Description: Essence amount granted by .upgrade prog testset
 #        Default:     5000
 #
 ItemUpgrade.Test.EssenceGrant = 5000
 
 #
 #    ItemUpgrade.Test.TokensGrant
-#        Description: Tokens amount granted by .upgradeprog testset command
+#        Description: Tokens amount granted by .upgrade prog testset
 #        Default:     2500
 #
 ItemUpgrade.Test.TokensGrant = 2500
@@ -4492,8 +4492,11 @@ DCFirstStart.StartingMount.MinLevel = 10
 # Starting Professions
 # -----------------------------------------------------------------------------
 
+# The list takes the spells that teach the first rank, not skill ids:
+# 3273 = First Aid, 2550 = Cooking, 7620 = Fishing
+
 DCFirstStart.StartingProfessions.Enable = 1
-DCFirstStart.StartingProfessions.List = "129,185,356"
+DCFirstStart.StartingProfessions.List = "3273,2550,7620"
 
 # -----------------------------------------------------------------------------
 # Bags
@@ -5873,6 +5876,65 @@ DC.Perf.MapSummary.Objects = 0
 
 DC.Perf.BotSightRange = 0
 
+#
+#    DC.Perf.UnseenCreatureUpdateMs
+#        Description: Update interval in ms of an idle creature on a continent
+#                     that no player sees (not in dungeons, raids or
+#                     battlegrounds). Such a creature is updated only because a
+#                     player or bot is in its part of the map. It collects its
+#                     time and gets it in one update once it waited about this
+#                     long (each creature its own value between half and all of
+#                     it, so the updates spread over the ticks). Creatures in
+#                     combat, evading, on a waypoint path, in a formation, active,
+#                     summoned or owned by a player keep every update, and a
+#                     creature that a player or bot starts to see gets its time at
+#                     once. With 5,000 bots these creatures cost 10-15 ms of every
+#                     full tick on the big continents (2026-12-20).
+#        Default:     0    - (off: every tick)
+#                     750  - (about every 3rd full tick at 5,000 bots)
+#        Maximum:     2000
+#
+
+DC.Perf.UnseenCreatureUpdateMs = 0
+
+#
+#    DC.Perf.BotSeenCreatureUpdateMs
+#        Description: The same for an idle creature on a continent that only bots
+#                     see. It works only with DC.Perf.SpreadObjectUpdates = 1.
+#                     The creature collects its time and gets all of it in one
+#                     update (each creature after its own time between half and
+#                     all of this value). A creature that a real player sees and
+#                     a creature in combat keep every update. The same is true for
+#                     a creature that casts, follows, escorts, goes to a point or
+#                     walks a path, and for an active, summoned, evading or
+#                     player-owned one. Attacks on a bot that comes near do not
+#                     wait: the movement of the bot starts them. An idle creature
+#                     starts its next walk or timed action later by up to this
+#                     value. Test characters of the gameplay tests are bots here.
+#                     Read at startup only.
+#        Default:     0    - (off: every pass)
+#                     500  - (about every 4th pass at 5,000 bots)
+#        Maximum:     2000
+#
+
+DC.Perf.BotSeenCreatureUpdateMs = 0
+
+#
+#    DC.Perf.SpreadObjectUpdates
+#        Description: Spread the creature and object updates of a continent over
+#                     three world ticks (not in dungeons, raids or
+#                     battlegrounds). Without it, all of them run on every third
+#                     tick, which then takes about twice as long as the other
+#                     two. Every creature still gets one update in three ticks,
+#                     with the same total time. The mean tick stays the same,
+#                     the long ticks get shorter. Ships and lifts keep their
+#                     tick. Read at startup only.
+#        Default:     0 - (off: all on every third tick)
+#                     1 - (on)
+#
+
+DC.Perf.SpreadObjectUpdates = 0
+
 
 ###############################################################################
 # DUNGEON QOL: BATTLE RESURRECTION CHARGES, CHECKPOINT RELEASE, FINAL BOSS REVIVE,
@@ -6353,6 +6415,18 @@ DC.XPRate.Enable = 1
 DC.XPRate.Min = 0.0
 DC.XPRate.Max = 1.0
 
+#
+#    DC.LevelCap.Max
+#        Description: Release level cap. Nobody, player or bot, passes this level through experience: at
+#                     the cap no experience is gained, below it a gain is clipped to end at the cap.
+#                     Pandaria opens with 206 and moves to 209, 215, 221, 228 and 230. MaxPlayerLevel
+#                     stays 255. GM commands that set a level or force XP are not limited. A value at or
+#                     above MaxPlayerLevel is ignored. Read at startup and on .reload config.
+#        Default:     0 - (off)
+#
+
+DC.LevelCap.Max = 0
+
 ###############################################################################
 # WELL RESTED
 #
@@ -6615,6 +6689,20 @@ DC.GameplayTest.MaxSpawns = 50
 
 DC.GameplayTest.AllowCreateCharacters = 1
 DC.GameplayTest.AllowDestructive = 0
+
+#
+#    DC.GameplayTest.LogCapture
+#    DC.GameplayTest.LogReportLines
+#        Description: Keep the server's own log lines while a run is active (errors by default, a scenario's
+#                     "log_capture" picks another severity) and write them into the run's report, so a
+#                     scenario can assert on them (metric log_count). Only lines the loggers let through are
+#                     seen. LogReportLines limits the lines one report lists (0-2000); the counts are always
+#                     complete.
+#        Default:     1, 200
+#
+
+DC.GameplayTest.LogCapture = 1
+DC.GameplayTest.LogReportLines = 200
 
 ###############################################################################
 # SPELL CHARGES

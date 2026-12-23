@@ -54,7 +54,8 @@ public:
     // Check weekly reset on login
     void OnPlayerLogin(Player* player) override
     {
-        if (!sSeasonalRewards->GetConfig().enabled)
+        // A bot has no use for the chest notice and its query. The week still rolls with its next reward.
+        if (!sSeasonalRewards->GetConfig().enabled || player->GetSession()->IsBot())
             return;
 
         if (sSeasonalRewards->IsNewWeek(player))
@@ -213,6 +214,11 @@ public:
     {
         DarkChaos::ScopedUpdateProfiler _prof("SeasonalRewards");
         sSeasonalRewards->Update(diff);
+    }
+
+    void OnShutdown() override
+    {
+        sSeasonalRewards->FlushPlayerStats();
     }
 };
 

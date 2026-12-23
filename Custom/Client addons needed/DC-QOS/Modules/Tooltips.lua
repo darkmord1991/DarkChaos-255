@@ -155,7 +155,7 @@ function TT.GetServerBagFromClient(bag)
     if bag == -2 then return 255 end  -- Equipped item slots on player paperdoll
     if bag >= 1 and bag <= 4 then return 18 + bag end  -- Regular bags (19-22)
     if bag == -1 then return 255 end  -- Bank main
-    if bag >= 5 and bag <= 11 then return 62 + (bag - 5) end  -- Bank bags
+    if bag >= 5 and bag <= 11 then return 62 + bag end  -- Bank bags (67-73)
     return bag
 end
 
@@ -163,6 +163,9 @@ end
 function TT.GetServerSlotFromClient(bag, slot)
     if bag == 0 then
         return 22 + slot  -- Backpack slots start at 23
+    end
+    if bag == -1 then
+        return 38 + slot  -- Main bank slots start at 39
     end
     return slot - 1  -- Other bags are 0-indexed on server
 end

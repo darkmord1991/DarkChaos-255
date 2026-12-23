@@ -186,8 +186,9 @@ public:
             HistRow r;
             r.ts = f[0].Get<std::string>();
             r.tid = static_cast<TeamId>(f[1].Get<uint8>());
-            r.a = f[2].Get<uint32>();
-            r.h = f[3].Get<uint32>();
+            // smallint columns: a prepared result hands out the raw bytes, so the type has to match the column.
+            r.a = f[2].Get<uint16>();
+            r.h = f[3].Get<uint16>();
             r.reason = f[4].Get<std::string>();
             r.affix = f[5].Get<uint8>();
             r.affixSecondary = f[6].Get<uint8>();

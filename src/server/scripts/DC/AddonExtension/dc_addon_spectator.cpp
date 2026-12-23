@@ -200,7 +200,7 @@ namespace Spectator
     void BroadcastHUDUpdate(uint32 runId, uint32 /*elapsed*/, uint32 /*remaining*/,
                            uint32 /*deaths*/, float /*progress*/, std::string const& /*bossInfo*/)
     {
-        // TODO: If/when addon HUD updates are needed, use MythicSpectatorManager::GetSpectatorsForInstance(runId)
+        // TODO: If/when addon HUD updates are needed, walk the run's spectators in MythicSpectatorManager
         // and broadcast appropriate messages.
         (void)runId;
     }

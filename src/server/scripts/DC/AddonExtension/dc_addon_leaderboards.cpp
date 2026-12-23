@@ -128,78 +128,18 @@ namespace
 
     static LeaderboardCacheConfig s_CacheConfig;
 
+    // Through JsonMessage, which splits a long page into chunks. One whisper
+    // packet with the whole page overran the client's 3,000 byte buffer, and
+    // the board never appeared.
     static void SendRawJson(Player* player, uint8 opcode, std::string const& json, std::string requestId = {})
     {
-        if (!player || !player->GetSession())
-            return;
-
         if (requestId.empty())
             requestId = DCAddon::GetCurrentRequestId();
-        if (!requestId.empty() && !DCAddon::IsSafeRequestId(requestId))
-            requestId.clear();
 
-        std::string msg_str = std::string(MODULE_LEADERBOARD) + "|" + std::to_string(opcode);
-        if (!requestId.empty())
-            msg_str += "|RID:" + requestId;
-        msg_str += "|J|" + json;
-
-        WorldPacket data;
-        std::string fullMsg = std::string(DCAddon::DC_PREFIX) + "\t" + msg_str;
-        ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, LANG_ADDON, player, player, fullMsg);
-        player->SendDirectMessage(&data);
-
-        if (!requestId.empty())
-            DCAddon::NotifyResponseSent(player, requestId);
-    }
-
-    // Stage 2 native bridge: feature labels exported through
-    // SMSG_DC_NATIVE_ENVELOPE for DC-Leaderboards responses. Mirrors the
-    // existing SMSG_LEADERBOARD_DATA payload byte-for-byte so envelope
-    // consumers can read GetLastDCNativeEnvelope("LBRD", <feature>).
-    namespace StatsFeature
-    {
-        constexpr char LEADERBOARD[]     = "leaderboard";
-        constexpr char ACTION_RESPONSE[] = "response";
-    }
-
-    static bool SupportsLeaderboardsNativeEnvelope(Player* player)
-    {
-        DCAddon::TransportPolicyRequest request;
-        request.featureName = "leaderboards-stats";
-        request.nativeCapability =
-            DCAddon::ProtocolVersion::Capability::GENERIC_NATIVE_ENVELOPE;
-        return DCAddon::ResolveTransportPolicy(player, request).UsesNative();
-    }
-
-    static uint32 NextLeaderboardRevision()
-    {
-        static std::atomic<uint32> s_revision{0};
-        uint32 revision = ++s_revision;
-        if (revision == 0)
-            revision = ++s_revision;
-        return revision;
-    }
-
-    static std::string ExtractLeaderboardRequestToken(DCAddon::JsonValue const& json)
-    {
-        if (!json.HasKey("requestToken"))
-            return std::string();
-        auto const& tok = json["requestToken"];
-        if (tok.IsString())
-            return tok.AsString();
-        return std::string();
-    }
-
-    static void SendLeaderboardResponseEnvelope(Player* player, uint8 logicalOpcode,
-        std::string const& feature, std::string const& payload,
-        std::string const& requestToken)
-    {
-        if (!player || !SupportsLeaderboardsNativeEnvelope(player))
-            return;
-
-        DCAddon::SendNativeEnvelope(player, MODULE_LEADERBOARD, logicalOpcode,
-            feature, StatsFeature::ACTION_RESPONSE, NextLeaderboardRevision(),
-            payload, requestToken);
+        DCAddon::JsonMessage(MODULE_LEADERBOARD, opcode)
+            .SetRequestId(requestId)
+            .SetPreEncodedJson(json)
+            .Send(player);
     }
 
     // Helper to access cache lifetime (for IsValid() checks)
@@ -1013,19 +953,20 @@ namespace
         if (subcat == "mastery_artifacts")
             orderBy = "t.artifacts DESC, t.total_points DESC";
         else if (subcat == "mastery_best")
-            orderBy = "t.mastery_points DESC, t.total_points DESC";
+            orderBy = "t.best DIV 4294967296 DESC, t.total_points DESC";
 
+        // `best` packs the points of the best item and its id into one number, points first and
+        // the lower id winning a tie, so one GROUP BY finds it. Window functions did the same in
+        // 1.6 s instead of 0.2 s and held a database worker that long.
         return Acore::StringFormat(
-            "SELECT c.name, c.class, t.total_points, t.artifacts, t.mastery_points, t.artifact_id, c.guid, c.account "
-            "FROM (SELECT am.player_guid, am.artifact_id, am.mastery_points, "
-            "SUM(am.mastery_points) OVER (PARTITION BY am.player_guid) AS total_points, "
-            "COUNT(*) OVER (PARTITION BY am.player_guid) AS artifacts, "
-            "ROW_NUMBER() OVER (PARTITION BY am.player_guid "
-            "ORDER BY am.mastery_points DESC, am.artifact_id ASC) AS rn "
+            "SELECT c.name, c.class, t.total_points, t.artifacts, t.best DIV 4294967296, "
+            "4294967295 - t.best MOD 4294967296, c.guid, c.account "
+            "FROM (SELECT am.player_guid, SUM(am.mastery_points) AS total_points, COUNT(*) AS artifacts, "
+            "MAX(am.mastery_points * 4294967296 + (4294967295 - am.artifact_id)) AS best "
             "FROM dc_player_artifact_mastery am "
-            "WHERE am.mastery_points > 0) t "
+            "WHERE am.mastery_points > 0 "
+            "GROUP BY am.player_guid) t "
             "JOIN characters c ON t.player_guid = c.guid "
-            "WHERE t.rn = 1 "
             "ORDER BY {}, c.guid "
             "LIMIT {}",
             orderBy, MAX_BOARD_ROWS);
@@ -1533,7 +1474,6 @@ namespace
         BoardView view;
         bool myRunsOnly = false;
         std::string requestId;
-        std::string requestToken;
     };
 
     bool IsRunHistory(LeaderboardRequest const& request)
@@ -1643,7 +1583,6 @@ namespace
         request.view.perAccount = ReadJsonFlag(json, "perAccount", false);
         request.myRunsOnly = ReadJsonFlag(json, "myRunsOnly", false);
         request.requestId = DCAddon::GetCurrentRequestId();
-        request.requestToken = ExtractLeaderboardRequestToken(json);
         return request;
     }
 
@@ -2062,8 +2001,6 @@ namespace
     {
         std::string fullJson = BuildLeaderboardJson(header, entries);
         SendRawJson(player, Opcode::SMSG_LEADERBOARD_DATA, fullJson, request.requestId);
-        SendLeaderboardResponseEnvelope(player, Opcode::SMSG_LEADERBOARD_DATA,
-            StatsFeature::LEADERBOARD, fullJson, request.requestToken);
     }
 
     void SendBoardPage(Player* player, LeaderboardRequest const& request, LeaderboardBoard const& board)

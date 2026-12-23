@@ -226,7 +226,8 @@ local function NormalizeSeasonData(data)
 
     return {
         id = data.id or data.seasonId or currentSeason.id or 1,
-        name = data.name or data.seasonName or currentSeason.name or "Season 1",
+        -- The flat server info carries both; its "name" is the server's
+        name = data.seasonName or data.name or currentSeason.name or "Season 1",
         endTimestamp = data.endTimestamp or data.endTime or data.seasonEnd or currentSeason.endTimestamp or 0,
     }
 end
@@ -429,11 +430,13 @@ function DCWelcome:OpenLeaderboards(categoryId, subcategoryId)
     return false
 end
 
-function DCWelcome:RequestServerInfo()
+-- maxAge: how old, in seconds, the stored answer may be. Players online and
+-- uptime need a fresher one than the links and the season.
+function DCWelcome:RequestServerInfo(maxAge)
     -- Check cache first
     local now = time()
     if DCWelcomeDB and DCWelcomeDB.cache and DCWelcomeDB.cache.serverInfoTime then
-        if (now - DCWelcomeDB.cache.serverInfoTime) < CACHE_TTL_SERVER_INFO then
+        if (now - DCWelcomeDB.cache.serverInfoTime) < (maxAge or CACHE_TTL_SERVER_INFO) then
              if next(DCWelcomeDB.cache.serverInfo) then
                  DebugPrint("Using cached server info")
                  return
@@ -684,9 +687,12 @@ local function RegisterHandlers()
             if data.seasonPoints then
                 progress.seasonPoints = data.seasonPoints
             end
-            if data.seasonRank then
-                progress.seasonRank = data.seasonRank
+            if data.seasonPointsMax then
+                progress.seasonPointsMax = data.seasonPointsMax
             end
+            -- 0 = the server has no rank to show
+            local seasonRank = tonumber(data.seasonRank) or 0
+            progress.seasonRank = seasonRank > 0 and seasonRank or nil
             if data.weeklyVaultProgress then
                 progress.weeklyVaultProgress = data.weeklyVaultProgress
             end
@@ -754,23 +760,6 @@ local function RegisterHandlers()
         end
     end)
     
-    -- SEAS module: SMSG_CURRENT (0x10) - Season info from server
-    DC:RegisterHandler("SEAS", 0x10, function(data)
-        DebugPrint("Received SEAS SMSG_CURRENT")
-        
-        if type(data) == "table" then
-            local progress = DCWelcome.Progress
-            
-            -- Update season rank from season ID
-            if data.seasonId or data.id then
-                progress.seasonRank = data.seasonId or data.id
-            end
-            
-            progress._lastUpdate = time()
-            DCWelcome.ProgressCache = progress
-        end
-    end)
-    
     -- SEAS module: SMSG_PROGRESS (0x12) - Season progress from server
     DC:RegisterHandler("SEAS", 0x12, function(data)
         DebugPrint("Received SEAS SMSG_PROGRESS")
@@ -781,9 +770,6 @@ local function RegisterHandlers()
             if data.weeklyTokens or data.tokens then
                 -- Prefer weekly progress metric for season display
                 progress.seasonPoints = data.weeklyTokens or data.tokens
-            end
-            if data.seasonLevel then
-                progress.seasonRank = data.seasonLevel
             end
             
             progress._lastUpdate = time()
@@ -1020,9 +1006,15 @@ end
 -- Progress Data API
 -- =============================================================================
 
--- Request progress data from server
-function DCWelcome:RequestProgressData()
-    if DC then
+-- Request progress data from server. The window, its tabs and the challenge
+-- manager all ask when they open, so one request within 5 seconds is enough.
+local lastProgressRequestAt = nil
+
+function DCWelcome:RequestProgressData(force)
+    local now = GetTime()
+    if DC and (force or not lastProgressRequestAt or now - lastProgressRequestAt >= 5) then
+        lastProgressRequestAt = now
+
         -- Request main progress data
         DC:Request(self.Module, self.Opcode.CMSG_GET_PROGRESS, {})
         DebugPrint("Requested progress data from server")
@@ -1063,14 +1055,6 @@ function DCWelcome:RefreshProgressFromAddons()
         progress.prestigeXP = presData.currentXP
     end
     
-    -- Fallback: Try to get season data from DCWelcome.Seasons.Data
-    if DCWelcome.Seasons and DCWelcome.Seasons.Data then
-        local seasData = DCWelcome.Seasons.Data
-        if seasData._loaded then
-            progress.seasonPoints = seasData.tokens or seasData.weeklyTokens or progress.seasonPoints
-        end
-    end
-    
     -- Get achievement points
     if GetTotalAchievementPoints then
         progress.achievementPoints = GetTotalAchievementPoints()
@@ -1103,8 +1087,13 @@ function DCWelcome:ShowWelcome(forceShow)
     end
     
     if welcomeFrame then
+        if not welcomeFrame:IsShown() then
+            self:RequestProgressData()
+            self:RequestServerInfo(120)
+        end
         welcomeFrame:Show()
     else
+        self:RequestServerInfo(120)
         -- Create frame if it doesn't exist
         if DCWelcome.CreateWelcomeFrame then
             welcomeFrame = DCWelcome:CreateWelcomeFrame()
@@ -1389,7 +1378,7 @@ SlashCmdList["DCPROGRESS"] = function(msg)
     local cmd = args[1] or ""
     
     if cmd == "refresh" then
-        DCWelcome:RequestProgressData()
+        DCWelcome:RequestProgressData(true)
         Print("Refreshing progress data...")
     elseif (cmd == "show" or cmd == "") and rawget(_G, "DCProgression") and DCProgression.Open then
         -- The full view lives in DC-Progression's window; the tab below only sums it up. The

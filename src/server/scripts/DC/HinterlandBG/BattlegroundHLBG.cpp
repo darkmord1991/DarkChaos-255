@@ -15,7 +15,9 @@
 #include "WorldStateDefines.h"
 
 #include "DC/AddonExtension/dc_addon_hlbg.h"
+#include "DC/AddonExtension/dc_addon_namespace.h"
 #include "DC/CrossSystem/CrossSystemCommon.h"
+#include "DC/CrossSystem/RewardDistributor.h"
 #include "ObjectGuid.h"
 #include "HLBGService.h"
 #include "hlbg.h"
@@ -36,6 +38,16 @@ namespace
     // graveyard_zone. They double as the spirit guide spawn points.
     constexpr uint32 HLBGGraveyardHorde = 1724;
     constexpr uint32 HLBGGraveyardAlliance = 1725;
+
+    // Full bags mail the reward. Bots lose what does not fit: nobody opens their mail, and one is sent per kill.
+    void GiveItemReward(Player* player, uint32 itemId, uint32 count, char const* reason)
+    {
+        if (DCAddon::IsBotRecipient(player))
+            player->AddItem(itemId, count);
+        else
+            DarkChaos::CrossSystem::RewardDistributor::instance()->DistributeItem(
+                player, itemId, count, DarkChaos::CrossSystem::SystemId::HLBG, reason);
+    }
 
     // Indices into Battleground::BgCreatures.
     enum HLBGCreatureSlot : uint32
@@ -129,17 +141,13 @@ namespace
                 continue;
 
             if (player->GetBgTeamId() == TEAM_ALLIANCE)
-            {
                 ++metrics.alliancePlayers;
-                metrics.alliancePlayerKills += bg->GetPlayerHKDelta(player);
-            }
             else if (player->GetBgTeamId() == TEAM_HORDE)
-            {
                 ++metrics.hordePlayers;
-                metrics.hordePlayerKills += bg->GetPlayerHKDelta(player);
-            }
         }
 
+        metrics.alliancePlayerKills = bg->GetPlayerKillCount(TEAM_ALLIANCE);
+        metrics.hordePlayerKills = bg->GetPlayerKillCount(TEAM_HORDE);
         metrics.allianceNpcKills = bg->GetNpcKillCount(TEAM_ALLIANCE);
         metrics.hordeNpcKills = bg->GetNpcKillCount(TEAM_HORDE);
         return metrics;
@@ -510,6 +518,8 @@ void BattlegroundHLBG::ResetMatchState()
     _afkCheckTimerMs = 0;
     _affixRotationTimerMs = 0;
     _affixNextChangeEpoch = 0;
+    _alliancePlayerKills = 0;
+    _hordePlayerKills = 0;
     _allianceNpcKills = 0;
     _hordeNpcKills = 0;
     _endedByDepletion = false;
@@ -868,6 +878,19 @@ uint32 BattlegroundHLBG::GetPlayerHKDelta(Player* player) const
     return current > itr->second ? (current - itr->second) : 0u;
 }
 
+uint32 BattlegroundHLBG::GetPlayerKillCount(TeamId teamId) const
+{
+    switch (teamId)
+    {
+        case TEAM_ALLIANCE:
+            return _alliancePlayerKills;
+        case TEAM_HORDE:
+            return _hordePlayerKills;
+        default:
+            return 0u;
+    }
+}
+
 uint32 BattlegroundHLBG::GetNpcKillCount(TeamId teamId) const
 {
     switch (teamId)
@@ -1131,7 +1154,7 @@ void BattlegroundHLBG::RewardRandomKillHonor(Player* player)
     uint32 honor = _killHonorValues[urand(0u, static_cast<uint32>(_killHonorValues.size() - 1))];
     if (honor > 0)
     {
-        player->RewardHonor(nullptr, 0, static_cast<float>(honor));
+        player->RewardHonor(nullptr, 1, static_cast<float>(honor));    // 0 would hide the honor message
         UpdatePlayerScore(player, SCORE_BONUS_HONOR, honor, false);
     }
 }
@@ -1204,7 +1227,7 @@ void BattlegroundHLBG::RewardPlayerKill(Player* killer, Player* victim, uint32 s
 
         RewardRandomKillHonor(player);
         if (_rewardKillItemId && _rewardKillItemCount)
-            player->AddItem(_rewardKillItemId, _rewardKillItemCount);
+            GiveItemReward(player, _rewardKillItemId, _rewardKillItemCount, "hlbg_player_kill");
 
         AddPlayerContributionScore(player->GetGUID(), scorePoints);
         HLBGPlayerStats::OnResourceCapture(player, scorePoints);
@@ -1279,7 +1302,7 @@ void BattlegroundHLBG::RewardNpcKill(Player* killer, Creature* unit, uint32 scor
                 count = itr->second;
 
             if (count)
-                killer->AddItem(_rewardNpcTokenItemId, count);
+                GiveItemReward(killer, _rewardNpcTokenItemId, count, "hlbg_npc_kill");
         }
     }
 }
@@ -1334,6 +1357,13 @@ void BattlegroundHLBG::HandleKillPlayer(Player* victim, Player* killer)
     TeamId victimTeam = victim->GetBgTeamId();
     if (victimTeam != TEAM_ALLIANCE && victimTeam != TEAM_HORDE)
         victimTeam = victim->GetTeamId();
+
+    // Counted here, once per kill. The honorable kills of the team cannot be summed for this: every
+    // raid member near the victim gets one.
+    if (victimTeam == TEAM_HORDE)
+        ++_alliancePlayerKills;
+    else
+        ++_hordePlayerKills;
 
     uint32 killLoss = GetEffectivePlayerKillLoss();
     ModifyTeamResources(victimTeam, -static_cast<int32>(killLoss));
@@ -1525,7 +1555,7 @@ void BattlegroundHLBG::RewardMatchOutcome(TeamId winnerTeamId)
             honorReward = victory ? winnerHonor : loserHonor;
             if (honorReward > 0)
             {
-                player->RewardHonor(nullptr, 0, static_cast<float>(honorReward));
+                player->RewardHonor(nullptr, 1, static_cast<float>(honorReward));
                 UpdatePlayerScore(player, SCORE_BONUS_HONOR, honorReward, false);
             }
 
@@ -1537,7 +1567,7 @@ void BattlegroundHLBG::RewardMatchOutcome(TeamId winnerTeamId)
                 if (_rewardNpcTokenItemId && _rewardNpcTokenCount)
                 {
                     tokenReward = _rewardNpcTokenCount;
-                    player->AddItem(_rewardNpcTokenItemId, tokenReward);
+                    GiveItemReward(player, _rewardNpcTokenItemId, tokenReward, "hlbg_win");
                 }
             }
         }
@@ -1603,8 +1633,9 @@ void BattlegroundHLBG::EndBattleground(TeamId winnerTeamId)
     _affixRotationTimerMs = 0u;
     UpdateWorldStatesForAll();
     SendAffixSnapshotToAll();
-    SendStatusSnapshotToAll();
     Battleground::EndBattleground(winnerTeamId);
+    // After the base call has set the final status: before it, this told the clients "active" again.
+    SendStatusSnapshotToAll();
 }
 
 void BattlegroundHLBG::RemoveAffixAurasFromPlayer(Player* player) const

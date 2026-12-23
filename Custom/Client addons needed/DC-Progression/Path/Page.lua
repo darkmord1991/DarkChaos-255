@@ -24,7 +24,9 @@ local LIST_WIDTH = WINDOW_WIDTH - PANEL_LEFT - MARGIN - SCROLLBAR_WIDTH
 local HEADER_BOTTOM = 68
 local CATEGORY_TOP = 90
 local CATEGORY_WIDTH = LEFT_WIDTH - 8
+-- Shrinks when the book has more categories than fit; the window's border is 18 at the bottom.
 local CATEGORY_HEIGHT = 50
+local CATEGORY_AREA = P.WINDOW_HEIGHT - CATEGORY_TOP - 18
 local CATEGORY_GAP = 2
 local CATEGORY_TEXT_LEFT = 46
 local ROW_HEIGHT = 70
@@ -277,12 +279,8 @@ local function SelectCategory(categoryId)
     P:RefreshWindow()
 end
 
-local function CreateCategoryButton(index)
+local function CreateCategoryButton()
     local button = CreateFrame("Button", nil, page)
-    button:SetSize(CATEGORY_WIDTH, CATEGORY_HEIGHT)
-    button:SetPoint("TOPLEFT", page, "TOPLEFT", MARGIN + 4,
-        -CATEGORY_TOP - ((index - 1) * (CATEGORY_HEIGHT + CATEGORY_GAP)))
-
     button.background = button:CreateTexture(nil, "BACKGROUND")
     button.background:SetAllPoints()
 
@@ -290,20 +288,16 @@ local function CreateCategoryButton(index)
     button.highlight:SetAllPoints()
     button.highlight:SetTexture(1, 1, 1, 0.08)
 
-    local iconEdge
-    button.icon, iconEdge = UI.CreateIcon(button, 32)
-    iconEdge:SetPoint("LEFT", button, "LEFT", 5, 0)
+    button.icon, button.iconEdge = UI.CreateIcon(button, 32)
+    button.iconEdge:SetPoint("LEFT", button, "LEFT", 5, 0)
 
     button.name = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    button.name:SetPoint("TOPLEFT", button, "TOPLEFT", CATEGORY_TEXT_LEFT, -8)
     button.name:SetSize(CATEGORY_WIDTH - CATEGORY_TEXT_LEFT - 8, NAME_HEIGHT)
     button.name:SetJustifyH("LEFT")
 
     button.count = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    button.count:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", CATEGORY_TEXT_LEFT, 9)
 
     button.pending = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    button.pending:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -8, 9)
     button.pending:SetJustifyH("RIGHT")
 
     button:SetScript("OnClick", function(self)
@@ -313,13 +307,34 @@ local function CreateCategoryButton(index)
     return button
 end
 
+local function PlaceCategoryButton(button, index, height)
+    if button.height == height then
+        return
+    end
+    button.height = height
+    -- The two text lines keep 8 and 9 to the edges at full height and move in with it.
+    local inset = math.max(1, 8 - math.ceil((CATEGORY_HEIGHT - height) / 2))
+    button:SetSize(CATEGORY_WIDTH, height)
+    button:ClearAllPoints()
+    button:SetPoint("TOPLEFT", page, "TOPLEFT", MARGIN + 4, -CATEGORY_TOP - (index - 1) * (height + CATEGORY_GAP))
+    button.name:ClearAllPoints()
+    button.name:SetPoint("TOPLEFT", button, "TOPLEFT", CATEGORY_TEXT_LEFT, -inset)
+    button.count:ClearAllPoints()
+    button.count:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", CATEGORY_TEXT_LEFT, inset + 1)
+    button.pending:ClearAllPoints()
+    button.pending:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -8, inset + 1)
+end
+
 local function DrawCategories()
+    local height = math.min(CATEGORY_HEIGHT,
+        math.floor(CATEGORY_AREA / math.max(1, #Path.categories)) - CATEGORY_GAP)
     for index, category in ipairs(Path.categories) do
         local button = page.categoryButtons[index]
         if not button then
-            button = CreateCategoryButton(index)
+            button = CreateCategoryButton()
             page.categoryButtons[index] = button
         end
+        PlaceCategoryButton(button, index, height)
 
         local claimed, total, claimable = Path:GetCategoryProgress(category.id)
         button.categoryId = category.id

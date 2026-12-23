@@ -39,6 +39,16 @@ public:
     bool IsGridLoaded(uint16 const x, uint16 const y) const;
     MapGridType* GetGrid(uint16 const x, uint16 const y);
 
+    // DarkChaos: IsGridLoaded and GetGrid in one step, for the cell visits; nullptr if the grid is not loaded
+    MapGridType* GetLoadedGrid(uint16 const x, uint16 const y) const
+    {
+        if (!IsValidGridCoordinates(x, y))
+            return nullptr;
+
+        MapGridType* grid = _mapGrid[x][y].get();
+        return grid && grid->IsObjectDataLoaded() ? grid : nullptr;
+    }
+
     static bool IsValidGridCoordinates(uint16 const x, uint16 const y) { return (x < MAX_NUMBER_OF_GRIDS && y < MAX_NUMBER_OF_GRIDS); }
 
     uint32 GetCreatedGridsCount();

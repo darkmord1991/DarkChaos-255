@@ -63,6 +63,7 @@ public:
     uint32 GetResources(TeamId teamId) const;
     uint32 GetPlayerContributionScore(ObjectGuid const& guid) const;
     uint32 GetPlayerHKDelta(Player* player) const;
+    uint32 GetPlayerKillCount(TeamId teamId) const;
     uint32 GetNpcKillCount(TeamId teamId) const;
     uint8 GetActiveAffixCode() const { return GetActiveAffixCode(0u); }
     uint8 GetActiveAffixCode(uint32 slot) const { return slot < _activeAffixes.size() ? _activeAffixes[slot] : 0u; }
@@ -162,6 +163,8 @@ private:
     uint64 _lastHudSnapshotKey = 0u;
     bool _hudDirty = false;
     uint32 _afkCheckTimerMs = 0u;
+    uint32 _alliancePlayerKills = 0u;
+    uint32 _hordePlayerKills = 0u;
     uint32 _allianceNpcKills = 0u;
     uint32 _hordeNpcKills = 0u;
     uint32 _affixRotationTimerMs = 0u;

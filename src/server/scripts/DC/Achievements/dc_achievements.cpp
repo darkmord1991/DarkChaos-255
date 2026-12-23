@@ -27,6 +27,7 @@
 #include "Battleground.h"
 #include "DatabaseEnv.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "WorldSessionMgr.h"
 #include "SpellMgr.h"
 #include "SpellInfo.h"
@@ -110,7 +111,7 @@ class DCAchievementSystem : public PlayerScript
 public:
     DCAchievementSystem() : PlayerScript("DCAchievementSystem",
     {
-        PLAYERHOOK_ON_LEVEL_CHANGED, PLAYERHOOK_ON_PLAYER_COMPLETE_QUEST, PLAYERHOOK_ON_UPDATE_ZONE
+        PLAYERHOOK_ON_LEVEL_CHANGED, PLAYERHOOK_ON_PLAYER_COMPLETE_QUEST
     }) { }
 
     static bool IsEnabled()
@@ -226,63 +227,30 @@ public:
             player->HasAchieved(ACHIEVEMENT_CUSTOM_QUEST_MASTER))
             return;
 
-        // Async: this fires on every custom-quest turn-in; the COUNT(*) must
-        // never block the world thread. The static world-side total rides
-        // along as a second column (quest_template is static at runtime).
-        ObjectGuid const playerGuid = player->GetGUID();
-        DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(Acore::StringFormat(
-            "SELECT COUNT(*) FROM character_queststatus_rewarded WHERE guid = {} AND quest BETWEEN 700000 AND 700999",
-            playerGuid.GetCounter()))
-            .WithCallback([this, playerGuid](QueryResult result)
+        // Counted in memory: the rows of character_queststatus_rewarded are written with the next
+        // character save, so a query here missed the quest that was just handed in.
+        uint32 completedCount = 0;
+        for (uint32 rewardedQuest : player->getRewardedQuests())
+            if (rewardedQuest >= 700000 && rewardedQuest <= 700999)
+                ++completedCount;
+
+        static uint32 const totalCustomQuests = []()
         {
-            if (!result)
-                return;
+            uint32 total = 0;
+            for (uint32 id = 700000; id <= 700999; ++id)
+                if (sObjectMgr->GetQuestTemplate(id))
+                    ++total;
+            return total;
+        }();
 
-            Player* player = ObjectAccessor::FindPlayer(playerGuid);
-            if (!player || !player->GetSession())
-                return;
+        if (completedCount >= 25)
+            CompleteAchievement(player, ACHIEVEMENT_CUSTOM_QUEST_NOVICE);
 
-            uint32 completedCount = result->Fetch()[0].Get<uint32>();
+        if (completedCount >= 100)
+            CompleteAchievement(player, ACHIEVEMENT_CUSTOM_QUEST_HERO);
 
-            if (completedCount >= 25)
-                CompleteAchievement(player, ACHIEVEMENT_CUSTOM_QUEST_NOVICE);
-
-            if (completedCount >= 100)
-                CompleteAchievement(player, ACHIEVEMENT_CUSTOM_QUEST_HERO);
-
-            static uint32 totalCustomQuests = 0;
-            if (totalCustomQuests == 0)
-            {
-                // One-time blocking read of a static world table (cached for
-                // the rest of the session).
-                if (QueryResult totalResult = WorldDatabase.Query(
-                    "SELECT COUNT(*) FROM quest_template WHERE ID BETWEEN 700000 AND 700999"))
-                {
-                    totalCustomQuests = totalResult->Fetch()[0].Get<uint32>();
-                }
-            }
-
-            if (totalCustomQuests > 0 && completedCount >= totalCustomQuests)
-                CompleteAchievement(player, ACHIEVEMENT_CUSTOM_QUEST_MASTER);
-        }));
-    }
-
-    // Area exploration
-    void OnPlayerUpdateZone(Player* /*player*/, uint32 newZone, uint32 /*newArea*/) override
-    {
-        // Azshara Crater
-        if (newZone == 268)
-        {
-            // Check if player has explored all areas (would need to track subareas)
-            // CompleteAchievement(player, ACHIEVEMENT_EXPLORE_AZSHARA_CRATER);
-        }
-
-        // Hyjal
-        if (newZone == 616)
-        {
-            // Check if player has explored all areas
-            // CompleteAchievement(player, ACHIEVEMENT_EXPLORE_HYJAL);
-        }
+        if (totalCustomQuests > 0 && completedCount >= totalCustomQuests)
+            CompleteAchievement(player, ACHIEVEMENT_CUSTOM_QUEST_MASTER);
     }
 
 private:
@@ -306,17 +274,23 @@ private:
         CharacterDatabase.EscapeString(safePlayerName);
 
         // Table has UNIQUE(category). This makes the claim authoritative.
-        CharacterDatabase.Execute(
+        std::string const claimSql = Acore::StringFormat(
             "INSERT IGNORE INTO dc_server_firsts (category, player_guid, player_name, achievement_time) VALUES ('{}', {}, '{}', UNIX_TIMESTAMP())",
             safeCategory, player->GetGUID().GetCounter(), safePlayerName
         );
+        std::string const winnerSql = Acore::StringFormat(
+            "SELECT player_guid FROM dc_server_firsts WHERE category = '{}' LIMIT 1", safeCategory);
 
         // Resolve the claim asynchronously so the caller never blocks the
         // world thread; the continuation runs on the world thread and
-        // re-resolves the player by guid.
+        // re-resolves the player by guid. The SELECT waits for the INSERT:
+        // sent side by side, a second database worker could run it first.
         ObjectGuid const playerGuid = player->GetGUID();
-        DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(Acore::StringFormat(
-            "SELECT player_guid FROM dc_server_firsts WHERE category = '{}' LIMIT 1", safeCategory))
+        DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(claimSql)
+            .WithChainingCallback([winnerSql](QueryCallback& queryCallback, QueryResult /*result*/)
+        {
+            queryCallback.SetNextQuery(CharacterDatabase.AsyncQuery(winnerSql));
+        })
             .WithCallback([this, playerGuid, category, achievementId, description](QueryResult result)
         {
             if (!result || result->Fetch()[0].Get<uint32>() != playerGuid.GetCounter())
@@ -352,7 +326,8 @@ public:
 
     void OnPlayerLogin(Player* player) override
     {
-        if (!player || !DCAchievementSystem::IsEnabled())
+        // The prestige system skips bots at login, so GetPrestigeLevel would query the database here and block.
+        if (!player || !DCAchievementSystem::IsEnabled() || DCAddon::IsBotRecipient(player))
             return;
 
         // Deferred: the prestige system warms its level cache asynchronously
@@ -420,17 +395,22 @@ public:
             CharacterDatabase.EscapeString(safePlayerName);
 
             // Atomic claim using UNIQUE(category)
-            CharacterDatabase.Execute(
+            std::string const claimSql = Acore::StringFormat(
                 "INSERT IGNORE INTO dc_server_firsts (category, player_guid, player_name, achievement_time) VALUES ('first_prestige', {}, '{}', UNIX_TIMESTAMP())",
                 guidLow, safePlayerName
             );
 
             // Resolve the claim asynchronously so the login handler never
             // blocks the world thread; the continuation runs on the world
-            // thread and re-resolves the player by guid.
+            // thread and re-resolves the player by guid. The SELECT waits
+            // for the INSERT, as in TryClaimServerFirst.
             ObjectGuid const playerGuid = player->GetGUID();
-            DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(
-                "SELECT player_guid FROM dc_server_firsts WHERE category = 'first_prestige' LIMIT 1")
+            DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(claimSql)
+                .WithChainingCallback([](QueryCallback& queryCallback, QueryResult /*result*/)
+            {
+                queryCallback.SetNextQuery(CharacterDatabase.AsyncQuery(
+                    "SELECT player_guid FROM dc_server_firsts WHERE category = 'first_prestige' LIMIT 1"));
+            })
                 .WithCallback([playerGuid, debug](QueryResult claimed)
             {
                 if (!claimed)
@@ -496,41 +476,21 @@ public:
                 ChatHandler(player->GetSession()).PSendSysMessage("[DC.Achievements] Mount Master (100+)");
         }
 
-        // Check pet count. The COUNT(*) runs asynchronously so the login
-        // handler never blocks the world thread, and is skipped entirely once
-        // both tiers are earned.
-        if (!player->HasAchieved(ACHIEVEMENT_PET_COLLECTOR) ||
-            !player->HasAchieved(ACHIEVEMENT_PET_MASTER))
+        // Check pet count
+        uint32 petCount = GetCompanionCount(player);
+        if (debug >= 2)
+            ChatHandler(player->GetSession()).PSendSysMessage("[DC.Achievements] Pets: {}", petCount);
+        if (petCount >= 50)
         {
-            ObjectGuid const playerGuid = player->GetGUID();
-            DCAddon::EnqueueQueryCallback(CharacterDatabase.AsyncQuery(Acore::StringFormat(
-                "SELECT COUNT(*) FROM character_pet WHERE owner = {}",
-                playerGuid.GetCounter()))
-                .WithCallback([this, playerGuid, debug](QueryResult result)
-            {
-                if (!result)
-                    return;
-
-                Player* player = ObjectAccessor::FindPlayer(playerGuid);
-                if (!player || !player->GetSession())
-                    return;
-
-                uint32 petCount = static_cast<uint32>(result->Fetch()[0].Get<uint64>());
-                if (debug >= 2)
-                    ChatHandler(player->GetSession()).PSendSysMessage("[DC.Achievements] Pets: {}", petCount);
-                if (petCount >= 50)
-                {
-                    CompleteAchievement(player, ACHIEVEMENT_PET_COLLECTOR);
-                    if (debug >= 2)
-                        ChatHandler(player->GetSession()).PSendSysMessage("[DC.Achievements] Pet Collector (50+)");
-                }
-                if (petCount >= 100)
-                {
-                    CompleteAchievement(player, ACHIEVEMENT_PET_MASTER);
-                    if (debug >= 2)
-                        ChatHandler(player->GetSession()).PSendSysMessage("[DC.Achievements] Pet Master (100+)");
-                }
-            }));
+            CompleteAchievement(player, ACHIEVEMENT_PET_COLLECTOR);
+            if (debug >= 2)
+                ChatHandler(player->GetSession()).PSendSysMessage("[DC.Achievements] Pet Collector (50+)");
+        }
+        if (petCount >= 100)
+        {
+            CompleteAchievement(player, ACHIEVEMENT_PET_MASTER);
+            if (debug >= 2)
+                ChatHandler(player->GetSession()).PSendSysMessage("[DC.Achievements] Pet Master (100+)");
         }
 
         // Check title count
@@ -574,6 +534,38 @@ private:
                      spellInfo->Effects[i].ApplyAuraName == SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED))
                 {
                     count++;
+                    break;
+                }
+            }
+        }
+        return count;
+    }
+
+    // Learned companion spells. The character_pet table this once counted holds the pets of
+    // hunters and warlocks.
+    uint32 GetCompanionCount(Player* player)
+    {
+        uint32 count = 0;
+        for (auto const& spell : player->GetSpellMap())
+        {
+            if (spell.second->State == PLAYERSPELL_REMOVED)
+                continue;
+
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spell.first);
+            if (!spellInfo)
+                continue;
+
+            for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            {
+                if (spellInfo->Effects[i].Effect != SPELL_EFFECT_SUMMON &&
+                    spellInfo->Effects[i].Effect != SPELL_EFFECT_SUMMON_PET)
+                    continue;
+
+                SummonPropertiesEntry const* properties =
+                    sSummonPropertiesStore.LookupEntry(spellInfo->Effects[i].MiscValueB);
+                if (properties && properties->Type == SUMMON_TYPE_MINIPET)
+                {
+                    ++count;
                     break;
                 }
             }

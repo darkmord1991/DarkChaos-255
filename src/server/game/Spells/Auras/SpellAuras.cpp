@@ -43,9 +43,6 @@
 //  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
 #include "GridNotifiersImpl.h"
 
-// update aura target map every 500 ms instead of every update - reduce amount of grid searcher calls
-static constexpr int32 UPDATE_TARGET_MAP_INTERVAL = 500;
-
 AuraApplication::AuraApplication(Unit* target, Unit* caster, Aura* aura, uint8 effMask):
     _target(target), _base(aura), _removeMode(AURA_REMOVE_NONE), _slot(MAX_AURAS),
     _flags(AFLAG_NONE), _effectsToApply(effMask), _needClientUpdate(false), _disableMask(0)
@@ -167,6 +164,9 @@ void AuraApplication::_HandleEffect(uint8 effIndex, bool apply)
     ASSERT(HasEffect(effIndex) == (!apply));
     ASSERT((1 << effIndex) & _effectsToApply);
     LOG_DEBUG("spells.aura", "AuraApplication::_HandleEffect: {}, apply: {}: amount: {}", aurEff->GetAuraType(), apply, aurEff->GetAmount());
+
+    // the next target map update compares the effects of the application with those of the aura
+    GetBase()->_WakeUp();
 
     if (apply)
     {
@@ -374,7 +374,7 @@ Aura::Aura(SpellInfo const* spellproto, WorldObject* owner, Unit* caster, Item* 
     m_refreshTime(GameTime::GetGameTimeMS()), m_owner(owner), m_timeCla(0), m_updateTargetMapInterval(0),
     m_casterLevel(caster ? caster->GetLevel() : m_spellInfo->SpellLevel), m_procCharges(0), m_stackAmount(1),
     m_periodicEffectMask(0), m_isRemoved(false), m_isSingleTarget(false), m_isUsingCharges(false),
-    m_triggeredByAuraSpellInfo(nullptr)
+    m_isIdle(false), m_triggeredByAuraSpellInfo(nullptr)
 {
     if ((m_spellInfo->ManaPerSecond || m_spellInfo->ManaPerSecondPerLevel) && !m_spellInfo->HasAttribute(SPELL_ATTR2_NO_TARGET_PER_SECOND_COST))
         m_timeCla = 1 * IN_MILLISECONDS;
@@ -466,6 +466,7 @@ void Aura::_ApplyForTarget(Unit* target, Unit* caster, AuraApplication* auraApp)
     ASSERT (!IsAppliedOnTarget(target->GetGUID()) && "Aura::_ApplyForTarget: aura musn't be already applied on target");
 
     m_applications[target->GetGUID()] = auraApp;
+    _WakeUp();
 
     // set infinity cooldown state for spells
     if (m_spellInfo->IsCooldownStartedOnEvent() && !m_castItemGuid && caster)
@@ -493,6 +494,7 @@ void Aura::_UnapplyForTarget(Unit* target, Unit* caster, AuraApplication* auraAp
     m_applications.erase(itr);
 
     m_removedApplications.push_back(auraApp);
+    _WakeUp();
 
     // reset cooldown state for spells
     // note: item based cooldowns and cooldown spell mods with charges ignored (unknown existed cases)
@@ -775,6 +777,40 @@ void Aura::_ApplyEffectForTargets(uint8 effIndex)
         }
     }
 }
+
+// Permanent, no periodic effect and no removed application to delete: all that UpdateOwner does for such an aura is the
+// target map update (a power cost per second counts only with a duration). A channeled aura of another caster is never
+// idle: the owner looks for that caster on every tick.
+bool Aura::CanIdle() const
+{
+    return m_duration < 0 && !m_periodicEffectMask && m_removedApplications.empty() &&
+        (GetCasterGUID() == GetOwner()->GetGUID() || !m_spellInfo->IsChanneled());
+}
+
+void Aura::_StartFullPass()
+{
+    bool const canIdle = CanIdle();
+    if (m_isIdle && !canIdle)
+    {
+        static std::atomic<uint32> missedLogs{0};
+        if (missedLogs.fetch_add(1, std::memory_order_relaxed) < 20)
+            LOG_ERROR("spells.aura", "Aura::_StartFullPass: spell {} got something to do while idle, _WakeUp call missing",
+                GetId());
+    }
+
+    m_isIdle = false;
+    // the idle auras of one owner update their target maps together, and never later than on their own
+    if (canIdle)
+        m_updateTargetMapInterval = 0;
+}
+
+// Only in the tick of a target map update: the next full pass then comes when the next update is due, not later.
+bool Aura::_TryStartIdle()
+{
+    m_isIdle = m_updateTargetMapInterval == UPDATE_TARGET_MAP_INTERVAL && CanIdle();
+    return m_isIdle;
+}
+
 void Aura::UpdateOwner(uint32 diff, WorldObject* owner)
 {
     if (owner != m_owner)
@@ -928,6 +964,8 @@ void Aura::SetDuration(int32 duration, bool withMods)
                 modOwner->ApplySpellMod(GetId(), SPELLMOD_DURATION, duration);
     }
     m_duration = duration;
+    if (m_duration >= 0)
+        _WakeUp();
     SetNeedClientUpdateForTargets();
 }
 
@@ -1285,6 +1323,8 @@ void Aura::SetLoadedState(int32 maxduration, int32 duration, int32 charges, uint
 {
     m_maxDuration = maxduration;
     m_duration = duration;
+    if (m_duration >= 0)
+        _WakeUp();
     m_procCharges = charges;
     m_isUsingCharges = m_procCharges != 0;
     m_stackAmount = stackamount;

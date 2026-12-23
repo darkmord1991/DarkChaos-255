@@ -95,7 +95,7 @@ void WorldSession::SendTaxiMenu(Creature* unit)
 
     LOG_DEBUG("network", "WORLD: CMSG_TAXINODE_STATUS_QUERY {} ", curloc);
 
-    WorldPacket data(SMSG_SHOWTAXINODES, (4 + 8 + 4 + 8 * 4));
+    WorldPacket data(SMSG_SHOWTAXINODES, (4 + 8 + 4 + TaxiMaskSize * 4));
     data << uint32(1);
     data << unit->GetGUID();
     data << uint32(curloc);

@@ -313,9 +313,8 @@ namespace Encounters
 class DCEncounterTrackerPlayerScript : public PlayerScript
 {
 public:
-    // The hook list is mandatory: ScriptRegistry::AddScript only files a script
-    // under the hooks it names, and CALL_ENABLED_HOOKS iterates that list only.
-    // A PlayerScript constructed without one is registered but never invoked.
+    // Name the hooks: a script without a list is registered for every hook of its type, the per-tick ones
+    // included.
     DCEncounterTrackerPlayerScript() : PlayerScript("DCEncounterTrackerPlayerScript", {
         PLAYERHOOK_ON_LOGIN,
         PLAYERHOOK_ON_MAP_CHANGED
@@ -323,12 +322,14 @@ public:
 
     void OnPlayerLogin(Player* player) override
     {
-        DCAddon::Encounters::SendList(player);
+        if (!DCAddon::IsBotRecipient(player))
+            DCAddon::Encounters::SendList(player);
     }
 
     void OnPlayerMapChanged(Player* player) override
     {
-        DCAddon::Encounters::SendList(player);
+        if (!DCAddon::IsBotRecipient(player))
+            DCAddon::Encounters::SendList(player);
     }
 };
 
