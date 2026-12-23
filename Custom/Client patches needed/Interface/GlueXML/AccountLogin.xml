@@ -1,6 +1,7 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.blizzard.com/wow/ui/
 ..\FrameXML\UI.xsd">
 	<Script file="AccountLogin.lua"/>
+	<Script file="DarkChaos\DCLoginScreens.lua"/>
 	<Button name="VirtualKeyPadButtonTemplate" inherits="GlueMenuButtonTemplate" virtual="true">
 		<Size x="40" y="24"/>
 		<Scripts>
@@ -129,12 +130,12 @@
 					<Layer level="OVERLAY">
 						<Texture name="AccountLoginLogo" file="Interface\Glues\Common\Glues-WoW-WotLKLogo">
 							<Size>
-								<AbsDimension x="256" y="128"/>
+								<AbsDimension x="380" y="190"/>
 							</Size>
 							<Anchors>
 								<Anchor point="TOPLEFT">
 									<Offset>
-										<AbsDimension x="3" y="-7"/>
+										<AbsDimension x="0" y="-2"/>
 									</Offset>
 								</Anchor>
 							</Anchors>
@@ -204,7 +205,9 @@
 								AccountLogin_FocusPassword();
 							</OnTabPressed>
 							<OnEscapePressed>
-								AccountLogin_Exit();
+								if ( not DCLoginScreens_ClosePanel() ) then
+									AccountLogin_Exit();
+								end
 							</OnEscapePressed>
 							<OnEnterPressed>
 								if ( TOSFrame:IsShown() ) then
@@ -281,7 +284,9 @@
 								end
 							</OnTabPressed>
  							<OnEscapePressed>
-								AccountLogin_Exit();
+								if ( not DCLoginScreens_ClosePanel() ) then
+									AccountLogin_Exit();
+								end
 							</OnEscapePressed>
 							<OnEnterPressed>
 								if ( TOSFrame:IsShown() ) then
@@ -343,7 +348,9 @@
 								AccountLogin_FocusAccountName();
 							</OnTabPressed>
 							<OnEscapePressed>
-								AccountLogin_Exit();
+								if ( not DCLoginScreens_ClosePanel() ) then
+									AccountLogin_Exit();
+								end
 							</OnEscapePressed>
 							<OnEnterPressed>
 								if ( TOSFrame:IsShown() ) then
@@ -682,12 +689,12 @@
 					</CheckButton>
 					<Frame name="ServerAlertFrame" hidden="true">
 						<Size>
-							<AbsDimension x="352" y="400"/>
+							<AbsDimension x="352" y="380"/>
 						</Size>
 						<Anchors>
 							<Anchor point="TOPLEFT">
 								<Offset>
-									<AbsDimension x="10" y="-130"/>
+									<AbsDimension x="10" y="-185"/>
 								</Offset>
 							</Anchor>
 						</Anchors>
@@ -718,7 +725,7 @@
 						<Frames>
 							<ScrollFrame name="ServerAlertScrollFrame" inherits="GlueScrollFrameTemplate">
 								<Size>
-									<AbsDimension x="300" y="340"/>
+									<AbsDimension x="300" y="320"/>
 								</Size>
 								<Anchors>
 									<Anchor point="TOPLEFT">

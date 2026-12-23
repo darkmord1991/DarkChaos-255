@@ -6,7 +6,7 @@ DC_RED_BUTTONS = {
 	"AccountLoginLoginButton", "AccountLoginExitButton", "AccountLoginTOSButton",
 	"AccountLoginCreditsButton", "AccountLoginCinematicsButton", "OptionsButton",
 	"AccountLoginCommunityButton", "AccountLoginManageAccountButton", "AccountLoginUpgradeAccountButton",
-	"AccountLoginDiscordButton", "AccountLoginBugtrackerButton",
+	"AccountLoginDiscordButton", "AccountLoginBugtrackerButton", "DCLoginScreenButton", "DCLoginLogoButton",
 };
 
 -- The glue renderer ignores SetVertexColor on desaturated textures, so red
@@ -68,7 +68,7 @@ function AccountLogin_OnLoad(self)
 		AccountLoginCinematicsButton:Disable();
 		AccountLogin:SetModel("Interface\\Glues\\Models\\UI_MainMenu\\UI_MainMenu.m2");
 	else
-		AccountLogin:SetModel("Interface\\Glues\\Models\\UI_MainMenu_Legion\\UI_MainMenu_Legion.m2");
+		DCLoginScreens_Init();
 	end
 
 	AccountLogin_TintButtonsRed();
@@ -144,7 +144,7 @@ function AccountLogin_OnKeyDown(key)
 			AccountLoginUI:Show();
 		elseif ( SurveyNotificationFrame:IsShown() ) then
 			-- do nothing
-		else
+		elseif ( not DCLoginScreens_ClosePanel() ) then
 			AccountLogin_Exit();
 		end
 	elseif ( key == "ENTER" ) then
