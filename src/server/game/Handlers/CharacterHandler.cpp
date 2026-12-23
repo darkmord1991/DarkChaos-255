@@ -44,8 +44,8 @@
 #include "Player.h"
 #include "PlayerDump.h"
 #include "QueryHolder.h"
-#include "RBAC.h"
 #include "RaceMgr.h"
+#include "RBAC.h"
 #include "Realm.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
@@ -1083,7 +1083,7 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
         if (!pCurrChar->HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
         {
             sScriptMgr->OnPlayerFfaPvpStateUpdate(pCurrChar,true);
-            pCurrChar->SetByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
+            pCurrChar->SetPvPStateFlag(UNIT_BYTE2_FLAG_FFA_PVP, true);
         }
 
     if (pCurrChar->HasPlayerFlag(PLAYER_FLAGS_CONTESTED_PVP))
@@ -2032,7 +2032,8 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
         if (itemGuid)
         {
             item = _player->GetItemByGuid(itemGuid);
-            if (!item)
+            // the client leaves bank items out unless the bank is open
+            if (!item || (_player->IsBankPos(item->GetPos()) && !CanUseBank()))
             {
                 errorId = 1;
                 continue;

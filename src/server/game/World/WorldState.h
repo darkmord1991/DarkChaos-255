@@ -20,10 +20,26 @@
 
 #include "AreaDefines.h"
 #include "DatabaseEnvFwd.h"
-#include "Player.h"
+#include "Duration.h"
+#include "ObjectGuid.h"
+#include "Position.h"
+#include "SharedDefines.h"
 #include "WorldStateDefines.h"
 #include <atomic>
+#include <cstring>
+#include <map>
 #include <mutex>
+#include <set>
+#include <string>
+#include <vector>
+
+class Map;
+class Player;
+
+namespace WorldPackets::WorldState
+{
+    class InitWorldStates;
+}
 
 enum WorldStateCondition
 {

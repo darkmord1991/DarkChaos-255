@@ -49,10 +49,10 @@
 #include "Log.h"
 #include "MapMgr.h"
 #include "MapTickStats.h"
-#include "MoveSpline.h"
-#include "MoveSplineInit.h"
 #include "MovementGenerator.h"
 #include "MovementPackets.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvP.h"
@@ -1181,10 +1181,11 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
         }
     }
 
-    // Rage from Damage made (only from direct weapon damage)
-    if (attacker && cleanDamage && damagetype == DIRECT_DAMAGE && attacker != victim && attacker->HasActivePowerType(POWER_RAGE))
+    // Rage from split damage, the rage of a melee swing is rewarded in DealMeleeDamage
+    if (attacker && cleanDamage && spellProto && damagetype == DIRECT_DAMAGE && attacker != victim &&
+        attacker->HasActivePowerType(POWER_RAGE))
     {
-        uint32 weaponSpeedHitFactor;
+        float weaponSpeedHitFactor;
 
         switch (cleanDamage->attackType)
         {
@@ -1206,14 +1207,8 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
     if (!damage)
     {
         // Rage from absorbed damage
-        if (cleanDamage && cleanDamage->absorbed_damage)
-        {
-            if (victim->HasActivePowerType(POWER_RAGE))
-                victim->RewardRage(cleanDamage->absorbed_damage, 0, false);
-
-            if (attacker && attacker->HasActivePowerType(POWER_RAGE))
-                attacker->RewardRage(cleanDamage->absorbed_damage, 0, true);
-        }
+        if (cleanDamage && cleanDamage->absorbed_damage && victim->HasActivePowerType(POWER_RAGE))
+            victim->RewardRage(cleanDamage->absorbed_damage, 0, false);
 
         return 0;
     }
@@ -1779,6 +1774,7 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
     damageInfo->attackType       = attackType;
     damageInfo->cleanDamage      = 0;
     damageInfo->blocked_amount   = 0;
+    damageInfo->rageGained       = 0;
 
     damageInfo->TargetState      = 0;
     damageInfo->HitInfo          = 0;
@@ -2101,11 +2097,20 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
         damageInfo->HitInfo |= (tmpHitInfo[0] & HITINFO_PARTIAL_RESIST);
     }
 
+    if (HasActivePowerType(POWER_RAGE))
+    {
+        damageInfo->rageGained = CalcMeleeRageGain(*damageInfo);
+        if (damageInfo->rageGained)
+            damageInfo->HitInfo |= HITINFO_RAGE_GAIN;
+    }
 }
 
 void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
 {
     Unit* victim = damageInfo->target;
+
+    // The client was already told this amount in SMSG_ATTACKERSTATEUPDATE
+    ModifyPower(POWER_RAGE, damageInfo->rageGained);
 
     auto canTakeMeleeDamage = [&]()
     {
@@ -2168,23 +2173,6 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
         // Call default DealDamage
         CleanDamage cleanDamage(damageInfo->cleanDamage, damageInfo->damages[i].absorb, damageInfo->attackType, damageInfo->hitOutCome);
         Unit::DealDamage(this, victim, damageInfo->damages[i].damage, &cleanDamage, DIRECT_DAMAGE, SpellSchoolMask(damageInfo->damages[i].damageSchoolMask), nullptr, durabilityLoss);
-    }
-
-    // gain rage if attack is fully blocked, dodged or parried
-    if (HasActivePowerType(POWER_RAGE) && (damageInfo->TargetState == VICTIMSTATE_BLOCKS || damageInfo->TargetState == VICTIMSTATE_DODGE || damageInfo->TargetState == VICTIMSTATE_PARRY))
-    {
-        switch (damageInfo->attackType)
-        {
-            case BASE_ATTACK:
-            case OFF_ATTACK:
-            {
-                uint32 weaponSpeedHitFactor = GetRageWeaponSpeedHitFactor(damageInfo->attackType);
-                RewardRage(damageInfo->cleanDamage, weaponSpeedHitFactor, true);
-                break;
-            }
-            default:
-                break;
-        }
     }
 
     // If this is a creature and it attacks from behind it has a probability to daze it's victim
@@ -2255,6 +2243,13 @@ void Unit::DealDamageShieldDamage(Unit* victim)
         {
             damage = caster->SpellDamageBonusDone(this, i_spellProto, damage, SPELL_DIRECT_DAMAGE, (*dmgShieldItr)->GetEffIndex());
             damage = this->SpellDamageBonusTaken(caster, i_spellProto, damage, SPELL_DIRECT_DAMAGE);
+        }
+
+        if ((*dmgShieldItr)->CanApplyResilience())
+        {
+            int32 reducedDamage = damage;
+            Unit::ApplyResilience(this, nullptr, &reducedDamage, false, CR_CRIT_TAKEN_SPELL);
+            damage = std::max(0, reducedDamage);
         }
 
         uint32 absorb = 0;
@@ -6908,7 +6903,7 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         data << uint32(damageInfo->blocked_amount);
 
     if (damageInfo->HitInfo & HITINFO_RAGE_GAIN)
-        data << uint32(0);
+        data << uint32(damageInfo->rageGained);
 
     //! Probably used for debugging purposes, as it is not known to appear on retail servers
     if (damageInfo->HitInfo & HITINFO_DEBUG)
@@ -7762,6 +7757,22 @@ Unit* Unit::GetCharm() const
     }
 
     return nullptr;
+}
+
+void Unit::SetPvPStateFlag(UnitPVPStateFlags flag, bool state)
+{
+    if (state)
+        SetByteFlag(UNIT_FIELD_BYTES_2, 1, flag);
+    else
+        RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, flag);
+
+    if (!IsPlayer() && !IsTotem())
+        return;
+
+    // A pet charmed by someone else follows its charmer, and a charmed player the area they are in
+    for (Unit* controlled : m_Controlled)
+        if (controlled->IsCreature() && controlled->GetCharmerOrOwnerGUID() == GetGUID())
+            controlled->SetPvPStateFlag(flag, state);
 }
 
 void Unit::SetMinion(Minion* minion, bool apply)
@@ -10695,6 +10706,10 @@ bool Unit::IsAreaEffectPvPBlocked(Unit const* target, SpellInfo const* bySpell) 
 
     // only player controlled units take part in PvP, PvP flagged creatures remain valid targets
     if (!HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED) || !target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED))
+        return false;
+
+    // free-for-all PvP needs no PvP flag
+    if (IsFFAPvP() && target->IsFFAPvP())
         return false;
 
     return !IsPvP();
@@ -13633,24 +13648,33 @@ void Unit::SetCantProc(bool apply)
     }
 }
 
-void Unit::AddPetAura(PetAura const* petSpell)
+void Unit::AddPetAura(uint32 spellId, uint8 effIndex)
 {
     if (!IsPlayer())
         return;
 
-    m_petAuras.insert(petSpell);
+    PetAura const* petSpell = sSpellMgr->GetPetAura(spellId, effIndex);
+    if (!petSpell)
+        return;
+
+    m_petAuras.emplace(spellId, effIndex);
     if (Pet* pet = ToPlayer()->GetPet())
         pet->CastPetAura(petSpell);
     else if (Unit* charm = GetCharm())
         charm->CastPetAura(petSpell);
 }
 
-void Unit::RemovePetAura(PetAura const* petSpell)
+void Unit::RemovePetAura(uint32 spellId, uint8 effIndex)
 {
     if (!IsPlayer())
         return;
 
-    m_petAuras.erase(petSpell);
+    m_petAuras.erase(std::make_pair(spellId, effIndex));
+
+    PetAura const* petSpell = sSpellMgr->GetPetAura(spellId, effIndex);
+    if (!petSpell)
+        return;
+
     if (Pet* pet = ToPlayer()->GetPet())
         pet->RemoveAurasDueToSpell(petSpell->GetAura(pet->GetEntry()));
     if (Unit* charm = GetCharm())
@@ -13680,9 +13704,10 @@ bool Unit::IsPetAura(Aura const* aura)
         return false;
 
     // if the owner has that pet aura, return true
-    for (PetAura const* petAura : owner->m_petAuras)
-        if (petAura->GetAura(GetEntry()) == aura->GetId())
-            return true;
+    for (auto const& [spellId, effIndex] : owner->m_petAuras)
+        if (PetAura const* petAura = sSpellMgr->GetPetAura(spellId, effIndex))
+            if (petAura->GetAura(GetEntry()) == aura->GetId())
+                return true;
 
     return false;
 }
@@ -14018,7 +14043,9 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         if (Unit* owner = killer->GetOwner())
         {
             Unit::ProcSkillsAndAuras(owner, victim, PROC_FLAG_KILL, PROC_FLAG_NONE, PROC_EX_NONE, 0, attackType, nullptr, nullptr, -1, nullptr);
-            sScriptMgr->OnPlayerCreatureKilledByPet( killer->GetCharmerOrOwnerPlayerOrPlayerItself(), victim->ToCreature());
+            if (Player* petOwner = killer->GetCharmerOrOwnerPlayerOrPlayerItself())
+                if (Creature* killedCreature = victim->ToCreature())
+                    sScriptMgr->OnPlayerCreatureKilledByPet(petOwner, killedCreature);
         }
 
     if (killer != victim)
@@ -14248,6 +14275,9 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
             CastStop(0, state == UNIT_STATE_STUNNED);
 
         AddUnitState(state);
+
+        // A fear or confuse aura that has to wait for another state starts no movement yet, but the client must know it
+        bool waiting = false;
         switch (state)
         {
             case UNIT_STATE_STUNNED:
@@ -14265,6 +14295,9 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                     // SendAutoRepeatCancel ?
                     SetConfused(true);
                 }
+                else
+                    waiting = HasConfuseAura();
+
                 break;
             case UNIT_STATE_FLEEING:
                 if (!HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED))
@@ -14274,10 +14307,19 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                     // SendAutoRepeatCancel ?
                     SetFeared(true, source, isFear);
                 }
+                else
+                    waiting = HasFearAura();
+
                 break;
             default:
                 break;
         }
+
+        if (state == UNIT_STATE_CONFUSED || state == UNIT_STATE_FLEEING)
+            UpdateFearAndConfuseFlags();
+
+        if (waiting && IsPlayer() && m_movedByPlayer)
+            m_movedByPlayer->ToPlayer()->SetClientControl(this, false);
 
         if (IsPlayer())
         {
@@ -14313,12 +14355,14 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                 if (HasConfuseAura())
                     return;
                 ClearUnitState(state);
+                RemoveUnitFlag(UNIT_FLAG_CONFUSED); // set without a movement generator while stunned
                 SetConfused(false);
                 break;
             case UNIT_STATE_FLEEING:
                 if (HasFearAura())
                     return;
                 ClearUnitState(state);
+                RemoveUnitFlag(UNIT_FLAG_FLEEING); // set without a movement generator while stunned or confused
                 SetFeared(false);
                 break;
             default:
@@ -14353,6 +14397,26 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                 SetFeared(true, source, isFear);
             }
         }
+
+        UpdateFearAndConfuseFlags();
+    }
+}
+
+// The client reads the stunned, fleeing and confused flags one by one, so each has to be set for as long as an aura of
+// its type lasts. The movement generators only cover the state that moves the unit and clear their flag when another
+// one starts. A flee without an aura (for assistance) is left to its generator: nothing else would clear the flag.
+void Unit::UpdateFearAndConfuseFlags()
+{
+    if (HasConfuseAura())
+    {
+        AddUnitState(UNIT_STATE_CONFUSED);
+        SetUnitFlag(UNIT_FLAG_CONFUSED);
+    }
+
+    if (HasFearAura())
+    {
+        AddUnitState(UNIT_STATE_FLEEING);
+        SetUnitFlag(UNIT_FLAG_FLEEING);
     }
 }
 
@@ -16097,7 +16161,7 @@ void Unit::UpdateHeight(float newZ)
         GetVehicleKit()->RelocatePassengers();
 }
 
-void Unit::RewardRage(uint32 damage, uint32 weaponSpeedHitFactor, bool attacker)
+uint32 Unit::CalcRageReward(uint32 damage, float weaponSpeedHitFactor, bool attacker) const
 {
     // Rage formulae https://wowwiki-archive.fandom.com/wiki/Rage#Formulae
     float addRage;
@@ -16139,7 +16203,31 @@ void Unit::RewardRage(uint32 damage, uint32 weaponSpeedHitFactor, bool attacker)
 
     addRage *= sWorld->getRate(RATE_POWER_RAGE_INCOME);
 
-    ModifyPower(POWER_RAGE, uint32(addRage * 10));
+    return uint32(addRage * 10);
+}
+
+uint32 Unit::CalcMeleeRageGain(CalcDamageInfo const& damageInfo) const
+{
+    float weaponSpeedHitFactor = GetRageWeaponSpeedHitFactor(damageInfo.attackType);
+
+    // A fully blocked, dodged or parried swing gives rage for the damage it would have dealt
+    if (damageInfo.TargetState == VICTIMSTATE_BLOCKS || damageInfo.TargetState == VICTIMSTATE_DODGE ||
+        damageInfo.TargetState == VICTIMSTATE_PARRY)
+        return CalcRageReward(damageInfo.cleanDamage, weaponSpeedHitFactor, true);
+
+    if (damageInfo.hitOutCome == MELEE_HIT_CRIT)
+        weaponSpeedHitFactor *= 2;
+
+    uint32 rageGained = 0;
+    for (auto const& damage : damageInfo.damages)
+        rageGained += CalcRageReward(damage.damage + damage.absorb, weaponSpeedHitFactor, true);
+
+    return rageGained;
+}
+
+void Unit::RewardRage(uint32 damage, float weaponSpeedHitFactor, bool attacker)
+{
+    ModifyPower(POWER_RAGE, CalcRageReward(damage, weaponSpeedHitFactor, attacker));
 }
 
 void Unit::StopAttackFaction(uint32 faction_id)

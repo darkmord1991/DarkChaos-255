@@ -1447,6 +1447,50 @@ void GameEventMgr::UpdateEventNPCVendor(uint16 eventId, bool activate)
     }
 }
 
+namespace
+{
+    void SpawnEventCreature(Map* map, CreatureData const* data, ObjectGuid::LowType spawnId)
+    {
+        // Spawned anew by the event: roll the entry again
+        map->RerollSpawnEntry(data, spawnId);
+
+        // Spawn if necessary (loaded grids only)
+        if (map->IsGridLoaded(data->posX, data->posY))
+        {
+            Creature* creature = new Creature;
+            if (!creature->LoadCreatureFromDB(spawnId, map))
+                delete creature;
+        }
+    }
+
+    void SpawnEventGameObject(Map* map, GameObjectData const* data, ObjectGuid::LowType spawnId)
+    {
+        // Spawned anew by the event: roll the entry again
+        map->RerollSpawnEntry(data, spawnId);
+
+        // Spawn if necessary (loaded grids only)
+        if (map->IsGridLoaded(data->posX, data->posY))
+        {
+            GameObject* pGameobject = sObjectMgr->IsGameObjectStaticTransport(data->id)
+                ? new StaticTransport() : new GameObject();
+            //TODO: find out when it is add to map
+            if (!pGameobject->LoadGameObjectFromDB(spawnId, map, false))
+                delete pGameobject;
+            else
+            {
+                if (pGameobject->isSpawnedByDefault())
+                    map->AddToMap(pGameobject);
+            }
+        }
+    }
+
+    // Open instances take only what a grid load would spawn there
+    bool CanSpawnInInstance(Map const* instance, SpawnData const* data, ObjectGuid::LowType spawnId)
+    {
+        return (data->spawnMask & (1 << instance->GetSpawnMode())) && instance->ShouldSpawnOnGridLoad(data, spawnId);
+    }
+}
+
 void GameEventMgr::GameEventSpawn(int16 eventId)
 {
     int32 internal_event_id = _gameEvent.size() + eventId - 1;
@@ -1463,21 +1507,20 @@ void GameEventMgr::GameEventSpawn(int16 eventId)
         // Add to correct cell
         if (CreatureData const* data = sObjectMgr->GetCreatureData(*itr))
         {
-            sObjectMgr->AddCreatureToGrid(*itr, data);
+            ObjectGuid::LowType spawnId = *itr;
+            sObjectMgr->AddCreatureToGrid(spawnId, data);
 
-            // Spawn if necessary (loaded grids only)
             Map* map = sMapMgr->CreateBaseMap(data->mapid);
-            // Spawned anew by the event: roll the entry again
             if (!map->Instanceable())
-                map->RerollSpawnEntry(data, *itr);
-
-            // We use spawn coords to spawn
-            if (!map->Instanceable() && map->IsGridLoaded(data->posX, data->posY))
-            {
-                Creature* creature = new Creature;
-                if (!creature->LoadCreatureFromDB(*itr, map))
-                    delete creature;
-            }
+                SpawnEventCreature(map, data, spawnId);
+            else
+                sMapMgr->DoForAllMapsWithMapId(data->mapid, [data, spawnId](Map* instance)
+                {
+                    // A copy already there stays, a corpse included: it may still be looted
+                    if (!instance->GetCreatureBySpawnIdStore().count(spawnId) &&
+                        CanSpawnInInstance(instance, data, spawnId))
+                        SpawnEventCreature(instance, data, spawnId);
+                });
         }
     }
 
@@ -1493,27 +1536,21 @@ void GameEventMgr::GameEventSpawn(int16 eventId)
         // Add to correct cell
         if (GameObjectData const* data = sObjectMgr->GetGameObjectData(*itr))
         {
-            sObjectMgr->AddGameobjectToGrid(*itr, data);
-            // Spawn if necessary (loaded grids only)
-            // this base map checked as non-instanced and then only existed
-            Map* map = sMapMgr->CreateBaseMap(data->mapid);
-            // Spawned anew by the event: roll the entry again
-            if (!map->Instanceable())
-                map->RerollSpawnEntry(data, *itr);
+            ObjectGuid::LowType spawnId = *itr;
+            sObjectMgr->AddGameobjectToGrid(spawnId, data);
 
-            // We use current coords to unspawn, not spawn coords since creature can have changed grid
-            if (!map->Instanceable() && map->IsGridLoaded(data->posX, data->posY))
-            {
-                GameObject* pGameobject = sObjectMgr->IsGameObjectStaticTransport(data->id) ? new StaticTransport() : new GameObject();
-                //TODO: find out when it is add to map
-                if (!pGameobject->LoadGameObjectFromDB(*itr, map, false))
-                    delete pGameobject;
-                else
+            Map* map = sMapMgr->CreateBaseMap(data->mapid);
+            if (!map->Instanceable())
+                SpawnEventGameObject(map, data, spawnId);
+            else
+                sMapMgr->DoForAllMapsWithMapId(data->mapid, [data, spawnId](Map* instance)
                 {
-                    if (pGameobject->isSpawnedByDefault())
-                        map->AddToMap(pGameobject);
-                }
-            }
+                    // A scheduled switch starts the new event before it stops the old one:
+                    // a shared object may still be there
+                    if (!instance->GetGameObjectBySpawnIdStore().count(spawnId) &&
+                        CanSpawnInInstance(instance, data, spawnId))
+                        SpawnEventGameObject(instance, data, spawnId);
+                });
         }
     }
 
@@ -1896,26 +1933,17 @@ void GameEventMgr::SendWorldStateUpdate(Player* player, uint16 eventId)
     }
 }
 
-// A game event hook can take its own object out of the map store while this walk stands on it:
-// a dead dynamic-spawn creature told to Respawn(), or a creature told to despawn, goes through
-// AddObjectToRemoveList -> RemoveFromWorld at once, which frees the store node the loop is on
-// (DarkChaos crash 2026-11-21: Leprithus 572, "On Game Event 89 Start - Respawn" on his dead
-// spawn). So collect the guids first and look each one up again before calling into its AI.
 class GameEventAIHookWorker
 {
 public:
-    GameEventAIHookWorker(uint16 eventId, bool activate) : _eventId(eventId), _activate(activate) { }
+    GameEventAIHookWorker(Map* map, uint16 eventId, bool activate) : _map(map), _eventId(eventId), _activate(activate) { }
 
     void Visit(MapStoredObjectsOf<Creature>& creatureMap)
     {
         for (ObjectGuid const& guid : CollectGuids(creatureMap))
         {
-            auto const itr = creatureMap.find(guid);
-            if (itr == creatureMap.end())
-                continue;
-
-            Creature* creature = itr->second;
-            if (creature->IsInWorld() && !creature->IsDuringRemoveFromWorld() && creature->FindMap() &&
+            Creature* creature = _map->GetCreature(guid);
+            if (creature && creature->IsInWorld() && !creature->IsDuringRemoveFromWorld() && creature->FindMap() &&
                 creature->IsAIEnabled && creature->AI())
                 creature->AI()->sOnGameEvent(_activate, _eventId);
         }
@@ -1925,12 +1953,8 @@ public:
     {
         for (ObjectGuid const& guid : CollectGuids(gameObjectMap))
         {
-            auto const itr = gameObjectMap.find(guid);
-            if (itr == gameObjectMap.end())
-                continue;
-
-            GameObject* gameObject = itr->second;
-            if (gameObject->IsInWorld() && gameObject->FindMap() && gameObject->AI())
+            GameObject* gameObject = _map->GetGameObject(guid);
+            if (gameObject && gameObject->IsInWorld() && gameObject->FindMap() && gameObject->AI())
                 gameObject->AI()->OnGameEvent(_activate, _eventId);
         }
     }
@@ -1939,16 +1963,20 @@ public:
     void Visit(MapStoredObjectsOf<T>&) { }
 
 private:
+    // AI hooks can add or remove objects from this store (a non-compat Respawn() removes its
+    // creature from the map synchronously), so never hold a store iterator across them.
     template<class T>
-    static std::vector<ObjectGuid> CollectGuids(MapStoredObjectsOf<T> const& objects)
+    static std::vector<ObjectGuid> CollectGuids(MapStoredObjectsOf<T> const& objectMap)
     {
         std::vector<ObjectGuid> guids;
-        guids.reserve(objects.size());
-        for (auto const& p : objects)
+        guids.reserve(objectMap.size());
+        for (auto const& p : objectMap)
             guids.push_back(p.first);
+
         return guids;
     }
 
+    Map* _map;
     uint16 _eventId;
     bool _activate;
 };
@@ -1959,7 +1987,7 @@ void GameEventMgr::RunSmartAIScripts(uint16 eventId, bool activate)
     //! Not entirely sure how this will affect units in non-loaded grids.
     sMapMgr->DoForAllMaps([eventId, activate](Map* map)
     {
-        GameEventAIHookWorker worker(eventId, activate);
+        GameEventAIHookWorker worker(map, eventId, activate);
         TypeContainerVisitor<GameEventAIHookWorker, MapStoredObjectTypesContainer> visitor(worker);
         visitor.Visit(map->GetObjectsStore());
     });

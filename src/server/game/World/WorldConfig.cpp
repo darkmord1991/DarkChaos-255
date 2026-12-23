@@ -17,6 +17,7 @@
 
 #include "WorldConfig.h"
 #include "MMapMgr.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include <cmath>
 

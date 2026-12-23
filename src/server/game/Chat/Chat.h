@@ -19,12 +19,17 @@
 #define AZEROTHCORE_CHAT_H
 
 #include "ChatCommand.h"
-#include "Player.h"
+#include "ObjectGuid.h"
 #include "SharedDefines.h"
+#include "StringFormat.h"
 #include "WorldSession.h"
+#include <functional>
+#include <string>
+#include <string_view>
 
 class ChatHandler;
 class Creature;
+class GameObject;
 class Group;
 class Player;
 class Unit;
@@ -81,7 +86,7 @@ public:
         // GMText should be sent to all sessions
         DoForAllValidSessions([&](Player* player)
             {
-                m_session = player->GetSession();
+                UseSessionOf(player);
                 SendGMText(Acore::StringFormat(GetAcoreString(strId), std::forward<Args>(args)...));
             });
     }
@@ -91,7 +96,7 @@ public:
         // GMText should be sent to all sessions
         DoForAllValidSessions([&](Player* player)
             {
-                m_session = player->GetSession();
+                UseSessionOf(player);
                 SendGMText(Acore::StringFormat(fmt, std::forward<Args>(args)...));
             });
     }
@@ -103,7 +108,7 @@ public:
         // WorldText should be sent to all sessions
         DoForAllValidSessions([&](Player* player)
             {
-                m_session = player->GetSession();
+                UseSessionOf(player);
                 SendWorldText(Acore::StringFormat(GetAcoreString(strId), std::forward<Args>(args)...));
             });
     }
@@ -113,7 +118,7 @@ public:
         // WorldText should be sent to all sessions
         DoForAllValidSessions([&](Player* player)
             {
-                m_session = player->GetSession();
+                UseSessionOf(player);
                 SendWorldText(Acore::StringFormat(fmt, std::forward<Args>(args)...));
             });
     }
@@ -125,7 +130,7 @@ public:
         // WorldTextOptional should be sent to all sessions
         DoForAllValidSessions([&](Player* player)
             {
-                m_session = player->GetSession();
+                UseSessionOf(player);
                 SendWorldTextOptional(Acore::StringFormat(GetAcoreString(strId), std::forward<Args>(args)...), flag);
             });
     }
@@ -135,7 +140,7 @@ public:
         // WorldTextOptional should be sent to all sessions
         DoForAllValidSessions([&](Player* player)
             {
-                m_session = player->GetSession();
+                UseSessionOf(player);
                 SendWorldTextOptional(Acore::StringFormat(fmt, std::forward<Args>(args)...), flag);
             });
     }
@@ -257,6 +262,8 @@ protected:
     explicit ChatHandler() : m_session(nullptr), sentErrorMessage(false) {}      // for CLI subclass
 
 private:
+    void UseSessionOf(Player const* player);
+
     WorldSession* m_session;                           // != nullptr for chat command call and nullptr for CLI command
 
     // common global flag
