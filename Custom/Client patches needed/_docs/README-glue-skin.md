@@ -1,5 +1,9 @@
 # Glue skin — red buttons, black borders, gold letters + red loading bar
 
+**Replaced 2026-12-23:** the buttons are black steel and fel green, the loading bar is fel green; see
+[README-login-screens.md](README-login-screens.md). The file list and colours below describe the red version of
+August. The traps, and which files the client reads, still hold.
+
 Deployed 2026-08-06 into **`Data\patch-5.MPQ`** — the UI archive, via plain `dc_mpq_deploy.py`
 routing. Rollback: `patch-5.MPQ.pre-glueskin.bak`.
 

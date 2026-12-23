@@ -11,6 +11,7 @@ logo as PNG and the original loading screens are in `retroport_tools/dc_branding
 | `Interface\Glues\Common\Glues-WoW-{WotLKLogo,BCLogo,Logo}.blp` | the logo "World of Warcraft - Dark Chaos 255"; login, character selection and creation all read the first |
 | `Interface\Glues\Common\Glue-Panel-Button-*.blp` | black steel buttons for every glue template: character screens, options, dialogs; `-Blue` is the same art |
 | `Interface\Glues\DCLogin\button_*.blp` | `steel` and `fel` fill the whole button (login page), `main` is the fel button with the margins of the Glue-Panel sheets |
+| `Interface\Glues\LoadingBar\Loading-BarFill.blp` | the loading bar in fel green (`loadbar.py`). The client stretches it from the left end to the current progress, so its right edge is always the front; the frame is stock |
 | `Interface\Glues\LoadingScreens\*.blp` | 135 loading screens with this logo in place of the World of Warcraft one |
 
 ## The selector
