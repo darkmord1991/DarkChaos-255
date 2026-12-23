@@ -21,8 +21,8 @@
 		</Scripts>
 	</Button>
 	
-	<!-- DarkChaos: the glue screens run a Legion main menu, so the panel-button sheets carry the
-	     Legion "-v2" art, re-cut to fill the canvas edge to edge. Every TexCoords below is 0..1 on
+	<!-- DarkChaos: the panel-button sheets carry black steel buttons (retroport_tools/dc_branding, buttons.py),
+	     drawn to fill the canvas with their shadow. Every TexCoords below is 0..1 on
 	     purpose, and the art MUST fill 0..1 — three consumers skin these buttons from Lua rather
 	     than from this file (GlueDialog_OnUpdate, CharacterSelect_DeathKnightSwap and the
 	     CharacterCreate equivalent all call Button:SetNormalTexture("path")), and that call resets

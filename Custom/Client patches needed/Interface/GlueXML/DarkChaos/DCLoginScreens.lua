@@ -371,8 +371,8 @@ local function SetCaption(caption, area)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Seven Realms: every level area in a shard of its own with its name on it, the rift between them. The shards light
--- up in turn
+-- Seven Realms: every level area in a shard of its own with its name on it, black cracks with fel light between them.
+-- The shards light up in turn
 ---------------------------------------------------------------------------------------------------------------------
 
 local REALM_TIME = 4.5;
@@ -394,7 +394,7 @@ function realms.Build(self)
 		self.lights[i] = AddLight(self, place[1], place[2], 0.36, area.r, area.g, area.b);
 		self.lights[i]:SetAlpha(0);
 	end
-	AddSmoke(self, 3, 0.74, 1.1, 0.85, 0.42, 0.14, 0.26, 0.24, 0.012);
+	AddSmoke(self, 3, 0.74, 1.1, 0.85, 0.1, 0.3, 0.12, 0.24, 0.012);
 	self.captions = {};
 	for i = 1, #REALMS do
 		self.captions[i] = CreateCaption(self.frame, 17, 13);
@@ -439,7 +439,7 @@ function realms.Spawn(p)
 	p.wind = Range(0.002, 0.012);
 	p.sway = Range(0, 2 * pi);
 	p.size = Range(4, 10);
-	p:SetVertexColor(1, Range(0.25, 0.55), Range(0.2, 0.45));
+	p:SetVertexColor(Range(0.35, 0.75), 1, Range(0.1, 0.35));
 end
 
 realms.Move = citadel.Move;
@@ -839,6 +839,20 @@ local function CreatePanel()
 	panel:SetHeight(PANEL_HEAD + rows * CELL_HEIGHT + (rows - 1) * CELL_GAP + PANEL_EDGE);
 end
 
+-- Fel green for the one button that leads on, like Login; the others have the black steel of the glue templates
+local function SkinMainButton(button)
+	if ( not button ) then
+		return;
+	end
+	local file = ART_PATH .. "button_main_";
+	button:SetNormalTexture(file .. "up");
+	button:SetPushedTexture(file .. "down");
+	button:SetDisabledTexture(file .. "disabled");
+	button:SetHighlightTexture(file .. "highlight", "ADD");
+	-- All it does is put the template's art back when a Death Knight is picked (*_DeathKnightSwap)
+	button:SetScript("OnUpdate", nil);
+end
+
 local function CreateButton(name)
 	local button = CreateFrame("Button", name, AccountLoginUI, "GlueButtonSmallTemplateBlue");
 	button:SetWidth(BUTTON_WIDTH);
@@ -915,5 +929,7 @@ function DCLoginScreens_Init()
 	later:SetScript("OnUpdate", function(self)
 		self:Hide();
 		ShowLogo();
+		SkinMainButton(CharSelectEnterWorldButton);
+		SkinMainButton(CharCreateOkayButton);
 	end);
 end

@@ -2,32 +2,25 @@ FADE_IN_TIME = 2;
 DEFAULT_TOOLTIP_COLOR = {0.8, 0.8, 0.8, 0.09, 0.09, 0.09};
 MAX_PIN_LENGTH = 10;
 
-DC_RED_BUTTONS = {
+DC_LOGIN_BUTTONS = {
 	"AccountLoginLoginButton", "AccountLoginExitButton", "AccountLoginTOSButton",
 	"AccountLoginCreditsButton", "AccountLoginCinematicsButton", "OptionsButton",
 	"AccountLoginCommunityButton", "AccountLoginManageAccountButton", "AccountLoginUpgradeAccountButton",
 	"AccountLoginDiscordButton", "AccountLoginBugtrackerButton", "DCLoginScreenButton", "DCLoginLogoButton",
 };
 
--- The glue renderer ignores SetVertexColor on desaturated textures, so red
--- buttons use the in-game red panel-button art instead of tinting.
-function AccountLogin_TintButtonsRed()
-	for i = 1, #DC_RED_BUTTONS do
-		local button = _G[DC_RED_BUTTONS[i]];
+-- Black steel, fel green for the button that logs in. These textures fill the whole button; the sheets of the glue
+-- templates (Glue-Panel-Button-*) have a margin with a shadow and look smaller.
+function AccountLogin_SkinButtons()
+	for i = 1, #DC_LOGIN_BUTTONS do
+		local button = _G[DC_LOGIN_BUTTONS[i]];
 		if ( button ) then
-			button:SetNormalTexture("Interface\\Buttons\\UI-Panel-Button-Up");
-			button:SetPushedTexture("Interface\\Buttons\\UI-Panel-Button-Down");
-			button:SetDisabledTexture("Interface\\Buttons\\UI-Panel-Button-Disabled");
-			button:SetHighlightTexture("Interface\\Buttons\\UI-Panel-Button-Highlight", "ADD");
-			local textures = { button:GetNormalTexture(), button:GetPushedTexture(), button:GetHighlightTexture(), button:GetDisabledTexture() };
-			for j = 1, #textures do
-				local tex = textures[j];
-				if ( tex ) then
-					tex:SetTexCoord(0, 0.625, 0, 0.6875);
-				end
-			end
-			-- The glue templates offset ButtonText by (-3, 3) to match the glue art's
-			-- baked drop shadow; the panel-button art has none, so recenter the label.
+			local file = "Interface\\Glues\\DCLogin\\button_"..(button == AccountLoginLoginButton and "fel_" or "steel_");
+			button:SetNormalTexture(file.."up");
+			button:SetPushedTexture(file.."down");
+			button:SetDisabledTexture(file.."disabled");
+			button:SetHighlightTexture(file.."highlight", "ADD");
+			-- The templates lift ButtonText by 3 to match the shadow below their art; there is none here, so center it.
 			local label = button.GetFontString and button:GetFontString();
 			if ( label ) then
 				label:ClearAllPoints();
@@ -71,7 +64,7 @@ function AccountLogin_OnLoad(self)
 		DCLoginScreens_Init();
 	end
 
-	AccountLogin_TintButtonsRed();
+	AccountLogin_SkinButtons();
 end
 
 function AccountLogin_OnShow(self)
