@@ -1400,7 +1400,7 @@ function Interface.OnDisable()
 end
 
 -- ============================================================
--- Camera and sound options of the DarkChaos client (console variables, kept by the client itself). A client without
+-- Camera, sound and color options of the DarkChaos client (console variables, kept by the client itself). A client without
 -- them answers nil for the first and gets no controls.
 -- ============================================================
 local CAMERA_SLIDERS = {
@@ -1415,6 +1415,19 @@ local SOUND_SLIDERS = {
       tip = "Sounds behind a wall, a hill or a closed door are duller and quieter, less so when there is a way around. 0 is the original." },
     { cvar = "dcSoundFar", text = "Muffled from far away (%)", min = 0, max = 100, step = 5, factor = 100,
       tip = "Sounds lose their high tones with the distance, from 25 yards on. 0 is the original." },
+}
+
+-- One of the two filters at a time, the strength for both
+local COLOR_FILTERS = {
+    { value = 1, text = "Red-green color filter (red- and green-blind)",
+      tip = "Reds turn pinkish, over the whole picture and the interface: red and green, orange and green, and purple and blue come apart. Red and purple move closer together." },
+    { value = 2, text = "Blue-yellow color filter (blue-blind)",
+      tip = "Yellows turn a little orange and purples a little blue, over the whole picture and the interface: red and purple come apart, and purple areas on the ground stand out more. Purple and blue move closer together." },
+}
+
+local COLOR_SLIDERS = {
+    { cvar = "dcColorBlindStrength", text = "Strength of the color filter (%)", min = 0, max = 100, step = 5, factor = 100,
+      tip = "Less for weak color vision. Around half, reds on the ground can stand out less than without the filter." },
 }
 
 local function HasClientVariable(name)
@@ -1463,6 +1476,43 @@ local function CreateSoundOptions(parent, yOffset)
     header:SetPoint("TOPLEFT", 16, yOffset)
     header:SetText("Sound")
     return CreateVariableSliders(parent, yOffset - 35, SOUND_SLIDERS)
+end
+
+local function CreateColorOptions(parent, yOffset)
+    if not HasClientVariable("dcColorBlind") then
+        return yOffset
+    end
+
+    local header = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    header:SetPoint("TOPLEFT", 16, yOffset)
+    header:SetText("Color-blind players")
+    yOffset = yOffset - 25
+
+    local boxes = {}
+    for _, info in ipairs(COLOR_FILTERS) do
+        local box = addon:CreateCheckbox(parent)
+        boxes[info.value] = box
+        box:SetPoint("TOPLEFT", 16, yOffset)
+        box.Text:SetText(info.text)
+        box:SetChecked(tonumber(GetCVar("dcColorBlind")) == info.value)
+        box:SetScript("OnClick", function(self)
+            local on = self:GetChecked()
+            SafeSetCVar("dcColorBlind", on and tostring(info.value) or "0")
+            for value, other in pairs(boxes) do
+                other:SetChecked(on and value == info.value or false)
+            end
+        end)
+        box:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(info.text)
+            GameTooltip:AddLine(info.tip, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        box:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        yOffset = yOffset - 25
+    end
+
+    return CreateVariableSliders(parent, yOffset - 20, COLOR_SLIDERS)
 end
 
 local function CreateCameraOptions(parent, yOffset)
@@ -1601,10 +1651,16 @@ function Interface.CreateSettings(parent)
 
     yOffset = CreateCameraOptions(parent, yOffset)
     yOffset = CreateSoundOptions(parent, yOffset)
+    yOffset = CreateColorOptions(parent, yOffset)
 
     -- Targeting.lua; a client without the functions has none
     if addon.CreateTargetingOptions then
         yOffset = addon:CreateTargetingOptions(parent, yOffset)
+    end
+
+    -- ReadAloud.lua, likewise
+    if addon.CreateReadAloudOptions then
+        yOffset = addon:CreateReadAloudOptions(parent, yOffset)
     end
 
     -- ============================================================

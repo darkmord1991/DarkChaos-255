@@ -205,6 +205,7 @@ Modules\Automation.lua
 Modules\Chat.lua
 Modules\Interface.lua
 Modules\Targeting.lua
+Modules\ReadAloud.lua
 Modules\WorldMapWindow.lua
 Modules\GraphicsPlus.lua
 Modules\PostProcessing.lua

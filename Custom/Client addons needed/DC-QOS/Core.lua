@@ -188,6 +188,10 @@ addon.defaults = {
         -- MergeDefaults would stamp it into existing SavedVariables before
         -- the one-time migration in Interface.lua ever saw the old value.
         playerFrameOffsetY = 0,
+        -- Texts read aloud (ReadAloud.lua)
+        readWindows = false,
+        readWhispers = false,
+        readGroup = false,
     },
 
     -- Action Bars
