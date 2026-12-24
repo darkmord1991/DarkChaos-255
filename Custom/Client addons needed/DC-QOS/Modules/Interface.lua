@@ -1400,8 +1400,8 @@ function Interface.OnDisable()
 end
 
 -- ============================================================
--- Camera options of the DarkChaos client (console variables, kept by the client itself). A client without them
--- answers nil for the first and gets no controls.
+-- Camera and sound options of the DarkChaos client (console variables, kept by the client itself). A client without
+-- them answers nil for the first and gets no controls.
 -- ============================================================
 local CAMERA_SLIDERS = {
     { cvar = "dcCameraFov", text = "Field of view (degrees)", min = 50, max = 110, step = 5, factor = 1 },
@@ -1410,12 +1410,19 @@ local CAMERA_SLIDERS = {
     { cvar = "dcCameraLow", text = "Action camera: character lower (%)", min = 0, max = 100, step = 5, factor = 100 },
 }
 
-local function CreateCameraOptions(parent, yOffset)
-    if type(GetCVar) ~= "function" or GetCVar("dcCameraFov") == nil then
-        return yOffset
-    end
+local SOUND_SLIDERS = {
+    { cvar = "dcSoundWalls", text = "Muffled behind walls and doors (%)", min = 0, max = 100, step = 5, factor = 100,
+      tip = "Sounds behind a wall, a hill or a closed door are duller and quieter, less so when there is a way around. 0 is the original." },
+    { cvar = "dcSoundFar", text = "Muffled from far away (%)", min = 0, max = 100, step = 5, factor = 100,
+      tip = "Sounds lose their high tones with the distance, from 25 yards on. 0 is the original." },
+}
 
-    for _, info in ipairs(CAMERA_SLIDERS) do
+local function HasClientVariable(name)
+    return type(GetCVar) == "function" and GetCVar(name) ~= nil
+end
+
+local function CreateVariableSliders(parent, yOffset, sliders)
+    for _, info in ipairs(sliders) do
         local slider = addon:CreateSlider(parent)
         slider:SetPoint("TOPLEFT", 16, yOffset)
         slider:SetWidth(220)
@@ -1432,8 +1439,38 @@ local function CreateCameraOptions(parent, yOffset)
             self._dcqosLastValue = rounded
             SafeSetCVar(info.cvar, tostring(rounded / info.factor))
         end)
+        if info.tip then
+            slider:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(info.text)
+                GameTooltip:AddLine(info.tip, 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            slider:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        end
         yOffset = yOffset - 50
     end
+
+    return yOffset
+end
+
+local function CreateSoundOptions(parent, yOffset)
+    if not HasClientVariable("dcSoundWalls") then
+        return yOffset
+    end
+
+    local header = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    header:SetPoint("TOPLEFT", 16, yOffset)
+    header:SetText("Sound")
+    return CreateVariableSliders(parent, yOffset - 35, SOUND_SLIDERS)
+end
+
+local function CreateCameraOptions(parent, yOffset)
+    if not HasClientVariable("dcCameraFov") then
+        return yOffset
+    end
+
+    yOffset = CreateVariableSliders(parent, yOffset, CAMERA_SLIDERS)
 
     local steadyCb = addon:CreateCheckbox(parent)
     steadyCb:SetPoint("TOPLEFT", 16, yOffset)
@@ -1563,6 +1600,7 @@ function Interface.CreateSettings(parent)
     yOffset = yOffset - 55
 
     yOffset = CreateCameraOptions(parent, yOffset)
+    yOffset = CreateSoundOptions(parent, yOffset)
 
     -- Targeting.lua; a client without the functions has none
     if addon.CreateTargetingOptions then
