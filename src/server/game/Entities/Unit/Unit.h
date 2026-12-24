@@ -752,7 +752,13 @@ public:
     // Unit flags
     UnitFlags GetUnitFlags() const { return UnitFlags(GetUInt32Value(UNIT_FIELD_FLAGS)); }
     bool HasUnitFlag(UnitFlags flags) const { return HasFlag(UNIT_FIELD_FLAGS, flags); }   /// @brief UnitFlags available in UnitDefines.h
-    void SetUnitFlag(UnitFlags flags) { SetFlag(UNIT_FIELD_FLAGS, flags); }   /// @brief UnitFlags available in UnitDefines.h
+    void SetUnitFlag(UnitFlags flags)   /// @brief UnitFlags available in UnitDefines.h
+    {
+        SetFlag(UNIT_FIELD_FLAGS, flags);
+        // DarkChaos: a creature in combat gets each update
+        if (flags & UNIT_FLAG_IN_COMBAT)
+            EndMapUpdateWait();
+    }
     void RemoveUnitFlag(UnitFlags flags) { RemoveFlag(UNIT_FIELD_FLAGS, flags); }   /// @brief Remove the Unit flag specify only
     void ReplaceAllUnitFlags(UnitFlags flags) { SetUInt32Value(UNIT_FIELD_FLAGS, flags); } /// @brief Remove all UnitFlags and set new ones. UnitFlags available in UnitDefines.h
 
@@ -1398,6 +1404,7 @@ public:
     void _AddAura(UnitAura* aura, Unit* caster);
     // Only Aura::_WakeUp calls this: the idle aura needs a look on every tick again
     void _WakeUpOwnedAura(Aura* aura);
+    void EndMapUpdateWait(); // see Map::EndObjectUpdateWait
     AuraApplication* _CreateAuraApplication(Aura* aura, uint8 effMask);
     void _ApplyAuraEffect(Aura* aura, uint8 effIndex);
     void _ApplyAura(AuraApplication* aurApp, uint8 effMask);
@@ -2223,7 +2230,7 @@ protected:
     AuraApplicationMap m_appliedAuras;
     AuraList m_removedAuras;
     std::vector<Aura*> m_auraUpdateSnapshot; // _UpdateSpells scratch buffer
-    std::vector<uint8> m_idleOwnedAuras;     // same order as m_ownedAuras, 1 = skipped between two full passes
+    std::vector<uint8> m_idleOwnedAuras;     // same order as m_ownedAuras, the values are in Unit.cpp (OwnedAuraState)
     int32 m_auraFullPassTimer = 0;           // time until _UpdateSpells looks at the idle auras too
     bool m_visibleAurasNeedClientUpdate = false; // a visible aura has its client update flag set
     uint32 m_removedAurasCount;

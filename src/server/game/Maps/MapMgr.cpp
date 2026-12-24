@@ -266,6 +266,8 @@ void MapMgr::Update(uint32 diff)
         }
     }
 
+    Map::CollectRealPlayers();
+
     MapMapType::iterator iter = i_maps.begin();
     for (; iter != i_maps.end(); ++iter)
     {

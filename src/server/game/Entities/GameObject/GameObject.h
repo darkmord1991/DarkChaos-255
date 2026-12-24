@@ -392,7 +392,10 @@ public:
     std::string GetDebugInfo() const override;
 
     bool IsUpdateNeeded() override;
+    // DarkChaos: true while Update has nothing to do before someone uses the object or its respawn time comes
+    [[nodiscard]] bool IsResting() const;
 protected:
+    void EndMapUpdateWait();                            // DarkChaos: see Map::EndObjectUpdateWait
     bool AIM_Initialize();
     GameObjectModel* CreateModel();
     void UpdateModel();                                 // updates model in case displayId were changed

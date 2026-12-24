@@ -16,9 +16,12 @@
  */
 
 #include "GridNotifiers.h"
+#include "CombatAI.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "PetAI.h"
+#include "ReactorAI.h"
+#include "SmartAI.h"
 #include "Transport.h"
 #include "UpdateData.h"
 #include "WorldPacket.h"
@@ -126,12 +129,42 @@ void VisibleChangesNotifier::Visit(DynamicObjectMapType& m)
                         player->UpdateVisibilityOf(&i_object);
 }
 
-// DarkChaos: the plain PetAI does nothing in MoveInLineOfSight (PetAI.h), so of the worker below only the alert for a
-// stealthed player can act for it. Exact type only, as an AI derived from PetAI may react; the minion mask is tested
-// first, so other creatures pay one flag test.
-static bool IgnoresLineOfSight(Creature const* c)
+// DarkChaos: true when MoveInLineOfSight of the creature's AI does nothing for the unit. The worker below asks this
+// before its visibility test, which costs more and was made first for every creature in sight. The conditions are a
+// part of those in the MoveInLineOfSight functions and in Creature::CanStartAttack: change them together.
+// Exact AI types only, as a derived AI may react to more. The addresses are compared, as the operator of type_info
+// compares the names; a second copy of a type_info would only lead to the visibility test.
+static bool CannotReactTo(Creature const* c, Unit const* u)
 {
-    return c->HasUnitTypeMask(UNIT_MASK_MINION) && c->IsAIEnabled && typeid(*c->AI()) == typeid(PetAI);
+    CreatureAI* const ai = c->AI();
+    std::type_info const* const type = &typeid(*ai);
+
+    // Their MoveInLineOfSight is empty
+    if (type == &typeid(PetAI) || type == &typeid(ReactorAI))
+        return true;
+
+    if (type == &typeid(SmartAI))
+    {
+        if (static_cast<SmartAI*>(ai)->GetScript()->HasLineOfSightEvent())
+            return false;
+
+        if (c->GetVictim())
+            return true;
+
+        // It may help the player that the unit fights (SmartAI::AssistPlayerInCombatAgainst)
+        if (u->GetVictim() && (c->GetCreatureTemplate()->type_flags & CREATURE_TYPE_FLAG_CAN_ASSIST))
+            return false;
+    }
+    else if (type == &typeid(AggressorAI))
+    {
+        if (c->IsEngaged())
+            return true;
+    }
+    else
+        return false;
+
+    return !c->HasReactState(REACT_AGGRESSIVE) ||
+        !c->IsWithinDistInMap(u, c->GetAggroRange(u) + c->m_CombatDistance, true, false, false);
 }
 
 // DarkChaos: the notifiers below visit whole cells (AIRelocationNotifier) or the map's visibility range
@@ -156,9 +189,8 @@ inline void CreatureUnitRelocationWorker(Creature* c, Unit* u)
 
     if (!c->HasUnitState(UNIT_STATE_SIGHTLESS))
     {
-        // DarkChaos: bot pets follow their bots and are notified of every unit moving near them; their visibility
-        // checks had no effect unless the unit is a stealthed player.
-        if (IgnoresLineOfSight(c) && !(u->IsPlayer() && u->HasStealthAura()))
+        // DarkChaos: only the alert for a stealthed player needs the visibility test then
+        if (c->IsAIEnabled && CannotReactTo(c, u) && !(u->IsPlayer() && u->HasStealthAura()))
             return;
 
         if (c->IsAIEnabled && c->CanSeeOrDetect(u, false, true))

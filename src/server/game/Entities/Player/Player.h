@@ -47,6 +47,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 struct AreaTrigger;
@@ -2148,6 +2149,10 @@ public:
     [[nodiscard]] WorldSession* GetSession() const { return m_session; }
     void SetSession(WorldSession* sess) { m_session = sess; }
 
+    // DarkChaos: time of the ticks that left this player out, part of the next update (Map::TakePlayerUpdateDiff)
+    void AddSkippedUpdateTime(uint32 diff) { _skippedUpdateTime += diff; }
+    [[nodiscard]] uint32 TakeSkippedUpdateTime() { return std::exchange(_skippedUpdateTime, 0); }
+
     void BuildCreateUpdateBlockForPlayer(UpdateData* data, Player* target) override;
     void DestroyForPlayer(Player* target, bool onDeath = false) const override;
     void SendLogXPGain(uint32 GivenXP, Unit* victim, uint32 BonusXP, bool recruitAFriend = false, float group_rate = 1.0f);
@@ -3092,6 +3097,7 @@ protected:
     uint32 m_resurrectHealth, m_resurrectMana;
 
     WorldSession* m_session;
+    uint32 _skippedUpdateTime = 0; // here because the map reads the session on every tick
 
     typedef std::list<Channel*> JoinedChannelsList;
     JoinedChannelsList m_channels;

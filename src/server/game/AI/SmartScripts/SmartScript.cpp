@@ -5280,12 +5280,18 @@ bool SmartScript::CheckTimer(SmartScriptHolder const& e) const
     return e.active;
 }
 
+void SmartScript::AddToEvents(SmartScriptHolder const& e)
+{
+    _hasLineOfSightEvent |= e.GetEventType() == SMART_EVENT_OOC_LOS || e.GetEventType() == SMART_EVENT_IC_LOS;
+    mEvents.push_back(e);
+}
+
 void SmartScript::InstallEvents()
 {
     if (!mInstallEvents.empty())
     {
         for (SmartAIEventList::iterator i = mInstallEvents.begin(); i != mInstallEvents.end(); ++i)
-            mEvents.push_back(*i);//must be before UpdateTimers
+            AddToEvents(*i);//must be before UpdateTimers
 
         mInstallEvents.clear();
     }
@@ -5421,7 +5427,7 @@ void SmartScript::FillScript(SmartAIEventList e, WorldObject* obj, AreaTrigger c
         }
 
         _allEventFlags |= (*i).event.event_flags;
-        mEvents.push_back((*i));//NOTE: 'world(0)' events still get processed in ANY instance mode
+        AddToEvents(*i);//NOTE: 'world(0)' events still get processed in ANY instance mode
     }
 }
 

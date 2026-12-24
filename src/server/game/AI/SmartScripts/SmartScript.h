@@ -209,6 +209,8 @@ public:
 
     SmartAIEventList const& GetEvents() const { return mEvents; }
     bool HasAnyEventWithFlag(uint32 flag) const { return _allEventFlags & flag; }
+    // DarkChaos: true when MoveInLineOfSight can start an event of this script (GridNotifiers.cpp)
+    bool HasLineOfSightEvent() const { return _hasLineOfSightEvent; }
 
 private:
     void IncPhase(uint32 p);
@@ -217,6 +219,7 @@ private:
     bool IsInPhase(uint32 p) const;
 
     void SortEvents(SmartAIEventList& events);
+    void AddToEvents(SmartScriptHolder const& e);
     void RaisePriority(SmartScriptHolder& e);
     void RetryLater(SmartScriptHolder& e, bool ignoreChanceRoll = false);
 
@@ -245,6 +248,7 @@ private:
     bool mEventSortingRequired;
 
     uint32 _allEventFlags;
+    bool _hasLineOfSightEvent = false;
 
     // Xinef: misc
     bool _allowPhaseReset;

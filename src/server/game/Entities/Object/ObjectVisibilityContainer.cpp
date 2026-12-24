@@ -16,6 +16,7 @@
  */
 
 #include "ObjectVisibilityContainer.h"
+#include "Map.h"
 #include "Object.h"
 #include "Player.h"
 
@@ -109,7 +110,14 @@ void ObjectVisibilityContainer::DirectRemoveVisibilityReference(ObjectGuid guid)
 
 void ObjectVisibilityContainer::DirectInsertVisiblePlayerReference(Player* player)
 {
+    bool const isFirstViewer = _visiblePlayersMap.empty();
     _visiblePlayersMap.insert(std::make_pair(player->GetGUID(), player));
+
+    // DarkChaos: what a real player sees does not wait for its next update, and a creature that nobody sees waits
+    // longer than one that bots see
+    if (!player->GetSession()->IsBot() || (isFirstViewer && _selfObject->IsCreature()))
+        if (Map* map = _selfObject->FindMap())
+            map->EndObjectUpdateWait(_selfObject);
 }
 
 void ObjectVisibilityContainer::DirectRemoveVisiblePlayerReference(ObjectGuid guid)

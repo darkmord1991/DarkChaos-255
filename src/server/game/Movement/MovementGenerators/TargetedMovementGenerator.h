@@ -19,6 +19,7 @@
 #define ACORE_TARGETEDMOVEMENTGENERATOR_H
 
 #include "AbstractFollower.h"
+#include "Duration.h"
 #include "MovementGenerator.h"
 #include "Optional.h"
 #include "PathGenerator.h"
@@ -50,6 +51,7 @@ public:
     void MovementInform(T*);
 
     bool PositionOkay(T* owner, Unit* target, Optional<float> maxDistance, Optional<ChaseAngle> angle);
+    bool SeesStandingTarget(T* owner, Unit* target);
 
     void unitSpeedChanged() { _lastTargetPosition.reset(); }
     Unit* GetTarget() const { return AbstractFollower::GetTarget(); }
@@ -68,7 +70,16 @@ private:
     TimeTrackerSmall i_recheckDistance;
     bool i_recalculateTravel;
 
+    // DarkChaos: the last line of sight test that found nothing between the owner and its target
+    struct FreeView
+    {
+        Position Owner;
+        Position Target;
+        Milliseconds Time;
+    };
+
     Optional<Position> _lastTargetPosition;
+    Optional<FreeView> _freeView;
     Optional<ChaseRange> _range;
     Optional<ChaseAngle> _angle;
     bool _movingTowards = true;

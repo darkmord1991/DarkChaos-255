@@ -498,7 +498,8 @@ private:
 private:
     std::size_t _mapUpdateListOffset;
     UpdateState _mapUpdateState;
-    // DarkChaos: time that an idle creature no player sees waited for its next update (Map::TakeObjectUpdateDiff)
+    // DarkChaos: time that an idle creature no player sees waited for its next update (Map::TakeObjectUpdateDiff). On a
+    // map that spreads its object updates: the time that it can wait after its last one (Map::UpdateObjectInPass)
     uint32 _mapUpdateWaitTime;
     // DarkChaos: when the object was last updated, on the clock of its map's ObjectUpdatePass. Used instead of the wait
     // time on a map that spreads its object updates (Map::UpdateObjectPart)

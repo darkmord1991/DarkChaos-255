@@ -46,6 +46,7 @@
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "HalfTest.h"
 #include "Log.h"
 #include "MapMgr.h"
 #include "MapTickStats.h"
@@ -85,7 +86,9 @@
 #include "WorldPacket.h"
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <vector>
 
@@ -3902,6 +3905,36 @@ namespace
         return true;
     }
 
+    // The place of the next active aura, or the number of auras. A unit can have more than 100 idle auras, so look at
+    // eight states at a time.
+    std::size_t FindActiveAura(std::vector<uint8> const& states, std::size_t from)
+    {
+        static_assert(OWNED_AURA_ACTIVE == 0 && std::endian::native == std::endian::little);
+
+        uint8 const* data = states.data();
+        std::size_t const size = states.size();
+        for (; from + sizeof(uint64) <= size; from += sizeof(uint64))
+        {
+            uint64 word;
+            std::memcpy(&word, data + from, sizeof(word));
+            // the lowest bit that is left belongs to the first byte that is zero
+            if (uint64 const zeroBytes = (word - 0x0101010101010101ULL) & ~word & 0x8080808080808080ULL)
+                return from + std::countr_zero(zeroBytes) / 8;
+        }
+
+        while (from < size && data[from] != OWNED_AURA_ACTIVE)
+            ++from;
+
+        return from;
+    }
+
+    // False for the players in the half without the rule (DC.Perf.HalfTest): their auras only get idle
+    bool CanSettleAuras(Unit const* unit)
+    {
+        return !unit->IsPlayer() ||
+            !DarkChaos::IsRuleOff(DarkChaos::HalfTestRule::SettledAuras, unit->GetGUID().GetCounter());
+    }
+
     // Stateless: the guid spreads the units over the passes
     bool IsSettledAuraCheckDue(Unit const* unit)
     {
@@ -3943,15 +3976,15 @@ void Unit::_UpdateSpells(uint32 time)
     // are deleted later in _DeleteRemovedAuras)
     m_auraUpdateSnapshot.clear();
     m_auraUpdateSnapshot.reserve(m_ownedAuras.size());
-    for (std::size_t i = 0; i < m_idleOwnedAuras.size(); ++i)
+    if (fullPass)
     {
-        uint8 const state = m_idleOwnedAuras[i];
-        if (state != OWNED_AURA_ACTIVE && (!fullPass || (state == OWNED_AURA_SETTLED && !checkSettled)))
-            continue;
-
-        Aura* aura = m_ownedAuras.nth(i)->second;
-        if (fullPass)
+        for (std::size_t i = 0; i < m_idleOwnedAuras.size(); ++i)
         {
+            uint8 const state = m_idleOwnedAuras[i];
+            if (state == OWNED_AURA_SETTLED && !checkSettled)
+                continue;
+
+            Aura* aura = m_ownedAuras.nth(i)->second;
             if (state == OWNED_AURA_SETTLED && !IsSettledAura(aura))
             {
                 static std::atomic<uint32> missedLogs{0};
@@ -3962,9 +3995,14 @@ void Unit::_UpdateSpells(uint32 time)
 
             m_idleOwnedAuras[i] = OWNED_AURA_ACTIVE;
             aura->_StartFullPass();
+            m_auraUpdateSnapshot.push_back(aura);
         }
-
-        m_auraUpdateSnapshot.push_back(aura);
+    }
+    else
+    {
+        for (std::size_t i = FindActiveAura(m_idleOwnedAuras, 0); i < m_idleOwnedAuras.size();
+            i = FindActiveAura(m_idleOwnedAuras, i + 1))
+            m_auraUpdateSnapshot.push_back(m_ownedAuras.nth(i)->second);
     }
 
     for (Aura* aura : m_auraUpdateSnapshot)
@@ -3972,27 +4010,31 @@ void Unit::_UpdateSpells(uint32 time)
             aura->UpdateOwner(time, this);
 
     // remove expired auras - do that after updates(used in scripts?)
-    for (AuraMap::iterator i = m_ownedAuras.begin(); i != m_ownedAuras.end();)
+    for (std::size_t i = FindActiveAura(m_idleOwnedAuras, 0); i < m_idleOwnedAuras.size();)
     {
-        uint8& state = m_idleOwnedAuras[m_ownedAuras.index_of(i)];
-        if (state != OWNED_AURA_ACTIVE)
+        AuraMap::iterator itr = m_ownedAuras.nth(i);
+        Aura* aura = itr->second;
+
+        AuraRemoveMode removeMode = AURA_REMOVE_NONE;
+        if (aura->IsExpired())
+            removeMode = AURA_REMOVE_BY_EXPIRE;
+        // the caster check first: most auras are the unit's own, and it needs no spell data read
+        else if (aura->GetCasterGUID() != GetGUID() && aura->GetSpellInfo()->IsChanneled() &&
+            !ObjectAccessor::GetWorldObject(*this, aura->GetCasterGUID()))
+            removeMode = AURA_REMOVE_BY_CANCEL; // remove channeled auras when caster is not on the same map
+
+        if (removeMode != AURA_REMOVE_NONE)
         {
-            ++i;
+            // can remove other auras too, so start again
+            RemoveOwnedAura(itr, removeMode);
+            i = FindActiveAura(m_idleOwnedAuras, 0);
             continue;
         }
 
-        if (i->second->IsExpired())
-            RemoveOwnedAura(i, AURA_REMOVE_BY_EXPIRE);
-        // the caster check first: most auras are the unit's own, and it needs no spell data read
-        else if (i->second->GetCasterGUID() != GetGUID() && i->second->GetSpellInfo()->IsChanneled() && !ObjectAccessor::GetWorldObject(*this, i->second->GetCasterGUID()))
-            RemoveOwnedAura(i, AURA_REMOVE_BY_CANCEL); // remove channeled auras when caster is not on the same map
-        else
-        {
-            if (fullPass && i->second->_TryStartIdle())
-                state = IsSettledAura(i->second) ? OWNED_AURA_SETTLED : OWNED_AURA_IDLE;
+        if (fullPass && aura->_TryStartIdle())
+            m_idleOwnedAuras[i] = CanSettleAuras(this) && IsSettledAura(aura) ? OWNED_AURA_SETTLED : OWNED_AURA_IDLE;
 
-            ++i;
-        }
+        i = FindActiveAura(m_idleOwnedAuras, i + 1);
     }
 
     // Most ticks have no aura to send, and a look at each visible aura to find that out is expensive (cold memory)
@@ -4975,6 +5017,15 @@ void Unit::_WakeUpOwnedAura(Aura* aura)
 
     // the aura did not count its target map timer down while it was idle
     aura->_EndIdle(m_auraFullPassTimer);
+}
+
+void Unit::EndMapUpdateWait()
+{
+    if (!IsCreature())
+        return;
+
+    if (Map* map = FindMap())
+        map->EndObjectUpdateWait(this);
 }
 
 // All aura base removes should go threw this function!
@@ -16650,7 +16701,8 @@ static bool IsBotSightFresh(Player* player)
     WorldLocation& last = player->CustomData.GetDefault<BotSightPlace>("DCBotSightPlace")->place;
     if (last.GetMapId() == player->GetMapId() && !player->IsInCombat() && !player->HasStealthAura() &&
         player->m_seer == player && !player->GetFarSightDistance() &&
-        last.GetExactDistSq(*player) < refreshDistance * refreshDistance)
+        last.GetExactDistSq(*player) < refreshDistance * refreshDistance &&
+        !DarkChaos::IsRuleOff(DarkChaos::HalfTestRule::BotSightRefresh, player->GetGUID().GetCounter()))
         return true;
 
     last.WorldRelocate(*player);

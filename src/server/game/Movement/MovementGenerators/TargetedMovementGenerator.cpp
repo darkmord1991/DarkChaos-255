@@ -18,6 +18,8 @@
 #include "TargetedMovementGenerator.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "GameTime.h"
+#include "HalfTest.h"
 #include "MoveSplineInit.h"
 #include "Pet.h"
 #include "Player.h"
@@ -48,10 +50,20 @@ namespace
     // DarkChaos: how often a chase without a real player looks for a new path (part of the 400 ms distance check)
     constexpr int32 CHASE_STEP = 200;
 
+    // DarkChaos: how long a free view stays valid while the chaser and its target stand (a door may close)
+    constexpr Milliseconds FREE_VIEW_TIME = 1s;
+
     bool BelongsToRealPlayer(Unit const* unit)
     {
         Player const* player = unit->GetCharmerOrOwnerPlayerOrPlayerItself();
         return player && player->GetSession() && !player->GetSession()->IsBot();
+    }
+
+    // DC.Perf.HalfTest: a creature type or a bot in the half without the steps
+    bool ChasesWithoutSteps(Unit const* owner)
+    {
+        uint32 const id = owner->IsPlayer() ? owner->GetGUID().GetCounter() : owner->GetEntry();
+        return DarkChaos::IsRuleOff(DarkChaos::HalfTestRule::ChaseStep, id);
     }
 }
 
@@ -74,6 +86,27 @@ bool ChaseMovementGenerator<T>::PositionOkay(T* owner, Unit* target, Optional<fl
     return true;
 }
 
+// DarkChaos: a fight on one place asked for the same line of sight at every step. In the open world, a free view stays
+// valid for FREE_VIEW_TIME while neither of the two moves.
+template<class T>
+bool ChaseMovementGenerator<T>::SeesStandingTarget(T* owner, Unit* target)
+{
+    if (owner->GetMap()->Instanceable())
+        return owner->IsWithinLOSInMap(target);
+
+    Milliseconds const now = GameTime::GetGameTimeMS();
+    if (_freeView && now - _freeView->Time < FREE_VIEW_TIME && owner->GetExactDistSq(_freeView->Owner) == 0.0f &&
+        target->GetExactDistSq(_freeView->Target) == 0.0f)
+        return true;
+
+    _freeView.reset();
+    if (!owner->IsWithinLOSInMap(target))
+        return false;
+
+    _freeView = FreeView{ owner->GetPosition(), target->GetPosition(), now };
+    return true;
+}
+
 template<class T>
 void ChaseMovementGenerator<T>::SetOffsetAndAngle(std::optional<ChaseRange> dist, std::optional<ChaseAngle> angle)
 {
@@ -89,6 +122,7 @@ void ChaseMovementGenerator<T>::SetNewTarget(Unit* target)
     SetTarget(target);
     _fallbackPositioning = false;
     _lastTargetPosition.reset();
+    _freeView.reset();
 }
 
 template<class T>
@@ -340,11 +374,11 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
     // target moved.
     if (!chaseStepDue && _lastTargetPosition && mutualChase == _mutualChase && !owner->GetMap()->Instanceable()
         && (!owner->movespline->Finalized() || target->GetPosition() == _lastTargetPosition.value())
-        && !BelongsToRealPlayer(target) && !BelongsToRealPlayer(owner))
+        && !BelongsToRealPlayer(target) && !BelongsToRealPlayer(owner) && !ChasesWithoutSteps(owner))
         return true;
 
     // if the target moved, we have to consider whether to adjust
-    if (!_lastTargetPosition || target->GetPosition() != _lastTargetPosition.value() || mutualChase != _mutualChase || !owner->IsWithinLOSInMap(target))
+    if (!_lastTargetPosition || target->GetPosition() != _lastTargetPosition.value() || mutualChase != _mutualChase || !SeesStandingTarget(owner, target))
     {
         _lastTargetPosition = target->GetPosition();
         _mutualChase = mutualChase;
@@ -684,7 +718,8 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
     bool const followsBot = IsBot(target);
     bool const botCompanion = followsBot && owner->GetGUID() == target->GetCritterGUID();
     bool const guardianLike = owner->IsGuardian() || botCompanion;
-    bool const limitRepath = followsBot && guardianLike;
+    bool const limitRepath = followsBot && guardianLike &&
+        !DarkChaos::IsRuleOff(DarkChaos::HalfTestRule::BotFollowerRepath, target->GetGUID().GetCounter());
     bool isPlayerPet = guardianLike && target->IsPlayer();
     bool isFollowingPlayer = target->IsPlayer();
 

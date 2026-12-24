@@ -420,6 +420,8 @@ public:
     SpawnedPoolData& GetPoolData() { return *_poolData; }
     [[nodiscard]] SpawnedPoolData const& GetPoolData() const { return *_poolData; }
 
+    // DarkChaos: called by the world thread before the maps run, see TakePlayerUpdateDiff
+    static void CollectRealPlayers();
     // DarkChaos: per-map tick summary (DC.Perf.MapSummary.*); null while it is off.
     [[nodiscard]] DarkChaos::MapTickStats* GetDCTickStats() const { return _dcTickStats.get(); }
 
@@ -599,6 +601,10 @@ public:
 
     void AddObjectToPendingUpdateList(WorldObject* obj);
     void RemoveObjectFromMapUpdateList(WorldObject* obj);
+    // DarkChaos: the next pass looks at the object, see _updatableObjectWaitEnds. Has to be called when a creature
+    // enters combat or gets its first viewer, when a game object gets something to do (GameObject::IsResting), and when
+    // a real player starts to see one of them.
+    void EndObjectUpdateWait(WorldObject* obj);
 
     typedef std::vector<WorldObject*> UpdatableObjectList;
     typedef std::unordered_set<WorldObject*> PendingAddUpdatableObjectList;
@@ -691,6 +697,9 @@ private:
     template<class T>
     void DeleteFromWorld(T*);
 
+    // DarkChaos: false on a tick that leaves the player out, else true with the time to update them with
+    // (DC.Perf.BotEverySecondTick)
+    bool TakePlayerUpdateDiff(Player* player, uint32 diff, uint32& updateDiff);
     void UpdateNonPlayerObjects(uint32 const diff);
     // DarkChaos: false while an idle creature that no player sees waits for its next update, else true with the
     // diff to update obj with (DC.Perf.UnseenCreatureUpdateMs)
@@ -699,6 +708,7 @@ private:
     // (DC.Perf.SpreadObjectUpdates)
     void UpdateObjectPart(uint32 diff, bool fullTick);
     void UpdateObjectInPass(WorldObject* obj);
+    void SetObjectUpdateWaitEnd(WorldObject* obj);
 
     void _AddObjectToUpdateList(WorldObject* obj);
     void _RemoveObjectFromUpdateList(WorldObject* obj);
@@ -739,6 +749,7 @@ private:
 
     std::unordered_map<uint32, uint32> _zonePlayerCountMap;
     std::atomic<uint32> _realPlayerCount{0};
+    uint32 _tickCount = 0; // DarkChaos: for TakePlayerUpdateDiff
 
     ZoneDynamicInfoMap _zoneDynamicInfo;
     IntervalTimer _weatherUpdateTimer;
@@ -767,6 +778,8 @@ private:
     std::unordered_set<Object*> _updateObjects;
 
     UpdatableObjectList _updatableObjectList;
+    // DarkChaos: for each object of _updatableObjectList, the time until which a pass leaves it out without a look
+    std::vector<uint32> _updatableObjectWaitEnds;
     PendingAddUpdatableObjectList _pendingAddUpdatableObjectList;
     IntervalTimer _updatableObjectListRecheckTimer;
     bool _spreadObjectUpdates = false;

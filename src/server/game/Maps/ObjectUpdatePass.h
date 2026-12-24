@@ -64,6 +64,7 @@ namespace DarkChaos
         uint32 Now() const { return _now; }
         uint32 GetElapsed(uint32 lastUpdate) const { return _now - lastUpdate; }
         bool IsUpdatedInPass(uint32 lastUpdate) const { return static_cast<int32>(lastUpdate - _passStart) >= 0; }
+        bool IsAhead(uint32 time) const { return static_cast<int32>(time - _now) > 0; }
 
     private:
         uint32 _now = 0;

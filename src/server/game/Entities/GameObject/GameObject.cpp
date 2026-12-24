@@ -1186,6 +1186,44 @@ void GameObject::Update(uint32 diff)
     sScriptMgr->OnGameObjectUpdate(this, diff);
 }
 
+// DarkChaos: a map can leave a resting object out of some passes (DC.Perf.BotSeenCreatureUpdateMs). Everything that
+// gives Update something to do has to be a reason for "false" here.
+bool GameObject::IsResting() const
+{
+    if (m_lootState != GO_READY || m_despawnDelay || !m_AI || m_Events.HasEvents())
+        return false;
+
+    // Scripts and SmartAI have timers of their own
+    if (GetScriptId() || !m_goInfo->AIName.empty())
+        return false;
+
+    if (m_respawnTime > 0 && m_respawnTime <= GameTime::GetGameTime().count())
+        return false;
+
+    switch (GetGoType())
+    {
+        case GAMEOBJECT_TYPE_TRAP:
+        case GAMEOBJECT_TYPE_TRANSPORT:
+        case GAMEOBJECT_TYPE_MO_TRANSPORT:
+        case GAMEOBJECT_TYPE_FISHINGNODE:
+        case GAMEOBJECT_TYPE_SUMMONING_RITUAL:
+        case GAMEOBJECT_TYPE_FISHINGHOLE:
+            return false;
+        default:
+            break;
+    }
+
+    // The last charge is used up: Update despawns the object
+    uint32 const charges = m_goInfo->GetCharges();
+    return !charges || m_usetimes < charges;
+}
+
+void GameObject::EndMapUpdateWait()
+{
+    if (IsInWorld())
+        GetMap()->EndObjectUpdateWait(this);
+}
+
 GameObjectTemplateAddon const* GameObject::GetTemplateAddon() const
 {
     return sObjectMgr->GetGameObjectTemplateAddon(GetGOInfo()->entry);
@@ -1215,6 +1253,7 @@ void GameObject::DespawnOrUnsummon(Milliseconds delay /*= 0ms*/, Seconds forceRe
         {
             m_despawnDelay = delay.count();
             m_despawnRespawnTime = forceRespawnTime;
+            EndMapUpdateWait();
         }
     }
     else
@@ -1595,6 +1634,7 @@ void GameObject::SetRespawnTime(int32 respawn)
 {
     m_respawnTime = respawn > 0 ? GameTime::GetGameTime().count() + respawn : 0;
     SetRespawnDelay(respawn);
+    EndMapUpdateWait();
     if (respawn && !m_spawnedByDefault)
     {
         UpdateObjectVisibility(true);
@@ -1612,6 +1652,7 @@ void GameObject::Respawn()
     {
         m_respawnTime = GameTime::GetGameTime().count();
         GetMap()->RemoveGORespawnTime(m_spawnId);
+        EndMapUpdateWait();
     }
 }
 
@@ -1859,6 +1900,9 @@ void GameObject::Use(Unit* user)
     // Xinef: we cannot use go with not selectable flags
     if (HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
         return;
+
+    // DarkChaos: a spell of the object or its last charge needs the next pass
+    EndMapUpdateWait();
 
     // by default spell caster is user
     Unit* spellCaster = user;
@@ -2803,6 +2847,7 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
 void GameObject::SetLootState(LootState state, Unit* unit)
 {
     m_lootState = state;
+    EndMapUpdateWait();
 
     if (unit)
         _lootStateUnitGUID = unit->GetGUID();
