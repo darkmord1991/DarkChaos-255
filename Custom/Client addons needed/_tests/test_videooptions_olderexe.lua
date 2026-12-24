@@ -20,7 +20,7 @@ MISSING_CVARS = { dcContactShadows = true, dcContactShadowsLength = true, dcCont
     dcLightSway = true, dcLightFlickerDungeons = true, dcLightFlickerMagic = true, dcWindowLights = true,
     dcWindowLightsFlicker = true, dcSpellLights = true, dcSpellLightsIntensity = true, dcPlacedLights = true,
     dcPlacedLightsIntensity = true, dcPlacedLightsDay = true, dcPlacedLightsFlicker = true, dcPlacedLightsFlickerSteady = true,
-    dcZoneLights = true, dcLightViewYards = true, dcLampKeepRange = true, dcVolumetricFogSunlit = true,
+    dcZoneLights = true, dcAmbientTones = true, dcAmbientTonesFill = true, dcGradeZones = true, dcLightViewYards = true, dcLampKeepRange = true, dcVolumetricFogSunlit = true,
     dcVolumetricFogHorizon = true, dcWaterPbrSky = true, dcWaterSceneReflections = true, dcWaterShadows = true,
     dcEndlessOcean = true, dcCacheCores = true, dcHdr = true, dcHdrHighlights = true, dcHdrPeak = true,
     dcHdrPaperWhite = true }

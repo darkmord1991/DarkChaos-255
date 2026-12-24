@@ -61,6 +61,10 @@ Turtle maps that reuse Blizzard art). Each one passed a gate against the copy th
 same picture when shrunk (RGB correlation >= 0.85, mean difference <= 20). 207 failed and were left out, among them
 DarkChaos's own waterfall texture; the list is `hd_gate.tsv` in
 `retroport_tools/_forever_port/hd_survey/`, with the scripts that rebuild the overlay.
+- **2026-12-24: map data in `patch-Y` (test client only).** 526 files, 260 MB: 402 ground textures at the size retail has
+  them (`tileset\`; `patch-5` and `patch-6` keep the 256-pixel DXT1 versions the old client needs, without the shine),
+  71 height pictures (`wxlheight\`), 31 `_lgt.wdt` with Blizzard's placed lights, 22 colour pictures
+  (`environments\colorgrading\`). **A later change of one of these textures has to go into `patch-Y` too.**
 - **It breaks rule 3 on purpose.** The overlay re-ships paths that patch-6/8/9 or the Blizzard base already hold,
   and takes the LAST letters so it outranks all of them. `dest_for()` never returns Y or Z, and role shards must
   not take those letters (`OVERLAY_LETTERS` in `dc_mpq_layout.py`).

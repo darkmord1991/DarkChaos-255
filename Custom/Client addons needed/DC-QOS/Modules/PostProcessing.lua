@@ -150,6 +150,8 @@ local GRADE = {
         { key = "dcGradeContrast", label = "Contrast", min = -1, max = 1, step = 0.05, format = SignedPercent },
         { key = "dcGradeSaturation", label = "Saturation", min = 0, max = 2, step = 0.05, format = Percent },
         { key = "dcGradeWarmth", label = "Warmth", min = -1, max = 1, step = 0.05, format = Warmth },
+        -- The grading pictures of Legion's zones (DarkChaos_ZoneGrade)
+        { key = "dcGradeZones", label = "The zone's own colours", min = 0, max = 1, step = 0.05, format = Percent },
     },
 }
 

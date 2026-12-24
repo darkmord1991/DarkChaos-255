@@ -42,6 +42,7 @@ local POST_DEFAULTS = {
     dcGradeContrast = "0.15",
     dcGradeSaturation = "1.05",
     dcGradeWarmth = "0",
+    dcGradeZones = "1",
     dcPixelLights = "1",
     dcShadowSunOnly = "1",
     dcLightWrap = "0.2",
@@ -126,6 +127,8 @@ local POST_DEFAULTS = {
     dcPlacedLightsFlicker = "1",
     dcPlacedLightsFlickerSteady = "1",
     dcZoneLights = "1",
+    dcAmbientTones = "1",
+    dcAmbientTonesFill = "1",
     dcLightViewYards = "400",
     dcLampKeepRange = "15",
     dcVolumetricFogSunlit = "1",
@@ -889,6 +892,11 @@ ok(Label("dcGradeExposure") == "Exposure: +0.0 stops", Label("dcGradeExposure"))
 ok(Label("dcGradeContrast") == "Contrast: +15%", Label("dcGradeContrast"))
 ok(Label("dcGradeSaturation") == "Saturation: 105%", Label("dcGradeSaturation"))
 ok(Label("dcGradeWarmth") == "Warmth: neutral", Label("dcGradeWarmth"))
+if CLIENT.cvars.dcGradeZones then
+    ok(Label("dcGradeZones") == "The zone's own colours: 100%", Label("dcGradeZones"))
+else
+    ok(Control("dcGradeZones") == nil, "an exe without the zones' grading gets no slider for it")
+end
 ok(Label("dcShadowSunOnly") == "Shade keeps colour: 100%", Label("dcShadowSunOnly"))
 ok(Label("dcLightWrap") == "Soft light edge: 20%", Label("dcLightWrap"))
 ok(Control("dcGradeWarmth").Low:GetText() == "100% cooler", "warmth's scale starts cooler")
@@ -1056,6 +1064,8 @@ if hasLater then
     ok(Label("dcPlacedLightsIntensity") == "Brightness: 100%", Label("dcPlacedLightsIntensity"))
     ok(Label("dcPlacedLightsDay") == "Left in daylight: 35%", Label("dcPlacedLightsDay"))
     ok(Label("dcPlacedLightsFlicker") == "Flicker: 100%", Label("dcPlacedLightsFlicker"))
+    ok(Label("dcAmbientTones") == "Strength: 100%", Label("dcAmbientTones"))
+    ok(Label("dcAmbientTonesFill") == "In zones without colours: 100%", Label("dcAmbientTonesFill"))
     ok(Label("dcLightViewYards") == "On units and props: 400 yards", Label("dcLightViewYards"))
     ok(Control("dcLightViewYards").Low:GetText() == "Any distance", "0 lights units at any distance")
     ok(Label("dcLampKeepRange") == "Past the screen's edge: 15 yards", Label("dcLampKeepRange"))
@@ -1101,6 +1111,9 @@ if hasLater then
     Tick(Control("dcPlacedLights"))
     ok(Control("dcPlacedLightsDay"):GetAlpha() == 0.5 and Control("dcPlacedLightsFlickerSteady"):GetAlpha() == 0.5
         and Control("dcZoneLights"):GetAlpha() == 1, "placed lights off grey out their details, not the zone lights")
+    Control("dcAmbientTones"):SetValue(0)
+    ok(CLIENT.cvars.dcAmbientTones == "0" and Label("dcAmbientTones") == "Strength: Off"
+        and Control("dcAmbientTonesFill"):GetAlpha() == 0.5, "the shade in one colour greys out its fill")
     Control("dcLightViewYards"):SetValue(0)
     ok(CLIENT.cvars.dcLightViewYards == "0" and Label("dcLightViewYards") == "On units and props: Any distance",
         Label("dcLightViewYards"))
@@ -1109,7 +1122,7 @@ if hasLater then
     ok(CLIENT.cvars.dcPixelLightsIndoor == "0.7" and CLIENT.cvars.dcLightFlickerMagic == "0"
         and CLIENT.cvars.dcWindowLights == "1" and CLIENT.cvars.dcLampGlow == "1" and CLIENT.cvars.dcLampShadows == "1"
         and CLIENT.cvars.dcLampShadowsLength == "6" and CLIENT.cvars.dcPlacedLights == "1"
-        and CLIENT.cvars.dcLightViewYards == "400", "Cancel puts them all back")
+        and CLIENT.cvars.dcAmbientTones == "1" and CLIENT.cvars.dcLightViewYards == "400", "Cancel puts them all back")
 
     section("Okay keeps Lights")
     Open("Lights")

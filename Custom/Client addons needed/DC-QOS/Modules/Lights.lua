@@ -4,7 +4,8 @@
 -- A page of the game's Video window (UI/VideoOptions.lua) for the native client's local lights: the
 -- light of lamps, torches, fires, lit windows and spells on what stands around them (DarkChaosLampLights,
 -- DarkChaosLocalLights, DarkChaos_SurfaceLight, DarkChaos_LampGlow, DarkChaos_LampShadows,
--- DarkChaos_WmoLamps, DarkChaos_SpellLights, DarkChaos_PlacedLights, DarkChaos_ZoneLights). The lamp
+-- DarkChaos_WmoLamps, DarkChaos_SpellLights, DarkChaos_PlacedLights, DarkChaos_ZoneLights) and for the
+-- three tones of the daylight's shade (DarkChaos_AmbientTones). The lamp
 -- controls that sat on the Post-Processing page moved here, and most of the others had no control at
 -- all. As there, the values are the client's own CVars, saved in Config.wtf; the page applies as its
 -- controls move, and Cancel puts back what it found. A client without these CVars (the old client, an
@@ -155,6 +156,18 @@ local SECTIONS = {
             { box = "dcPlacedLightsFlickerSteady", label = "Placed flames the map leaves steady flicker as well",
                 needs = { "dcPlacedLights", "dcLightFlicker" } },
             { box = "dcZoneLights", label = "Zone lights by area" },
+        },
+    },
+    {
+        title = "Light from sky, horizon and ground",
+        note = "Out of doors the shade takes three colours, as in newer clients: what faces up is lit by the sky, what faces sideways by the horizon and what faces down by the ground, so walls, trunks and undersides stand out from flat ground. Zones Blizzard has no colours for get a mild one.",
+        noteHeight = 58,
+        rows = {
+            { sliders = {
+                { key = "dcAmbientTones", label = "Strength", min = 0, max = 2, step = 0.05, format = OffOrPercent },
+                { key = "dcAmbientTonesFill", label = "In zones without colours", min = 0, max = 2, step = 0.05, format = OffOrPercent,
+                    needs = { "dcAmbientTones" } },
+            } },
         },
     },
     {
