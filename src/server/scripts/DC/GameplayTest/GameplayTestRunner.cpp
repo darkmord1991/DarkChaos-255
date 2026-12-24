@@ -834,13 +834,7 @@ namespace DC::GameplayTest
         if (player->IsBeingTeleportedFar())
             actor.session->HandleMoveWorldportAck();
         else if (player->IsBeingTeleportedNear() && player->IsInWorld())
-        {
-            WorldPacket ack(MSG_MOVE_TELEPORT_ACK, 20);
-            ack << player->GetPackGUID();
-            ack << uint32(0);
-            ack << uint32(0);
-            actor.session->HandleMoveTeleportAck(ack);
-        }
+            actor.session->CompleteNearTeleport();
     }
 
     void Runner::EnforcePhase(Run& run, Player* player)

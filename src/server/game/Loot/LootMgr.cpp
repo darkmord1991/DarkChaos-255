@@ -652,8 +652,18 @@ void Loot::AddItem(LootStoreItem const& item)
         // free for all items are counted in FillFFALoot(),
         // non-ffa conditionals are counted in FillNonQuestNonFFAConditionalLoot()
         if (!item.needs_quest && item.conditions.empty() && !proto->HasFlag(ITEM_FLAG_MULTI_DROP))
+        {
             ++unlootedCount;
+            lootItems.back().is_counted = true;
+        }
     }
+}
+
+void Loot::LowerUnlootedCount(LootItem const& item)
+{
+    // Free for all items are counted once per player, without setting is_counted
+    if ((item.freeforall || item.is_counted) && unlootedCount > 0)
+        --unlootedCount;
 }
 
 // Calls processor of corresponding LootTemplate (which handles everything including references)
@@ -811,6 +821,87 @@ static bool IsAllowedForMasterLootCandidate(LootItem const& item, Group const* g
     }
 
     return false;
+}
+
+void Loot::CountItemsForGroup(Group const* group, WorldObject const* lootSource)
+{
+    if (!group || !lootSource)
+        return;
+
+    std::vector<Roll const*> const rolls = group->GetRolls();
+
+    auto canGroupGet = [&](LootItem const& item, uint32 slot)
+    {
+        auto itr = std::ranges::find_if(rolls, [&](Roll const* roll)
+        {
+            return roll->isValid() && roll->getTarget() == this && roll->itemSlot == slot;
+        });
+        bool const isRolledFor = item.is_blocked && itr != rolls.end();
+
+        // Someone can still win it
+        if (isRolledFor && (*itr)->totalPass < (*itr)->totalPlayersRolling)
+            return true;
+
+        // Without a roll, only the master looter can hand out a blocked item
+        bool const isGivenByMaster = item.is_blocked && !isRolledFor;
+        if (isGivenByMaster && group->GetLootMethod() != MASTER_LOOT)
+            return false;
+
+        // A player who was away when the loot was generated has no quest or conditional items listed. The master
+        // looter can still give them the conditional ones.
+        if (item.needs_quest || (!isGivenByMaster && !item.conditions.empty()))
+            return false;
+
+        return IsAllowedForMasterLootCandidate(item, group, lootSource, sourceWorldObjectGUID);
+    };
+
+    uint32 slot = 0;
+    for (std::vector<LootItem>* list : { &items, &quest_items })
+    {
+        for (LootItem& item : *list)
+        {
+            uint32 const itemSlot = slot++;
+            if (item.is_looted || item.is_counted || item.freeforall || !canGroupGet(item, itemSlot))
+                continue;
+
+            ++unlootedCount;
+            item.is_counted = true;
+        }
+    }
+}
+
+void Loot::UncountUnlistedItem(uint32 slot, Player const* masterLooter)
+{
+    bool const isQuestItem = slot >= items.size();
+    uint32 const index = isQuestItem ? slot - items.size() : slot;
+    LootItem& item = isQuestItem ? quest_items[index] : items[index];
+
+    // Every player sees the other items
+    if (item.is_looted || !item.is_counted || (!isQuestItem && item.conditions.empty()))
+        return;
+
+    for (auto const& [guid, list] : isQuestItem ? PlayerQuestItems : PlayerNonQuestNonFFAConditionalItems)
+        if (std::ranges::any_of(*list, [&](QuestItem const& listed) { return listed.index == index; }))
+            return;
+
+    // The master looter sees conditional items without having them listed, but can't reopen a corpse for them
+    if (masterLooter && !isQuestItem && (sourceGameObject || masterLooter->GetLootGUID() == sourceWorldObjectGUID) &&
+        (!item.rollWinnerGUID || item.rollWinnerGUID == masterLooter->GetGUID()) &&
+        item.AllowedForPlayer(masterLooter, sourceWorldObjectGUID))
+        return;
+
+    LowerUnlootedCount(item);
+    item.is_counted = false;
+}
+
+bool Loot::HasOpenWindow() const
+{
+    // A player who released the loot from too far away is still in PlayersLooting
+    return std::ranges::any_of(PlayersLooting, [&](ObjectGuid const& guid)
+    {
+        Player const* player = ObjectAccessor::FindPlayer(guid);
+        return player && player->GetLootGUID() == sourceWorldObjectGUID;
+    });
 }
 
 QuestItemList* Loot::FillQuestLoot(Player* player, WorldObject const* lootSource)
@@ -1161,13 +1252,24 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
         case MASTER_PERMISSION:
         case RESTRICTED_PERMISSION:
             {
-                bool isMasterLooter = lv.viewer->GetGroup() && lv.viewer->GetGroup()->GetMasterLooterGuid() == lv.viewer->GetGUID();
+                Group const* group = lv.viewer->GetGroup();
+                bool isMasterLooter = group && group->GetMasterLooterGuid() == lv.viewer->GetGUID();
+                WorldObject const* lootSource = nullptr;
+                if (isMasterLooter && lv.permission == MASTER_PERMISSION)
+                    lootSource = ObjectAccessor::GetWorldObject(*lv.viewer, l.sourceWorldObjectGUID);
 
                 // if you are not the round-robin group looter, you can only see
                 // blocked rolled items and quest items, and !ffa items
                 for (uint8 i = 0; i < l.items.size(); ++i)
                 {
-                    if (!l.items[i].is_looted && !l.items[i].freeforall && (l.items[i].conditions.empty() || isMasterLooter) && l.items[i].AllowedForPlayer(lv.viewer, l.sourceWorldObjectGUID))
+                    LootItem const& item = l.items[i];
+
+                    // The master looter lists an item they cannot loot (e.g. the other faction's item in a
+                    // cross-faction group) only to give it to a candidate who can
+                    if (!item.is_looted && !item.freeforall && (item.conditions.empty() || isMasterLooter) &&
+                        (item.AllowedForPlayer(lv.viewer, l.sourceWorldObjectGUID) ||
+                         (lootSource && item.is_blocked &&
+                          IsAllowedForMasterLootCandidate(item, group, lootSource, l.sourceWorldObjectGUID))))
                     {
                         uint8 slot_type = 0;
 

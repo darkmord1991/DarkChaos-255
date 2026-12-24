@@ -62,6 +62,7 @@
 #include "Vehicle.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 
  /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -1414,7 +1415,8 @@ void Spell::EffectPowerDrain(SpellEffIndex effIndex)
 
         int32 gain = int32(newDamage * gainMultiplier);
 
-        unitCaster->EnergizeBySpell(unitCaster, m_spellInfo->Id, gain, PowerType);
+        // No energize log: the power drain log below already shows the gain
+        unitCaster->EnergizeBySpell(unitCaster, m_spellInfo->Id, gain, PowerType, false);
     }
     ExecuteLogEffectTakeTargetPower(effIndex, unitTarget, PowerType, newDamage, gainMultiplier);
 }
@@ -5183,6 +5185,10 @@ void Spell::EffectSkinning(SpellEffIndex /*effIndex*/)
 
     uint32 skill = creature->GetCreatureTemplate()->GetRequiredLootSkill();
 
+    // close an old loot window now: if it's of this corpse, closing it in SendLoot would remove the flag set below
+    if (ObjectGuid lootGuid = unitCaster->ToPlayer()->GetLootGUID())
+        unitCaster->ToPlayer()->GetSession()->DoLootRelease(lootGuid);
+
     creature->RemoveUnitFlag(UNIT_FLAG_SKINNABLE);
     creature->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
     unitCaster->ToPlayer()->SendLoot(creature->GetGUID(), LOOT_SKINNING);
@@ -6309,7 +6315,7 @@ void Spell::EffectGameObjectRepair(SpellEffIndex /*effIndex*/)
     if (!unitCaster)
         return;
 
-    gameObjTarget->ModifyHealth(damage, unitCaster);
+    gameObjTarget->ModifyHealth(damage, unitCaster, GetSpellInfo()->Id);
 }
 
 void Spell::EffectGameObjectSetDestructionState(SpellEffIndex effIndex)

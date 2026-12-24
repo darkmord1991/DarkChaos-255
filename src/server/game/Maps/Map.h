@@ -176,6 +176,7 @@ class Map : public GridRefMgr<MapGridType>
 {
     friend class MapReference;
     friend class GridObjectLoader;
+    friend struct Cell;
 public:
     Map(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _parent = nullptr);
     ~Map() override;
@@ -348,9 +349,19 @@ public:
     void AddObjectToRemoveList(WorldObject* obj);
     virtual void DelayedUpdate(const uint32 diff);
 
-    void resetMarkedCells() { marked_cells.reset(); }
-    bool isCellMarked(uint32 pCellId) { return marked_cells.test(pCellId); }
-    void markCell(uint32 pCellId) { marked_cells.set(pCellId); }
+    void resetMarkedCells()
+    {
+        if (marked_cells)
+            marked_cells->reset();
+    }
+    bool isCellMarked(uint32 pCellId) const { return marked_cells && marked_cells->test(pCellId); }
+    void markCell(uint32 pCellId)
+    {
+        if (!marked_cells)
+            marked_cells = std::make_unique<MarkedCellsBitset>();
+
+        marked_cells->set(pCellId);
+    }
 
     [[nodiscard]] bool HavePlayers() const { return !m_mapRefMgr.IsEmpty(); }
     // DarkChaos: players with a client (not bots) in the world on this map.
@@ -607,7 +618,6 @@ public:
     void EndObjectUpdateWait(WorldObject* obj);
 
     typedef std::vector<WorldObject*> UpdatableObjectList;
-    typedef std::unordered_set<WorldObject*> PendingAddUpdatableObjectList;
 
     void AddWorldObjectToFarVisibleMap(WorldObject* obj);
     void RemoveWorldObjectFromFarVisibleMap(WorldObject* obj);
@@ -642,6 +652,10 @@ private:
 
     bool EnsureGridLoaded(Cell const& cell);
     MapGridType* GetMapGrid(uint16 const x, uint16 const y);
+    MapGridType* GetLoadedMapGrid(uint16 const x, uint16 const y) const
+    {
+        return _mapGridManager.GetLoadedGrid(x, y);
+    }
 
     void ScriptsProcess();
 
@@ -686,7 +700,8 @@ private:
     //InstanceMaps and BattlegroundMaps...
     Map* m_parentMap;
 
-    std::bitset<TOTAL_NUMBER_OF_CELLS_PER_MAP * TOTAL_NUMBER_OF_CELLS_PER_MAP> marked_cells;
+    using MarkedCellsBitset = std::bitset<TOTAL_NUMBER_OF_CELLS_PER_MAP * TOTAL_NUMBER_OF_CELLS_PER_MAP>;
+    std::unique_ptr<MarkedCellsBitset> marked_cells;
 
     bool i_scriptLock;
     std::unordered_set<WorldObject*> i_objectsToRemove;
@@ -780,7 +795,7 @@ private:
     UpdatableObjectList _updatableObjectList;
     // DarkChaos: for each object of _updatableObjectList, the time until which a pass leaves it out without a look
     std::vector<uint32> _updatableObjectWaitEnds;
-    PendingAddUpdatableObjectList _pendingAddUpdatableObjectList;
+    std::vector<WorldObject*> _pendingAddUpdatableObjectList;
     IntervalTimer _updatableObjectListRecheckTimer;
     bool _spreadObjectUpdates = false;
     DarkChaos::ObjectUpdatePass _objectUpdatePass;
@@ -857,8 +872,7 @@ private:
 template<class T, class CONTAINER>
 inline void Map::Visit(Cell const& cell, TypeContainerVisitor<T, CONTAINER>& visitor)
 {
-    // If grid is not loaded, nothing to visit.
-    if (MapGridType* grid = _mapGridManager.GetLoadedGrid(cell.GridX(), cell.GridY()))
+    if (MapGridType* grid = GetLoadedMapGrid(static_cast<uint16>(cell.GridX()), static_cast<uint16>(cell.GridY())))
         grid->VisitCell(cell.CellX(), cell.CellY(), visitor);
 }
 

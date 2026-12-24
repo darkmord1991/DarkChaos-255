@@ -879,8 +879,7 @@ static bool HasAoETakeableLoot(Player* player, Creature* creature)
 static void MarkLootItemTaken(Loot& loot, uint32 slot)
 {
     loot.items[slot].is_looted = true;
-    if (loot.unlootedCount > 0)
-        --loot.unlootedCount;
+    loot.LowerUnlootedCount(loot.items[slot]);
     loot.NotifyItemRemoved(static_cast<uint8>(slot));
 }
 
@@ -1091,6 +1090,8 @@ static bool PerformAoELoot(Player* player, Creature* mainCreature, bool forceAut
             if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item.itemid))
                 UpdateQualityStats(player->GetGUID(), proto->Quality);
 
+            // Only a counted item lowers the count again when it is taken
+            merged.is_counted = true;
             mainLoot->items.push_back(std::move(merged));
             mainLoot->unlootedCount++;
             MarkLootItemTaken(*loot, slot);

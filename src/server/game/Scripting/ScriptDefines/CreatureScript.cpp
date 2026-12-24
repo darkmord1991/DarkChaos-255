@@ -155,15 +155,9 @@ void ScriptMgr::OnCreatureUpdate(Creature* creature, uint32 diff)
     CALL_ENABLED_HOOKS(AllCreatureScript, ALLCREATUREHOOK_ON_ALL_CREATURE_UPDATE,
         script->OnAllCreatureUpdate(creature, diff));
 
-    // DarkChaos: runs for every creature on every update. Id 0 is no script, so it needs no search in the script map.
-    uint32 const scriptId = creature->GetScriptId();
-    if (!scriptId)
-        return;
-
-    if (auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(scriptId))
-    {
-        tempScript->OnUpdate(creature, diff);
-    }
+    if (uint32 const scriptId = creature->GetScriptId())
+        if (auto tempScript = ScriptRegistry<CreatureScript>::GetScriptById(scriptId))
+            tempScript->OnUpdate(creature, diff);
 }
 
 CreatureScript::CreatureScript(char const* name)

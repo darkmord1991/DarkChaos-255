@@ -20,6 +20,8 @@
 
 #include "GridCell.h"
 #include "GridReference.h"
+#include <array>
+#include <atomic>
 #include <memory>
 #include <type_traits>
 
@@ -50,8 +52,8 @@ public:
     uint16 GetX() const { return _x; }
     uint16 GetY() const { return _y; }
 
-    bool IsObjectDataLoaded() const { return _objectDataLoaded; }
-    void SetObjectDataLoaded() { _objectDataLoaded = true; }
+    bool IsObjectDataLoaded() const { return _objectDataLoaded.load(std::memory_order_acquire); }
+    void SetObjectDataLoaded() { _objectDataLoaded.store(true, std::memory_order_release); }
 
     template<class SPECIFIC_OBJECT> void AddGridObject(uint16 const x, uint16 const y, SPECIFIC_OBJECT* obj)
     {
@@ -136,7 +138,7 @@ public:
 
     GridTerrainData* GetTerrainData() const { return _terrainData.get(); }
     std::shared_ptr<GridTerrainData> GetTerrainDataSharedPtr() { return _terrainData; }
-    void SetTerrainData(std::shared_ptr<GridTerrainData> terrainData) { _terrainData = terrainData; }
+    void SetTerrainData(std::shared_ptr<GridTerrainData> terrainData) { _terrainData = std::move(terrainData); }
 
     uint32 GetCreatedCellsCount()
     {
@@ -187,7 +189,7 @@ private:
     uint16 _x;
     uint16 _y;
 
-    bool _objectDataLoaded;
+    std::atomic<bool> _objectDataLoaded;
     uint64 _playerCells;     // cells that may hold a player; never misses one that does
     uint64 _farVisibleCells; // cells that hold a far visible object
     std::array<std::array<std::unique_ptr<GridCellType>, MAX_NUMBER_OF_CELLS>, MAX_NUMBER_OF_CELLS> _cells; // N * N array

@@ -173,6 +173,8 @@ private:
     static uint64 CategoryKey(uint32 categoryId, uint32 spellId, uint32 itemId);
     // Every end time that Update can wait for goes through here
     void NoteEnd(Clock::time_point end) { _nextEnd = std::min(_nextEnd, end); }
+    // The only way to add an entry: it flags the owner, or Unit::Update would never expire it
+    CooldownEntry& GetOrAddCooldown(SpellCooldownKey const& key);
     void LinkCategoryCooldown(CooldownEntry& entry);
     void UnlinkCategoryCooldown(CooldownEntry const& entry);
     CooldownStorageType::iterator EraseCooldown(CooldownStorageType::iterator itr)

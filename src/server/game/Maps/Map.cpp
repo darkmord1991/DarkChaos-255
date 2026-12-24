@@ -28,6 +28,7 @@
 #include "GameTime.h"
 #include "Geometry.h"
 #include "GridNotifiers.h"
+#include "GridTerrainLoader.h"
 #include "Group.h"
 #include "HalfTest.h"
 #include "IVMapMgr.h"
@@ -234,9 +235,40 @@ void Map::LoadGrid(float x, float y)
 
 void Map::LoadAllGrids()
 {
-    for (uint32 cellX = 0; cellX < TOTAL_NUMBER_OF_CELLS_PER_MAP; cellX++)
-        for (uint32 cellY = 0; cellY < TOTAL_NUMBER_OF_CELLS_PER_MAP; cellY++)
-            LoadGrid((cellX + 0.5f - CENTER_GRID_CELL_ID) * SIZE_OF_GRID_CELL, (cellY + 0.5f - CENTER_GRID_CELL_ID) * SIZE_OF_GRID_CELL);
+    GridTerrainLoader::GridTileBitset gridsToLoad;
+    if (!GridTerrainLoader::GetAvailableTilesForMap(GetId(), gridsToLoad))
+        gridsToLoad.set();
+
+    CellObjectGuidsMap const& mapObjectGuids = sObjectMgr->GetMapObjectGuids(GetId(), GetSpawnMode());
+    for (auto const& [gridId, cellGuids] : mapObjectGuids)
+    {
+        if (gridId < gridsToLoad.size() && (!cellGuids.creatures.empty() || !cellGuids.gameobjects.empty()))
+            gridsToLoad.set(gridId);
+    }
+
+    for (auto const& [gridId, corpses] : _corpsesByGrid)
+    {
+        if (gridId < gridsToLoad.size() && !corpses.empty())
+            gridsToLoad.set(gridId);
+    }
+
+    bool anyLoaded = false;
+    for (uint16 gy = 0; gy < MAX_NUMBER_OF_GRIDS; ++gy)
+    {
+        uint32 const rowOffset = static_cast<uint32>(gy) * MAX_NUMBER_OF_GRIDS;
+        for (uint16 gx = 0; gx < MAX_NUMBER_OF_GRIDS; ++gx)
+        {
+            if (!gridsToLoad.test(rowOffset + gx))
+                continue;
+
+            EnsureGridCreated(GridCoord(gx, gy));
+            if (_mapGridManager.LoadGrid(gx, gy))
+                anyLoaded = true;
+        }
+    }
+
+    if (anyLoaded)
+        Balance();
 }
 
 void Map::LoadGridsInRange(Position const& center, float radius)
@@ -255,18 +287,24 @@ void Map::LoadGridsInRange(Position const& center, float radius)
         radius = SIZE_OF_GRIDS;
 
     CellArea area = Cell::CalculateCellArea(x, y, radius);
-    if (!area)
-        return;
+    uint16 const lowGx = static_cast<uint16>(area.low_bound.x_coord / MAX_NUMBER_OF_CELLS);
+    uint16 const highGx = static_cast<uint16>(area.high_bound.x_coord / MAX_NUMBER_OF_CELLS);
+    uint16 const lowGy = static_cast<uint16>(area.low_bound.y_coord / MAX_NUMBER_OF_CELLS);
+    uint16 const highGy = static_cast<uint16>(area.high_bound.y_coord / MAX_NUMBER_OF_CELLS);
 
-    for (uint32 x = area.low_bound.x_coord; x <= area.high_bound.x_coord; ++x)
+    bool anyLoaded = false;
+    for (uint16 gx = lowGx; gx <= highGx; ++gx)
     {
-        for (uint32 y = area.low_bound.y_coord; y <= area.high_bound.y_coord; ++y)
+        for (uint16 gy = lowGy; gy <= highGy; ++gy)
         {
-            CellCoord cellCoord(x, y);
-            Cell cell(cellCoord);
-            EnsureGridLoaded(cell);
+            EnsureGridCreated(GridCoord(gx, gy));
+            if (_mapGridManager.LoadGrid(gx, gy))
+                anyLoaded = true;
         }
     }
+
+    if (anyLoaded)
+        Balance();
 }
 
 bool Map::AddPlayerToMap(Player* player)
@@ -540,7 +578,9 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
     }
 
     _updatableObjectListRecheckTimer.Update(t_diff);
-    resetMarkedCells();
+    bool const recheckUpdatableObjects = _updatableObjectListRecheckTimer.Passed();
+    if (recheckUpdatableObjects)
+        resetMarkedCells();
 
     // Update players
     {
@@ -560,7 +600,7 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
                 player->Update(updateDiff);
             }
 
-            if (_updatableObjectListRecheckTimer.Passed())
+            if (recheckUpdatableObjects)
             {
                 MarkNearbyCellsOf(player);
 
@@ -1093,21 +1133,19 @@ void Map::EndObjectUpdateWait(WorldObject* obj)
 
 void Map::AddObjectToPendingUpdateList(WorldObject* obj)
 {
-    if (!obj->CanBeAddedToMapUpdateList())
-        return;
-
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    UpdatableMapObject* mapUpdatableObject = ToUpdatableMapObject(obj);
     if (!mapUpdatableObject || mapUpdatableObject->GetUpdateState() != UpdatableMapObject::UpdateState::NotUpdating)
         return;
 
-    _pendingAddUpdatableObjectList.insert(obj);
     mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::PendingAdd);
+    mapUpdatableObject->SetMapUpdateListOffset(_pendingAddUpdatableObjectList.size());
+    _pendingAddUpdatableObjectList.push_back(obj);
 }
 
 // Internal use only
 void Map::_AddObjectToUpdateList(WorldObject* obj)
 {
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    UpdatableMapObject* mapUpdatableObject = ToUpdatableMapObject(obj);
     ASSERT(mapUpdatableObject && mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd);
 
     mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::Updating);
@@ -1122,12 +1160,12 @@ void Map::_AddObjectToUpdateList(WorldObject* obj)
 // Internal use only
 void Map::_RemoveObjectFromUpdateList(WorldObject* obj)
 {
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    UpdatableMapObject* mapUpdatableObject = ToUpdatableMapObject(obj);
     ASSERT(mapUpdatableObject && mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::Updating);
 
     if (obj != _updatableObjectList.back())
     {
-        dynamic_cast<UpdatableMapObject*>(_updatableObjectList.back())->SetMapUpdateListOffset(mapUpdatableObject->GetMapUpdateListOffset());
+        ToUpdatableMapObject(_updatableObjectList.back())->SetMapUpdateListOffset(mapUpdatableObject->GetMapUpdateListOffset());
         std::swap(_updatableObjectList[mapUpdatableObject->GetMapUpdateListOffset()], _updatableObjectList.back());
         _updatableObjectWaitEnds[mapUpdatableObject->GetMapUpdateListOffset()] = _updatableObjectWaitEnds.back();
     }
@@ -1139,12 +1177,23 @@ void Map::_RemoveObjectFromUpdateList(WorldObject* obj)
 
 void Map::RemoveObjectFromMapUpdateList(WorldObject* obj)
 {
-    if (!obj->CanBeAddedToMapUpdateList())
+    UpdatableMapObject* mapUpdatableObject = ToUpdatableMapObject(obj);
+    if (!mapUpdatableObject)
         return;
 
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
     if (mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd)
-        _pendingAddUpdatableObjectList.erase(obj);
+    {
+        std::size_t const offset = mapUpdatableObject->GetMapUpdateListOffset();
+        if (obj != _pendingAddUpdatableObjectList.back())
+        {
+            WorldObject* backObj = _pendingAddUpdatableObjectList.back();
+            ToUpdatableMapObject(backObj)->SetMapUpdateListOffset(offset);
+            _pendingAddUpdatableObjectList[offset] = backObj;
+        }
+
+        _pendingAddUpdatableObjectList.pop_back();
+        mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::NotUpdating);
+    }
     else if (mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::Updating)
         _RemoveObjectFromUpdateList(obj);
 }
@@ -2304,6 +2353,9 @@ void Map::SendRemoveTransports(Player* player)
 
 void Map::SendObjectUpdates()
 {
+    if (_updateObjects.empty())
+        return;
+
     UpdateDataMapType update_players;
 
     while (!_updateObjects.empty())

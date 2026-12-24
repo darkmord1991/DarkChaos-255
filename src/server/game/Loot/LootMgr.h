@@ -123,6 +123,7 @@ class Player;
 class LootStore;
 class ConditionMgr;
 class GameObject;
+class Group;
 struct Loot;
 
 struct LootStoreItem
@@ -234,6 +235,7 @@ public:
     [[nodiscard]] bool IsRatesAllowed() const { return m_ratesAllowed; }
 
     friend class LootTemplateCollectItemIdsTest;
+    friend class LootItemStorageTest;
 protected:
     uint32 LoadLootTable();
     void Clear();
@@ -364,6 +366,7 @@ struct Loot
     ObjectGuid roundRobinPlayer;        // GUID of the player having the Round-Robin ownership for the loot. If 0, round robin owner has released.
     ObjectGuid lootOwnerGUID;
     LootType loot_type{LOOT_NONE};      // required for achievement system
+    bool FinishedByRoll{false};         // a roll settled the last item on a corpse, Creature::Update finishes it
 
     // GUID of container that holds this loot (item_instance.entry), set for items that can be looted
     ObjectGuid containerGUID;
@@ -406,6 +409,7 @@ struct Loot
         roundRobinPlayer.Clear();
         i_LootValidatorRefMgr.clearReferences();
         loot_type = LOOT_NONE;
+        FinishedByRoll = false;
         professionDropRate = 1.0f;
     }
 
@@ -424,6 +428,21 @@ struct Loot
 
     // Inserts the item into the loot (called by LootTemplate processors)
     void AddItem(LootStoreItem const& item);
+
+    // Lowers unlootedCount for a taken item, unless it was never counted because nobody online could loot it
+    // when the loot was generated
+    void LowerUnlootedCount(LootItem const& item);
+
+    // Counts the items left that nobody online could loot when the loot was generated, but that a group member
+    // near lootSource can get now or is still rolling for. Call it before isLooted() clears the loot.
+    void CountItemsForGroup(Group const* group, WorldObject const* lootSource);
+
+    // Takes back the count of a quest or conditional item that a roll left behind and that no player has listed,
+    // unless masterLooter (null without Master Loot) can still take it
+    void UncountUnlistedItem(uint32 slot, Player const* masterLooter);
+
+    // Whether a player still has the loot window of sourceWorldObjectGUID open
+    [[nodiscard]] bool HasOpenWindow() const;
 
     LootItem* LootItemInSlot(uint32 lootslot, Player* player, QuestItem** qitem = nullptr,
                              QuestItem** ffaitem = nullptr, QuestItem** conditem = nullptr,

@@ -613,6 +613,10 @@ bool Creature::UpdateEntry(uint32 Entry, CreatureData const* data, bool changele
     if (IsInCombat())
         unit_flags |= UNIT_FLAG_IN_COMBAT;
 
+    // The same for the attack, which does not need combat
+    if (IsInCombat() || GetVictim())
+        unit_flags |= GetUnitFlags() & UNIT_FLAG_PET_IN_COMBAT;
+
     ReplaceAllUnitFlags(UnitFlags(unit_flags));
     ReplaceAllUnitFlags2(UnitFlags2(cInfo->unit_flags2));
 
@@ -751,15 +755,8 @@ void Creature::Update(uint32 diff)
             if (m_deathState != DeathState::Corpse)
                 break;
 
-            // A group roll that hands out the corpse's last item leaves it sparkling and opening empty: only
-            // DoLootRelease finishes a corpse, and it runs when a looter closes the window. The roll is counted on the
-            // world thread, so the corpse finishes itself here, on its own map. From CoA e2bcfcf98b (#6058).
-            if (HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE) && loot.isLooted() && !loot.HasLooters())
-            {
-                AllLootRemovedFromCorpse();
-                RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
-                loot.clear();
-            }
+            if (loot.FinishedByRoll)
+                FinishLootAfterRoll();
 
             if (m_groupLootTimer && lootingGroupLowGUID)
             {
@@ -1459,6 +1456,10 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask)
 
         if (npcflag == cinfo->npcflag)
             npcflag = 0;
+
+        // attacks set and remove this flag, so take it from the data of the spawn
+        uint32 const spawnFlags = data.unit_flags ? data.unit_flags : cinfo->unit_flags;
+        unit_flags = (unit_flags & ~UNIT_FLAG_PET_IN_COMBAT) | (spawnFlags & UNIT_FLAG_PET_IN_COMBAT);
 
         if (unit_flags == cinfo->unit_flags)
             unit_flags = 0;
@@ -2565,6 +2566,16 @@ void Creature::SendAIReaction(AiReaction reactionType)
     LOG_DEBUG("network", "WORLD: Sent SMSG_AI_REACTION, type {}.", reactionType);
 }
 
+void Creature::SendAggroReaction()
+{
+    // A target switch or a new attack in the same fight stays silent
+    if (IsEngaged() && _aggroReactionSent)
+        return;
+
+    SendAIReaction(AI_REACTION_HOSTILE);
+    _aggroReactionSent = true;
+}
+
 void Creature::CallAssistance(Unit* target /*= nullptr*/)
 {
     if (!target)
@@ -3017,6 +3028,8 @@ void Creature::SetInCombatWithZone()
 
 void Creature::AtEngage(Unit* target)
 {
+    _aggroReactionSent = false;
+
     Unit::AtEngage(target);
 
     if (!IsStandState())
@@ -3206,6 +3219,22 @@ void Creature::AllLootRemovedFromCorpse()
     {
         m_corpseRemoveTime -= diff;
     }
+}
+
+void Creature::FinishLootAfterRoll()
+{
+    // Closing the window finishes the corpse
+    if (loot.HasOpenWindow())
+        return;
+
+    loot.FinishedByRoll = false;
+    loot.CountItemsForGroup(GetLootRecipientGroup(), this);
+    if (!loot.isLooted())
+        return;
+
+    AllLootRemovedFromCorpse();
+    RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+    loot.clear();
 }
 
 uint16 Creature::getLevelForTarget(WorldObject const* target) const
@@ -3630,7 +3659,7 @@ bool Creature::HasSpellFocus(Spell const* focusSpell) const
         return false;
     }
 
-    return focusSpell ? (focusSpell == _spellFocusInfo.Spell) : (_spellFocusInfo.Spell || _spellFocusInfo.Delay);
+    return focusSpell ? focusSpell == _focusSpell : _focusSpell != nullptr;
 }
 
 void Creature::ReleaseFocus(Spell const* focusSpell)
@@ -3698,11 +3727,7 @@ bool Creature::IsMovementPreventedByCasting() const
         return false;
     }
 
-    if (HasSpellFocus())
-    {
-        return true;
-    }
-
+    // Not HasSpellFocus: scripts clear UNIT_STATE_CASTING so that a focused channel follows its target
     if (HasUnitState(UNIT_STATE_CASTING))
     {
         return true;

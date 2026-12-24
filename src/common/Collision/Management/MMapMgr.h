@@ -24,6 +24,7 @@
 #include "DetourNavMesh.h"
 #include <atomic>
 #include <memory>
+#include <string_view>
 
 //  memory management
 inline void* dtCustomAlloc(std::size_t size, dtAllocHint /*hint*/)
@@ -74,8 +75,8 @@ namespace MMAP
         MMapMgr() = default;
         ~MMapMgr() = default;
 
-        static std::shared_ptr<dtNavMesh> LoadNavMesh(uint32 mapId);
-        static bool LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y);
+        static std::shared_ptr<dtNavMesh> LoadNavMesh(uint32 mapId, std::string_view dataPath = {});
+        static bool LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y, std::string_view dataPath = {});
         static ManagedNavMeshQuery CreateNavMeshQuery(dtNavMesh* navMesh);
 
         // Applies to queries created afterwards; a map keeps the pool its query was created with.
