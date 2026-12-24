@@ -1,0 +1,12 @@
+-- Broken Isles: Trial of Valor (map 1648): what bosses and trash drop
+-- Undo: 24_raid_loot.sql
+
+DELETE FROM `reference_loot_template` WHERE `Entry` IN (470100,470101,470102,470149,470150,470151,470152);
+
+DELETE FROM `creature_loot_template` WHERE `Entry` IN (114263,114323,114360,114361,114537,1514263,1514323,1514360,1514361,1514537,1614263,1614323,1614360,1614361,1614537,1714263,1714323,1714360,1714361,1714537);
+
+DELETE FROM `creature_loot_template` WHERE `Item` = 470149;
+
+DELETE FROM `gameobject_loot_template` WHERE `Entry` IN (260526,1660526,1760526,1860526);
+
+DELETE FROM `gameobject_template` WHERE `entry` IN (1660526,1760526,1860526);

@@ -20,6 +20,7 @@
  * Copyright (C) 2026 Dark Chaos Development Team
  */
 
+#include "../BrokenIsles/WorldQuests/WorldQuests.h"
 #include "dc_addon_namespace.h"
 #include "ScriptMgr.h"
 #include "Config.h"
@@ -228,13 +229,17 @@ namespace
     }
 
     // The "ready to turn in" popup is a push at the moment of completion. A quest finished before a relog or a
-    // /reload gets it again here.
-    void ResendCompleteReady(Player* player)
+    // /reload gets it again here. World quests belong to the world quest window: they wait until it is clear whether
+    // this client has it, and come alone (`held`) when it has not.
+    void ResendCompleteReady(Player* player, bool held = false)
     {
         for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
         {
             uint32 const questId = player->GetQuestSlotQuestId(slot);
             if (!questId || player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE)
+                continue;
+
+            if (held ? !DarkChaos::WorldQuests::Find(questId) : DarkChaos::WorldQuests::HoldPopup(player, questId))
                 continue;
 
             Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
@@ -340,6 +345,12 @@ namespace DCAddon
         ResendCompleteReady(player);
     }
 
+    void SendHeldQuestPopups(Player* player)
+    {
+        if (IsEnabled() && s_tablesLoaded)
+            ResendCompleteReady(player, true);
+    }
+
     void RegisterQuestFlowHandlers()
     {
         // QPOP is intentionally not part of the central module table in
@@ -402,6 +413,10 @@ public:
     bool OnPlayerBeforeQuestComplete(Player* player, uint32 questId) override
     {
         if (!player || DCAddon::IsBotRecipient(player) || !IsEnabled())
+            return true;
+
+        // The world quest window rewards on the spot or asks for the choice itself.
+        if (DarkChaos::WorldQuests::Find(questId) && DarkChaos::WorldQuests::HasWindow(player))
             return true;
 
         // Tracking quests reward themselves on completion.

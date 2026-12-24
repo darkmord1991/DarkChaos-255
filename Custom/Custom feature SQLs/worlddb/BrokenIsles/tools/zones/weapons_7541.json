@@ -1,0 +1,24 @@
+{
+ "_": "Weapons in place of Legion's artifact relics; shape and meaning as in weapons_7334.json. Names are ours.",
+ "39597": {"title": "The Blessing of the Watchers", "items": [
+  {"look": 140559, "stat": 4, "second": [32, 36], "name": "Vaultkeeper's Claymore"},
+  {"look": 141368, "stat": 4, "second": [31, 37], "name": "Yotnar's Warhammer"},
+  {"look": 140557, "stat": 3, "second": [32, 31], "name": "Quickblade of the Watchers"},
+  {"look": 140539, "stat": 3, "second": [32, 36], "name": "Trialmaster's Longbow"},
+  {"look": 133184, "stat": 5, "second": [36, 32], "name": "Spire of the Terrace"},
+  {"look": 141367, "stat": 5, "second": [32, 36], "name": "Gavel of the Vault"}]},
+ "39652": {"title": "Where Dragons Rule", "items": [
+  {"look": 133371, "stat": 4, "second": [32, 31], "name": "Drakeclaw Greataxe"},
+  {"look": 133179, "stat": 4, "second": [37, 32], "name": "Stormscale Hatchet"},
+  {"look": 127334, "stat": 3, "second": [36, 32], "name": "Thorignir Stormlance"},
+  {"look": 133251, "stat": 3, "second": [32, 36], "name": "Galecaller's Rifle"},
+  {"look": 133376, "stat": 5, "second": [36, 32], "name": "Sceptre of the Gale"},
+  {"look": 133303, "stat": 5, "second": [32, 36], "name": "Thrymjaris's Stormspire"}]},
+ "40005": {"title": "Stormheim's Salvation", "items": [
+  {"look": 127220, "stat": 4, "second": [32, 36], "name": "God-King's Ruin"},
+  {"look": 133298, "stat": 4, "second": [31, 37], "name": "Hammer of the Gates"},
+  {"look": 133437, "stat": 3, "second": [32, 31], "name": "Valorborn Blade"},
+  {"look": 129856, "stat": 3, "second": [32, 36], "name": "Vethir's Talon"},
+  {"look": 133220, "stat": 5, "second": [32, 36], "name": "Staff of the Broken Crown"},
+  {"look": 136595, "stat": 5, "second": [36, 32], "name": "Stormheim Spellblade"}]}
+}

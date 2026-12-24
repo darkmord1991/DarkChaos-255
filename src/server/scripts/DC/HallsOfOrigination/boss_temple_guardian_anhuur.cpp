@@ -25,6 +25,7 @@
 //   * _DespawnAtEvade -> FAIL + despawn with a 30 s respawn (the instance despawns the encounter objects on FAIL)
 //   * Burning Light: Cata force-casts 75115 -> 75114 on a player, who would then own the Searing Light on this core
 //     (Spell::EffectForceCast has the target cast), so Anhuur summons it at the player's feet instead.
+//   * A group of bots only: nobody pulls the two levers, so the shield ends by itself after BotsShieldTime.
 
 #include "Containers.h"
 #include "GameObject.h"
@@ -36,6 +37,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
+#include "WorldSession.h"
 #include "halls_of_origination.h"
 
 namespace HallsOfOrigination::TempleGuardianAnhuur
@@ -58,7 +60,8 @@ enum Events
     EVENT_CAST_SHIELD,
     EVENT_ACTIVATE_BEACONS,
     EVENT_CAST_BEAMS,
-    EVENT_ACHIEVEMENT_FAILED
+    EVENT_ACHIEVEMENT_FAILED,
+    EVENT_BOTS_BEACONS
 };
 
 enum Spells
@@ -91,6 +94,7 @@ enum Actions
 
 // 75114's duration (index 1)
 uint32 const SearingLightDuration = 10 * IN_MILLISECONDS;
+constexpr Milliseconds BotsShieldTime = 20s;
 
 struct boss_temple_guardian_anhuur : public BossAI
 {
@@ -254,6 +258,14 @@ struct boss_temple_guardian_anhuur : public BossAI
                     break;
                 case EVENT_CAST_BEAMS:
                     instance->SetData(DATA_HANDLE_BEAM_OF_LIGHT, IN_PROGRESS);
+                    if (HasOnlyBots())
+                        events.ScheduleEvent(EVENT_BOTS_BEACONS, BotsShieldTime, 0, PHASE_SHIELD);
+                    break;
+                case EVENT_BOTS_BEACONS:
+                    // Without this they stand through the whole hymn, three minutes, twice in a fight.
+                    RemoveShieldOfLight();
+                    DoCastAOE(SPELL_DEACTIVATE_BEACONS, true);
+                    me->InterruptNonMeleeSpells(false);
                     break;
                 case EVENT_ACHIEVEMENT_FAILED:
                     instance->DoUpdateWorldState(WORLD_STATE_ID_I_HATE_THAT_SONG, 1);
@@ -271,6 +283,21 @@ struct boss_temple_guardian_anhuur : public BossAI
     }
 
 private:
+    bool HasOnlyBots() const
+    {
+        bool hasBots = false;
+        for (auto const& ref : me->GetMap()->GetPlayers())
+            if (Player* player = ref.GetSource())
+            {
+                if (!player->GetSession()->IsBot())
+                    return false;
+
+                hasBots = true;
+            }
+
+        return hasBots;
+    }
+
     void ScheduleFightEvents()
     {
         events.SetPhase(PHASE_FIGHT);

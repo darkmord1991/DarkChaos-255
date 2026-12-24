@@ -470,6 +470,7 @@ struct boss_master_snowdrift : public BossAI
             switch (eventId)
             {
                 case EVENT_FIGHT_BEGINS:
+                    DCPandariaSPM::GatherBots(me->GetMap(), DojoPos, 36.0f, 10.0f);
                     _JustEngagedWith(me->GetVictim());
                     break;
                 case EVENT_CHECK_DOJO:
@@ -1379,7 +1380,6 @@ public:
             return false;
 
         instance->SetData(DATA_SNOWDRIFT_EVENT, IN_PROGRESS);
-        DCPandariaSPM::SendAction(instance, DATA_MASTER_SNOWDRIFT, ACTION_SNOWDRIFT_START_LESSON);
         return false;
     }
 };

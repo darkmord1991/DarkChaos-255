@@ -22,6 +22,10 @@
  *   .dca probe list                              -> one line per live request
  * In game, "result" prints the JSON itself instead of base64.
  *
+ *   .dca maptest on <map>    loads every grid of a continent and keeps all its creatures and objects active, so that each
+ *                            script of the map runs without a player near it: a fault in new spawns shows in minutes
+ *   .dca maptest off <map>   lets them rest again (the grids stay loaded)
+ *
  * Config (all off by default):
  *   DC.LabProbe.Enable            = 0
  *   DC.LabProbe.Accounts          = ""    account names that may be probed
@@ -42,7 +46,11 @@
 #include "Chat.h"
 #include "CommandScript.h"
 #include "Config.h"
+#include "Creature.h"
+#include "GameObject.h"
 #include "Log.h"
+#include "Map.h"
+#include "MapMgr.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -54,6 +62,8 @@
 #include "DC/AddonExtension/dc_addon_namespace.h"
 #include <chrono>
 #include <mutex>
+#include <unordered_map>
+#include <vector>
 
 namespace DCLabProbe
 {
@@ -328,17 +338,88 @@ namespace DCLabProbe
                 { "result", HandleResult, SEC_ADMINISTRATOR, Console::Yes },
                 { "list",   HandleList,   SEC_ADMINISTRATOR, Console::Yes }
             };
+            static ChatCommandTable mapTestTable =
+            {
+                { "on",  HandleMapTestOn,  SEC_ADMINISTRATOR, Console::Yes },
+                { "off", HandleMapTestOff, SEC_ADMINISTRATOR, Console::Yes }
+            };
             // `.dca` is shared with cs_dc_addons.cpp; only a named sub-table is
             // added here, never a blank root handler.
             static ChatCommandTable dcaTable =
             {
-                { "probe", probeTable }
+                { "probe", probeTable },
+                { "maptest", mapTestTable }
             };
             static ChatCommandTable commandTable =
             {
                 { "dca", dcaTable }
             };
             return commandTable;
+        }
+
+        // Commands run in the world thread between the maps' updates, so the maps' stores can be walked here.
+        static Map* TestMap(ChatHandler* handler, uint32 mapId)
+        {
+            MapEntry const* entry = sMapStore.LookupEntry(mapId);
+            Map* map = entry && !entry->Instanceable() ? sMapMgr->CreateBaseMap(mapId) : nullptr;
+            if (!map)
+                Refuse(handler, Acore::StringFormat("map {} is no continent", mapId));
+            return map;
+        }
+
+        static bool HandleMapTestOn(ChatHandler* handler, uint32 mapId)
+        {
+            Map* map = TestMap(handler, mapId);
+            if (!map)
+                return false;
+
+            auto const start = std::chrono::steady_clock::now();
+            map->LoadAllGrids();
+
+            std::vector<ObjectGuid>& woken = _woken[mapId];
+            uint32 creatures = 0;
+            uint32 objects = 0;
+            for (auto const& [spawnId, creature] : map->GetCreatureBySpawnIdStore())
+                if (creature->IsInWorld() && !creature->isActiveObject())
+                {
+                    creature->setActive(true);
+                    woken.push_back(creature->GetGUID());
+                    ++creatures;
+                }
+            for (auto const& [spawnId, object] : map->GetGameObjectBySpawnIdStore())
+                if (object->IsInWorld() && !object->isActiveObject())
+                {
+                    object->setActive(true);
+                    woken.push_back(object->GetGUID());
+                    ++objects;
+                }
+
+            handler->PSendSysMessage("map {}: {} creatures and {} objects woken in {} ms", mapId, creatures, objects,
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+            return true;
+        }
+
+        static bool HandleMapTestOff(ChatHandler* handler, uint32 mapId)
+        {
+            Map* map = TestMap(handler, mapId);
+            if (!map)
+                return false;
+
+            uint32 count = 0;
+            for (ObjectGuid const& guid : _woken[mapId])
+            {
+                WorldObject* object = guid.IsGameObject() ? static_cast<WorldObject*>(map->GetGameObject(guid))
+                    : static_cast<WorldObject*>(map->GetCreature(guid));
+                if (!object)
+                    continue;
+
+                object->setActive(false);
+                ++count;
+            }
+            _woken.erase(mapId);
+
+            handler->PSendSysMessage("map {}: {} creatures and objects rest again", mapId, count);
+            return true;
         }
 
         static bool HandleSend(ChatHandler* handler, std::string character, Tail requestJson)
@@ -444,6 +525,10 @@ namespace DCLabProbe
 
             return true;
         }
+
+    private:
+        // map -> what "maptest on" has woken there
+        static inline std::unordered_map<uint32, std::vector<ObjectGuid>> _woken;
     };
 }
 

@@ -42,6 +42,7 @@ void AddSC_dc_addon_encounters();
 void AddSC_dc_addon_talents();
 void AddSC_dc_addon_path();
 void AddSC_dc_addon_spellcharges();
+void AddSC_dc_addon_world_quests();
 
 namespace DCAddon { void AddTeleportScripts(); }
 namespace DCAddon { void AddQuestFlowScripts(); }
@@ -124,4 +125,8 @@ void AddDCAddonExtensionScripts()
     // Spell charges (dc_spell_charges); the native client shows the count from
     // SMSG_DC_SPELL_CHARGES
     AddSC_dc_addon_spellcharges();
+
+    // World quest window (DC-WorldQuests): the list of the day, quests by entering their field,
+    // rewards on the spot
+    AddSC_dc_addon_world_quests();
 }

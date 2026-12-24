@@ -1,0 +1,242 @@
+{
+ "inhabit": {
+  "106873": [
+   3,
+   "Font of Arcane Energy: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "97289": [
+   3,
+   "Juvenile Scuttleback: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "89110": [
+   3,
+   "Shipwrecked Captive: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "114720": [
+   3,
+   "Font of Arcane Energy: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "89111": [
+   3,
+   "Shipwrecked Captive: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "89104": [
+   3,
+   "Shipwrecked Captive: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "88978": [
+   3,
+   "Kelp Scuttler: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "89289": [
+   3,
+   "Queen's Reprisal Sailor: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "106913": [
+   3,
+   "Font of Arcane Energy: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "89112": [
+   3,
+   "Shipwrecked Captive: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "89380": [
+   3,
+   "Coastal Sandpiper: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "105361": [
+   3,
+   "Timeworn Riptail: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "89286": [
+   3,
+   "Mak'rana Elder: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "112727": [
+   3,
+   "Hatecoil Myrmidon: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "89099": [
+   3,
+   "Hatecoil Enchantress: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "89661": [
+   3,
+   "Instructor Nidriel: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "89328": [
+   3,
+   "Drowned Instructor: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "89669": [
+   3,
+   "Drowned Student: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "93513": [
+   3,
+   "Skrog Ambassador: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "102673": [
+   3,
+   "Lowping: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "99635": [
+   3,
+   "Taldranis: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "108153": [
+   3,
+   "Blacksail Salvage \"Expert\": source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "88859": [
+   3,
+   "Elya Azuremoon: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "111641": [
+   3,
+   "Saltsea Droplet: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "111647": [
+   3,
+   "Seaspray Crab: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "111642": [
+   3,
+   "Gritslime Snail: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "111633": [
+   3,
+   "Wandering Shellback: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "111644": [
+   3,
+   "Restless Tides: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "90982": [
+   7,
+   "Stellagosa: her ride goes 16-57 yd above the ground, so she also flies"
+  ]
+ },
+ "spawns": [
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": -956.472,
+   "y": 5621.17,
+   "why": "ore node 58 yd inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 255344,
+   "x": -1004.8,
+   "y": 5591.19,
+   "why": "ore node 15 yd inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 241726,
+   "x": 1514.15,
+   "y": 6954.79,
+   "why": "ore node under the ground",
+   "z": 40.92
+  },
+  {
+   "table": "gameobject",
+   "entry": 241726,
+   "x": -1611.65,
+   "y": 5958.78,
+   "why": "ore node under the ground",
+   "z": 11.93
+  },
+  {
+   "table": "gameobject",
+   "entry": 241743,
+   "x": 177.568,
+   "y": 6888.31,
+   "why": "ore node in the air",
+   "z": 79.14
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": -1943.04,
+   "y": 6944.14,
+   "why": "ore node in the air",
+   "z": 12.67
+  },
+  {
+   "table": "gameobject",
+   "entry": 239419,
+   "x": -956.312,
+   "y": 5741.37,
+   "why": "Queen's Reprisal Crate, 14 yd under the ground",
+   "z": 14.04
+  },
+  {
+   "table": "creature",
+   "entry": 90167,
+   "x": 1082.4,
+   "y": 6900.83,
+   "z": 175.89,
+   "why": "Mana-Drained Whelpling, lies 4 yd above the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 89053,
+   "x": -899.818,
+   "y": 5681.58,
+   "z": -1.45,
+   "why": "Mak'rana Warrior, 10 yd under the cave floor"
+  },
+  {
+   "table": "creature",
+   "entry": 111646,
+   "x": -3732.25,
+   "y": 4195.08,
+   "z": 28.44,
+   "why": "Skrog Wavecrasher, 10 yd above the tunnel floor"
+  },
+  {
+   "table": "creature",
+   "entry": 111646,
+   "x": -3253.47,
+   "y": 4008.58,
+   "z": 9.36,
+   "why": "Skrog Wavecrasher, 3 yd above the tunnel floor"
+  },
+  {
+   "table": "creature",
+   "entry": 113345,
+   "x": -746.455,
+   "y": 7252.86,
+   "z": 24.26,
+   "why": "Felspider, 15 yd above the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 109558,
+   "x": -1705.12,
+   "y": 6471.83,
+   "z": 264.08,
+   "why": "Great Eagle, 9 yd above the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 90336,
+   "x": 1064.88,
+   "y": 6704.43,
+   "z": 174.49,
+   "why": "Azurewing Whelpling, 6 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 110111,
+   "x": 853.755,
+   "y": 8514.52,
+   "z": 2.06,
+   "why": "Squigglefin Sandrunner, 17 yd above the ground"
+  }
+ ]
+}

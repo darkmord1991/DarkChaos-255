@@ -2760,6 +2760,7 @@ namespace DCAddon
             { Module::QUEST_NAV, EXT },  { Module::GRAVEYARD, EXT },
             { Module::BEASTMASTER, EXT }, { Module::TALENTS, EXT },
             { Module::PATH, EXT },        { Module::PROFESSIONS, EXT },
+            { Module::WORLD_QUESTS, EXT },
         };
         return s_map;
     }

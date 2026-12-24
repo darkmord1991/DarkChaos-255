@@ -238,7 +238,7 @@ public:
                       || rank == CREATURE_ELITE_RAREELITE;
         bool isElite = !isBoss && rank == CREATURE_ELITE_ELITE;
 
-        uint8 newLevel = level; // Keep original by default
+        uint16 newLevel = level; // Keep original by default
 
         switch (difficulty)
         {
@@ -266,11 +266,11 @@ public:
                 break;
         }
 
-        // Modify the level reference - this will be used by SelectLevel()
-        if (newLevel != level)
-        {
-            level = newLevel;
-        }
+        // Modify the level reference - this will be used by SelectLevel().
+        // Only a boss level can be above 255 (257 at player level 255, like 232 at 230): the
+        // creature is 255 then and fights with the rest as its lead.
+        level = static_cast<uint8>(std::min<uint16>(newLevel, STRONG_MAX_LEVEL));
+        creature->SetLevelsAboveCap(static_cast<uint8>(newLevel - level));
     }
 
     // Hook 2: Modify HP/damage AFTER base stats are calculated

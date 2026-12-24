@@ -1363,7 +1363,7 @@ inline float DistanceToRay(Position const& origin, float angle, Position const& 
 // Stock auras that draw something, for the few places where MoP's own spell has nothing the client can show.
 enum StockVisuals : uint32
 {
-    VISUAL_DARK_ZONE            = 46265,        // Void Zone Pre-effect Visual
+    VISUAL_DARK_ZONE            = 64469,        // Void Zone Visual (46265 leaves a Dark Fiend behind)
     VISUAL_POISON_CLOUD         = 41290,        // Disease Cloud
     VISUAL_BEAM                 = 60857         // Drain Soul Visual, for SetBeam
 };

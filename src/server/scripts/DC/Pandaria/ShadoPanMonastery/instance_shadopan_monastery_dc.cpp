@@ -31,6 +31,9 @@
  *     file). LoA kept them here and consumed the places inside GetGuidData().
  *   * The hate of the Taran Zhu fight lives in the boss script; only leaving the dungeon clears it here.
  *   * Snowdrift's quest giver at the exit (64387) stays hidden until Taran Zhu is done, on a reload too.
+ *   * The lesson also starts without a game client: only a client sends area trigger 7088, so a group of bots stood in
+ *     front of the fire wall for good. The way in shuts some seconds later (LoA: at once, on everybody four yards
+ *     behind the first), and bots who are still outside are taken in.
  *   * No challenge mode, scenario, currency or achievement code.
  */
 
@@ -40,6 +43,7 @@
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -101,6 +105,10 @@ std::array<Position, 3> const FireArcherPositions =
     { 3971.669f, 2976.040f, 832.411f, 1.84f }
 }};
 
+uint32 const AREATRIGGER_BEFORE_SNOWDRIFT = 7088;
+Position const LessonTerrace = { 3660.67f, 3021.65f, 804.9f, 1.0f };
+Milliseconds const LessonDoorDelay = 6s;
+
 enum ArcherTexts
 {
     SAY_ARCHERS_BEGIN           = 0,
@@ -122,6 +130,12 @@ public:
             SetPersistentDataCount(PERSIST_DATA_COUNT);
             LoadDoorData(doorData);
             LoadObjectData(creatureData, gameObjectData);
+
+            scheduler.Schedule(1s, [this](TaskContext context)
+            {
+                CheckLessonStart();
+                context.Repeat();
+            });
         }
 
         void OnPlayerLeave(Player* player) override
@@ -185,6 +199,11 @@ public:
                         StorePersistentData(PERSIST_SNOWDRIFT_EVENT_DONE, 1);
 
                     UpdateLessonDoors();
+                    if (data == IN_PROGRESS)
+                    {
+                        DCPandariaSPM::GatherBots(instance, LessonTerrace, 30.0f, 10.0f);
+                        DCPandariaSPM::SendAction(this, DATA_MASTER_SNOWDRIFT, ACTION_SNOWDRIFT_START_LESSON);
+                    }
                     break;
                 case DATA_ICE_ARCHERY:
                     SetArchery(PERSIST_ICE_ARCHERY_DONE, _iceArchers, NPC_ICE_ARCHER, IceArcherPositions, data);
@@ -217,8 +236,51 @@ public:
         void UpdateLessonDoors()
         {
             uint32 const state = GetData(DATA_SNOWDRIFT_EVENT);
-            HandleGameObject(DATA_SNOWDRIFT_ENTRANCE, state != IN_PROGRESS);
             HandleGameObject(DATA_SNOWDRIFT_FIRE_WALL, state == DONE);
+            if (state != IN_PROGRESS)
+            {
+                HandleGameObject(DATA_SNOWDRIFT_ENTRANCE, true);
+                return;
+            }
+
+            scheduler.Schedule(LessonDoorDelay, [this](TaskContext /*context*/)
+            {
+                HandleGameObject(DATA_SNOWDRIFT_ENTRANCE, GetData(DATA_SNOWDRIFT_EVENT) != IN_PROGRESS);
+            });
+        }
+
+        // What the area trigger does for a player with a game client. After a wipe it waits until everybody is back.
+        // Bots start the lesson only when no human is here: the door would shut in front of that player.
+        void CheckLessonStart()
+        {
+            uint32 const state = GetData(DATA_SNOWDRIFT_EVENT);
+            if (state == IN_PROGRESS || state == DONE || !GetCreature(DATA_MASTER_SNOWDRIFT))
+                return;
+
+            bool hasHuman = false;
+            bool isHumanThere = false;
+            bool isBotThere = false;
+            for (auto const& ref : instance->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player || player->IsGameMaster())
+                    continue;
+
+                if (state == FAIL && (!player->IsAlive() || player->HealthBelowPct(80)))
+                    return;
+
+                bool const isBot = DCPandariaSPM::IsBot(player);
+                hasHuman = hasHuman || !isBot;
+                if (player->IsAlive() && !player->IsBeingTeleported() &&
+                    player->IsInAreaTriggerRadius(sObjectMgr->GetAreaTrigger(AREATRIGGER_BEFORE_SNOWDRIFT)))
+                {
+                    isHumanThere = isHumanThere || !isBot;
+                    isBotThere = isBotThere || isBot;
+                }
+            }
+
+            if (hasHuman ? isHumanThere : isBotThere)
+                SetData(DATA_SNOWDRIFT_EVENT, IN_PROGRESS);
         }
 
         // The two chests have a negative spawn time: they stand there only for as long as a script shows them.

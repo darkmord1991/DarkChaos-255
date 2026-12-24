@@ -1,0 +1,518 @@
+{
+ "inhabit": {
+  "105676": [
+   3,
+   "Webbed Victim: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "99070": [
+   3,
+   "Sashj'tar Reef Runner: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "102450": [
+   3,
+   "Prison Shackle: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "99765": [
+   3,
+   "Wyrmtongue Toady: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "107633": [
+   3,
+   "Starving Prisoner: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "102442": [
+   3,
+   "Felsoul Captive: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "105625": [
+   3,
+   "Fal'dorei Weaver: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "99653": [
+   3,
+   "Crystalline Broodling: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "113606": [
+   3,
+   "Ley Ward: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "101987": [
+   3,
+   "Demonic Tome: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "111568": [
+   3,
+   "Felsoul Magus: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "104769": [
+   3,
+   "Sand Scuttler: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "100999": [
+   3,
+   "Sashj'tar Siren: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "107634": [
+   3,
+   "Wounded Battle Mage Kill Credit 1: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "100950": [
+   3,
+   "Sashj'tar Enchantress: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "102933": [
+   3,
+   "Fel Meteor Bunny: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "102819": [
+   3,
+   "Sashj'tar Pincher: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "102828": [
+   3,
+   "Sashj'tar Sandcrusher: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "100963": [
+   3,
+   "Sashj'tar Enchantress: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "113532": [
+   3,
+   "Arcward: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "113861": [
+   3,
+   "Invisible Man: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "99075": [
+   3,
+   "Sashj'tar Stormcaller: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "100047": [
+   3,
+   "Felsoul Doomguard: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "113682": [
+   3,
+   "Felbound Manasaber: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "107126": [
+   3,
+   "Valewalker Farodin: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "105884": [
+   3,
+   "Spellwyrm: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "105650": [
+   3,
+   "Confined Raptor: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "103219": [
+   3,
+   "Axetail Basilisk: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "103216": [
+   3,
+   "Jandvik Splintershield: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "100962": [
+   3,
+   "Sashj'tar Lancer: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "106751": [
+   3,
+   "Unstable Energy: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "108005": [
+   3,
+   "Arcane Protector: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "105645": [
+   3,
+   "Penned Turtle: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "105640": [
+   3,
+   "Bound Goat: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "103214": [
+   3,
+   "Har'kess the Insatiable: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "107974": [
+   3,
+   "Kill Credit Orathiss Scene 1: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "107975": [
+   3,
+   "Kill Credit Orathiss Scene 2: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "105785": [
+   3,
+   "Fal'dorei Conjurer: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "103671": [
+   3,
+   "Mangelrath: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "103204": [
+   3,
+   "Angus Stormbrew: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "102365": [
+   3,
+   "Selthaes Starsong: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "99485": [
+   3,
+   "Kozak the Afflictor: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "107458": [
+   3,
+   "Nightborn Vault Kill Credit Dummy 2: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "107421": [
+   3,
+   "Nightborn Vault Kill Credit Dummy 1: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "107738": [
+   3,
+   "Inquisitor Norvir: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "107443": [
+   3,
+   "Dalaran Kill Credit Dummy 2: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "107444": [
+   3,
+   "Dalaran Kill Credit Dummy 3: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "98700": [
+   3,
+   "Millhouse Manastorm: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "103089": [
+   3,
+   "Vorgos: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "100019": [
+   3,
+   "Azoran: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "99562": [
+   3,
+   "Katarine: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "99564": [
+   3,
+   "Stokalfr: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "99563": [
+   3,
+   "Fjolrik: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "114875": [
+   5,
+   "it flies: source has it above the ground, but as a walker"
+  ],
+  "114899": [
+   5,
+   "it flies: source has it above the ground, but as a walker"
+  ],
+  "115772": [
+   5,
+   "it flies: source has it above the ground, but as a walker"
+  ]
+ },
+ "spawns": [
+  {
+   "table": "creature",
+   "entry": 98306,
+   "x": 2006.17,
+   "y": 3977.85,
+   "why": "40744, 41320: flew 40 to 70 yd high",
+   "z": 238.71
+  },
+  {
+   "table": "creature",
+   "entry": 98306,
+   "x": 1929.6,
+   "y": 3888.31,
+   "why": "40744, 41320: flew 40 to 70 yd high",
+   "z": 235.42
+  },
+  {
+   "table": "creature",
+   "entry": 98306,
+   "x": 2026.46,
+   "y": 4144.47,
+   "why": "40744, 41320: flew 40 to 70 yd high",
+   "z": 232.46
+  },
+  {
+   "table": "creature",
+   "entry": 98306,
+   "x": 2615.32,
+   "y": 4208.15,
+   "why": "40744, 41320: flew 40 to 70 yd high",
+   "z": 351.14
+  },
+  {
+   "table": "creature",
+   "entry": 98306,
+   "x": 2606.84,
+   "y": 4193.52,
+   "why": "40744, 41320: flew 40 to 70 yd high",
+   "z": 350.96
+  },
+  {
+   "table": "creature",
+   "entry": 101780,
+   "x": 2797.03,
+   "y": 4932.71,
+   "why": "40949: flew 6 to 50 yd high and is clicked",
+   "z": 199.8
+  },
+  {
+   "table": "creature",
+   "entry": 112068,
+   "x": 2550.5,
+   "y": 4667.89,
+   "why": "no floor at all",
+   "drop": true
+  },
+  {
+   "table": "creature",
+   "entry": 104368,
+   "x": 2318.33,
+   "y": 5170.64,
+   "why": "stood 4 yd above the ground",
+   "z": 115.78
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 1283.69,
+   "y": 5139.63,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": 60.06
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 1202.2,
+   "y": 5189.17,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": 64.27
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 1143.97,
+   "y": 5195.37,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": 78.71
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 947.68,
+   "y": 5002.05,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": 46.48
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 1062.92,
+   "y": 5157.34,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": 67.05
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 816.12,
+   "y": 4934.6,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": 7.57
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 913.05,
+   "y": 4940.69,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": 42.35
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 1067.49,
+   "y": 4932.0,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": 54.24
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 988.77,
+   "y": 4929.53,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": 40.67
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 802.45,
+   "y": 4855.54,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": -50.28
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 687.82,
+   "y": 4900.15,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": -152.9
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 692.42,
+   "y": 4970.53,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": -6.76
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 491.29,
+   "y": 4916.85,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": -146.65
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 440.66,
+   "y": 4945.25,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": -115.29
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 441.0,
+   "y": 4878.16,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": -90.86
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 500.51,
+   "y": 4808.68,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": -118.22
+  },
+  {
+   "table": "creature",
+   "entry": 94282,
+   "x": 606.13,
+   "y": 4625.2,
+   "why": "stood 4 yd above the floor",
+   "z": -109.38
+  },
+  {
+   "table": "creature",
+   "entry": 101900,
+   "x": 459.17,
+   "y": 4798.33,
+   "why": "40919: flew 40 to 180 yd high",
+   "z": -115.95
+  },
+  {
+   "table": "creature",
+   "entry": 101780,
+   "x": 2705.83,
+   "y": 4943.18,
+   "why": "40949: flew 6 to 50 yd high and is clicked",
+   "z": 213.17
+  },
+  {
+   "table": "creature",
+   "entry": 101780,
+   "x": 2795.67,
+   "y": 5003.58,
+   "why": "40949: flew 6 to 50 yd high and is clicked",
+   "z": 201.39
+  },
+  {
+   "table": "creature",
+   "entry": 101780,
+   "x": 2741.44,
+   "y": 4971.78,
+   "why": "40949: flew 6 to 50 yd high and is clicked",
+   "z": 204.0
+  },
+  {
+   "table": "creature",
+   "entry": 105685,
+   "x": 1832.44,
+   "y": 5279.77,
+   "why": "stood 8 to 12 yd above the floor",
+   "z": -57.78
+  },
+  {
+   "table": "creature",
+   "entry": 105685,
+   "x": 1810.7,
+   "y": 5284.11,
+   "why": "stood 8 to 12 yd above the floor",
+   "z": -57.16
+  },
+  {
+   "table": "creature",
+   "entry": 111329,
+   "x": 2193.82,
+   "y": 4648.33,
+   "why": "stood 6 yd above the cave's floor",
+   "z": 267.43
+  },
+  {
+   "table": "creature",
+   "entry": 99213,
+   "x": 1392.8,
+   "y": 4687.81,
+   "why": "39987: stood 4 yd above the ground",
+   "z": 130.26
+  },
+  {
+   "table": "creature",
+   "entry": 101116,
+   "x": 2169.47,
+   "y": 3471.07,
+   "why": "40748: stood 7 yd above the floor",
+   "z": 221.98
+  },
+  {
+   "table": "creature",
+   "entry": 110987,
+   "x": 1360.99,
+   "y": 3841.06,
+   "why": "41216, 43582: stood 8 yd above the ground",
+   "z": 6.3
+  },
+  {
+   "table": "creature",
+   "entry": 102292,
+   "x": 1276.16,
+   "y": 5245.44,
+   "why": "40901: flew 12 yd high",
+   "z": 96.53
+  }
+ ]
+}

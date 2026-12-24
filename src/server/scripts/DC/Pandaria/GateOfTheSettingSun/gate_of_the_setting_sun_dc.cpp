@@ -435,7 +435,7 @@ struct npc_krikthik_bombarder : public ScriptedAI
         me->SetCanFly(true);
         me->SetDisableGravity(true);
         me->GetMotionMaster()->MoveRandom(5.0f);
-        _bombTimer = urand(1000, 7500);
+        _bombTimer = urand(1000, 18000);
     }
 
     void AttackStart(Unit* /*who*/) override { }
@@ -455,7 +455,9 @@ struct npc_krikthik_bombarder : public ScriptedAI
             return;
         }
 
-        _bombTimer = urand(4000, 9000);
+        // 18 of them throw at 33 places and each fire burns for 10 s: about eight places burn at once. With 4 to 9 s it
+        // were fifteen, and in the harder modes nobody lived long enough there to be resurrected.
+        _bombTimer = urand(12000, 24000);
 
         // Ri'mok's fight has enough of its own.
         if (_instance->GetBossState(DATA_RIMOK) == IN_PROGRESS || _instance->IsBossDone(DATA_RIMOK))

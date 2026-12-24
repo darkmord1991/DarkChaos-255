@@ -3208,17 +3208,14 @@ void Creature::AllLootRemovedFromCorpse()
     }
 }
 
-uint8 Creature::getLevelForTarget(WorldObject const* target) const
+uint16 Creature::getLevelForTarget(WorldObject const* target) const
 {
     if (!isWorldBoss() || !target->ToUnit())
-        return Unit::getLevelForTarget(target);
+        return Unit::getLevelForTarget(target) + _levelsAboveCap;
 
+    // no cut at 255: a boss is 3 levels above a player of 253-255 too
     uint16 level = target->ToUnit()->GetLevel() + sWorld->getIntConfig(CONFIG_WORLD_BOSS_LEVEL_DIFF);
-    if (level < 1)
-        return 1;
-    if (level > 255)
-        return 255;
-    return uint8(level);
+    return std::max<uint16>(level, 1);
 }
 
 std::string const& Creature::GetAIName() const

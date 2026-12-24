@@ -720,27 +720,25 @@ public:
             if (up == down || GetBossState(DATA_RIMOK) == IN_PROGRESS)
                 return;
 
-            // Not at once: a human may be on the way with the lift.
-            if (_liftDown != down)
+            std::vector<Player*> waiting;
+            for (auto const& ref : instance->GetPlayers())
+                if (Player* player = ref.GetSource())
+                    if (CanBeMoved(player) && player->IsWithinDist2d(&LiftShaft, TowerRadius)
+                        && (up ? player->GetPositionZ() < TowerBottomHeight : player->GetPositionZ() > TowerTopHeight))
+                        waiting.push_back(player);
+
+            // Not at once: a human may be on the way with the lift, and the rest of the group may still come.
+            if (_liftDown != down || waiting.empty())
             {
                 _liftDown = down;
                 _liftChecks = 0;
             }
 
-            if (++_liftChecks < 3)
+            if (waiting.empty() || ++_liftChecks < 3)
                 return;
 
-            for (auto const& ref : instance->GetPlayers())
-            {
-                Player* player = ref.GetSource();
-                if (!CanBeMoved(player) || !player->IsWithinDist2d(&LiftShaft, TowerRadius))
-                    continue;
-
-                if (up && player->GetPositionZ() < TowerBottomHeight)
-                    MoveBot(player, TowerTopPos);
-                else if (down && player->GetPositionZ() > TowerTopHeight)
-                    MoveBot(player, TowerBottomPos);
-            }
+            for (Player* player : waiting)
+                MoveBot(player, up ? TowerTopPos : TowerBottomPos);
         }
 
         // A group of playerbots alone lights the flame when one of them has come up to it.

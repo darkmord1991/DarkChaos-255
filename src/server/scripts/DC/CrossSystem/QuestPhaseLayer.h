@@ -17,6 +17,12 @@ class Player;
 // quest2_status_mask) that must match as well, and a team (0 both, 1 Alliance, 2 Horde; the
 // character's own faction, not a battleground's); rules with the same bit OR.
 //
+// A rule may be limited to areas (`areas`: AreaTable ids, separated by spaces; empty = the whole map). An id also
+// covers the areas inside it, so a zone id means the zone. Rules in different parts of a map can then share one bit:
+// map 1220 has 63 story phases and 18 bits. The layer is worked out again when the player's area changes, about a
+// second after the border, so a rule names the areas its own spawns stand in and they appear once the player is there.
+// Two rules may share a bit only if a player in an area of the one cannot see a spawn of the other.
+//
 // The bits go on the player as an ADDITIVE phase layer (PhaseLayers::QuestPhase), so phase 1 stays
 // visible: content spawned in phase 1 is untouched, and content spawned ONLY in a rule's bit is
 // shown to exactly the players the rule matches. A WotLK phase aura would replace phase 1 instead,
@@ -27,7 +33,7 @@ namespace DarkChaos::QuestPhase
     // Every bit a rule can hand out on this map, for phase allocators that must keep clear of them
     [[nodiscard]] uint32 BitsOnMap(uint32 mapId);
 
-    // Recompute the player's quest phase layer from their current map and quest log
+    // Recompute the player's quest phase layer from their current map, area and quest log
     void Refresh(Player* player);
 }
 

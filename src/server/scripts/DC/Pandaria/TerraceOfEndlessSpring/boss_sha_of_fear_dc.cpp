@@ -359,8 +359,18 @@ struct boss_sha_of_fear : public BossAI
     {
         summons.Summon(summon);
         // The bowmen are the business of those who are with them.
-        if (summon->GetEntry() == NPC_TERROR_SPAWN || summon->GetEntry() == NPC_DREAD_SPAWN)
-            DoZoneInCombat(summon);
+        if (summon->GetEntry() != NPC_TERROR_SPAWN && summon->GetEntry() != NPC_DREAD_SPAWN)
+            return;
+
+        // The spell of a Terror Spawn flies for up to three seconds: he may be dead by then, or in the Dread Expanse.
+        if (!me->IsAlive() || !me->IsEngaged() ||
+            (summon->GetEntry() == NPC_TERROR_SPAWN && _phase != ShaPhase::Terrace))
+        {
+            summon->DespawnOrUnsummon(1ms);
+            return;
+        }
+
+        DoZoneInCombat(summon);
     }
 
     void OnSpellCast(SpellInfo const* spellInfo) override

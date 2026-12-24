@@ -1,14 +1,15 @@
 /*
- * DarkChaos-255 Map Flight Licenses (maps 750, 751, 752, 753 and 870)
+ * DarkChaos-255 Map Flight Licenses (maps 750, 751, 752, 753, 870 and 1220)
  *
  * Flying on map 750 (The Sundered Wilds, 80-130) needs Scorched Weather Flying,
  * flying on map 751 (The Fallen Kingdom, 130-160) needs Plague Weather Flying,
  * flying on map 752 (Uldum, 160-170) needs Sandstorm Weather Flying,
  * flying on map 753 (Twilight Highlands, 170-190) needs Twilight Weather Flying,
  * flying on map 870 (Pandaria, 190-230) needs Wisdom of the Four Winds,
+ * flying on map 1220 (Broken Isles, 230-255) needs Broken Isles Pathfinder,
  * the way Northrend needs Cold Weather Flying. Every riding trainer teaches
- * them (trainer_spell: level 120 / 150 / 165 / 180 / 210, Expert Riding). Code,
- * config and SQL still call them the flight licenses.
+ * them (trainer_spell: level 120 / 150 / 165 / 180 / 210 / 242, Expert Riding).
+ * Code, config and SQL still call them the flight licenses.
  *
  * - Gate: OnPlayerCanFlyInZone. Player::canFlyInZone runs it for every
  *   "flying areas only" spell (flying mounts, flight forms) at cast time and
@@ -33,8 +34,8 @@
  *   of the account learns it the first time it enters that map. Playerbots
  *   neither feed nor receive the pool (they learn it from riding trainers in
  *   the module's factory instead).
- * - Quests: at level 120 / 150 / 165 / 180 / 210 a breadcrumb quest is put into the
- *   quest log that sends the player to the Flying Instructor in the Jade Forest
+ * - Quests: at level 120 / 150 / 165 / 180 / 210 / 242 a breadcrumb quest is put into
+ *   the quest log that sends the player to the Flying Instructor in the Jade Forest
  *   (map 745, not the zone of Pandaria).
  *
  * Spell rows: Custom/CSV DBC/Spell.csv (client) and spell_dbc (server).
@@ -90,13 +91,14 @@ namespace
         char const* Region;
     };
 
-    constexpr std::array<FlightLicense, 5> LICENSES =
+    constexpr std::array<FlightLicense, 6> LICENSES =
     {{
         { 750, 300610, 120, 81330, 0x1, "Scorched Weather Flying", "the Sundered Wilds" },
         { 751, 300611, 150, 81331, 0x2, "Plague Weather Flying", "the Fallen Kingdom" },
         { 752, 300612, 165, 81332, 0x4, "Sandstorm Weather Flying", "Uldum" },
         { 753, 300613, 180, 81333, 0x8, "Twilight Weather Flying", "the Twilight Highlands" },
         { 870, 300614, 210, 81334, 0x10, "Wisdom of the Four Winds", "Pandaria" },
+        { 1220, 300615, 242, 81335, 0x20, "Broken Isles Pathfinder", "the Broken Isles" },
     }};
 
     // Written on the world thread at config (re)load, read from map threads.

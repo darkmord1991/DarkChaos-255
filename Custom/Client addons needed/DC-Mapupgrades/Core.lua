@@ -93,6 +93,93 @@ local DUNGEON_FLOOR_NAMES = {
     DUNGEON_FLOOR_ORGRIMMARRAID12 = "Terrace of Endless Spring",
     DUNGEON_FLOOR_ORGRIMMARRAID13 = "Temple of the Jade Serpent",
     DUNGEON_FLOOR_ORGRIMMARRAID14 = "Temple of the Red Crane",
+    -- Broken Isles, the names of the Legion client
+    -- Antorus
+    DUNGEON_FLOOR_ANTORUS1 = "The Burning Throne",
+    DUNGEON_FLOOR_ANTORUS2 = "The War Room",
+    DUNGEON_FLOOR_ANTORUS3 = "The Gateway Nexus",
+    DUNGEON_FLOOR_ANTORUS4 = "Elunaria",
+    DUNGEON_FLOOR_ANTORUS5 = "Eonar's Sanctuary",
+    DUNGEON_FLOOR_ANTORUS6 = "The Exhaust",
+    DUNGEON_FLOOR_ANTORUS7 = "Throne of the Pantheon",
+    DUNGEON_FLOOR_ANTORUS8 = "Chamber of the Coven",
+    DUNGEON_FLOOR_ANTORUS9 = "The World Soul's Threshold",
+    DUNGEON_FLOOR_ANTORUS10 = "The Seat of the Pantheon",
+    -- BlackRookHold
+    DUNGEON_FLOOR_BLACKROOKHOLD1 = "The Ravenscrypt",
+    DUNGEON_FLOOR_BLACKROOKHOLD2 = "The Grand Hall",
+    DUNGEON_FLOOR_BLACKROOKHOLD3 = "Ravenshold",
+    DUNGEON_FLOOR_BLACKROOKHOLD4 = "The Rook's Roost",
+    DUNGEON_FLOOR_BLACKROOKHOLD5 = "Lord Ravencrest's Chamber",
+    DUNGEON_FLOOR_BLACKROOKHOLD6 = "The Raven's Crown",
+    -- CathedralOfEternalNight
+    DUNGEON_FLOOR_CATHEDRALOFETERNALNIGHT1 = "Hall of the Moon",
+    DUNGEON_FLOOR_CATHEDRALOFETERNALNIGHT2 = "Twilight Grove",
+    DUNGEON_FLOOR_CATHEDRALOFETERNALNIGHT3 = "The Emerald Archives",
+    DUNGEON_FLOOR_CATHEDRALOFETERNALNIGHT4 = "Path of Illumination",
+    DUNGEON_FLOOR_CATHEDRALOFETERNALNIGHT5 = "Sacristy of Elune",
+    -- EmeraldNightmare
+    DUNGEON_FLOOR_THEEMERALDNIGHTMARE1 = "Clutch of Corruption",
+    DUNGEON_FLOOR_THEEMERALDNIGHTMARE2 = "Core of the Nightmare",
+    DUNGEON_FLOOR_THEEMERALDNIGHTMARE3 = "Mulgore",
+    DUNGEON_FLOOR_THEEMERALDNIGHTMARE4 = "Un'Goro Crater",
+    DUNGEON_FLOOR_THEEMERALDNIGHTMARE5 = "The Emerald Dreamway",
+    DUNGEON_FLOOR_THEEMERALDNIGHTMARE6 = "Grizzly Hills",
+    DUNGEON_FLOOR_THEEMERALDNIGHTMARE7 = "Moonglade",
+    DUNGEON_FLOOR_THEEMERALDNIGHTMARE8 = "Rift of Aln",
+    -- HallsOfValor
+    DUNGEON_FLOOR_HALLSOFVALOR1 = "The High Gate",
+    DUNGEON_FLOOR_HALLSOFVALOR2 = "Halls of Valor",
+    DUNGEON_FLOOR_HALLSOFVALOR3 = "Fields of the Eternal Hunt",
+    -- MawOfSouls
+    DUNGEON_FLOOR_MAWOFSOULS1 = "Helmouth Cliffs",
+    DUNGEON_FLOOR_MAWOFSOULS2 = "The Hold",
+    DUNGEON_FLOOR_MAWOFSOULS3 = "The Naglfar",
+    -- ReturnToKarazhan
+    DUNGEON_FLOOR_RETURNTOKARAZHAN1 = "The Gatehouse",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN2 = "Livery Stables",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN3 = "The Grand Ballroom",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN4 = "The Guest Chambers",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN5 = "Opera Hall Balcony",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN6 = "Master's Terrace",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN7 = "Lower Broken Stair",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN8 = "Upper Broken Stair",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN9 = "The Menagerie",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN10 = "Guardian's Library",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN11 = "The Library Floor",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN12 = "Guardian's Study",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN13 = "Gamesman's Hall",
+    DUNGEON_FLOOR_RETURNTOKARAZHAN14 = "Netherspace",
+    -- TheArcway
+    DUNGEON_FLOOR_THEARCWAY1 = "The Arcway",
+    -- TheNighthold
+    DUNGEON_FLOOR_SURAMARRAID1 = "The Arcing Aqueducts",
+    DUNGEON_FLOOR_SURAMARRAID2 = "The Catacombs",
+    DUNGEON_FLOOR_SURAMARRAID3 = "The Courtyard",
+    DUNGEON_FLOOR_SURAMARRAID4 = "Shal'dorei Terrace",
+    DUNGEON_FLOOR_SURAMARRAID5 = "The Captain's Quarters",
+    DUNGEON_FLOOR_SURAMARRAID6 = "Astromancer's Rise",
+    DUNGEON_FLOOR_SURAMARRAID7 = "The Nightwell",
+    DUNGEON_FLOOR_SURAMARRAID8 = "The Grand Magistrix's Dwelling",
+    DUNGEON_FLOOR_SURAMARRAID9 = "The Font of Night",
+    -- TombOfSargeras
+    DUNGEON_FLOOR_TOMBRAID1 = "The Wailing Halls",
+    DUNGEON_FLOOR_TOMBRAID2 = "The Sunken Caverns",
+    DUNGEON_FLOOR_TOMBRAID3 = "Font and Halls of Souls",
+    DUNGEON_FLOOR_TOMBRAID4 = "Chamber of the Maiden",
+    DUNGEON_FLOOR_TOMBRAID5 = "Foot of the Shaft",
+    DUNGEON_FLOOR_TOMBRAID6 = "Chamber of the Avatar",
+    DUNGEON_FLOOR_TOMBRAID7 = "The Twisting Nether",
+    -- TrialOfValor
+    DUNGEON_FLOOR_HELHEIMRAID1 = "Helheim",
+    DUNGEON_FLOOR_HELHEIMRAID2 = "Halls of Valor",
+    DUNGEON_FLOOR_HELHEIMRAID3 = "Helya's Throne",
+    -- VaultOfTheWardens
+    DUNGEON_FLOOR_VAULTOFTHEWARDENS1 = "The Warden's Court",
+    DUNGEON_FLOOR_VAULTOFTHEWARDENS2 = "Vault of the Wardens",
+    DUNGEON_FLOOR_VAULTOFTHEWARDENS3 = "Vault of the Betrayer",
+    -- VioletHoldLegion
+    DUNGEON_FLOOR_LEGIONVIOLETHOLDDUNGEON1 = "The Violet Hold",
 }
 for key, text in pairs(DUNGEON_FLOOR_NAMES) do
     if rawget(_G, key) == nil then

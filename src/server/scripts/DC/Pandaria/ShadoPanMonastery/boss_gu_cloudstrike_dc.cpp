@@ -173,6 +173,7 @@ struct boss_gu_cloudstrike : public BossAI
 
     void JustEngagedWith(Unit* who) override
     {
+        DCPandariaSPM::GatherBots(me->GetMap(), me->GetHomePosition(), 56.0f, 15.0f);
         _JustEngagedWith(who);
         DCPandaria::SayIfText(me, SAY_GU_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);

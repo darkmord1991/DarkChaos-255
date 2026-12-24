@@ -292,15 +292,16 @@ public:
 };
 
 // Maximum health by the number of players near, as DCGiantIsles::HeadcountHealth does it for the bosses of the Giant
-// Isles, with this tuning's own numbers: the health in creature_template is meant for 25 players, more raise it up to
-// 40. Only players in combat count, and in a fight it only goes up. The damage players must have done for the loot is
-// scaled with it.
+// Isles, with this tuning's own numbers: the health in creature_template is meant for WorldBossTuning::players (25 in
+// Pandaria), more raise it up to 40. Only players in combat count, and in a fight it only goes up. The damage
+// players must have done for the loot is scaled with it.
 class HeadcountHealth
 {
 public:
-    static constexpr uint32 MinPlayers = 25;
     static constexpr uint32 MaxPlayers = 40;
     static constexpr float Radius = 100.0f;
+
+    explicit HeadcountHealth(uint32 minPlayers) : _minPlayers(minPlayers) { }
 
     void OnEngage(Creature* me)
     {
@@ -313,7 +314,7 @@ public:
         std::vector<Player*> const present = PlayersNear(me, Radius);
         uint32 const fighters = uint32(std::count_if(present.begin(), present.end(),
             [](Player const* player) { return player->IsInCombat(); }));
-        uint32 const players = std::clamp(fighters, MinPlayers, MaxPlayers);
+        uint32 const players = std::clamp(fighters, _minPlayers, MaxPlayers);
         if (players <= _headcount)
             return;
 
@@ -327,10 +328,10 @@ public:
             _scaled = false;
         }
 
-        if (_naturalBase < 1.0f || (!_scaled && players == MinPlayers))
+        if (_naturalBase < 1.0f || (!_scaled && players == _minPlayers))
             return;
 
-        double const factor = double(players) / MinPlayers;
+        double const factor = double(players) / _minPlayers;
         double const cap = double(std::numeric_limits<int32>::max());
         Write(me, float(std::min(_naturalBase * factor, cap)), uint32(std::min(_naturalCreateHealth * factor, cap)));
         _appliedBase = me->GetFlatModifierValue(UNIT_MOD_HEALTH, BASE_VALUE);
@@ -373,6 +374,7 @@ private:
         me->ScalePlayerDamageReq(oldMax, newMax);
     }
 
+    uint32 const _minPlayers;
     float _naturalBase = 0.0f;
     uint32 _naturalCreateHealth = 0;
     float _appliedBase = 0.0f;
@@ -385,6 +387,7 @@ struct WorldBossTuning
     float room;             // nobody alive this near: the fight is over
     float leash;            // from home; further out the boss goes back
     float pull;             // a player (no bot) this near to his body starts the fight; 0 = only an attack does
+    uint32 players = 25;    // the health in creature_template is meant for so many; more raise it (HeadcountHealth)
 };
 
 // The part all seven bosses share. A boss's file fills in StartFight, RunEvent and, where needed, the other hooks.
@@ -392,7 +395,7 @@ class PandariaBossAI : public ScriptedAI
 {
 public:
     PandariaBossAI(Creature* creature, WorldBossTuning const& tuning) :
-        ScriptedAI(creature), summons(creature), _tuning(tuning) { }
+        ScriptedAI(creature), summons(creature), _tuning(tuning), _health(tuning.players) { }
 
     // ---- hooks of the bosses
     virtual void StartFight() { }

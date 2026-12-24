@@ -1,0 +1,130 @@
+{
+ "inhabit": {
+  "91142": [
+   3,
+   "Nightmare Tendril: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "91043": [
+   3,
+   "Druid of the Claw: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "91044": [
+   3,
+   "Darkfiend Tormentor: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "104207": [
+   3,
+   "Druid of the Claw: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "104206": [
+   3,
+   "Druid of the Claw: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "91223": [
+   3,
+   "Koda Steelclaw: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "91045": [
+   3,
+   "Morphael: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "97030": [
+   3,
+   "Leygazer: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "108642": [
+   3,
+   "Keeper Remulos: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "104182": [
+   3,
+   "Alaldras Earthwhisper: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "98057": [
+   3,
+   "Dreaming Guardian: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "98052": [
+   3,
+   "Dreaming Guardian: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "104221": [
+   3,
+   "Auburn Ringtail: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ]
+ },
+ "spawns": [
+  {
+   "table": "gameobject",
+   "entry": 241726,
+   "x": 3355.68,
+   "y": 7863.73,
+   "why": "ore node inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 241726,
+   "x": 2904.42,
+   "y": 6857.54,
+   "why": "ore node inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 1692.29,
+   "y": 7184.86,
+   "why": "ore node inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 241743,
+   "x": 2758.69,
+   "y": 7791.17,
+   "why": "ore node inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 241726,
+   "x": 1889.13,
+   "y": 6537.62,
+   "why": "ore node inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 255344,
+   "x": 3673.55,
+   "y": 5870,
+   "why": "ore node inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 2014.78,
+   "y": 6491.43,
+   "why": "ore node inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 243321,
+   "x": 1834.37,
+   "y": 6940.71,
+   "why": "Feral Stone off the floor",
+   "z": 39.6
+  },
+  {
+   "table": "creature",
+   "entry": 93489,
+   "x": 1696.43,
+   "y": 6597.68,
+   "why": "Trapped Lunarwing inside a root: down to the ground, where a player can click it",
+   "z": 84.2
+  }
+ ]
+}

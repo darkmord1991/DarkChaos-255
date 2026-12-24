@@ -52,6 +52,7 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
+#include "SpellAuras.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "terrace_of_endless_spring_dc.h"
@@ -742,10 +743,12 @@ private:
         bool const wasAwake = std::exchange(_awake, false);
         DCPandariaTES::MakeProp(me);
         me->RemoveAurasDueToSpell(SPELL_PROTECTOR_AWAKE);
+        // What still burns on it would pull the raid back into a fight that nobody ends.
+        me->RemoveAppliedAuras([](AuraApplication const* application) { return !application->IsPositive(); });
+        me->CombatStop(true);
         if (wasAwake)
         {
             me->AttackStop();
-            me->CombatStop(true);
             EngagementOver();
             me->GetMotionMaster()->Clear();
             me->SetFullHealth();

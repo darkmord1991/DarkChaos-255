@@ -1,0 +1,31 @@
+{
+ "_": "Quests whose Legion reward is an artifact relic (3.3.5 has no artifacts) give a weapon instead: look = an unused Legion weapon this server already has, stat = 4 strength / 3 agility / 5 intellect, second = the two secondary stats (32 critical strike, 36 haste, 31 hit, 37 expertise). Names are ours.",
+ "37449": {"title": "Dark Revelations", "items": [
+  {"look": 139162, "stat": 4, "second": [32, 36], "name": "Nightglaive's Greatblade"},
+  {"look": 139155, "stat": 4, "second": [31, 37], "name": "Faronaar Reaver"},
+  {"look": 128193, "stat": 3, "second": [32, 31], "name": "Nightglaive's Fang"},
+  {"look": 128194, "stat": 3, "second": [32, 36], "name": "Faronaar Recurve Bow"},
+  {"look": 139160, "stat": 5, "second": [36, 32], "name": "Traitor's Ritual Staff"},
+  {"look": 139163, "stat": 5, "second": [32, 36], "name": "Soulbound Gavel"}]},
+ "42756": {"title": "Hunger's End", "items": [
+  {"look": 140538, "stat": 4, "second": [32, 31], "name": "Construct-Splitter Axe"},
+  {"look": 140554, "stat": 4, "second": [37, 32], "name": "Hungerbane Longsword"},
+  {"look": 140543, "stat": 3, "second": [36, 32], "name": "Orbyth's Shattered Fist"},
+  {"look": 140542, "stat": 3, "second": [32, 36], "name": "Azurewing Walking Staff"},
+  {"look": 140544, "stat": 3, "second": [31, 32], "name": "Repose Guardian's Rifle"},
+  {"look": 140546, "stat": 5, "second": [36, 32], "name": "Ael'Yith's Scepter"}]},
+ "37470": {"title": "The Head of the Snake", "items": [
+  {"look": 140547, "stat": 4, "second": [32, 36], "name": "Athissa's Downfall"},
+  {"look": 140555, "stat": 4, "second": [31, 37], "name": "Blade of House Farondis"},
+  {"look": 140540, "stat": 3, "second": [32, 36], "name": "Serpentfang Dirk"},
+  {"look": 128195, "stat": 3, "second": [32, 31], "name": "Hatecoil Harpoon Launcher"},
+  {"look": 140550, "stat": 5, "second": [32, 36], "name": "Spire of Nar'thalas"},
+  {"look": 128191, "stat": 5, "second": [36, 32], "name": "Court Mage's Spellblade"}]},
+ "38857": {"title": "A Favor for Mr. Shackle", "items": [
+  {"look": 140558, "stat": 4, "second": [32, 31], "name": "Cleave's Claymore"},
+  {"look": 139157, "stat": 4, "second": [37, 32], "name": "Thunderhill Hatchet"},
+  {"look": 140548, "stat": 3, "second": [32, 36], "name": "Shackle's Boarding Pike"},
+  {"look": 128196, "stat": 3, "second": [36, 32], "name": "Rosh's Gentle Persuader"},
+  {"look": 128098, "stat": 3, "second": [31, 32], "name": "Grace's Long Gun"},
+  {"look": 140553, "stat": 5, "second": [32, 36], "name": "Driftwood Staff of the Green"}]}
+}

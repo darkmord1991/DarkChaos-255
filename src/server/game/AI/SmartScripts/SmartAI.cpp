@@ -770,6 +770,12 @@ void SmartAI::EnterEvadeMode(EvadeReason why)
 
         me->ClearUnitState(UNIT_STATE_EVADE);
     }
+    else if (me->GetVehicle())
+    {
+        // A passenger has no way home of its own: the walk there would pull it off its seat
+        me->ClearUnitState(UNIT_STATE_EVADE);
+        GetScript()->OnReset();
+    }
     else if (HasEscortState(SMART_ESCORT_ESCORTING))
     {
         AddEscortState(SMART_ESCORT_RETURNING);

@@ -12,6 +12,7 @@
 
 #include "QuestPhaseLayer.h"
 #include "DBCStores.h"
+#include "DCQuestPhaseElsewhere.h"
 #include "DatabaseEnv.h"
 #include "DC/CrossSystem/PhaseLayers.h"
 #include "GameTime.h"
@@ -20,10 +21,16 @@
 #include "Player.h"
 #include "QuestDef.h"
 #include "ScriptMgr.h"
+#include "StringConvert.h"
 #include "Timer.h"
+#include "Tokenize.h"
 
+#include <algorithm>
+#include <array>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace
@@ -36,6 +43,7 @@ namespace
         uint32 quest2Id;           // 0 = no second condition
         uint32 quest2StatusMask;
         uint8 team;                // RULE_TEAM_*
+        std::vector<uint32> areas; // empty = the whole map
     };
 
     // `team` column values
@@ -58,6 +66,48 @@ namespace
     bool HasRulesOnMap(uint32 mapId)
     {
         return sRulesByMap.contains(mapId);
+    }
+
+    // The area a player stands in and every area around it, up to the zone. A rule may name any of them.
+    constexpr std::size_t MAX_AREA_DEPTH = 5;
+    using AreaChain = std::array<uint32, MAX_AREA_DEPTH>;
+
+    AreaChain AreasAround(uint32 areaId)
+    {
+        AreaChain chain{};
+        for (uint32& link : chain)
+        {
+            AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId);
+            if (!area)
+                break;
+
+            link = areaId;
+            areaId = area->zone;
+        }
+
+        return chain;
+    }
+
+    bool HoldsInAreas(QuestPhaseRule const& rule, AreaChain const& here)
+    {
+        return rule.areas.empty() || std::find_first_of(rule.areas.begin(), rule.areas.end(), here.begin(), here.end())
+            != rule.areas.end();
+    }
+
+    // The `areas` column: area ids, separated by spaces. False when the text names no area that exists.
+    bool ParseAreas(std::string_view text, uint32 mapId, uint32 questId, std::vector<uint32>& areas)
+    {
+        for (std::string_view token : Acore::Tokenize(text, ' ', false))
+        {
+            Optional<uint32> const areaId = Acore::StringTo<uint32>(token);
+            if (areaId && sAreaTableStore.LookupEntry(*areaId))
+                areas.push_back(*areaId);
+            else
+                LOG_ERROR("sql.sql", "Table `dc_quest_phase`: rule for quest {} on map {} names area '{}', which does "
+                    "not exist; area ignored.", questId, mapId, token);
+        }
+
+        return !areas.empty();
     }
 
     uint32 QuestStatusBits(Player const* player, uint32 questId)
@@ -93,14 +143,21 @@ namespace
         bool const hasTeam = WorldDatabase.Query("SELECT 1 FROM information_schema.COLUMNS "
             "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dc_quest_phase' AND COLUMN_NAME = 'team'") != nullptr;
 
+        // The area list came with the Broken Isles (map 1220); older layouts have no `areas` column
+        bool const hasAreas = WorldDatabase.Query("SELECT 1 FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dc_quest_phase' AND COLUMN_NAME = 'areas'") != nullptr;
+
         std::string query = "SELECT `map`, `phase_mask`, `quest`, `quest_status_mask`";
         if (hasQuest2)
             query += ", `quest2`, `quest2_status_mask`";
         if (hasTeam)
             query += ", `team`";
+        if (hasAreas)
+            query += ", `areas`";
         query += " FROM `dc_quest_phase`";
 
         uint32 const teamField = hasQuest2 ? 6 : 4;
+        uint32 const areasField = teamField + (hasTeam ? 1 : 0);
 
         QueryResult result = WorldDatabase.Query(query);
         if (!result)
@@ -170,8 +227,18 @@ namespace
                 continue;
             }
 
+            // Without its areas the rule would hold on the whole map, where other rules may use the same bit
+            std::string_view const areaText = hasAreas ? fields[areasField].Get<std::string_view>() : "";
+            std::vector<uint32> areas;
+            if (!areaText.empty() && !ParseAreas(areaText, mapId, questId, areas))
+            {
+                LOG_ERROR("sql.sql", "Table `dc_quest_phase`: rule for quest {} on map {} has no valid area in its "
+                    "list '{}', rule skipped.", questId, mapId, areaText);
+                continue;
+            }
+
             sRulesByMap[mapId].push_back({ phaseMask, questId, statusMask & VALID_STATUS_MASK, quest2Id,
-                quest2StatusMask & VALID_STATUS_MASK, team });
+                quest2StatusMask & VALID_STATUS_MASK, team, std::move(areas) });
             sBitsByMap[mapId] |= phaseMask;
             ++count;
         } while (result->NextRow());
@@ -195,18 +262,22 @@ namespace DarkChaos::QuestPhase
             return;
 
         uint32 mask = 0;
+        uint32 elsewhere = 0;      // earned as well, but only in areas the player is not in
         auto const itr = sRulesByMap.find(player->GetMapId());
         if (itr != sRulesByMap.end())
         {
             // The character's own faction: a cross-faction battleground does not change its story
             uint8 const playerTeam = player->GetTeamId(true) == TEAM_ALLIANCE ? RULE_TEAM_ALLIANCE : RULE_TEAM_HORDE;
+            AreaChain const here = AreasAround(player->GetAreaId());
 
             for (QuestPhaseRule const& rule : itr->second)
                 if ((rule.team == RULE_TEAM_BOTH || rule.team == playerTeam)
                     && (QuestStatusBits(player, rule.questId) & rule.questStatusMask)
                     && (!rule.quest2Id || (QuestStatusBits(player, rule.quest2Id) & rule.quest2StatusMask)))
-                    mask |= rule.phaseMask;
+                    (HoldsInAreas(rule, here) ? mask : elsewhere) |= rule.phaseMask;
         }
+
+        SetQuestPhaseElsewhere(player, elsewhere & ~mask);
 
         if (mask)
             player->SetPhaseLayer(PhaseLayers::QuestPhase, mask, false);

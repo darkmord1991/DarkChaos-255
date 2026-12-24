@@ -18,6 +18,7 @@
 #include "DC/DungeonQuests/DungeonQuestConstants.h"
 #include "DC/Seasons/SeasonalSystem.h"
 #include "DC/CrossSystem/CrossSystemSeasonHelper.h"
+#include <algorithm>
 #include <string>
 #include <cmath>
 #include <unordered_set>
@@ -50,6 +51,19 @@ void MythicDifficultyScaling::LoadDungeonProfiles()
         return;
     }
 
+    // Optional column: maps above level 200 whose creature rows stand far below 255 need more
+    // health in Heroic than the usual step (Broken Isles, 09_FIVE_MANS.md).
+    std::unordered_map<uint32, float> heroicHealth;
+    if (WorldDatabase.Query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+                            "AND TABLE_NAME = 'dc_dungeon_mythic_profile' AND COLUMN_NAME = 'heroic_health_mult'"))
+        if (QueryResult extra = WorldDatabase.Query("SELECT map_id, heroic_health_mult FROM dc_dungeon_mythic_profile "
+                                                    "WHERE heroic_health_mult > 1"))
+            do
+            {
+                Field* fields = extra->Fetch();
+                heroicHealth[fields[0].Get<uint32>()] = fields[1].Get<float>();
+            } while (extra->NextRow());
+
     uint32 count = 0;
     do
     {
@@ -64,10 +78,10 @@ void MythicDifficultyScaling::LoadDungeonProfiles()
         profile.baseDamageMult = fields[5].Get<float>();
         profile.heroicLevelNormal = fields[6].Get<uint8>();
         profile.heroicLevelElite = fields[7].Get<uint8>();
-        profile.heroicLevelBoss = fields[8].Get<uint8>();
+        profile.heroicLevelBoss = fields[8].Get<uint16>();
         profile.mythicLevelNormal = fields[9].Get<uint8>();
         profile.mythicLevelElite = fields[10].Get<uint8>();
-        profile.mythicLevelBoss = fields[11].Get<uint8>();
+        profile.mythicLevelBoss = fields[11].Get<uint16>();
         profile.deathBudget = fields[12].Get<uint8>();
         profile.wipeBudget = fields[13].Get<uint8>();
         profile.lootItemLevel = fields[14].Get<uint32>();
@@ -106,6 +120,9 @@ void MythicDifficultyScaling::LoadDungeonProfiles()
             profile.mythicHealthMult = profile.baseHealthMult > 1.0f ? profile.baseHealthMult : 1.35f;
             profile.mythicDamageMult = profile.baseDamageMult > 1.0f ? profile.baseDamageMult : 1.20f;
         }
+
+        if (auto itr = heroicHealth.find(profile.mapId); itr != heroicHealth.end())
+            profile.heroicHealthMult = itr->second;
 
         data->dungeonProfiles[profile.mapId] = profile;
         ++count;
@@ -329,9 +346,10 @@ uint32 GetBandMythicItemLevel(RewardBand const& band, uint8 keystoneLevel)
     return itemLevel;
 }
 
-// How much harder a creature of toLevel hits than one of fromLevel.
-float GetCreatureDamageGrowth(uint8 fromLevel, uint8 toLevel)
+// How much harder a creature of toLevel hits than one of fromLevel. A boss level above 255 counts as 255.
+float GetCreatureDamageGrowth(uint8 fromLevel, uint16 bossLevel)
 {
+    uint8 const toLevel = static_cast<uint8>(std::min<uint16>(bossLevel, STRONG_MAX_LEVEL));
     if (!fromLevel || toLevel <= fromLevel)
         return 1.0f;
 

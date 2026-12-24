@@ -135,7 +135,7 @@ enum VaultTrashSpells
     SPELL_LIFESTREAM                = 118564,
 
     // Stock pictures
-    SPELL_LANDING_MARK              = 46265,        // Void Zone Pre-effect Visual
+    SPELL_LANDING_MARK              = 64469,        // Void Zone Visual (46265 leaves a Dark Fiend behind)
     SPELL_FLAME_PATCH               = 42344
 };
 

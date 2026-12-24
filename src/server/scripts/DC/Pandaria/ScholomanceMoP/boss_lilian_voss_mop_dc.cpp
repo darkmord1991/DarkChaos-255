@@ -213,7 +213,7 @@ struct boss_lilian_voss_mop_dc : public BossAI
         _stage = Stage::Fighting;
         DCPandaria::SayIfText(me, SAY_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
-        DCPandariaSMC::GatherBots(me->GetMap(), HallPos, 40.0f);
+        DCPandariaSMC::GatherBots(me->GetMap(), HallPos, 40.0f, -1000.0f, 124.0f);
         ScheduleFight();
     }
 

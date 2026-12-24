@@ -3092,7 +3092,8 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
         {
             uint32 damage = uint32(m_damage);
             if (m_spellSchoolMask & SPELL_SCHOOL_MASK_NORMAL)
-                damage = Unit::CalcArmorReducedDamage(nullptr, unitTarget, damage, m_spellInfo, m_caster->getLevelForTarget(unitTarget));
+                damage = Unit::CalcArmorReducedDamage(nullptr, unitTarget, damage, m_spellInfo,
+                    uint8(std::min<uint16>(m_caster->getLevelForTarget(unitTarget), STRONG_MAX_LEVEL)));
 
             DamageInfo dmgInfo(nullptr, unitTarget, damage, m_spellInfo, m_spellSchoolMask, SPELL_DIRECT_DAMAGE);
             Unit::CalcAbsorbResist(dmgInfo);

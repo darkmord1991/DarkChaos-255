@@ -1,0 +1,31 @@
+{
+ "_": "Quests whose Legion reward is an artifact relic (3.3.5 has no artifacts) give a weapon instead; shape as in weapons_7334.json. 38687 and 41763 are the same quest for the two sides.",
+ "38377": {"title": "The Emerald Queen", "items": [
+  {"look": 140559, "stat": 4, "second": [32, 36], "name": "Cenarius' Reproach"},
+  {"look": 140557, "stat": 4, "second": [37, 32], "name": "Blade of the Grove Watch"},
+  {"look": 140703, "stat": 3, "second": [32, 31], "name": "Dreamthorn Dirk"},
+  {"look": 140539, "stat": 3, "second": [32, 36], "name": "Longbow of the Emerald Glade"},
+  {"look": 140549, "stat": 5, "second": [36, 32], "name": "Stave of the Emerald Queen"},
+  {"look": 140545, "stat": 5, "second": [32, 36], "name": "Grovekeeper's Gavel"}]},
+ "38687": {"title": "Close Enough to Touch", "items": [
+  {"look": 138769, "stat": 4, "second": [32, 31], "name": "Shala'nir Moonglaive"},
+  {"look": 136586, "stat": 4, "second": [37, 32], "name": "Bough-Splitter"},
+  {"look": 140551, "stat": 3, "second": [36, 32], "name": "Moonrider's Staff"},
+  {"look": 138771, "stat": 3, "second": [31, 32], "name": "Longbow of the Search"},
+  {"look": 138770, "stat": 5, "second": [32, 36], "name": "Nightwing Talon"},
+  {"look": 140564, "stat": 5, "second": [36, 32], "name": "Rod of the Long Vigil"}]},
+ "41763": {"title": "Close Enough to Touch", "items": [
+  {"look": 138769, "stat": 4, "second": [32, 31], "name": "Shala'nir Moonglaive"},
+  {"look": 136586, "stat": 4, "second": [37, 32], "name": "Bough-Splitter"},
+  {"look": 140551, "stat": 3, "second": [36, 32], "name": "Moonrider's Staff"},
+  {"look": 138771, "stat": 3, "second": [31, 32], "name": "Longbow of the Search"},
+  {"look": 138770, "stat": 5, "second": [32, 36], "name": "Nightwing Talon"},
+  {"look": 140564, "stat": 5, "second": [36, 32], "name": "Rod of the Long Vigil"}]},
+ "38721": {"title": "Lieutenant of the Tower", "items": [
+  {"look": 138772, "stat": 4, "second": [32, 36], "name": "Jailbreaker's Maul"},
+  {"look": 138764, "stat": 4, "second": [31, 37], "name": "Warden's Hatchet"},
+  {"look": 140707, "stat": 3, "second": [32, 36], "name": "Rook's Talon"},
+  {"look": 140691, "stat": 3, "second": [32, 31], "name": "Bradensbrook Rifle"},
+  {"look": 138765, "stat": 5, "second": [36, 32], "name": "Ravencrest's Spellblade"},
+  {"look": 140552, "stat": 5, "second": [32, 36], "name": "Spire of Black Rook"}]}
+}

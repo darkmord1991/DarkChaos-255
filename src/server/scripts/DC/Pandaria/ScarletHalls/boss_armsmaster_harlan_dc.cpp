@@ -154,6 +154,7 @@ struct boss_armsmaster_harlan : public BossAI
     void JustEngagedWith(Unit* who) override
     {
         BossAI::JustEngagedWith(who);
+        DCPandariaSCH::GatherBots(me->GetMap(), DefenderPos, 1177.0f, 1235.0f, 415.0f, 471.0f);
         Talk(SAY_AGGRO);
         ScheduleFight();
         events.ScheduleEvent(EVENT_CALL_FOR_HELP, 10s, 11s);

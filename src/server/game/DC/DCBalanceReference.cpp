@@ -59,6 +59,14 @@ namespace DarkChaos
                 55095,  // Frost Fever
                 57755   // Heroic Throw, 50%
             };
+
+            // Sorted: IsUnrankedClassSpell searches it.
+            constexpr std::array<uint32, 3> UNRANKED_CLASS_SPELLS =
+            {
+                50581,  // Shadow Cleave (Metamorphosis)
+                50590,  // Immolation, the damage of Immolation Aura (Metamorphosis)
+                71757   // Deep Freeze, the damage to targets that cannot be stunned
+            };
         }
 
         void Load()
@@ -145,6 +153,11 @@ namespace DarkChaos
                 return 0.0f;
 
             return heal ? growth->health : growth->melee;
+        }
+
+        bool IsUnrankedClassSpell(uint32 spellId)
+        {
+            return std::binary_search(UNRANKED_CLASS_SPELLS.begin(), UNRANKED_CLASS_SPELLS.end(), spellId);
         }
 
         GuardianMelee GuardianMeleeGrowth(uint8 level)

@@ -183,6 +183,10 @@ void AddSC_dc_uldum_quest_items();            // Uldum/zone_uldum_quest_items.cp
 // Wrapper loader only - do NOT also declare its internal AddSC_* entries here.
 void AddDCPandariaScripts();                  // Pandaria/dc_pandaria_loader.cpp
 
+// --- Broken Isles port (map 1220 and its instances) ---
+// Wrapper loader only - do NOT also declare its internal AddSC_* entries here.
+void AddDCBrokenIslesScripts();               // BrokenIsles/dc_broken_isles_loader.cpp
+
 // --- Worldforged pickups (maps 750 / 751, ported from Ascension CoA) ---
 void AddSC_dc_worldforged_pickups();          // Worldforged/dc_worldforged_pickups.cpp
 
@@ -584,6 +588,9 @@ void AddDCScripts()
 
     LogSection("Pandaria (map 870)");
     DC_LOAD(AddDCPandariaScripts);
+
+    LogSection("Broken Isles (map 1220)");
+    DC_LOAD(AddDCBrokenIslesScripts);
 
     LogSection("Worldforged Pickups (maps 750 / 751)");
     DC_LOAD(AddSC_dc_worldforged_pickups);

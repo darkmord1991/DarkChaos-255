@@ -283,6 +283,15 @@ struct boss_tsulong : public DCPandariaTES::TESBossAI
             Finish();
     }
 
+    void JustSummoned(Creature* summon) override
+    {
+        BossAI::JustSummoned(summon);
+        // The spells that bring these two fly for some seconds: the fight may be over when they land.
+        if ((summon->GetEntry() == NPC_EMBODIED_TERROR || summon->GetEntry() == NPC_UNSTABLE_SHA) &&
+            _phase != TsulongPhase::Night && _phase != TsulongPhase::Day)
+            summon->DespawnOrUnsummon(1ms);
+    }
+
     void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
     {
         switch (summon->GetEntry())

@@ -96,7 +96,7 @@ ObjectData const gameObjectData[] =
     { 0,                        0                                }
 };
 
-float const IntroDoorRange = 7.0f;
+float const IntroDoorRange = 12.0f;             // a group of bots stops 10 yards before a shut door
 Milliseconds const TalkLimit = 150s;            // Rattlegore does not wait longer for the two who talk in his hall
 
 // Lessons, in seconds. A pupil is somewhere else for a moment while the teleport runs.

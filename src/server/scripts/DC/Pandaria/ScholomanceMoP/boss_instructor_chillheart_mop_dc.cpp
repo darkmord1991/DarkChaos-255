@@ -199,7 +199,7 @@ struct boss_instructor_chillheart_mop_dc : public BossAI
         for (Creature* pupil : GetPupils(HallRadius))
             Unit::Kill(me, pupil);
 
-        DCPandariaSMC::GatherBots(me->GetMap(), HallPos, 60.0f);
+        DCPandariaSMC::GatherBots(me->GetMap(), HallPos, 60.0f, -26.0f, 56.5f);
         DCPandariaSMC::SendAction(instance->GetCreature(DATA_ICE_WALL), ACTION_START);
 
         events.ScheduleEvent(EVENT_TOUCH_OF_THE_GRAVE, 1s);

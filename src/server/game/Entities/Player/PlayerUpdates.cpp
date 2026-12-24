@@ -21,6 +21,7 @@
 #include "Channel.h"
 #include "ChannelMgr.h"
 #include "Formulas.h"
+#include "GameGraveyard.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Group.h"
@@ -1144,7 +1145,8 @@ void Player::UpdateCombatSkills(Unit* victim, WeaponAttackType attType, bool def
     }
 
     uint8 greylevel = Acore::XP::GetGrayLevel(playerLevel);
-    uint8 moblevel = defence ? victim->getLevelForTarget(this) : victim->GetLevel(); // if defense than victim == attacker
+    // if defense than victim == attacker
+    uint16 moblevel = defence ? victim->getLevelForTarget(this) : victim->GetLevel();
     /*if (moblevel < greylevel)
         return;*/
     // Patch 3.0.8 (2009-01-20): You can no longer skill up weapons on mobs that are immune to damage.
@@ -1531,8 +1533,12 @@ void Player::UpdateHomebindTime(uint32 time)
     {
         if (time >= m_HomebindTimer)
         {
-            // teleport to nearest graveyard
-            RepopAtGraveyard();
+            // teleport to nearest graveyard, or home from an instance that has its graveyard inside
+            GraveyardStruct const* grave = sGraveyard->GetClosestGraveyard(this, GetTeamId());
+            if (grave && grave->Map == GetMapId())
+                TeleportTo(m_homebindMapId, m_homebindX, m_homebindY, m_homebindZ, GetOrientation());
+            else
+                RepopAtGraveyard();
         }
         else
             m_HomebindTimer -= time;

@@ -87,10 +87,10 @@ struct DungeonProfile
     float mythicDamageMult;    // 2.0 for Vanilla/TBC, 1.20 for WotLK
     uint8 heroicLevelNormal;   // 0 = keep original level
     uint8 heroicLevelElite;    // 0 = keep original level
-    uint8 heroicLevelBoss;     // 0 = keep original level
+    uint16 heroicLevelBoss;    // 0 = keep original level; above 255 see Creature::SetLevelsAboveCap
     uint8 mythicLevelNormal;   // 0 = keep original level
     uint8 mythicLevelElite;    // 0 = keep original level
-    uint8 mythicLevelBoss;     // 0 = keep original level
+    uint16 mythicLevelBoss;    // 0 = keep original level; above 255 see Creature::SetLevelsAboveCap
     uint8 deathBudget;
     uint8 wipeBudget;
     uint32 lootItemLevel;

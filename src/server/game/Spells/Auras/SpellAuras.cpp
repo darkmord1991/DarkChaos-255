@@ -811,6 +811,21 @@ bool Aura::_TryStartIdle()
     return m_isIdle;
 }
 
+namespace
+{
+    // True when one of the periodic effects has a tick to do in this update
+    bool IsPeriodicTickDue(AuraEffect* const* effects, uint8 periodicEffectMask, uint32 diff)
+    {
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            if (periodicEffectMask & (1 << i))
+                // an effect that does not fit the mask is for the full update, which corrects the mask
+                if (!effects[i] || !effects[i]->IsPeriodic() || effects[i]->GetPeriodicTimer() <= int32(diff))
+                    return true;
+
+        return false;
+    }
+}
+
 void Aura::UpdateOwner(uint32 diff, WorldObject* owner)
 {
     if (owner != m_owner)
@@ -818,12 +833,19 @@ void Aura::UpdateOwner(uint32 diff, WorldObject* owner)
         ABORT();
     }
 
-    // Most auras (passives, buffs) have nothing to do on most ticks: no periodic effect, no power cost per second,
-    // no target map update due and no removed application to delete. The full update below then only counts the
-    // duration and the target map timer down: the caster lookup is unused, the spellmod bracket sets and clears the
-    // same spell with nothing in between, and the effect updates return at once. Do just the countdown, the same way.
-    if (!m_periodicEffectMask && !m_timeCla && m_updateTargetMapInterval > int32(diff) && m_removedApplications.empty())
+    // Most auras have nothing to do on most ticks: no periodic tick due, no power cost per second, no target map
+    // update due and no removed application to delete. The full update below then only counts the duration, the
+    // target map timer and the periodic timers down: the caster lookup is unused, and the spellmod bracket sets and
+    // clears the same spell with nothing in between. Do just the countdown, the same way.
+    if (!m_timeCla && m_updateTargetMapInterval > int32(diff) && m_removedApplications.empty() &&
+        (!m_periodicEffectMask || !IsPeriodicTickDue(m_effects, m_periodicEffectMask, diff)))
     {
+        // the same condition as in AuraEffect::Update, which comes after the duration change: that keeps the sign
+        if (m_periodicEffectMask && (m_duration >= 0 || IsPermanent() || IsPassive()))
+            for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                if (m_periodicEffectMask & (1 << i))
+                    m_effects[i]->SetPeriodicTimer(m_effects[i]->GetPeriodicTimer() - int32(diff));
+
         if (m_duration > 0)
         {
             m_duration -= diff;

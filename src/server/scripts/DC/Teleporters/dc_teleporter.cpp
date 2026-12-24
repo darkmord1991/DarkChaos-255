@@ -6,6 +6,8 @@
 #include "Chat.h"
 #include "CommandScript.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
+#include "ObjectMgr.h"
 
 #include <algorithm>
 #include <map>
@@ -169,6 +171,21 @@ static char const* GetTeleportRefusal(Player const* player)
     return nullptr;
 }
 
+// The least level of an open world map is its row in dungeon_access_template with difficulty 0 (map 1220: 230).
+// Dungeons and raids check their own rows at the door.
+static uint8 GetLeastLevel(Player const* player, uint32 mapId)
+{
+    if (player->IsGameMaster())
+        return 0;
+
+    MapEntry const* map = sMapStore.LookupEntry(mapId);
+    if (!map || map->IsDungeon())
+        return 0;
+
+    DungeonProgressionRequirements const* access = sObjectMgr->GetAccessRequirement(mapId, REGULAR_DIFFICULTY);
+    return access && player->GetLevel() < access->levelMin ? access->levelMin : 0;
+}
+
 class dc_teleporter_creature_script : public CreatureScript
 {
 public:
@@ -211,6 +228,11 @@ public:
             if (char const* refusal = GetTeleportRefusal(player))
             {
                 ChatHandler(player->GetSession()).SendSysMessage(refusal);
+                return true;
+            }
+            if (uint8 const level = GetLeastLevel(player, option.MapId))
+            {
+                ChatHandler(player->GetSession()).PSendSysMessage("You must reach level {} to travel there.", level);
                 return true;
             }
             player->TeleportTo(option.MapId, option.X, option.Y, option.Z, option.O);

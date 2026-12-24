@@ -117,7 +117,7 @@ float const ArenaRadius = 45.0f;
 float const BarrelLegLength = 20.0f;
 float const BarrelSpeedRate = 0.85f;
 float const BarrelLaunchSpeedRate = 2.0f;
-float const BarrelHitDistance = 3.0f;
+float const BarrelHitDistance = 3.5f;                // from middle to middle: Brew Explosion reaches 4 yards
 uint32 const BarrelLifetimeMs = 30000;
 
 // The ground below a point of the arena; the floor height when the map has nothing there.
@@ -137,12 +137,14 @@ bool IsBarrelAgainstUnit(Creature* barrel, Unit const* ignore)
         if (barrel->GetDistance(bunny) < 3.3f)
             return true;
 
-    if (Player* player = barrel->SelectNearestPlayer(1.0f))
-        if (player != ignore && !player->IsGameMaster())
-            return true;
+    for (auto const& ref : barrel->GetMap()->GetPlayers())
+        if (Player* player = ref.GetSource())
+            if (player != ignore && player->IsAlive() && !player->IsGameMaster()
+                && barrel->GetExactDist(player) < BarrelHitDistance)
+                return true;
 
     if (Creature* ookOok = barrel->FindNearestCreature(NPC_OOK_OOK, 100.0f))
-        if (barrel->GetDistance(ookOok) < BarrelHitDistance)
+        if (barrel->GetExactDist(ookOok) < BarrelHitDistance)
             return true;
 
     return false;
@@ -342,7 +344,7 @@ struct npc_barrel : public ScriptedAI
         if (_launched)
         {
             Creature* ookOok = GetOokOok();
-            if (ookOok && me->GetDistance(ookOok) < BarrelHitDistance)
+            if (ookOok && me->GetExactDist(ookOok) < BarrelHitDistance)
             {
                 Explode(true);
                 return;

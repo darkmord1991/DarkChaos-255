@@ -1,0 +1,31 @@
+{
+ "_": "Quests whose Legion reward is an artifact relic (3.3.5 has no artifacts) give a weapon instead: look = an unused Legion weapon this server already has, stat = 4 strength / 3 agility / 5 intellect, second = the two secondary stats (32 critical strike, 36 haste, 31 hit, 37 expertise). Names are ours.",
+ "39322": {"title": "The Witchqueen", "items": [
+  {"look": 133298, "stat": 4, "second": [32, 36], "name": "Skyhorn Warhammer"},
+  {"look": 127332, "stat": 4, "second": [31, 37], "name": "Crawliac Skullcrusher"},
+  {"look": 136583, "stat": 3, "second": [32, 36], "name": "Eagle Rider's Longbow"},
+  {"look": 133233, "stat": 3, "second": [31, 32], "name": "Talon of the High Crawliac"},
+  {"look": 127527, "stat": 5, "second": [32, 36], "name": "Haglands Hexstaff"},
+  {"look": 133301, "stat": 5, "second": [36, 32], "name": "Windmaster's Scepter"}]},
+ "39426": {"title": "Blood Debt", "items": [
+  {"look": 133401, "stat": 4, "second": [32, 31], "name": "Torok's Blood Debt"},
+  {"look": 133399, "stat": 4, "second": [37, 32], "name": "Bloodtotem Cleaver"},
+  {"look": 136587, "stat": 3, "second": [36, 32], "name": "Warmonger's Halberd"},
+  {"look": 128202, "stat": 3, "second": [32, 36], "name": "Stonedark Knuckles"},
+  {"look": 128100, "stat": 5, "second": [36, 32], "name": "Navarrogg's Crystal Staff"},
+  {"look": 133229, "stat": 5, "second": [32, 36], "name": "Stonedark Geode Mace"}]},
+ "39487": {"title": "Crystal Fury", "items": [
+  {"look": 133196, "stat": 4, "second": [32, 36], "name": "Lifespring Greataxe"},
+  {"look": 128094, "stat": 4, "second": [31, 37], "name": "Gelmogg's Rockbreaker"},
+  {"look": 129717, "stat": 3, "second": [32, 31], "name": "Rivermane Scattergun"},
+  {"look": 133213, "stat": 3, "second": [32, 36], "name": "Crystal Shard Dirk"},
+  {"look": 133184, "stat": 5, "second": [36, 32], "name": "Rivermane Tidestaff"},
+  {"look": 133271, "stat": 5, "second": [32, 36], "name": "Lifespring Scepter"}]},
+ "39579": {"title": "The Backdoor", "items": [
+  {"look": 133219, "stat": 4, "second": [32, 31], "name": "Greatsword of the Ebon Vault"},
+  {"look": 133223, "stat": 4, "second": [37, 32], "name": "Black Scale Blade"},
+  {"look": 127334, "stat": 3, "second": [32, 36], "name": "Huln's Hunting Spear"},
+  {"look": 127434, "stat": 3, "second": [36, 32], "name": "Longbow of the Path"},
+  {"look": 133220, "stat": 5, "second": [32, 36], "name": "Ebonhorn's Walking Staff"},
+  {"look": 133283, "stat": 5, "second": [36, 32], "name": "Spiritwalker's Knife"}]}
+}

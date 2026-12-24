@@ -73,6 +73,13 @@ namespace DarkChaos
         // DC.Balance.GuardianSpells = 0.
         float GuardianSpellGrowth(uint8 level, bool heal);
 
+        // Player spells with a flat amount that have no rank above 80 and that
+        // no trainer could give one, because another spell casts them by
+        // number: the warlock's Immolation Aura (cast by Metamorphosis) kept
+        // its level-60 formula and hit for 13% of what it should at 230.
+        // Their base points follow GuardianSpellGrowth too.
+        bool IsUnrankedClassSpell(uint32 spellId);
+
         // A named guardian (Army of the Dead ghoul, Shadowfiend, Treant,
         // Spirit Wolf, the shaman elementals, ...) takes its weapon damage
         // from a formula of its level alone, such as "level +/- 25%". That is

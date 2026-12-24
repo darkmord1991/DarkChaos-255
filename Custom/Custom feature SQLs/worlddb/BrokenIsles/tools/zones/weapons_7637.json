@@ -1,0 +1,62 @@
+{
+ "_": "Quests whose Legion reward is an artifact relic (3.3.5 has no artifacts) give a weapon instead: see weapons_7334.json.",
+ "44738": {
+  "title": "Full Might of the Elves",
+  "items": [
+   {
+    "look": 138762,
+    "stat": 4,
+    "second": [
+     32,
+     36
+    ],
+    "name": "Warhammer of the Elven March"
+   },
+   {
+    "look": 139159,
+    "stat": 4,
+    "second": [
+     37,
+     32
+    ],
+    "name": "Gavel of Three Banners"
+   },
+   {
+    "look": 141600,
+    "stat": 3,
+    "second": [
+     36,
+     32
+    ],
+    "name": "Astravar Talon"
+   },
+   {
+    "look": 141601,
+    "stat": 3,
+    "second": [
+     32,
+     31
+    ],
+    "name": "Moonguard Harbor Bow"
+   },
+   {
+    "look": 139161,
+    "stat": 5,
+    "second": [
+     36,
+     32
+    ],
+    "name": "Staff of the Three Armies"
+   },
+   {
+    "look": 141616,
+    "stat": 5,
+    "second": [
+     32,
+     36
+    ],
+    "name": "Nightfallen Ritual Wand"
+   }
+  ]
+ }
+}

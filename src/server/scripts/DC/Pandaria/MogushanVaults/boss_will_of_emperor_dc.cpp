@@ -121,7 +121,7 @@ enum WillSpells
     SPELL_SKYBEAM                   = 45213,        // Lightning Stormcloud Visual
     SPELL_SPAWN_IN                  = 41232,        // Teleport Visual Only
     SPELL_EXPLOSION                 = 35426,        // Arcane Explosion Visual
-    SPELL_STRIKE_MARK               = 46265         // Void Zone Pre-effect Visual
+    SPELL_STRIKE_MARK               = 64469         // Void Zone Visual (46265 leaves a Dark Fiend behind)
 };
 
 enum WillEvents

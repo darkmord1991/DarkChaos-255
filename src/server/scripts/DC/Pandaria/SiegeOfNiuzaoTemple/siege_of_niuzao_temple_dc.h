@@ -144,12 +144,12 @@ inline bool IsBot(Unit const* unit)
     return player && player->GetSession() && player->GetSession()->IsBot();
 }
 
-// True while a player who is no bot is on the map; by default only the living count.
+// True while a player who is neither a bot nor a game master is on the map; by default only the living count.
 inline bool HasHuman(Map* map, bool aliveOnly = true)
 {
     for (auto const& ref : map->GetPlayers())
         if (Player* player = ref.GetSource())
-            if (!IsBot(player) && (!aliveOnly || player->IsAlive()))
+            if (!IsBot(player) && !player->IsGameMaster() && (!aliveOnly || player->IsAlive()))
                 return true;
 
     return false;

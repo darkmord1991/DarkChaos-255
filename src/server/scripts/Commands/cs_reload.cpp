@@ -45,6 +45,8 @@
 #include "WardenCheckMgr.h"
 #include "WaypointMgr.h"
 #include "WorldGlobals.h"
+#include <algorithm>
+#include <iterator>
 
 using namespace Acore::ChatCommands;
 
@@ -485,8 +487,15 @@ public:
 
             Field* fields = result->Fetch();
 
+            // Resistances, spells and the boss flag come from other tables, which are only read at startup.
+            CreatureTemplate const before = *cInfo;
+
             sObjectMgr->LoadCreatureTemplate(fields, true);
             sObjectMgr->CheckCreatureTemplate(cInfo);
+
+            std::ranges::copy(before.resistance, std::begin(cInfo->resistance));
+            std::ranges::copy(before.spells, std::begin(cInfo->spells));
+            cInfo->flags_extra |= before.flags_extra & CREATURE_FLAG_EXTRA_DUNGEON_BOSS;
         }
 
         handler->SendGlobalGMSysMessage("Creature template reloaded.");

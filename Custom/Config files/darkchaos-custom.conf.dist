@@ -606,6 +606,26 @@ DC.AddonProtocol.Graveyard.Enable = 1
 DC.AddonProtocol.QuestPopups.Enable = 1
 
 #
+#    DC.WorldQuests.Enable
+#        Description: Enable the world quest window (WQST module, addon
+#                     DC-WorldQuests) for the world quests of the Broken Isles:
+#                     pins on the map, rewards on the spot, the weekly board.
+#                     0 leaves the quests to the scouts and the turn-in popup,
+#                     which bots and clients without the addon always use.
+#        Default:     1 (Enabled)
+#
+DC.WorldQuests.Enable = 1
+
+#
+#    DC.WorldQuests.AutoTake
+#        Description: A player whose client has the window gets a world quest by
+#                     walking into its field, and loses it again 60 seconds after
+#                     leaving when nothing was done for it. 0: scouts only.
+#        Default:     1 (Enabled)
+#
+DC.WorldQuests.AutoTake = 1
+
+#
 #    DC.AddonProtocol.QuestNav.Enable
 #        Description: Enable quest navigation data (QNAV module). Serves the
 #                     kill/loot-source creature entries for a supertracked
@@ -4966,7 +4986,9 @@ DC.GroupFinder.Enable = 1
 
 #
 #    DC.GroupFinder.CrossFaction
-#        Description: Allow cross-faction group finding
+#        Description: Allow cross-faction group finding, for listings and for the queue.
+#                     Needs AllowTwoSide.Interaction.Group = 1 as well; otherwise each
+#                     faction only finds its own players and bots.
 #        Default:     0 (Disabled)
 #
 DC.GroupFinder.CrossFaction = 0
@@ -5878,18 +5900,19 @@ DC.Perf.BotSightRange = 0
 
 #
 #    DC.Perf.UnseenCreatureUpdateMs
-#        Description: Update interval in ms of an idle creature on a continent
-#                     that no player sees (not in dungeons, raids or
-#                     battlegrounds). Such a creature is updated only because a
-#                     player or bot is in its part of the map. It collects its
-#                     time and gets it in one update once it waited about this
-#                     long (each creature its own value between half and all of
-#                     it, so the updates spread over the ticks). Creatures in
-#                     combat, evading, on a waypoint path, in a formation, active,
-#                     summoned or owned by a player keep every update, and a
-#                     creature that a player or bot starts to see gets its time at
-#                     once. With 5,000 bots these creatures cost 10-15 ms of every
-#                     full tick on the big continents (2026-12-20).
+#        Description: Update interval in ms of a creature on a continent that no
+#                     player sees (not in dungeons, raids or battlegrounds). It
+#                     collects its time and gets it in one update once it waited
+#                     about this long (each creature its own value between half
+#                     and all of it, so the updates spread over the ticks).
+#                     Creatures in combat, evading, active, summoned or owned by a
+#                     player keep every update, and so do patrols on a ship. A
+#                     creature that a real player starts to see gets its time at
+#                     once. An unseen patrol (waypoint path, formation) also
+#                     waits: it stops at each point of its path for up to this
+#                     value. With 5,000 bots the idle creatures cost 10-15 ms of
+#                     every full tick on the big continents (2026-12-20), and
+#                     about 4,500 patrols were updated on every pass (2026-12-23).
 #        Default:     0    - (off: every tick)
 #                     750  - (about every 3rd full tick at 5,000 bots)
 #        Maximum:     2000
@@ -5911,6 +5934,10 @@ DC.Perf.UnseenCreatureUpdateMs = 0
 #                     wait: the movement of the bot starts them. An idle creature
 #                     starts its next walk or timed action later by up to this
 #                     value. Test characters of the gameplay tests are bots here.
+#                     A game object without a script that rests (chest, herb,
+#                     chair, door ...) waits in the same way until someone uses
+#                     it: it respawns later by up to this value. Traps, ships,
+#                     fishing and rituals never wait.
 #                     Read at startup only.
 #        Default:     0    - (off: every pass)
 #                     500  - (about every 4th pass at 5,000 bots)
@@ -5934,6 +5961,73 @@ DC.Perf.BotSeenCreatureUpdateMs = 0
 #
 
 DC.Perf.SpreadObjectUpdates = 0
+
+#
+#    DC.Perf.BotEverySecondTick
+#        Description: Update a bot on a continent only on every second world tick,
+#                     with the time of both (not in dungeons, raids or
+#                     battlegrounds). A bot decides after its own timers, so most
+#                     of its update only counts them down. A bot that a real
+#                     player sees or has in the group keeps every tick, and so do
+#                     the real players. Attacks and casts of the other bots start
+#                     later by up to one tick, half a tick on average. Useful with
+#                     short ticks (MinWorldUpdateTime = 25: 20 updates per second
+#                     and bot). Read at startup only.
+#        Default:     0 - (off: every tick)
+#                     1 - (on)
+#
+
+DC.Perf.BotEverySecondTick = 0
+
+#
+#    DC.Perf.CreatureLookDistance
+#        Description: A moving creature on a continent tells the players and
+#                     creatures around it that it moved, and looks for enemies,
+#                     after every yard. The server does this less often when many
+#                     players are online, but it does not count bots. This is the
+#                     way in yards between two looks for a creature that no real
+#                     player sees. Such a creature notices a bot that stands still
+#                     about 2 yards later (at most this way plus 2 yards). It looks
+#                     again when it stops. A bot that moves is noticed as before.
+#                     Works only with DC.Perf.SpreadObjectUpdates = 1. Read at
+#                     startup only.
+#        Default:     0   - (off: after every yard)
+#                     4.5 - (as for 3000 and more players)
+#        Maximum:     10
+#
+
+DC.Perf.CreatureLookDistance = 0
+
+#
+#    DC.Perf.HalfTest
+#        Description: Test if a rule that saves work changes the fights. The rules
+#                     chosen here are switched off for one half of the bots or
+#                     creature types, and stay on for the other half. The fight
+#                     samples (DC.Bench.Meter) of both halves are compared then.
+#                     Each rule has its own halves, so several can be tested
+#                     together: add their numbers. The halves are drawn again
+#                     every hour. The server needs more time per tick while a
+#                     test runs. Read at startup only.
+#                     1  - wait of creatures that only bots see, by creature entry
+#                          (DC.Perf.BotSeenCreatureUpdateMs)
+#                     2  - chase without a real player looks for a new path every
+#                          200 ms, by creature entry or bot of the chaser
+#                     4  - no regular look at auras that can't change, by player
+#                     8  - a bot renews the list of objects it sees after a fifth
+#                          of its sight range, by bot (DC.Perf.BotSightRange)
+#                     16 - zone and floor of a travelling bot are searched once
+#                          per 4 yards, by bot
+#                     32 - pets of a bot look for a new path every 400 ms at
+#                          most, by bot
+#                     64 - a bot is updated on every second tick, by bot
+#                          (DC.Perf.BotEverySecondTick)
+#                     128 - longer way between two looks of a moving creature, by
+#                          creature entry (DC.Perf.CreatureLookDistance)
+#        Default:     0   - (off: every rule for all)
+#                     255 - (test all eight)
+#
+
+DC.Perf.HalfTest = 0
 
 
 ###############################################################################
@@ -6763,3 +6857,20 @@ DC.ReagentBag.StarterItem = 900307
 
 DC.Naxx40.RequireAttunement = 1
 DC.Naxx40.RequireStratholmeEntrance = 0
+
+###############################################################################
+# LEGION ASSAULTS (Broken Isles, map 1220, level 255)
+#
+#    DC.LegionAssaults.Enable
+#        Six hours in one of the four older zones, the next zone 18.5 hours
+#        after the start of the last. 0 stops the four game events (247-250)
+#        as soon as they start: no invaders, no quests, no word of them. The
+#        round goes on unseen; how long and how far apart stands in the four
+#        rows of the world table game_event. Can be changed with .reload config.
+#        The quests can be done once per assault. That needs
+#        EnablePlayerSettings = 1; without it a player can do each only once.
+#        Default: 1
+#
+###############################################################################
+
+DC.LegionAssaults.Enable = 1

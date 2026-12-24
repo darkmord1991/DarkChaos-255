@@ -1,0 +1,15 @@
+{
+ "_note": "Bindings of Legion quest scripts ported to C++ (same shape as Pandaria/tools/data/ported_scripts.json). Empty until the first script is ported.",
+ "scripts": {},
+ "stock_bindings": {},
+ "arrival": {},
+ "spell_script_names": [],
+ "needs": {"tracking_quests": {"ids": []}},
+ "template_fixes": {},
+ "smart_scripts_ac": {},
+ "spellclick_ac": {},
+ "new_spawns": {},
+ "loot": {},
+ "import_items": {"items": []},
+ "import_creatures": {"items": []}
+}

@@ -426,11 +426,13 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster, int32 const* bp, Uni
     // spell value's copy, Spell::CalculateSpellDamage / AuraEffect::CalculateAmount), so only a value that differs
     // from the spell's own counts as passed in. A spell that scales with creature level grows by that rule only
     // when the caster is not player-controlled (see below), which a player-owned creature is.
+    // The few player spells without ranks (IsUnrankedClassSpell) grow the same way.
     float dcGuardianGrowth = 0.0f;
     if ((!bp || *bp == BasePoints) && casterUnit && casterUnit->GetLevel() > 80 && _spellInfo->SpellLevel <= 80 &&
+        !_spellInfo->IsRanked() &&
+        (casterUnit->IsPlayer() ? DarkChaos::BalanceReference::IsUnrankedClassSpell(_spellInfo->Id) :
         casterUnit->IsCreature() && casterUnit->GetOwnerGUID().IsPlayer() &&
-        (!_spellInfo->HasAttribute(SPELL_ATTR0_SCALES_WITH_CREATURE_LEVEL) || casterUnit->IsControlledByPlayer()) &&
-        !_spellInfo->IsRanked())
+        (!_spellInfo->HasAttribute(SPELL_ATTR0_SCALES_WITH_CREATURE_LEVEL) || casterUnit->IsControlledByPlayer())))
     {
         bool const damage = Effect == SPELL_EFFECT_SCHOOL_DAMAGE || Effect == SPELL_EFFECT_HEALTH_LEECH ||
             (IsAura() && (ApplyAuraName == SPELL_AURA_PERIODIC_DAMAGE || ApplyAuraName == SPELL_AURA_PERIODIC_LEECH ||

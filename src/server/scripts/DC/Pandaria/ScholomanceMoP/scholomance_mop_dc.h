@@ -233,13 +233,15 @@ inline Player* RandomFighter(Map* map, Position const& center, float radius)
     return fighters.empty() ? nullptr : fighters[urand(0, uint32(fighters.size()) - 1)];
 }
 
-// Bots who are not in the room when its fight begins are taken in: the door closes behind the others.
-inline void GatherBots(Map* map, Position const& spot, float radius)
+// Bots who are not in the room when its fight begins are taken in: the door closes behind the others. The halls end at
+// doors to the north and south, so the borders are given with the radius.
+inline void GatherBots(Map* map, Position const& spot, float radius, float minY = -1000.0f, float maxY = 1000.0f)
 {
     for (auto const& ref : map->GetPlayers())
         if (Player* player = ref.GetSource())
             if (CanFight(player) && IsBot(player) && !player->IsBeingTeleported()
-                && !player->IsWithinDist3d(&spot, radius))
+                && (!player->IsWithinDist3d(&spot, radius) || player->GetPositionY() < minY
+                    || player->GetPositionY() > maxY))
                 player->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ(),
                     spot.GetOrientation());
 }

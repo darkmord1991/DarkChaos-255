@@ -239,6 +239,18 @@ inline bool HasHuman(Map* map)
     return false;
 }
 
+// Bots who are not at the place when a door shuts behind the group are taken in.
+inline void GatherBots(Map* map, Position const& spot, float radius, float height)
+{
+    for (auto const& ref : map->GetPlayers())
+        if (Player* player = ref.GetSource())
+            if (player->IsAlive() && !player->IsGameMaster() && IsBot(player) && !player->IsBeingTeleported()
+                && (!player->IsWithinDist2d(&spot, radius)
+                    || std::fabs(player->GetPositionZ() - spot.GetPositionZ()) > height))
+                player->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ(),
+                    spot.GetOrientation());
+}
+
 // True while the unit moves: a player's own movement or a spline the server drives (bots, charges, knockbacks).
 inline bool IsUnitMoving(Unit const* unit)
 {

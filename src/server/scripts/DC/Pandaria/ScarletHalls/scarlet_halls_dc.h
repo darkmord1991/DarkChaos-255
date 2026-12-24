@@ -157,6 +157,18 @@ inline Player* RandomPlayer(Creature* creature, float range)
     return players.empty() ? nullptr : players[urand(0, uint32(players.size()) - 1)];
 }
 
+// Bots who are still outside when the door of a room shuts are taken in. The room is a box of the map's axes.
+inline void GatherBots(Map* map, Position const& spot, float minX, float maxX, float minY, float maxY)
+{
+    for (auto const& ref : map->GetPlayers())
+        if (Player* player = ref.GetSource())
+            if (player->IsAlive() && IsBot(player) && !player->IsBeingTeleported()
+                && (player->GetPositionX() < minX || player->GetPositionX() > maxX
+                    || player->GetPositionY() < minY || player->GetPositionY() > maxY))
+                player->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ(),
+                    spot.GetOrientation());
+}
+
 // Turns the unit on the client and on the server at once; cones and front destinations read the server's angle.
 inline void FaceNow(Unit* unit, float angle)
 {

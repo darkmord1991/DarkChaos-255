@@ -440,3 +440,32 @@
 1388,127,1237320626,908069965,0,0,0,0,0,0,3000,-42000,0,0,144,2,0,0,1245,0,0,0,0,Sunreaver Onslaught,,,,,,,,,,,,,,,,16712190,"Outcast from Dalaran, the Sunreaver Onslaught fight to obtain powerful mogu artifacts from among the ruins of Thunder Isle, and to secure their future if the Horde falls to anarchy.",,,,,,,,,,,,,,,,16712188
 1435,124,2145390591,0,0,0,2047,0,0,0,0,0,0,0,16,0,0,0,1245,0,0,0,0,Shado-Pan Assault,,,,,,,,,,,,,,,,16712190,"These valorous Shado-Pan venture into the Throne of Thunder to vanquish the evil found within, and exact justice for the centuries of slavery they endured under the Thunder King's reign.",,,,,,,,,,,,,,,,16712188
 1492,122,2145390591,0,0,0,2047,0,0,0,0,0,0,0,16,0,0,0,1245,0,0,0,0,Emperor Shaohao,,,,,,,,,,,,,,,,16712190,"Shaohao, the long lost Emperor of the Pandaren people, is a personage worthy of deep respect.",,,,,,,,,,,,,,,,16712188
+1181,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,"Friendly, New",,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+1786,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,Burning Legion Invaders,,,,,,,,,,,,,,,,16712190,Demons from places unknown and unrivaled in power.,,,,,,,,,,,,,,,,16712188
+1815,-1,-1,0,0,0,0,0,0,0,0,0,0,0,4,0,0,0,1834,0,0,0,0,Gilnean Survivors,,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+1828,-1,2145390591,0,0,0,0,0,0,0,0,3000,0,0,16,17,0,0,1834,0,0,5,5,Highmountain Tribe,,,,,,,,,,,,,,,,16712190,"The Highmountain Tribe has dwindled in numbers over the years, and with the drogbar threat looming, seek new allies to save their homeland.",,,,,,,,,,,,,,,,16712188
+1834,-1,-1,0,0,0,0,0,0,0,0,0,0,0,24,0,0,0,0,0,0,0,0,Legion,,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+1859,-1,908069965,1237320626,0,0,0,0,0,0,0,0,42000,0,16,16,17,0,1834,0,0,5,5,The Nightfallen,,,,,,,,,,,,,,,,16712190,These exiled Nightborne elves suffer withdrawals after being cut off from the Nightwell. They oppose their people's alliance with the Legion and fight for some kind of redemption.,,,,,,,,,,,,,,,,16712188
+1860,-1,-1,0,0,0,0,0,0,0,1,0,0,0,20,0,0,0,1859,0,0,0,0,Arcane Thirst (Thalyssra),,,,,,,,,,,,,,,,16712190,First Arcanist Thalyssra,,,,,,,,,,,,,,,,16712188
+1862,-1,-1,0,0,0,0,0,0,0,1,0,0,0,20,0,0,0,1859,0,0,0,0,Arcane Thirst (Oculeth),,,,,,,,,,,,,,,,16712190,Chief Telemancer Oculeth,,,,,,,,,,,,,,,,16712188
+1883,-1,-1,0,0,0,0,0,0,0,0,0,0,0,16,0,0,0,1834,0,0,5,5,Dreamweavers,,,,,,,,,,,,,,,,16712190,The druids and their allies in Val'sharah have guarded the Emerald Dream since time immemorial.,,,,,,,,,,,,,,,,16712188
+1888,-1,-1,0,0,0,4095,0,0,0,-42000,0,0,0,6,0,0,0,1834,0,0,0,0,Jandvik Vrykul,,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+1894,-1,-1,0,0,0,0,0,0,0,0,0,0,0,16,0,0,0,1834,0,0,5,5,The Wardens,,,,,,,,,,,,,,,,16712190,"After Legion forces broke the Vault of the Wardens with the aid of Gul'dan, what few Wardens remain are determined to rebuild their prison and hunt down the terrifying beasts that were let loose when it fell.",,,,,,,,,,,,,,,,16712188
+1900,-1,-1,0,0,0,0,0,0,0,0,0,0,0,16,0,0,0,1834,0,0,5,5,Court of Farondis,,,,,,,,,,,,,,,,16712190,The ghostly Court of Farondis and its allies continue the fight against an onslaught of invaders on the cursed island of Azsuna.,,,,,,,,,,,,,,,,16712188
+1910,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,Drogbar,,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+1911,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,Kvaldir Ghosts,,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+1912,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,Kvaldir,,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+1913,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,Nightborne,,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+1914,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,Withered,,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+1919,-1,-1,0,0,0,0,0,0,0,1,0,0,0,20,0,0,0,1859,0,0,0,0,Arcane Thirst (Valtrois),,,,,,,,,,,,,,,,16712190,Arcanist Valtrois,,,,,,,,,,,,,,,,16712188
+1920,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,Moon Guard,,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+1947,-1,0,0,0,0,2048,2047,0,0,3000,0,0,0,20,20,0,0,1834,1,1,0,0,Illidari,,,,,,,,,,,,,,,,16712190,"Elves that have sworn themselves to fighting against the Burning Legion, no matter the cost.",,,,,,,,,,,,,,,,16712188
+1948,-1,908069965,1237320626,0,0,0,0,0,0,0,0,0,0,16,16,0,0,1834,0,0,5,5,Valarjar,,,,,,,,,,,,,,,,16712190,"These are the chosen warriors of Odyn, sworn to his service in life and death.",,,,,,,,,,,,,,,,16712188
+1962,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,Nightborne Civilian,,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+2012,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,Nightborne Rebels,,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+2040,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1834,1,1,5,5,Talon's Vengeance,,,,,,,,,,,,,,,,16712190,Allies of the demigod Aviana and protectors of the winged creatures of the Broken Isles.,,,,,,,,,,,,,,,,16712188
+1444,-1,-1,0,0,0,0,0,0,0,0,0,0,0,24,0,0,0,0,0,0,0,0,Warlords of Draenor,,,,,,,,,,,,,,,,16712190,,,,,,,,,,,,,,,,,16712188
+1760,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1444,1,1,0,0,Highmaul Gladiators,,,,,,,,,,,,,,,,16712190,Highmaul ogres like togas and gladiator fights.,,,,,,,,,,,,,,,,16712188
+2045,-1,-1,0,0,0,0,0,0,0,3000,0,0,0,16,0,0,0,1834,0,0,5,5,Armies of Legionfall,,,,,,,,,,,,,,,,16712190,The coalition of orders dedicated to defeating the Legion at the Tomb of Sargeras and Broken Shore.,,,,,,,,,,,,,,,,16712188
+2165,-1,2145390591,0,0,0,0,0,0,0,3000,6000,0,0,16,17,0,0,1834,0,0,0,0,Army of the Light,,,,,,,,,,,,,,,,16712190,"After the fall of Argus, the draenei's finest warriors followed the prime naaru Xe'ra across the cosmos in an eternal war to bring about the Legion's end. Since then, other survivors of the Burning Crusade have joined the ranks of the Lightforged.",,,,,,,,,,,,,,,,16712188
+2170,-1,2145390591,0,0,0,0,0,0,0,0,3000,0,0,16,17,0,0,1834,0,0,0,0,Argussian Reach,,,,,,,,,,,,,,,,16712190,"Although many struggled to oppose the Burning Legion's conquest of Argus, not all were able to escape. Emboldened by the arrival of new allies, these refugees and outcasts stand united in their mission to reclaim their home.",,,,,,,,,,,,,,,,16712188

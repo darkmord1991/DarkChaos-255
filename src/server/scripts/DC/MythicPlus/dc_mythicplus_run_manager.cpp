@@ -3508,7 +3508,7 @@ void MythicPlusRunManager::WarmEntranceLocation(uint32 mapId) const
             return;
     }
 
-    // areatrigger_teleport is the only authored source for the INSIDE drop
+    // areatrigger_teleport is the first source for the INSIDE drop
     // point (dc_dungeon_entrances holds the outside portal coordinates, on a
     // different map, so it is not usable here).
     //
@@ -3528,6 +3528,11 @@ void MythicPlusRunManager::WarmEntranceLocation(uint32 mapId) const
         "WHERE t.target_map = {} "
         "ORDER BY t.id ASC LIMIT 1",
         mapId, mapId);
+
+    // The teleporter is the only way into some dungeons, so no trigger leads there: its row holds the drop point.
+    if (!result)
+        result = WorldDatabase.Query("SELECT x, y, z, o, 1 FROM dc_teleporter WHERE type = 2 AND map = {} "
+            "ORDER BY id ASC LIMIT 1", mapId);
 
     if (result)
     {

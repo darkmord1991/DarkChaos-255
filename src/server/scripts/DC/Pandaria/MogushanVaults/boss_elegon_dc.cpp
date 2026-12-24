@@ -137,7 +137,7 @@ enum ElegonSpells
 
     // Stock pictures
     SPELL_SPAWN_FLASH               = 35426,        // Arcane Explosion Visual
-    SPELL_LANDING_MARK              = 46265         // Void Zone Pre-effect Visual
+    SPELL_LANDING_MARK              = 64469         // Void Zone Visual (46265 leaves a Dark Fiend behind)
 };
 
 enum ElegonEvents

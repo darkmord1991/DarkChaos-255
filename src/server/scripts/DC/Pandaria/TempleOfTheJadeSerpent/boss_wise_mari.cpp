@@ -775,7 +775,8 @@ class spell_tjs_wash_away_proc : public SpellScript
             if (!caster || !unit || !caster->IsValidAttackTarget(unit, spellInfo))
                 return true;
 
-            return unit->GetPositionZ() > 174.7f || !caster->HasInLine(unit, unit->GetObjectSize(), 1.5f);
+            // The raised stones round her, the dry places of this phase, lie at 174.698.
+            return unit->GetPositionZ() > 174.6f || !caster->HasInLine(unit, unit->GetObjectSize(), 1.5f);
         });
     }
 

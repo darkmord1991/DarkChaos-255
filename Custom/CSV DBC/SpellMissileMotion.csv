@@ -3680,3 +3680,446 @@ modelRoll = 60 * rand3",0,11
 		transFront = -1 * (1-progress)
 	end",0,2
 2882,Accelerated Missile (Based on Time),speedScalar = 0.1 + (5 * time * time * time * time),0,1
+3124,Pitch Model -90,"modelPitch = -90
+modelRoll = 0
+modelYaw = 0",0,1
+3171,Chaotic Missile 2,"progress = math.pow(progress,rand1*.4+.8)
+
+
+local function sinapprox(v)
+     local t1 = 1.1*v/360
+     local t2 = (t1*0.5 - math.floor(t1*0.5))*2-1
+     return -4*(t2 - t2 * math.abs(t2))
+     --return sin(v)
+end
+
+
+local progressMult = math.min(0.6,sin(progress*180))*(1-progress)
+
+local t1 = (time+rand1*4)*50
+local noise1 = sinapprox(t1)*sinapprox(t1*3)*sinapprox(t1*.54)*sinapprox(t1*7)*sinapprox(t1*12)*sinapprox(t1*.5)
+
+local t2 = (time+rand2*4)*50
+local noise2 = sinapprox(t2)*sinapprox(t2*3)*sinapprox(t2*.54)*sinapprox(t2*7)*sinapprox(t2*10)*sinapprox(t2*.5)
+
+local t3 = (time+rand3*4)*50
+local noise3 = sinapprox(t3)*sinapprox(t3*3)*sinapprox(t3*.54)*sinapprox(t3*7)*sinapprox(t3*10)*sinapprox(t3*.5)
+
+local factor = 1.4
+transRight = progressMult*noise1*8*factor 
+transUp = progressMult*noise2*4*factor 
+transFront = progressMult*noise3*14*factor ",0,0
+3297,Fast Out - Straight Missile - KJD,"local factor = 3
+transFront = math.pow(progress,factor) * distanceToFirePos
+transFront = transFront - distanceToFirePos",0,1
+3397,Drunken Fountain (3 Missiles - Reverse) (Low),"local angle = 0
+local maxMagnitude = startDistance * .1
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+--transFront = distanceFromImpactPos* (1-progress)
+--transFront = -distanceToFirePos * (1 - progress)
+transFront = startDistance - 2 * distanceToFirePos 
+
+local magnitude = transMag * .15
+
+transRight = (sin((rand1 * 1000) + (time * 400)) + cos((rand3 * 1000) + (time * 60))) * magnitude
+transUp = (sin((rand2 * 1000) + (time * 300)) + cos((rand1 * 1000) + (time * 100))) * magnitude
+transFront = transFront +
+	(sin((rand3 * 1000) + (time * 300)) + cos((rand2 * 1000) + (time * 100))) * magnitude
+
+speedScalar = 1 - (progress * .5)",0,3
+3478,Forward Spin + Parabola (Low),"local angle = 0
+local maxMagnitude = startDistance * .10
+local spinRate = 360
+
+modelPitch = time * spinRate
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude",0,1
+3559,Azsuna - Ley Siphon (With Object Correction) PRK,"local maxMagnitude = 5
+
+
+transUp = -maxMagnitude * (1-progress)",0,1
+3157,Chaotic + Parabola,"local angle = 0
+local maxMagnitude = startDistance * .15
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+
+local progressMult = math.min(0.6,sin(progress*180))*(1-progress)
+
+
+local t1 = (time+rand1)*90
+local noise1 = sin(t1)*sin(t1*3)*sin(t1*.54)*sin(t1*7)*sin(t1*12)*sin(t1*.5)
+
+local t2 = (time+rand2)*90
+local noise2 = sin(t2)*sin(t2*3)*sin(t2*.54)*sin(t2*7)*sin(t2*10)*sin(t2*.5)
+
+local t3 = (time+rand3)*90
+local noise3 = sin(t3)*sin(t3*3)*sin(t3*.54)*sin(t3*7)*sin(t3*10)*sin(t3*.5)
+
+local factor = 0.62
+transRight = progressMult*noise1*14*factor 
+transUp = progressMult*noise2*8*factor 
+transFront = progressMult*noise3*14*factor ",0,1
+3489,Twin Wave - Converge - No Wave Height,"
+local waveHeight = 3.3
+local wavesPerSec = 2.2
+progress = progress*progress
+if (missileIndex == 0) then
+transRight = waveHeight * (1-progress) * sin(time * wavesPerSec * 360)
+--transUp = (waveHeight/2) * (1-progress) * sin(time * wavesPerSec * 360)
+end
+
+if (missileIndex == 1) then
+transRight = -waveHeight * (1-progress) * sin(time *wavesPerSec * 360)
+--transUp = (-waveHeight/2) * (1-progress) * sin(time * wavesPerSec * 360)
+end
+",0,2
+3501,Warlock - Incinerate,"local waveHeight = 1.8 * (startDistance / 30)
+local wavesPerSec = 1.4 * (.8 + (.4 * rand2))
+
+
+transRight = ((waveHeight * sin((time + rand1) * wavesPerSec * 360)) * sin(progress * 180)) * math.pow(1-progress,0.4) * 2
+",0,0
+3577,HMC Test,"local angle = 270
+local maxMagnitude = startDistance * .2
+local spinRate = 720
+local modelRoll = 90
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+modelYaw = time * spinRate",0,3
+3680,Mage - Glacial Spike,"local angle = 0
+local maxMagnitude = 1
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+modelPitch = -90
+transFront = 1.5",0,1
+3533,Spiral (3 Missiles)(Clustered),"local outerWheelSpinRate = 180 	-- 1 spin / sec
+local outerWheelMag = .75			-- 1 yard
+local missileAngle = outerWheelSpinRate * time
+
+if (missileIndex > 0) then
+	local anglePerMissile = 360 / (missileCount)
+	missileAngle = missileAngle + anglePerMissile * missileIndex
+end
+
+transFront = outerWheelMag * cos ( missileAngle )
+transRight = outerWheelMag * sin ( missileAngle )
+",0,3
+3543,Parabola (Pitch Spin Slow),"local angle = 0
+local maxMagnitude = startDistance * .15
+local spinRate = 360
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+modelPitch = time * spinRate
+
+",0,1
+3623,"7.0 Highmountain - Drogbar ""Fishing"" Mouth Fling (RKS)","local angle = 0
+local maxMagnitude = startDistance * .40
+local spinRate = 360 * (rand1 + 0.5)
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+modelPitch = time * spinRate
+modelRoll = 100 * rand2
+modelYaw = 30",0,0
+3237,Vorka Cannonball,"local angle = 0
+local maxMagnitude = startDistance * .2
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude",0,1
+3266,"Parabola (High, Slight Forward Spin)","local angle = 0
+local maxMagnitude = startDistance * .30
+local spinRate = 32
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+modelPitch = time * spinRate",0,1
+3535,Twin Wave - Converge - Rotate - MRN,"
+local waveHeight = .86
+local wavesPerSec = 2.2
+progress = progress*progress
+if (missileIndex == 0) then
+	transRight = waveHeight * (1-progress) * sin(time * wavesPerSec * 360)
+	transUp = (1-progress) * sin(time * wavesPerSec * 360)
+end
+
+if (missileIndex == 1) then
+	transRight = -waveHeight * (1-progress) * sin(time *wavesPerSec * 360)
+	transUp = (1-progress) * cos(time * wavesPerSec * 360)
+end
+",0,2
+3441,Sin Wave - Converge,"
+local waveHeight = 1.2
+local wavesPerSec = 1.6
+
+
+transRight = waveHeight * (1-progress) * sin(time * wavesPerSec * 360)
+
+",0,1
+3715,"Parabola (Up and Right, Slight)","local angle = -65
+local maxMagnitude = startDistance * .05
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude",0,1
+3804,BFE - Accelerated Missile (Pitched 90),"--local magnitude = totalDistance * 2
+
+--transUp = magnitude * ( 1 - progress )
+--transUp = totalDistance + -magnitude * ( progress )
+--transFront = distanceToImpactPos
+speedScalar = 0.2 + 5 * progress
+modelPitch = 120
+
+
+
+",0,1
+100000,Accelerated Missile,"transFront = 0-distanceToFirePos+(math.pow(progress, 1)*startDistance)
+",0,1
+3129,"Straight, Drop At Last 10%","if progress < .9 then
+   transUp=0
+else
+   transUp=-1*(progress-.89)
+end",0,0
+3279,Parabola (Slow Back Spin),"local angle = 0
+local maxMagnitude = startDistance * .15
+local spinRate = -60
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+modelYaw = time * spinRate
+",0,1
+3314,Chaotic Missile Arcane 3 shots (Missile Arcane Streak),"
+local function sinapprox(v)
+     local t1 = 1.1*v/360
+     local t2 = (t1*0.5 - math.floor(t1*0.5))*2-1
+     return -4*(t2 - t2 * math.abs(t2))
+     --return sin(v)
+end
+
+local progressMult = math.min(0.6,sin(progress*180))*(1-progress)
+
+local t1 = (time+rand1*2+2)*50
+local noise1 = sinapprox(t1)*sinapprox(t1*3)*sinapprox(t1*.54)*sinapprox(t1*7)*sinapprox(t1*12)*sinapprox(t1*.5)
+
+local t2 = (time+rand2*2+2)*50
+local noise2 = sinapprox(t2)*sinapprox(t2*3)*sinapprox(t2*.54)*sinapprox(t2*7)*sinapprox(t2*10)*sinapprox(t2*.5)
+
+local t3 = (time+rand3*2+2)*50
+local noise3 = sinapprox(t3)*sinapprox(t3*3)*sinapprox(t3*.54)*sinapprox(t3*7)*sinapprox(t3*10)*sinapprox(t3*.5)
+
+local factor = 1.4
+transRight = progressMult*noise1*14*factor 
+transUp = progressMult*noise2*4*factor 
+transFront = progressMult*noise3*14*factor*(1-progress)",0,3
+3429,Grow (1 -> 4),"scale = 1 + (3.0 * math.pow(progress, 0.666))
+speedOffset = (progress-0.1)*400
+--speedScalar = 3*progress*progress--+0.5 --(progress+0.8)*(progress+0.8)",0,1
+3474,Boomerang (Arc Right),"local angle = 270
+local maxMagnitude = startDistance * .2
+local spinRate = 720
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+modelYaw = time * spinRate",0,1
+3545,Warlock - Incinerate Chaos,"local waveHeight = 0.5 * (startDistance / 30)
+local wavesPerSec = 1.6 * (.8 + (.4 * rand2))
+
+
+transRight = ((waveHeight * sin((time + rand1) * wavesPerSec * 360)) * sin(progress * 180)) * (1-progress) * 2
+transUp = ((waveHeight * sin((time + rand3) * wavesPerSec * 360)) * sin(progress * 180)) * (1-progress) * 2
+",0,0
+3582,Shrink (1.0x to 0.5x),scale = ((1 - progress) * (0.5)) + (0.5),0,0
+3625,Roll 90,modelRoll = 90,0,0
+3637,7.0 Neltharion's Lair - Boss - Razor Shards Missile Main,"--Change these vars based on your desired needs
+--Minimum 2 missiles
+--Do not make a >=180 degree cone 
+
+	local coneWidth = 60
+	local coneRotation = 65
+	local coneNoiseFactor = 0.75
+	
+	modelPitch = -90
+
+
+	local coneOffset
+	local resultWidthAtDist = math.tan(math.rad(coneWidth/2))*startDistance
+
+	if (missileCount%2)==0 then
+		local offsetBase = ((resultWidthAtDist*2)/(missileCount-1))
+		if (missileIndex+1)<=(missileCount/2) then
+			if missileIndex+1==1 then
+				coneOffset = (offsetBase/2)
+			else
+				coneOffset = (offsetBase/2)+(offsetBase*missileIndex)
+			end
+			transAngle = coneRotation
+		else
+			if (missileIndex+1)-(missileCount/2)==1 then
+				coneOffset = (offsetBase/2)
+			else
+				coneOffset = (offsetBase/2)+(offsetBase*((missileIndex)-(missileCount/2)))
+			end
+			transAngle = 360 - coneRotation
+		end
+	else
+		if (missileIndex+1)<=(missileCount/2) then
+			coneOffset = (resultWidthAtDist) * ((missileIndex+1)/math.floor(missileCount/2))
+			transAngle = coneRotation
+		elseif (missileIndex+1)>=(missileCount/2) and (missileIndex+1)~=missileCount then
+			coneOffset = (resultWidthAtDist) * ( ((missileIndex+1)-math.floor(missileCount/2)) / math.floor(missileCount/2) )
+			transAngle = 360 - coneRotation
+		else
+			coneOffset = 0
+			transAngle = 0
+		end
+	end
+
+
+	transMag = progress * coneOffset
+	transUp = coneNoiseFactor * rand2 * progress",0,6
+3682,Drunken Fountain (3 Missiles) (very low),"local angle = 0
+local maxMagnitude = startDistance * .05
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+transFront = -distanceToFirePos * (1 - progress)
+
+local magnitude = transMag * .15
+
+transRight = (sin((rand1 * 1000) + (time * 400)) + cos((rand3 * 1000) + (time * 60))) * magnitude
+transUp = (sin((rand2 * 1000) + (time * 300)) + cos((rand1 * 1000) + (time * 100))) * magnitude
+transFront = transFront +
+	(sin((rand3 * 1000) + (time * 300)) + cos((rand2 * 1000) + (time * 100))) * magnitude
+
+speedScalar = 1 - (progress * .5)",0,3
+3686,Black Rook Hold Dungeon - Blade Barrage Missile,"modelPitch = 90+(470*progress)
+transUp = 2 * math.sin(math.pi*progress)",0,0
+3687,Meteor Strike (20 Yards) Falls Straight Down + Rotate,"local magnitude = 20
+
+transUp = magnitude * ( 1 - progress )
+transFront = distanceToImpactPos
+
+modelRoll = (progress)*720",0,1
+3713,Meteor Strike (100 Yards),"local magnitude = 100
+
+transUp = magnitude * ( 1 - progress )
+",0,1
+3741,Cenarius Encounter - Thorns Missile,"local startAngle = 0
+local degreesPerSec = 180
+local maxMagnitude = 2
+local maxKickBack = 5
+
+transAngle = startAngle + ((rand1) * 360) + (time * degreesPerSec)
+transMag = progress
+transMag = (transMag * transMag * 2) - 1
+transMag = (1 - (transMag * transMag))
+transFront = transMag * -maxKickBack
+transMag = transMag * maxMagnitude",0,1
+3812,Mage - Ebonbolt,"speedAbs = math.min(60, math.pow(0.3+progress * 3, 3) * 20) ",0,1
+3853,7.1 Karazhan - Trash - Cavalier - Smash,"modelPitch=-90+(progress*90)
+modelYaw=0
+modelRoll=0
+",0,0
+3935,7.3 Argus Raid - Aggramar - Embers - 02 Missile - MRN,"local angle = 0
+local maxMagnitude = startDistance * .3
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+transFront = -distanceToFirePos * (1 - progress)
+
+local magnitude = transMag * .15
+
+transRight = (sin((rand1 * 1000) + (time * 400)) + cos((rand3 * 1000) + (time * 60))) * magnitude
+transUp = (sin((rand2 * 1000) + (time * 300)) + cos((rand1 * 1000) + (time * 100))) * magnitude
+transFront = transFront +
+	(sin((rand3 * 1000) + (time * 300)) + cos((rand2 * 1000) + (time * 100))) * magnitude
+
+speedScalar = 1 - (progress * .5)",0,1
+3998,Spiral Vortex (8 Missiles) (Randomized) + Grow (3x),"local startAngle = 0
+local degreesPerSec = 360*rand1
+local maxMagnitude = 3*rand2
+local maxKickBack = 10*rand3
+
+transAngle = startAngle + ((missileIndex / missileCount) * 360) + (time * degreesPerSec)
+transMag = 1 - progress
+transMag = (transMag * transMag * 2) - 1
+transMag = (1 - (transMag * transMag))
+transFront = transMag * -maxKickBack
+transMag = transMag * maxMagnitude
+scale=1+(2*progress)
+",0,8
+4001,Parabola (High) (Accelerate) (Variance),"local angle = -5+(10*rand1)
+local maxMagnitude = (startDistance * (.15+(rand2*.15)))
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+speedScalar = 0.7 + 2 * progress",0,1
+4012,7.3.2 WarCouncil - Chaos Pulse Missiles (TLD),"local angle = 0
+local maxMagnitude = startDistance * .10 + (rand1 * 5)
+local spinRate = 720
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+modelRoll = time * spinRate
+
+
+transFront = -distanceToFirePos * (1 - progress)
+
+local magnitude = transMag * .15
+
+transRight = (sin((rand1 * 1000) + (time * 400)) + cos((rand3 * 1000) + (time * 60))) * magnitude * 1.5
+transUp = (sin((rand2 * 1000) + (time * 300)) + cos((rand1 * 1000) + (time * 100))) * magnitude
+transFront = transFront +
+	(sin((rand3 * 1000) + (time * 300)) + cos((rand2 * 1000) + (time * 100))) * magnitude",0,1
+4023,7.3 Argus Raid - Keeper - Gate Visual Open - Fire - KLH,"local angle = 0
+local maxMagnitude = startDistance * .2
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+transFront = -distanceToFirePos * (1 - progress)
+
+local magnitude = transMag * .4
+
+transRight = (sin((rand1 * 1000) + (time * 400)) + cos((rand3 * 1000) + (time * 60))) * magnitude
+transUp = (sin((rand2 * 1000) + (time * 300)) + cos((rand1 * 1000) + (time * 100))) * magnitude
+transFront = transFront +
+	(sin((rand3 * 1000) + (time * 300)) + cos((rand2 * 1000) + (time * 100))) * magnitude
+
+speedScalar = 1 - (progress * .5)",0,3
+4027,ArgusTitan Rain,"local magnitude = 10
+
+transUp = magnitude * ( 1 - progress )
+transFront = distanceToImpactPos
+",0,1

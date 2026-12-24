@@ -155,8 +155,35 @@ void SmartScript::OnReset()
     mCounterList.clear();
 }
 
+namespace
+{
+    // DarkChaos: an event can let a creature appear whose own script answers at once and lets the next one appear. Two such
+    // scripts in a circle (Penelope and Mayor Heathrow, 2026-12-24) ran until the stack was full, since every round has new
+    // creatures and no timer of theirs holds. No script of the data nests deeper than a few events.
+    constexpr uint32 MAX_NESTED_EVENTS = 20;
+    thread_local uint32 NestedEvents = 0;
+
+    struct NestedEventsGuard
+    {
+        NestedEventsGuard() { ++NestedEvents; }
+        ~NestedEventsGuard() { --NestedEvents; }
+        NestedEventsGuard(NestedEventsGuard const&) = delete;
+        NestedEventsGuard& operator=(NestedEventsGuard const&) = delete;
+    };
+}
+
 void SmartScript::ProcessEventsFor(SMART_EVENT e, Unit* unit, uint32 var0, uint32 var1, bool bvar, SpellInfo const* spell, GameObject* gob)
 {
+    NestedEventsGuard const nesting;
+    if (NestedEvents > MAX_NESTED_EVENTS)
+    {
+        WorldObject const* base = GetBaseObject();
+        LOG_ERROR("sql.sql", "SmartScript: event {} of {} (entry {}, map {}) comes out of {} other events, scripts call each other "
+            "in a circle; not run.", uint32(e), base ? base->GetName() : "nothing", base ? base->GetEntry() : 0,
+            base ? base->GetMapId() : 0, MAX_NESTED_EVENTS);
+        return;
+    }
+
     for (SmartAIEventList::iterator i = mEvents.begin(); i != mEvents.end(); ++i)
     {
         SMART_EVENT eventType = SMART_EVENT((*i).GetEventType());

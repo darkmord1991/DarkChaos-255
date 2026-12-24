@@ -132,7 +132,11 @@ public:
     [[nodiscard]] bool IsImmuneToKnockback() const;
     [[nodiscard]] bool IsAvoidingAOE() const { return HasFlagsExtra(CREATURE_FLAG_EXTRA_AVOID_AOE); }
 
-    uint8 getLevelForTarget(WorldObject const* target) const override; // overwrite Unit::getLevelForTarget for boss level support
+    // The level the target fights against. A level field ends at 255, the level of a boss does not: a boss keeps its
+    // lead over a player of 253-255 here, up to 258. Compare it, do not store it in a uint8.
+    uint16 getLevelForTarget(WorldObject const* target) const override;
+    // Levels a boss would have above 255 (Mythic+ boss of a level 255 dungeon), only counted by getLevelForTarget
+    void SetLevelsAboveCap(uint8 levels) { _levelsAboveCap = levels; }
 
     [[nodiscard]] bool IsInEvadeMode() const { return HasUnitState(UNIT_STATE_EVADE); }
     [[nodiscard]] bool IsEvadingAttacks() const { return IsInEvadeMode() || CanNotReachTarget(); }
@@ -485,6 +489,7 @@ protected:
     ObjectGuid::LowType m_spawnId;                      ///< For new or temporary creatures is 0 for saved it is lowguid
     uint8 m_equipmentId;
     int8 m_originalEquipmentId; // can be -1
+    uint8 _levelsAboveCap = 0;
 
     bool m_alreadyCallForHelp;
     bool m_AlreadyCallAssistance;

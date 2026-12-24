@@ -146,7 +146,7 @@ struct boss_jandice_barov_mop_dc : public BossAI
         BossAI::JustEngagedWith(who);
         DCPandaria::SayIfText(me, SAY_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
-        DCPandariaSMC::GatherBots(me->GetMap(), HallPos, 60.0f);
+        DCPandariaSMC::GatherBots(me->GetMap(), HallPos, 60.0f, -28.0f, 61.0f);
         ScheduleFight();
     }
 

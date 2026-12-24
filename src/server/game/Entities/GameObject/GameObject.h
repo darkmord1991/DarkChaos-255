@@ -283,7 +283,7 @@ public:
     bool IsAlwaysVisibleFor(WorldObject const* seer) const override;
     [[nodiscard]] bool IsInvisibleDueToDespawn() const override;
 
-    uint8 getLevelForTarget(WorldObject const* target) const override
+    uint16 getLevelForTarget(WorldObject const* target) const override
     {
         if (Unit* owner = GetOwner())
             return owner->getLevelForTarget(target);

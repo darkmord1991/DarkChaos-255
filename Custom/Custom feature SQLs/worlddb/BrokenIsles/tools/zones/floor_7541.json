@@ -1,0 +1,238 @@
+{
+ "inhabit": {
+  "88981": [
+   3,
+   "Ironclaw Scuttler: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "98501": [
+   3,
+   "Bilgefin Invader: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "110696": [
+   3,
+   "Choking Mist: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "90139": [
+   3,
+   "Inquisitor Ernstenbok: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "105751": [
+   3,
+   "Enraged Skrog: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ],
+  "110363": [
+   3,
+   "Roteye: source has 'water only' (InhabitType 2), but it stands on dry ground"
+  ]
+ },
+ "spawns": [
+  {
+   "table": "creature",
+   "entry": 92312,
+   "x": 2139.33,
+   "y": 2313.28,
+   "why": "43 yd above the slope",
+   "z": 472.9
+  },
+  {
+   "table": "creature",
+   "entry": 92312,
+   "x": 2615.04,
+   "y": 2443.06,
+   "why": "5 yd above the ground",
+   "z": 234.2
+  },
+  {
+   "table": "creature",
+   "entry": 105748,
+   "x": 3399.46,
+   "y": 1771.46,
+   "why": "5 yd above the ground",
+   "z": 1.4
+  },
+  {
+   "table": "creature",
+   "entry": 106565,
+   "x": 3963.89,
+   "y": 2046.94,
+   "why": "5 yd above the ground",
+   "z": 227.7
+  },
+  {
+   "table": "creature",
+   "entry": 110038,
+   "x": 4097.18,
+   "y": 1015.75,
+   "why": "18 yd above the slope",
+   "z": 128.4
+  },
+  {
+   "table": "creature",
+   "entry": 97851,
+   "x": 2570.07,
+   "y": 984.136,
+   "why": "3.6 yd below the floor of the Gates of Valor",
+   "z": 233.0
+  },
+  {
+   "table": "creature",
+   "entry": 90948,
+   "x": 2937.47,
+   "y": 3425.31,
+   "why": "3 yd above the floor of the egg chamber",
+   "z": 516.0
+  },
+  {
+   "table": "creature",
+   "entry": 92415,
+   "x": 2938.99,
+   "y": 3428.85,
+   "why": "3 yd above the floor of the egg chamber",
+   "z": 516.9
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 4062.47,
+   "y": 3128.65,
+   "why": "ore node above the cave floor",
+   "z": 14.7
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 1728.36,
+   "y": 1868.66,
+   "why": "ore node above the cave floor",
+   "z": 102.0
+  },
+  {
+   "table": "gameobject",
+   "entry": 255344,
+   "x": 3890.08,
+   "y": 2602.94,
+   "why": "ore node above the cave floor",
+   "z": 204.8
+  },
+  {
+   "table": "gameobject",
+   "entry": 241743,
+   "x": 3647.83,
+   "y": 913.163,
+   "why": "ore node 73 yd above the floor",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 255344,
+   "x": 2068.1,
+   "y": 2661.36,
+   "why": "ore node above the cave floor",
+   "z": 492.5
+  },
+  {
+   "table": "gameobject",
+   "entry": 244777,
+   "x": 2292.15,
+   "y": 521.321,
+   "why": "herb 28 yd inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 3299.55,
+   "y": 2166.17,
+   "why": "ore node 13 yd below the cave floor",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 255344,
+   "x": 3097.38,
+   "y": 624.906,
+   "why": "ore node 9 yd under the ground",
+   "z": 7.9
+  },
+  {
+   "table": "gameobject",
+   "entry": 241726,
+   "x": 2166.89,
+   "y": 524.87,
+   "why": "ore node under the ground",
+   "z": 4.5
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 3161.18,
+   "y": 3388.29,
+   "why": "ore node below the cave floor",
+   "z": 554.4
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 2681.11,
+   "y": 2321,
+   "why": "ore node 93 yd inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 255344,
+   "x": 2405.41,
+   "y": 2789.52,
+   "why": "ore node 19 yd below the cave floor",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 255344,
+   "x": 1952.92,
+   "y": 2689.96,
+   "why": "ore node 40 yd inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 241726,
+   "x": 4366.66,
+   "y": 1428.46,
+   "why": "ore node 44 yd inside the hill, no cave there",
+   "drop": true
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 1758.46,
+   "y": 1799.52,
+   "why": "ore node 7 yd below the cave floor",
+   "z": 103.9
+  },
+  {
+   "table": "gameobject",
+   "entry": 251558,
+   "x": 2675.02,
+   "y": 1356.35,
+   "why": "the shield hangs 6.6 yd above the ground: out of reach",
+   "z": 44.0
+  },
+  {
+   "table": "gameobject",
+   "entry": 251559,
+   "x": 2658.06,
+   "y": 1427.62,
+   "why": "the shield hangs 5 yd above the ground: hard to reach",
+   "z": 30.5
+  },
+  {
+   "table": "gameobject",
+   "entry": 251560,
+   "x": 2853.91,
+   "y": 1523.14,
+   "why": "the shield hangs 5 yd above the ground: hard to reach",
+   "z": 10.7
+  }
+ ]
+}

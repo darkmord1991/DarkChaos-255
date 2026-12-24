@@ -106,6 +106,7 @@ namespace DCAddon
         constexpr char const* TALENTS       = "TLNT";   // Talent builds (DC-Talents: free retail-style apply/respec)
         constexpr char const* PATH          = "PATH";   // Path of Chaos (account task book paying Shop Points)
         constexpr char const* PROFESSIONS   = "PROF";   // Professions 80-160 (recipe counter, weekly boards, titles)
+        constexpr char const* WORLD_QUESTS  = "WQST";   // World quests (DC-WorldQuests: pins, fields, rewards)
     }
 
     // ========================================================================
@@ -550,6 +551,27 @@ namespace DCAddon
             constexpr uint8 CMSG_REQUEST_KNOWN_TAXI = 0x02; // {} Client asks which flight POIs it has discovered
             constexpr uint8 SMSG_SEND_LIST         = 0x10; // Server sends paged POI list (JSON)
             constexpr uint8 SMSG_KNOWN_TAXI        = 0x11; // {nodes:[taxiNodeId,...]} discovered flight POIs (per player)
+        }
+
+        // World quests (dc_addon_world_quests.cpp). rep: [[faction, amount]], items: [[item, count]],
+        // st: 0 open, 1 in the log, 2 finished and waiting for the choice, 3 done
+        namespace WorldQuests
+        {
+            constexpr uint8 CMSG_REQUEST_LIST     = 0x01; // {v, off} version held (0 none), first quest of the page
+            constexpr uint8 CMSG_COMPLETE         = 0x02; // {q, c} choice counted from 0
+
+            // {v, off, total, done, next, lvl, q:[quest], wk, as}, or with the version the client holds
+            // {v, up:1, st:[[quest, state, seconds left]], ..., wk, as}
+            // quest: {q, t, k, m, a, x, y, z, r, s, p, o, n, g, rep, it, ch, st}
+            // wk, the weekly quest: {q, t, have, need, s, ch, st}
+            // as, the Legion Assault: {a, s, q, t, have, need, st, g, ch, nx:[zone, seconds until it starts]}
+            constexpr uint8 SMSG_LIST             = 0x10;
+            constexpr uint8 SMSG_ENTER            = 0x11; // {q, s} given by its field; {q, full:1} no room in the log
+            constexpr uint8 SMSG_LEAVE            = 0x12; // {q, why} why: "left" or "over"
+            constexpr uint8 SMSG_DONE             = 0x13; // {q, t, g, rep, it, wk, as} rewarded, what arrived
+            constexpr uint8 SMSG_CHOOSE           = 0x14; // {q, t, ch} finished, pick one
+            constexpr uint8 SMSG_CHANGED          = 0x15; // {} the round changed, ask for the list again
+            constexpr uint8 SMSG_ERROR            = 0x1F; // {q, e} text for the player
         }
 
         // Auto-quest popup opcodes (retail-style zone quest offers + remote turn-in;

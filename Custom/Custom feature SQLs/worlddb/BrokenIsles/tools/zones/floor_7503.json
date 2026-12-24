@@ -1,0 +1,490 @@
+{
+ "inhabit": {
+  "98427": [
+   3,
+   "Coralback Fiddler: the source says 'water only', but it stands on dry ground"
+  ],
+  "98046": [
+   3,
+   "Swamprock Tadpole: the source says 'water only', but it stands on dry ground"
+  ],
+  "103632": [
+   3,
+   "Rockaway Murloc: the source says 'water only', but it stands on dry ground"
+  ],
+  "98445": [
+   3,
+   "Mudshell Conch: the source says 'water only', but it stands on dry ground"
+  ],
+  "97926": [
+   3,
+   "Coralback Scuttler: the source says 'water only', but it stands on dry ground"
+  ],
+  "101968": [
+   3,
+   "Restless Swampstalker: the source says 'water only', but it stands on dry ground"
+  ],
+  "94255": [
+   3,
+   "Jale Rivermane: the source says 'water only', but it stands on dry ground"
+  ],
+  "100843": [
+   3,
+   "Swamprock Marshstomper: the source says 'water only', but it stands on dry ground"
+  ],
+  "95051": [
+   3,
+   "Warbrave Oro: the source says 'water only', but it stands on dry ground"
+  ],
+  "94286": [
+   3,
+   "Oakin Ironbull: the source says 'water only', but it stands on dry ground"
+  ],
+  "108523": [
+   3,
+   "Rocksnap Clacker: the source says 'water only', but it stands on dry ground"
+  ]
+ },
+ "spawns": [
+  {
+   "table": "creature",
+   "entry": 106115,
+   "x": 3821.01,
+   "y": 4012.69,
+   "z": 918.1,
+   "why": "Red Skymane, the ground of the destroyed village is higher"
+  },
+  {
+   "table": "creature",
+   "entry": 106116,
+   "x": 3822.83,
+   "y": 4016.01,
+   "z": 917.1,
+   "why": "Kaya, the ground of the destroyed village is higher"
+  },
+  {
+   "table": "creature",
+   "entry": 106116,
+   "x": 3821.35,
+   "y": 4015.6,
+   "z": 917.4,
+   "why": "Kaya, the ground of the destroyed village is higher"
+  },
+  {
+   "table": "creature",
+   "entry": 97498,
+   "x": 3845.8,
+   "y": 3965.44,
+   "z": 917.7,
+   "why": "Highmountain Warbrave, the ground of the destroyed village is higher"
+  },
+  {
+   "table": "creature",
+   "entry": 106195,
+   "x": 3857.04,
+   "y": 3987.71,
+   "z": 910.7,
+   "why": "Mightstone Berserker, the ground of the destroyed village is higher"
+  },
+  {
+   "table": "creature",
+   "entry": 97241,
+   "x": 3840.27,
+   "y": 3963.24,
+   "z": 919.39,
+   "why": "Understone Breacher, the ground of the destroyed village is not that of the intact one"
+  },
+  {
+   "table": "creature",
+   "entry": 97498,
+   "x": 3850.27,
+   "y": 3999.56,
+   "z": 911.71,
+   "why": "Highmountain Warbrave, the ground of the destroyed village is not that of the intact one"
+  },
+  {
+   "table": "creature",
+   "entry": 97498,
+   "x": 3851.24,
+   "y": 3985.59,
+   "z": 914.15,
+   "why": "Highmountain Warbrave, the ground of the destroyed village is not that of the intact one"
+  },
+  {
+   "table": "creature",
+   "entry": 106195,
+   "x": 3789.08,
+   "y": 3996.5,
+   "z": 932.81,
+   "why": "Mightstone Berserker, the ground of the destroyed village is not that of the intact one"
+  },
+  {
+   "table": "creature",
+   "entry": 106195,
+   "x": 3851.49,
+   "y": 3990.35,
+   "z": 913.84,
+   "why": "Mightstone Berserker, the ground of the destroyed village is not that of the intact one"
+  },
+  {
+   "table": "creature",
+   "entry": 106195,
+   "x": 3860.1,
+   "y": 3994.6,
+   "z": 907.36,
+   "why": "Mightstone Berserker, the ground of the destroyed village is not that of the intact one"
+  },
+  {
+   "table": "creature",
+   "entry": 106164,
+   "x": 3802.8,
+   "y": 3918.03,
+   "z": 904.1,
+   "why": "Injured Warbrave, the ground of the destroyed village is not that of the intact one"
+  },
+  {
+   "table": "creature",
+   "entry": 106195,
+   "x": 3762.06,
+   "y": 3964.09,
+   "z": 921.4,
+   "why": "Mightstone Berserker, the ground of the destroyed village is not that of the intact one"
+  },
+  {
+   "table": "creature",
+   "entry": 106195,
+   "x": 3687.09,
+   "y": 3984.85,
+   "z": 959.23,
+   "why": "Mightstone Berserker, the ground of the destroyed village is not that of the intact one"
+  },
+  {
+   "table": "creature",
+   "entry": 100520,
+   "x": 3665.2,
+   "y": 4900.12,
+   "z": 685.89,
+   "why": "Rivermane Tauren, 4 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 100520,
+   "x": 3650.44,
+   "y": 4873.24,
+   "z": 696.33,
+   "why": "Rivermane Tauren, 14 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 100520,
+   "x": 3633.85,
+   "y": 4893.56,
+   "z": 694.63,
+   "why": "Rivermane Tauren, 12 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 100520,
+   "x": 3719.45,
+   "y": 4837.6,
+   "z": 686.9,
+   "why": "Rivermane Tauren, 5 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 100520,
+   "x": 3674.57,
+   "y": 4892.88,
+   "z": 688.68,
+   "why": "Rivermane Tauren, 7 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 100520,
+   "x": 3654.27,
+   "y": 4861.29,
+   "z": 690.44,
+   "why": "Rivermane Tauren, 6 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 94098,
+   "x": 4379.53,
+   "y": 3793.55,
+   "z": 864.12,
+   "why": "Icefang Howler, 4 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 97957,
+   "x": 4375.97,
+   "y": 3797.83,
+   "z": 863.42,
+   "why": "Icefang Packleader, 3 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 98273,
+   "x": 4375.73,
+   "y": 3802.99,
+   "z": 863.43,
+   "why": "Icefang Howler, 4 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 100418,
+   "x": 4444.33,
+   "y": 4497.95,
+   "z": 709.47,
+   "why": "Darkshard Crystal, 5 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 113864,
+   "x": 4556.28,
+   "y": 5288.44,
+   "z": 872.04,
+   "why": "Raider's Training Dummy, 4 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 108634,
+   "x": 4177.05,
+   "y": 5111.05,
+   "z": 707.8,
+   "why": "Water Elemental, 7 yd under the ground"
+  },
+  {
+   "table": "creature",
+   "entry": 108634,
+   "x": 4172.42,
+   "y": 5137.55,
+   "drop": true,
+   "why": "Water Elemental, no cave there"
+  },
+  {
+   "table": "creature",
+   "entry": 108634,
+   "x": 4170.21,
+   "y": 5107.44,
+   "drop": true,
+   "why": "Water Elemental, no cave there"
+  },
+  {
+   "table": "creature",
+   "entry": 108634,
+   "x": 4213.32,
+   "y": 5066.69,
+   "drop": true,
+   "why": "Water Elemental, no cave there"
+  },
+  {
+   "table": "gameobject",
+   "entry": 248593,
+   "x": 3774.2,
+   "y": 4052.98,
+   "z": 925.7,
+   "why": "Cooking Cauldron, 8 yd under the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 248597,
+   "x": 3650.7,
+   "y": 4808.64,
+   "z": 700.76,
+   "why": "Cooking Cauldron, 11 yd under the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 248773,
+   "x": 3817.88,
+   "y": 4004.09,
+   "z": 921.6,
+   "why": "Brazier, 22 yd under the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 252106,
+   "x": 3724.84,
+   "y": 4155.39,
+   "z": 890.23,
+   "why": "Meeting Stone, 4 yd under the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 3523.04,
+   "y": 4380.02,
+   "drop": true,
+   "why": "Rich Monelite Deposit, ore node inside the rock"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 3737.72,
+   "y": 4306.1,
+   "drop": true,
+   "why": "Rich Monelite Deposit, ore node inside the rock"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 5944.27,
+   "y": 4446.46,
+   "drop": true,
+   "why": "Rich Monelite Deposit, ore node inside the rock"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 4495.19,
+   "y": 3906.41,
+   "drop": true,
+   "why": "Rich Monelite Deposit, ore node inside the rock"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 3434.59,
+   "y": 4334,
+   "drop": true,
+   "why": "Rich Monelite Deposit, ore node inside the rock"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 3297.84,
+   "y": 3746.67,
+   "drop": true,
+   "why": "Rich Storm Silver Deposit, ore node inside the rock"
+  },
+  {
+   "table": "gameobject",
+   "entry": 255344,
+   "x": 5802.23,
+   "y": 4636.5,
+   "drop": true,
+   "why": "Rich Storm Silver Deposit, ore node inside the rock"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 3381.48,
+   "y": 4173.25,
+   "drop": true,
+   "why": "Rich Platinum Deposit, ore node inside the rock"
+  },
+  {
+   "table": "gameobject",
+   "entry": 255344,
+   "x": 4316.35,
+   "y": 3818.32,
+   "drop": true,
+   "why": "Rich Platinum Deposit, ore node inside the rock"
+  },
+  {
+   "table": "gameobject",
+   "entry": 255344,
+   "x": 3639.61,
+   "y": 4229.59,
+   "drop": true,
+   "why": "Rich Platinum Deposit, ore node inside the rock"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 5789.06,
+   "y": 4403.84,
+   "z": 605.54,
+   "why": "Rich Monelite Deposit, 5 yd under the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 5119.72,
+   "y": 4142.19,
+   "z": 740.89,
+   "why": "Rich Monelite Deposit, 7 yd under the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 5023.48,
+   "y": 3845.13,
+   "z": 764.2,
+   "why": "Rich Monelite Deposit, 4 yd above the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 5034.21,
+   "y": 4186.05,
+   "z": 692.5,
+   "why": "Rich Storm Silver Deposit, 5 yd above the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 3513.44,
+   "y": 4238.59,
+   "z": 679.76,
+   "why": "Rich Storm Silver Deposit, 7 yd above the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 4999.44,
+   "y": 4285,
+   "z": 679.7,
+   "why": "Rich Storm Silver Deposit, 5 yd above the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 6298.66,
+   "y": 4455.73,
+   "z": 26.45,
+   "why": "Rich Platinum Deposit, 4 yd above the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 5243.27,
+   "y": 4139.56,
+   "z": 701.5,
+   "why": "Rich Platinum Deposit, 3 yd above the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 255344,
+   "x": 6230.26,
+   "y": 4211.3,
+   "z": 70.5,
+   "why": "Rich Platinum Deposit, 4 yd above the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 255344,
+   "x": 3466.48,
+   "y": 4616.39,
+   "z": 681.67,
+   "why": "Rich Platinum Deposit, 4 yd above the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 3374.96,
+   "y": 4003.78,
+   "z": 1036.88,
+   "why": "Rich Monelite Deposit, 4 yd above the ground"
+  },
+  {
+   "table": "gameobject",
+   "entry": 253280,
+   "x": 3236.64,
+   "y": 4046.3,
+   "z": 1033.92,
+   "why": "Rich Storm Silver Deposit, 4 yd above the ground"
+  }
+ ]
+}

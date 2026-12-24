@@ -29,7 +29,8 @@
  *     script keeps the doors, the two chests and the state.
  *   * The Legacy of the Clan Leaders stands there again after a reload only when nobody has emptied it.
  *   * The way from the arena to Xin is a stair, a jump of 10 yards, a jump of 25 yards and a lift. Playerbots that lose
- *     their human on it are brought to him after some seconds, and a group of bots alone is brought on after a minute.
+ *     their human on it are brought to him after some seconds, and a group of bots alone is brought on when
+ *     all of them stand still for a minute and a half (they walk down the stairs by themselves).
  *   * The saurok that run through the cave with their loot (61432) are not summoned.
  */
 
@@ -46,6 +47,7 @@
 #include "mogushan_palace_dc.h"
 #include <cmath>
 #include <unordered_map>
+#include <vector>
 
 using namespace MogushanPalace;
 
@@ -93,7 +95,7 @@ Position const UpperLanding = { -4399.3f, -2725.0f, 22.5f, 1.57f };
 uint32 const ChestTime = 7 * DAY;
 uint32 const ShepherdInterval = 2;          // seconds
 uint32 const StrayTimeWithHuman = 10;
-uint32 const StrayTimeAlone = 60;
+uint32 const StrayTimeAlone = 90;
 
 inline bool IsApart(Player const* player, Position const& from, float distance, float height)
 {
@@ -200,7 +202,12 @@ public:
                 return;
             }
 
-            bool const alone = !DCPandariaMGP::HasHuman(instance, false);
+            if (!DCPandariaMGP::HasHuman(instance, false))
+            {
+                ShepherdBotsAlone();
+                return;
+            }
+
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* bot = ref.GetSource();
@@ -209,17 +216,48 @@ public:
 
                 Position spot;
                 bool const stray = bot->IsAlive() && !bot->IsInCombat() && !bot->IsBeingTeleported()
-                    && (alone ? IsStrayAlone(bot, spot) : IsStrayFromHuman(bot, spot));
+                    && IsStrayFromHuman(bot, spot);
 
                 uint32& time = _strayTime[bot->GetGUID()];
                 time = stray ? time + ShepherdInterval : 0;
-                if (time < (alone ? StrayTimeAlone : StrayTimeWithHuman))
+                if (time < StrayTimeWithHuman)
                     continue;
 
                 time = 0;
                 bot->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ(),
                     spot.GetOrientation());
             }
+        }
+
+        // A group of bots walks down the stairs by itself. If all of them stand still for a while, those who are not
+        // where the next boss is are taken there, everybody at once.
+        void ShepherdBotsAlone()
+        {
+            _strayTime.clear();
+
+            Position spot;
+            bool isBusy = false;
+            std::vector<Player*> strays;
+            for (auto const& ref : instance->GetPlayers())
+            {
+                Player* bot = ref.GetSource();
+                if (!bot || !bot->IsAlive())
+                    continue;
+
+                if (bot->IsInCombat() || bot->isMoving() || bot->IsBeingTeleported())
+                    isBusy = true;
+                else if (IsStrayAlone(bot, spot))
+                    strays.push_back(bot);
+            }
+
+            _aloneTime = isBusy || strays.empty() ? 0 : _aloneTime + ShepherdInterval;
+            if (_aloneTime < StrayTimeAlone)
+                return;
+
+            _aloneTime = 0;
+            for (Player* bot : strays)
+                bot->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ(),
+                    spot.GetOrientation());
         }
 
         // The human who is nearest and already past the arena leads the way.
@@ -260,6 +298,7 @@ public:
         }
 
         std::unordered_map<ObjectGuid, uint32> _strayTime;
+        uint32 _aloneTime = 0;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override

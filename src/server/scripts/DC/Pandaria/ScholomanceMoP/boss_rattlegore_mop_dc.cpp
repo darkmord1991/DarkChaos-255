@@ -128,7 +128,7 @@ struct boss_rattlegore_mop_dc : public BossAI
         BossAI::JustEngagedWith(who);
         DCPandaria::SayIfText(me, EMOTE_BONE_PILE);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
-        DCPandariaSMC::GatherBots(me->GetMap(), HallPos, 45.0f);
+        DCPandariaSMC::GatherBots(me->GetMap(), HallPos, 45.0f, 60.0f, 136.0f);
 
         events.ScheduleEvent(EVENT_SOULFLAME, 3500ms, 6s);
         events.ScheduleEvent(EVENT_BONE_SPIKE, 10s);

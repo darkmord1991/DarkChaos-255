@@ -460,7 +460,10 @@ bool Player::CanCompleteRepeatableQuest(Quest const* quest)
 bool Player::CanRewardQuest(Quest const* quest, bool msg)
 {
     // not auto complete quest and not completed quest (only cheating case, then ignore without message)
-    if (!quest->IsDFQuest() && !quest->IsAutoComplete() && quest->GetQuestMethod() && GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_COMPLETE)
+    // A Dungeon Finder quest is rewarded without being in the log. One that is a daily too has to be finished: it only
+    // stands on that list because the list has no limit of 25 (world quests).
+    if ((!quest->IsDFQuest() || quest->IsDaily()) && !quest->IsAutoComplete() && quest->GetQuestMethod() &&
+        GetQuestStatus(quest->GetQuestId()) != QUEST_STATUS_COMPLETE)
         return false;
 
     // daily quest can't be rewarded (25 daily quest already completed)
