@@ -153,6 +153,26 @@ local GRADE = {
     },
 }
 
+-- The picture for HDR screens (CGxDeviceVulkanHdr). Brightness is in nits; 0 takes what Windows
+-- has for its white and what the screen says of its brightest light.
+local function NitsOr(name)
+    return function(value)
+        if value <= 0 then
+            return name
+        end
+        return string.format("%d nits", value)
+    end
+end
+
+local HDR = {
+    key = "dcHdr", label = "Light brighter than white while HDR is on in Windows",
+    sliders = {
+        { key = "dcHdrHighlights", label = "Bright light", min = 0, max = 2, step = 0.05, format = Percent },
+        { key = "dcHdrPeak", label = "Brightest", min = 0, max = 2000, step = 100, format = NitsOr("as the screen") },
+        { key = "dcHdrPaperWhite", label = "White", min = 0, max = 500, step = 20, format = NitsOr("as Windows") },
+    },
+}
+
 -- Sunlight on the ground per pixel, from the ground's smoothed normal (DarkChaos_SurfaceLight)
 local PIXEL_SUN_CVAR = "dcPixelSun"
 local LIGHTING_SLIDERS = {
@@ -217,7 +237,7 @@ local POINTERS = {
     { cvars = { "dcLampLights", "dcPixelLights" }, text = "Lamps, fires and other local lights have their own page: Lights." },
 }
 
-local EFFECTS = { SUN_RAYS, CONTACT_SHADOWS, BLOOM, GRADE, SKY, SUN_PATH, DAY_NIGHT, SHADOW_CACHE }
+local EFFECTS = { SUN_RAYS, CONTACT_SHADOWS, BLOOM, GRADE, HDR, SKY, SUN_PATH, DAY_NIGHT, SHADOW_CACHE }
 
 local GTAO_DEBUG_CVAR = "dcGtaoDebug"
 -- Occlusion on the ambient light only, not on the sunlight where the sun reaches (1), or on the whole pixel (0)
@@ -238,7 +258,7 @@ end
 
 local sliders = {}
 local boxes = {}            -- cvar -> check box, for every on/off CVar on the page
-local gtaoSlider, gtaoNote, debugBox, depthNote
+local gtaoSlider, gtaoNote, debugBox, depthNote, hdrNote
 local gtaoDetails = {}
 local effectControls = {}   -- effect -> { box, sliders }
 local saved = {}
@@ -257,6 +277,23 @@ end
 local function RememberValues()
     for _, cvar in ipairs(CVARS) do
         saved[cvar] = GetCVar(cvar)
+    end
+end
+
+-- What the picture for HDR screens comes to on the screen the window is on
+local function UpdateHdrNote()
+    if not hdrNote then
+        return
+    end
+
+    local running, screenOn, white, peak = DCGetHdrState()
+    if running and screenOn then
+        hdrNote:SetText(string.format("|cff80ff80This screen gets the HDR picture: white at %d nits, light up to %d nits.|r",
+            white + 0.5, peak + 0.5))
+    elseif screenOn then
+        hdrNote:SetText("HDR is on in Windows for this screen.")
+    else
+        hdrNote:SetText("|cffffd100HDR is off in Windows for this screen, or the screen has none.|r")
     end
 end
 
@@ -286,6 +323,7 @@ local function UpdateAvailability()
             addon:SetVideoControlEnabled(slider, usable and ReadNumber(effect.key) ~= 0)
         end
     end
+    UpdateHdrNote()
 end
 
 local function WriteCVar(cvar, value)
@@ -439,6 +477,27 @@ function PostProcessing.CreateSettings(parent)
     y = y - 44
     y = CreateEffect(parent, y, BLOOM)
     y = CreateEffect(parent, y, GRADE)
+
+    if Exists(HDR.key) and type(DCGetHdrState) == "function" then
+        addon:CreateVideoHeader(parent, y, "HDR screens")
+        y = y - 16
+        addon:CreateVideoNote(parent, y, "Flames, lamps, spells and the sun shine brighter than white on a screen with HDR switched on in Windows. All other colours and the interface stay as they are.")
+        y = y - 40
+        hdrNote = addon:CreateVideoNote(parent, y, "")
+        y = y - 28
+        y = CreateEffect(parent, y, HDR)
+
+        -- HDR may be switched in Windows, or the window moved to another screen, while the page is open
+        local watcher = CreateFrame("Frame", nil, parent)
+        local elapsed = 0
+        watcher:SetScript("OnUpdate", function(_, passed)
+            elapsed = elapsed + passed
+            if elapsed >= 1 then
+                elapsed = 0
+                UpdateHdrNote()
+            end
+        end)
+    end
 
     addon:CreateVideoHeader(parent, y, "World lighting")
     y = y - 16

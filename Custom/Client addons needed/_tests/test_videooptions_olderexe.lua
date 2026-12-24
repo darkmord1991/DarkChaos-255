@@ -22,5 +22,6 @@ MISSING_CVARS = { dcContactShadows = true, dcContactShadowsLength = true, dcCont
     dcPlacedLightsIntensity = true, dcPlacedLightsDay = true, dcPlacedLightsFlicker = true, dcPlacedLightsFlickerSteady = true,
     dcZoneLights = true, dcLightViewYards = true, dcLampKeepRange = true, dcVolumetricFogSunlit = true,
     dcVolumetricFogHorizon = true, dcWaterPbrSky = true, dcWaterSceneReflections = true, dcWaterShadows = true,
-    dcEndlessOcean = true, dcCacheCores = true }
+    dcEndlessOcean = true, dcCacheCores = true, dcHdr = true, dcHdrHighlights = true, dcHdrPeak = true,
+    dcHdrPaperWhite = true }
 dofile("test_videooptions.lua")

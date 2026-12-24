@@ -135,6 +135,10 @@ local POST_DEFAULTS = {
     dcWaterShadows = "1",
     dcEndlessOcean = "1",
     dcCacheCores = "1",
+    dcHdr = "0",
+    dcHdrHighlights = "1",
+    dcHdrPeak = "0",
+    dcHdrPaperWhite = "0",
 }
 
 -- test_videooptions_olderexe.lua: a native exe older than the addon, which lacks these CVars
@@ -143,6 +147,8 @@ local hasContact = not MISSING.dcContactShadows
 local hasFog = not MISSING.dcVolumetricFog and not MISSING.dcWater
 -- the CVars that got their controls on 2026-12-21 (the Lights page and the additions to the other pages)
 local hasLater = not MISSING.dcLampGlow
+-- the picture for HDR screens (2026-12-24)
+local hasHdr = not MISSING.dcHdr
 
 -- The raid graphics profile (2026-11-21): raidGraphics, and a <setting>Raid CVar for each setting the client swaps
 -- in raids and battlegrounds, in GetRaidGraphicsSettings' order. The old client and an exe without it
@@ -316,6 +322,8 @@ end
 
 local depthReadable = true
 local native = {}
+-- The screen the window is on, as DCGetHdrState tells of it (DarkChaos_Hdr.cpp)
+local hdrScreen = { on = nil, white = 200, peak = 1000 }
 
 if not OLD_CLIENT then
     for name, value in pairs(POST_DEFAULTS) do
@@ -326,6 +334,20 @@ if not OLD_CLIENT then
 
     function IsAmbientOcclusionAvailable()
         return depthReadable
+    end
+
+    if hasHdr then
+        function DCGetHdrState()
+            local function Wish(cvar, none)
+                local value = tonumber(CLIENT.cvars[cvar])
+                return value > 0 and value or none
+            end
+            local wished = tonumber(CLIENT.cvars.dcHdr)
+            local running = (wished > 1 or (wished > 0 and hdrScreen.on)) and 1 or nil
+            local white = Wish("dcHdrPaperWhite", hdrScreen.on and hdrScreen.white or 80)
+            local peak = Wish("dcHdrPeak", hdrScreen.on and hdrScreen.peak or 80)
+            return running, hdrScreen.on, white, math.max(white, peak), hdrScreen.white, hdrScreen.peak
+        end
     end
 
     function SetGrassDistance(value)
@@ -947,6 +969,39 @@ local function PageText(moduleName, needle)
             return text
         end
     end
+end
+
+section("the picture for HDR screens")
+if hasHdr then
+    Open("PostProcessing")
+    ok(not Control("dcHdr"):GetChecked(), "it is off until asked for")
+    ok(PageText("PostProcessing", "HDR is off in Windows for this screen") ~= nil, "the page says that Windows has HDR off")
+    ok(Control("dcHdrHighlights"):GetAlpha() == 0.5 and not Control("dcHdrPeak"):IsMouseEnabled(), "its sliders wait for the box")
+    ok(Label("dcHdrHighlights") == "Bright light: 100%", Label("dcHdrHighlights"))
+    ok(Label("dcHdrPeak") == "Brightest: as the screen", Label("dcHdrPeak"))
+    ok(Label("dcHdrPaperWhite") == "White: as Windows", Label("dcHdrPaperWhite"))
+    ok(CLIENT.cvars.dcHdr == "0" and CLIENT.cvars.dcHdrPeak == "0", "opening it wrote nothing back")
+
+    -- HDR switched on in Windows with the page open
+    hdrScreen.on = 1
+    SIM.Run(2)
+    ok(PageText("PostProcessing", "HDR is on in Windows for this screen.") ~= nil, "switching it on in Windows shows within a second")
+
+    Tick(Control("dcHdr"))
+    ok(CLIENT.cvars.dcHdr == "1" and Control("dcHdrHighlights"):GetAlpha() == 1, "the box turns it on and wakes its sliders")
+    ok(PageText("PostProcessing", "white at 200 nits, light up to 1000 nits") ~= nil, "the page tells what the screen gets")
+    Control("dcHdrPeak"):SetValue(640)
+    Control("dcHdrPaperWhite"):SetValue(120)
+    ok(CLIENT.cvars.dcHdrPeak == "600" and CLIENT.cvars.dcHdrPaperWhite == "120",
+        "the brightness falls on its steps: " .. tostring(CLIENT.cvars.dcHdrPeak) .. ", " .. tostring(CLIENT.cvars.dcHdrPaperWhite))
+    ok(Label("dcHdrPeak") == "Brightest: 600 nits", Label("dcHdrPeak"))
+    ok(PageText("PostProcessing", "white at 120 nits, light up to 600 nits") ~= nil, "and the page follows the sliders")
+
+    VideoOptionsFrameCancel:Click()
+    ok(CLIENT.cvars.dcHdr == "0" and CLIENT.cvars.dcHdrPeak == "0" and CLIENT.cvars.dcHdrPaperWhite == "0", "Cancel puts them back")
+    hdrScreen.on = nil
+else
+    ok(Control("dcHdr") == nil and PageText("PostProcessing", "HDR") == nil, "an exe without it gets no HDR section")
 end
 
 section("lamps and other local lights have their own page")
