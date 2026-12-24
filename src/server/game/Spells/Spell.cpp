@@ -7835,10 +7835,12 @@ SpellCastResult Spell::CheckRange(bool strict)
 
     if (GameObject* goTarget = m_targets.GetGOTarget())
     {
-        if (!goTarget->IsAtInteractDistance(m_caster->ToPlayer(), m_spellInfo))
-        {
+        // DarkChaos: a creature casts at objects too, and ToPlayer() is nullptr for it
+        Player const* playerCaster = m_caster->ToPlayer();
+        bool const inRange = playerCaster ? goTarget->IsAtInteractDistance(playerCaster, m_spellInfo) :
+            goTarget->IsAtInteractDistance(*m_caster, max_range);
+        if (!inRange)
             return SPELL_FAILED_OUT_OF_RANGE;
-        }
     }
 
     if (m_targets.HasDst() && !m_targets.HasTraj())
