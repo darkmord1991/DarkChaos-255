@@ -646,7 +646,7 @@ protected:
                 _events.ScheduleEvent(EVENT_WIND_STEP_TELEPORT, 16s);
                 break;
             case EVENT_OVERWHELMING_ASSAULT:
-                DoCastVictim(SPELL_OVERWHELMING_ASSAULT);
+                DCPandariaHOF::CastGrowingBlow(me, me->GetVictim(), SPELL_OVERWHELMING_ASSAULT);
                 _events.ScheduleEvent(EVENT_OVERWHELMING_ASSAULT, 22s);
                 break;
             case EVENT_TEMPEST_SLASH:
@@ -1075,7 +1075,7 @@ struct npc_hof_ambercaller : public SwarmAI
 protected:
     void ExecuteEvent(uint32 /*eventId*/) override
     {
-        // Whoever interrupts him has some seconds of peace.
+        // A stun or a knock gives some seconds of peace. A kick does nothing: the spell has no prevention type.
         DoCastSelf(SPELL_AMBER_VOLLEY);
         _events.ScheduleEvent(EVENT_FIRST_LINE, 6s);
     }

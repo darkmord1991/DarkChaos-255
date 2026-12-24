@@ -68,6 +68,7 @@ enum TESDataTypes
     // GetData / SetData
     DATA_APPARITIONS            = 10,           // DONE: the four apparitions are dead, the Protectors are free
     DATA_REFLECTION             = 11,           // DONE: Lei Shi has come out of the water
+    DATA_TSULONG_LANDED         = 12,           // DONE: he is on the ground and can be fought; not saved
 
     // Creatures
     DATA_KAOLAN                 = 20,

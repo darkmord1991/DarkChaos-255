@@ -844,7 +844,7 @@ private:
         for (uint32 i = 0; i < 3; ++i)
             CallNext();
 
-        events.ScheduleEvent(EVENT_BERSERK, 12min);
+        events.ScheduleEvent(EVENT_BERSERK, Milliseconds(GetTimeLimit(me->GetMap(), 12 * MINUTE * IN_MILLISECONDS)));
         if (IsHeroic())
             events.ScheduleEvent(EVENT_HEROIC_PURPOSE, 35s);
     }
@@ -874,7 +874,7 @@ private:
         CallNext();
     }
 
-    // Nobody clicks for a raid of bots. It starts once the chamber is cleared and nobody has fought for ten seconds.
+    // Nobody clicks for a raid of bots. It starts once the chamber is cleared and the raid has had time to rest.
     void StartForBots(uint32 diff)
     {
         _checkTime += diff;
@@ -889,7 +889,7 @@ private:
         }
 
         _calmTime += 2000;
-        if (_calmTime >= 10000)
+        if (_calmTime >= 40000)
         {
             _calmTime = 0;
             Start();
@@ -1473,7 +1473,8 @@ private:
     void WearDownAmber(Unit* attacker, uint32 damage)
     {
         Player* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-        if (!damage || IsHeroic() || !player || !IsBot(player))
+        // Heroic: nothing breaks it, but a raid of bots alone would not get past Korven that way.
+        if (!damage || !player || !IsBot(player) || (IsHeroic() && !IsRaidOfBots(me->GetMap())))
             return;
 
         Creature* amber = me->GetMap()->GetCreature(_amber);
@@ -1647,7 +1648,7 @@ protected:
                 break;
             case EVENT_CAUSTIC_BLOOD:
                 // Too many of them on a bot: another tank takes him.
-                RelieveTank(me, SPELL_CAUSTIC_BLOOD, 5, ChamberRadius);
+                RelieveTank(me, SPELL_CAUSTIC_BLOOD, 2, ChamberRadius);
                 DoCastVictim(SPELL_CAUSTIC_BLOOD);
                 events.ScheduleEvent(EVENT_CAUSTIC_BLOOD, 9s, 10500ms);
                 break;
@@ -2400,13 +2401,15 @@ private:
 
     void Hatch()
     {
+        // Bots do not hunt them down in time
+        uint32 const count = IsMostlyBots(me->GetMap()) ? 3 : 8;
         for (ObjectGuid const& guid : _injected)
         {
             Player* player = ObjectAccessor::GetPlayer(*me, guid);
             if (!player)
                 continue;
 
-            for (uint32 i = 0; i < 8 && CountSummons(NPC_AMBER_PARASITE) < ParasiteLimit; ++i)
+            for (uint32 i = 0; i < count && CountSummons(NPC_AMBER_PARASITE) < ParasiteLimit; ++i)
                 me->SummonCreature(NPC_AMBER_PARASITE, GetRandomPlace(me, player->GetPosition(), 5.0f, 20.0f),
                     TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000);
         }
@@ -2947,6 +2950,13 @@ struct npc_soo_amber_parasite : public ScriptedAI
         me->ApplySpellImmune(0, IMMUNITY_EFFECT, SPELL_EFFECT_ATTACK_ME, true);
     }
 
+    // Its meal grows with every bite
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type, SpellSchoolMask /*mask*/) override
+    {
+        if (type == DOT)
+            damage = uint32(SpareBot(victim, int32(damage), 3));
+    }
+
     void IsSummonedBy(WorldObject* /*summoner*/) override
     {
         SetEnergy(me, 0);
@@ -3153,8 +3163,10 @@ class spell_soo_klaxxi_spare_bots : public SpellScript
 
     void HandleHit()
     {
+        // Each player with the red poison is the middle of a blow of its own, and bots do not stand apart.
+        int32 const healthPct = GetSpellInfo()->Id == SpellFor(GetCaster(), SPELL_REACTION_RED) ? 10 : 30;
         if (Unit* target = GetHitUnit())
-            SetHitDamage(SpareBot(target, GetHitDamage(), 30));
+            SetHitDamage(SpareBot(target, GetHitDamage(), healthPct));
     }
 
     void Register() override
@@ -3205,7 +3217,7 @@ class spell_soo_klaxxi_reaction_blue : public SpellScript
     void HandleHit()
     {
         if (Unit* target = GetHitUnit())
-            SetHitDamage(SpareBot(target, GetHitDamage() / _shares, 30));
+            SetHitDamage(SpareBot(target, GetHitDamage() / _shares, 10));
     }
 
     void Register() override

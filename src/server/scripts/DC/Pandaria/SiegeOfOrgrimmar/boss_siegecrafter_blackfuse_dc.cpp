@@ -57,6 +57,7 @@
  *   * No achievement, no Winter Veil decoration, no Raid Finder and Flex.
  */
 
+#include "ObjectMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
@@ -634,7 +635,9 @@ private:
 
         std::vector<Player*> const fighters = GetPlatformFighters(me->GetMap());
         _botSeconds = fighters.empty() ? 0 : _botSeconds + 1;
-        if (_botSeconds >= 20)
+        // The tank comes first and the others within half a minute; he does not wait for somebody who is lost.
+        bool const isComplete = fighters.size() >= GetFighters(me->GetMap(), PlatformCenter).size();
+        if (_botSeconds >= (isComplete ? 20u : 60u))
         {
             _botSeconds = 0;
             AttackStart(fighters.front());
@@ -1093,6 +1096,15 @@ private:
             return;
         }
 
+        // No way leads back from the hall to the platform: who still lies there after the fight has to come along.
+        std::vector<Player*> bodies;
+        if (isOver)
+            for (auto const& ref : me->GetMap()->GetPlayers())
+                if (Player* player = ref.GetSource())
+                    if (player->IsInWorld() && !player->IsBeingTeleported() && !player->IsAlive() && IsBot(player)
+                        && !player->HasPlayerFlag(PLAYER_FLAGS_GHOST) && IsOnPlatform(player->GetPosition()))
+                        bodies.push_back(player);
+
         std::vector<Player*> bots;
         bool isAnybodyFighting = false;
         bool isPlayerThere = false;
@@ -1107,22 +1119,23 @@ private:
                 bots.push_back(player);
         }
 
-        if (bots.empty() || isAnybodyFighting)
+        if ((bots.empty() && bodies.empty()) || isAnybodyFighting)
         {
             _botSeconds = 0;
             return;
         }
 
-        // Bots alone get the time to rest or to look at the corpse first.
+        // Bots alone get the time to rest or to look at the corpse first, and to raise their dead.
         if (IsRaidOfBots(me->GetMap()))
         {
-            if (++_botSeconds < 30)
+            if (++_botSeconds < (bodies.empty() ? 30u : 120u))
                 return;
         }
         else if (!isPlayerThere)
             return;
 
         _botSeconds = 0;
+        bots.insert(bots.end(), bodies.begin(), bodies.end());
         for (Player* bot : bots)
             SetDown(bot, isOver ? HallArrival : PlatformArrival);
     }

@@ -623,7 +623,7 @@ private:
     void StormTick()
     {
         for (Player* player : GetFighters(me->GetMap(), Center, RoomRadius))
-            StrikeWith(me, player, SPELL_LIGHTNING_STORM_DAMAGE);
+            StrikeSparing(me, player, SPELL_LIGHTNING_STORM_DAMAGE, 4);
 
         if (IsHeroic() && roll_chance_i(85))
         {

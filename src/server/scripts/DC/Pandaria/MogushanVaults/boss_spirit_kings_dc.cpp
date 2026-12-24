@@ -646,6 +646,13 @@ struct boss_spirit_kings : public ScriptedAI
         _summons.DespawnAll();
     }
 
+    // Annihilate has no spell script that spares bots, unlike the volleys.
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type, SpellSchoolMask /*school*/) override
+    {
+        if (type == SPELL_DIRECT_DAMAGE && me->GetEntry() == NPC_QIANG)
+            damage = uint32(DCPandariaMSV::SpareBot(victim, int32(damage)));
+    }
+
     void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType /*type*/, SpellSchoolMask /*school*/) override
     {
         if (_state != KING_FIGHTING || _yields)
@@ -1248,6 +1255,12 @@ struct npc_flanking_mogu : public ScriptedAI
     npc_flanking_mogu(Creature* creature) : ScriptedAI(creature)
     {
         me->SetReactState(REACT_PASSIVE);
+    }
+
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type, SpellSchoolMask /*school*/) override
+    {
+        if (type == SPELL_DIRECT_DAMAGE)
+            damage = uint32(DCPandariaMSV::SpareBot(victim, int32(damage)));
     }
 
     void IsSummonedBy(WorldObject* /*summoner*/) override

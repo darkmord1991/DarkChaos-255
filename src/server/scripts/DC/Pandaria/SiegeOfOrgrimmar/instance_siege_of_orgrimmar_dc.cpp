@@ -82,6 +82,10 @@ DoorData const doorData[] =
 
     { GO_JAGGED_IRON_GATE_ENTRANCE, DATA_MALKOROK,               DOOR_TYPE_ROOM    },
     { GO_JAGGED_IRON_GATE_EXIT,     DATA_MALKOROK,               DOOR_TYPE_PASSAGE },
+    // Doors on the only way to the Spoils and to the pipes, which nothing in the sources opens.
+    { GO_UNDERHOLD_DOOR_1,          DATA_MALKOROK,               DOOR_TYPE_PASSAGE },
+    { GO_UNDERHOLD_DOOR_2,          DATA_MALKOROK,               DOOR_TYPE_PASSAGE },
+    { GO_UNDERHOLD_DOOR_3,          DATA_MALKOROK,               DOOR_TYPE_PASSAGE },
     { GO_SPOILS_IRON_GATE_1,        DATA_SPOILS_OF_PANDARIA,     DOOR_TYPE_PASSAGE },
     { GO_SPOILS_IRON_GATE_2,        DATA_SPOILS_OF_PANDARIA,     DOOR_TYPE_PASSAGE },
     { GO_SPOILS_IRON_GATE_3,        DATA_SPOILS_OF_PANDARIA,     DOOR_TYPE_PASSAGE },
@@ -93,6 +97,7 @@ DoorData const doorData[] =
     { GO_PARAGON_ENTRANCE,          DATA_SIEGECRAFTER_BLACKFUSE, DOOR_TYPE_PASSAGE },
     { GO_PARAGON_ARENA_WALL,        DATA_PARAGONS_OF_THE_KLAXXI, DOOR_TYPE_ROOM    },
     { GO_PARAGON_EXIT,              DATA_PARAGONS_OF_THE_KLAXXI, DOOR_TYPE_PASSAGE },
+    { GO_SANCTUM_DOOR,              DATA_PARAGONS_OF_THE_KLAXXI, DOOR_TYPE_PASSAGE },
     { GO_ENTRANCE_RIGHT,            DATA_GARROSH_HELLSCREAM,     DOOR_TYPE_ROOM    },
     { GO_ENTRANCE_LEFT,             DATA_GARROSH_HELLSCREAM,     DOOR_TYPE_ROOM    },
     { 0,                            0,                           DOOR_TYPE_ROOM    }
@@ -398,7 +403,8 @@ Passage const Passages[] =
 // left who could bring them back to life where they lie.
 struct Crossing
 {
-    uint32 Event;               // only once this event is DONE
+    uint32 Event;               // only once this event is DONE, or 0
+    uint32 Boss;                // only once this boss is DONE, or NoBoss
     Box Behind;
     Box Beyond;
     Position const* Goal;
@@ -408,8 +414,11 @@ uint32 const CrossingAloneSeconds = 30;
 Crossing const Crossings[] =
 {
     // From the Vale to the beach before Orgrimmar.
-    { DATA_SHA_OF_PRIDE_PAST_EVENT, { 500.0f, 1800.0f, 0.0f, 1400.0f, 200.0f, 600.0f },
-        { 700.0f, 2300.0f, -6200.0f, -3700.0f, -600.0f, 300.0f }, &OrgrimmarArrival }
+    { DATA_SHA_OF_PRIDE_PAST_EVENT, NoBoss, { 500.0f, 1800.0f, 0.0f, 1400.0f, 200.0f, 600.0f },
+        { 700.0f, 2300.0f, -6200.0f, -3700.0f, -600.0f, 300.0f }, &OrgrimmarArrival },
+    // Down the big lift, from Nazgrim's hall to the Underhold: bots do not ride on it by themselves.
+    { 0, DATA_GENERAL_NAZGRIM, { 1540.0f, 1760.0f, -4730.0f, -4480.0f, -100.0f, -20.0f },
+        { 1500.0f, 2200.0f, -5800.0f, -4600.0f, -400.0f, -180.0f }, &Entrances[8] }
 };
 
 // The allies on the beach. Both sides stand there in the data; one of them is shown, once the cannons are silent.
@@ -873,9 +882,9 @@ public:
             // The soldiers stand in the data as those of the Horde. The core asks GetCreatureEntry only for "none".
             if (DCPandariaSoO::GetTeam(this) == TEAM_ALLIANCE)
             {
-                uint32 const entry = ally->GetEntry() == NPC_SUNREAVER_MAGUS ? NPC_ALLIANCE_VANGUARD_2
-                    : ally->GetEntry() == NPC_SUNREAVER_SENTINEL ? NPC_ALLIANCE_VANGUARD
-                    : ally->GetEntry() == NPC_SUNREAVER_CONSTRUCT ? NPC_ALLIANCE_VANGUARD_1 : 0;
+                uint32 const entry = ally->GetEntry() == NPC_SUNREAVER_MAGUS ? uint32(NPC_ALLIANCE_VANGUARD_2)
+                    : ally->GetEntry() == NPC_SUNREAVER_SENTINEL ? uint32(NPC_ALLIANCE_VANGUARD)
+                    : ally->GetEntry() == NPC_SUNREAVER_CONSTRUCT ? uint32(NPC_ALLIANCE_VANGUARD_1) : 0;
                 if (entry)
                 {
                     ally->UpdateEntry(entry, ally->GetCreatureData(), true, true);
@@ -973,7 +982,8 @@ public:
         void WatchCrossing(std::size_t index)
         {
             Crossing const& crossing = Crossings[index];
-            if (GetData(crossing.Event) != DONE)
+            if ((crossing.Event && GetData(crossing.Event) != DONE)
+                || (crossing.Boss != NoBoss && GetBossState(crossing.Boss) != DONE))
                 return;
 
             std::vector<Player*> left;

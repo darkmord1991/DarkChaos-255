@@ -263,6 +263,16 @@ struct boss_ra_den : public BossAI
         }
     }
 
+    // What hits everybody and cannot be avoided: Unleashed Anima, Unleashed Vita (it kills whoever has less than three
+    // quarters of his health) and, at the end, Ruin every two seconds.
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type, SpellSchoolMask /*school*/) override
+    {
+        if (type == DOT && _phase == PHASE_ANIMA)
+            damage = uint32(SpareBot(victim, int32(damage), 1));
+        else if (type == SPELL_DIRECT_DAMAGE && !IsTank(victim))
+            damage = uint32(SpareBot(victim, int32(damage), _phase == PHASE_RUIN ? 3 : 40));
+    }
+
     void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*type*/, SpellSchoolMask /*school*/) override
     {
         if (_isBeaten || _givesUp)

@@ -291,6 +291,13 @@ struct boss_soo_immerseus : public SoOBossAI
         std::erase(_splashes, summon->GetGUID());
     }
 
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type, SpellSchoolMask /*mask*/) override
+    {
+        // While he is split, all that comes from him are the puddles nobody has stopped: up to ten at a time.
+        if (_phase == ImmerseusPhase::Split && type == SPELL_DIRECT_DAMAGE)
+            damage = uint32(SpareBot(victim, int32(damage), 2));
+    }
+
     void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType type, SpellSchoolMask /*mask*/) override
     {
         if (_phase != ImmerseusPhase::Fight)
@@ -502,7 +509,8 @@ private:
             return;
 
         Unit* victim = me->GetVictim();
-        if (!victim || victim->IsWithinDist2d(&ImmerseusCenter, 50.0f))
+        // His melee reach ends at 51.6 yd.
+        if (!victim || victim->IsWithinDist2d(&ImmerseusCenter, 54.0f))
             return;
 
         FaceNow(me, victim);

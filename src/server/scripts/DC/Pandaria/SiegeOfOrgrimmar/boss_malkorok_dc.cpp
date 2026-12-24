@@ -214,6 +214,7 @@ struct boss_soo_malkorok : public SoOBossAI
         _seconds = 0;
         _secondTime = 0;
         _fightTime = 0;
+        _timeLimit = 0;
         _hasMiasma = false;
         _isRaging = false;
         _isLeaping = false;
@@ -299,7 +300,10 @@ struct boss_soo_malkorok : public SoOBossAI
         if (_smash.IsRunning(me) || me->HasUnitState(UNIT_STATE_CASTING))
             return;
 
-        if (_fightTime >= EradicateTime)
+        if (!_timeLimit)
+            _timeLimit = GetTimeLimit(me->GetMap(), EradicateTime);
+
+        if (_fightTime >= _timeLimit)
         {
             _fightTime -= 15 * IN_MILLISECONDS;
             DCPandaria::SayIfText(me, TEXT_ERADICATE);
@@ -689,6 +693,7 @@ private:
     uint32 _seconds = 0;
     uint32 _secondTime = 0;
     uint32 _fightTime = 0;
+    uint32 _timeLimit = 0;                          // worked out once, so that it does not jump when players leave
     bool _hasMiasma = false;
     bool _isRaging = false;
     bool _isLeaping = false;
@@ -744,7 +749,21 @@ class spell_soo_ancient_miasma : public AuraScript
 
         int32 const healing = _left - absorb->GetAmount();
         _left = absorb->GetAmount();
+        if (IsBot(player))
+            player = PickWeakest(player);
         SetBarrier(player, GetBarrier(player) + healing);
+    }
+
+    // Bots heal whoever has the least health, and here that is the same player all the time: what they give to a bot
+    // goes to the one with the smallest barrier.
+    static Player* PickWeakest(Player* healed)
+    {
+        Player* weakest = healed;
+        for (Player* player : GetFighters(healed->GetMap(), ArenaCenter, ArenaRadius))
+            if (HasAuraFor(player, SPELL_ANCIENT_MIASMA) && GetBarrier(player) < GetBarrier(weakest))
+                weakest = player;
+
+        return weakest;
     }
 
     void Register() override
@@ -835,8 +854,9 @@ class spell_soo_blood_rage_swing : public SpellScript
 
     void Share()
     {
+        // Up to 13 blows in a row
         if (Unit* target = GetHitUnit())
-            SetHitDamage(SpareBot(target, GetHitDamage() / _count, IsTank(target) ? 35 : 15));
+            SetHitDamage(SpareBot(target, GetHitDamage() / _count, IsTank(target) ? 20 : 5));
     }
 
     void Register() override

@@ -80,6 +80,7 @@ enum JuggernautSpells : uint32
     SPELL_LASER_STRIKE              = 144456,       // in the data as an aura of the tail gun; its beam
 
     SPELL_SEISMIC_ACTIVITY          = 144483,
+    SPELL_SEISMIC_ACTIVITY_HIT      = 144484,
     SPELL_SHOCK_PULSE               = 144485,
     SPELL_EXPLOSIVE_TAR_MISSILE     = 144496,
     SPELL_EXPLOSIVE_TAR             = 144498,
@@ -231,7 +232,8 @@ struct boss_soo_iron_juggernaut : public SoOBossAI
         ScheduleAssault();
         _always.Reset();
         _always.ScheduleEvent(EVENT_DEMOLISHER_CANNONS, 10s);
-        _always.ScheduleEvent(EVENT_BERSERK, IsHeroic() ? 450s : 600s);
+        uint32 const limit = (IsHeroic() ? 450 : 600) * IN_MILLISECONDS;
+        _always.ScheduleEvent(EVENT_BERSERK, Milliseconds(GetTimeLimit(me->GetMap(), limit)));
     }
 
     void JustSummoned(Creature* summon) override
@@ -252,7 +254,13 @@ struct boss_soo_iron_juggernaut : public SoOBossAI
     // Everything but the blows on his victim can be avoided by a player, not by a bot.
     void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type, SpellSchoolMask /*schoolMask*/) override
     {
-        if (type == SPELL_DIRECT_DAMAGE)
+        if (type != SPELL_DIRECT_DAMAGE)
+            return;
+
+        // The quake of the siege is by far his smallest blow, but it hits everybody every second for a minute.
+        if (_isSiege && int32(damage) <= ValueOf(me, SPELL_SEISMIC_ACTIVITY_HIT) * 3 / 2)
+            damage = uint32(SpareBot(victim, int32(damage), 2));
+        else
             damage = uint32(SpareBot(victim, int32(damage), victim == me->GetVictim() ? 60 : 30));
     }
 
@@ -809,13 +817,15 @@ private:
         _isArmed = true;
     }
 
-    // Tanks first: the blow is a physical one. Nobody who is close to death.
+    // Tanks first: the blow is a physical one. Nobody who is close to death, and not the one the Juggernaut strikes at.
     Player* FindBot() const
     {
+        Creature const* juggernaut = FindCreature(me->GetInstanceScript(), DATA_IRON_JUGGERNAUT);
+        Unit const* victim = juggernaut ? juggernaut->GetVictim() : nullptr;
         Player* best = nullptr;
         for (Player* player : GetFighters(me->GetMap(), me->GetPosition(), 80.0f))
         {
-            if (!IsBot(player) || player->GetHealthPct() < 60.0f)
+            if (!IsBot(player) || player == victim || player->GetHealthPct() < 60.0f)
                 continue;
 
             if (!best || (IsTank(player) && !IsTank(best))

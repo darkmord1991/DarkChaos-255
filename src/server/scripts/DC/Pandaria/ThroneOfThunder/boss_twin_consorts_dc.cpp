@@ -585,7 +585,7 @@ private:
         _hall.Reset();
         _hall.ScheduleEvent(EVENT_CHECK_HALL, 2s);
         _hall.ScheduleEvent(EVENT_FIRES, 1s);
-        _hall.ScheduleEvent(EVENT_BERSERK, 10min);
+        _hall.ScheduleEvent(EVENT_BERSERK, GetTimeLimit(me->GetMap(), 10min));
         _hall.ScheduleEvent(EVENT_DAY, 3min);
         _hall.ScheduleEvent(EVENT_DUSK, 6min);
         events.Reset();
@@ -1795,6 +1795,8 @@ struct npc_consorts_beast_of_nightmares : public ScriptedAI
     npc_consorts_beast_of_nightmares(Creature* creature) : ScriptedAI(creature)
     {
         me->SetReactState(REACT_PASSIVE);
+        // The template says that nobody can choose it.
+        me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
     }
 
     bool CanBeSeen(Player const* seer) override
@@ -2082,10 +2084,18 @@ class spell_consorts_tears_of_the_sun : public SpellScript
             Acore::Containers::RandomResize(targets, count);
     }
 
+    // Thirteen hits in ten seconds.
+    void Spare()
+    {
+        if (Unit* target = GetHitUnit())
+            SetHitDamage(SpareBot(target, GetHitDamage(), 4));
+    }
+
     void Register() override
     {
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_consorts_tears_of_the_sun::PickTargets,
             EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnHit += SpellHitFn(spell_consorts_tears_of_the_sun::Spare);
     }
 };
 

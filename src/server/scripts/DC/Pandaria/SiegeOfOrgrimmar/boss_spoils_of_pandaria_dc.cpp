@@ -935,7 +935,7 @@ struct npc_soo_spoils_commander : public SpoilsFoeAI
             scheduler.Schedule(1s, [this](TaskContext context)
             {
                 for (Player* player : GetPlayers())
-                    StrikeSparing(me, player, SPELL_PHEROMONE_CLOUD_HIT, 4);
+                    StrikeSparing(me, player, SPELL_PHEROMONE_CLOUD_HIT, 2);
                 context.Repeat(1s);
             });
     }
@@ -1308,6 +1308,13 @@ protected:
 struct npc_soo_spoils_quilen : public SpoilsFoeAI
 {
     npc_soo_spoils_quilen(Creature* creature) : SpoilsFoeAI(creature) { }
+
+    // The bites of four of them add up on one player
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type, SpellSchoolMask /*schoolMask*/) override
+    {
+        if (type == DOT)
+            damage = uint32(SpareBot(victim, int32(damage), 6));
+    }
 
 protected:
     void Begin() override
@@ -1957,6 +1964,8 @@ private:
     {
         _pair = pair;
         _pairTime = 0;
+        // Worked out once, so that it does not jump when players leave.
+        _timeLimit = GetTimeLimit(me->GetMap(), PairTime);
         for (uint8 room : { uint8(2 * pair), uint8(2 * pair + 1) })
         {
             _rooms[room].stage = ROOM_OPEN;
@@ -2042,7 +2051,7 @@ private:
     void UpdateSecond()
     {
         ++_pairTime;
-        if (_pairTime >= PairTime)
+        if (_pairTime >= _timeLimit)
         {
             DCPandaria::SayIfText(me, TEXT_TIME_OUT);
             for (Player* player : GetFighters(me->GetMap(), PlatformCenter, HallRadius))
@@ -2051,7 +2060,8 @@ private:
             return;
         }
 
-        me->SetHealth(std::max<uint32>(me->CountPctFromMaxHealth(int32((PairTime - _pairTime) * 100 / PairTime)), 1));
+        me->SetHealth(std::max<uint32>(
+            me->CountPctFromMaxHealth(int32((_timeLimit - _pairTime) * 100 / _timeLimit)), 1));
         GuardThePlatform();
         SplitTheBots();
         for (uint8 room = 2 * _pair; room < 2 * _pair + 2; ++room)
@@ -2176,7 +2186,7 @@ private:
         uint32 awake = 0;
         for (Creature* foe : GetFoes(room))
             awake += foe->GetEntry() == NPC_QUILEN_GUARDIANS_MAIN ? 1 : PointsOf(foe->GetEntry());
-        if (awake >= (Is25ManRaid() ? 6u : 3u))
+        if (awake >= (Is25ManRaid() ? 6u : 4u))
             return;
 
         for (Box const& box : _boxes)
@@ -2261,6 +2271,7 @@ private:
     std::unordered_map<ObjectGuid, uint32> _blasts;
     uint8 _pair = 0;
     uint32 _pairTime = 0;
+    uint32 _timeLimit = PairTime;
     uint32 _secondTime = 0;
     uint32 _waitTime = 0;
 };
@@ -2397,10 +2408,18 @@ class spell_soo_spoils_scramble : public SpellScript
         KeepOwnRoom(GetCaster(), targets);
     }
 
+    // Bots cannot stand on all marks, and every empty one is a blow
+    void Spare()
+    {
+        if (Unit* target = GetHitUnit())
+            SetHitDamage(SpareBot(target, GetHitDamage(), 15));
+    }
+
     void Register() override
     {
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_soo_spoils_scramble::KeepRoom, EFFECT_0,
             TARGET_UNIT_DEST_AREA_ENEMY);
+        OnHit += SpellHitFn(spell_soo_spoils_scramble::Spare);
     }
 };
 
@@ -2414,10 +2433,17 @@ class spell_soo_spoils_supernova : public SpellScript
         KeepOwnRoom(GetCaster(), targets);
     }
 
+    void Spare()
+    {
+        if (Unit* target = GetHitUnit())
+            SetHitDamage(SpareBot(target, GetHitDamage(), 25));
+    }
+
     void Register() override
     {
         OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_soo_spoils_supernova::KeepRoom, EFFECT_0,
             TARGET_UNIT_SRC_AREA_ENEMY);
+        OnHit += SpellHitFn(spell_soo_spoils_supernova::Spare);
     }
 };
 

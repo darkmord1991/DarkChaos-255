@@ -284,7 +284,7 @@ struct boss_primordius : public BossAI
         events.ScheduleEvent(EVENT_STRIKE, 10s, 15s);
         events.ScheduleEvent(EVENT_MALFORMED_BLOOD, 15s);
         _roomEvents.ScheduleEvent(EVENT_CHECK_ROOM, 2s);
-        _roomEvents.ScheduleEvent(EVENT_BERSERK, 8min);
+        _roomEvents.ScheduleEvent(EVENT_BERSERK, GetTimeLimit(me->GetMap(), 8min));
         _roomEvents.ScheduleEvent(EVENT_ENERGY, 1500ms);
         _roomEvents.ScheduleEvent(EVENT_FLUIDS, 3s);
         _roomEvents.ScheduleEvent(EVENT_POOLS, 500ms);

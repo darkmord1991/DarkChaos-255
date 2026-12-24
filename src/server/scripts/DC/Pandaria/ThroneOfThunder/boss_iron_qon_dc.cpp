@@ -1339,10 +1339,21 @@ private:
             return;
 
         if (me->FindNearestCreature(NPC_MANCHU, 150.0f) || me->FindNearestCreature(NPC_WEISHEN, 150.0f))
+        {
             me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-        else
-            me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_IMMUNE_TO_PC
-                | UNIT_FLAG_IMMUNE_TO_NPC);
+            _botSeconds = 0;
+            return;
+        }
+
+        me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_IMMUNE_TO_PC
+            | UNIT_FLAG_IMMUNE_TO_NPC);
+        // A raid of bots that stands here and does not strike him: Qon begins without the blow.
+        _botSeconds = IsRaidOfBotsWaiting(me->GetMap(), HallCenter, HallRadius) ? _botSeconds + 2 : 0;
+        if (_botSeconds >= 90)
+        {
+            _botSeconds = 0;
+            SendAction(instance->GetCreature(DATA_IRON_QON), ACTION_ENCOUNTER_START);
+        }
     }
 
     Position const& GetLandingPlace() const
@@ -1667,6 +1678,7 @@ private:
     uint32 _stormStep = 0;
     uint32 _zoneSteps = 0;
     uint32 _checkTimer = 0;
+    uint32 _botSeconds = 0;
     bool _isZoneOpen = false;
     bool _hasLeft = false;              // heroic: has been below 25 percent
     bool _isLeaving = false;

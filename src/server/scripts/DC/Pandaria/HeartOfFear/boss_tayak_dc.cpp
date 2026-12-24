@@ -354,7 +354,7 @@ struct boss_tayak : public DCPandariaHOF::HOFBossAI
                 events.ScheduleEvent(EVENT_WIND_STEP, 24s, 26s);
                 break;
             case EVENT_OVERWHELMING_ASSAULT:
-                DoCastVictim(SPELL_OVERWHELMING_ASSAULT);
+                DCPandariaHOF::CastGrowingBlow(me, me->GetVictim(), SPELL_OVERWHELMING_ASSAULT);
                 events.ScheduleEvent(EVENT_OVERWHELMING_ASSAULT, 20500ms);
                 break;
             case EVENT_BLADE_TEMPEST:

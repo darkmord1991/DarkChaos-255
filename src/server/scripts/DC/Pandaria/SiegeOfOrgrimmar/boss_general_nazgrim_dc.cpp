@@ -317,7 +317,7 @@ struct boss_soo_general_nazgrim : public SoOBossAI
         _always.ScheduleEvent(EVENT_CHANGE_STANCE, 1s);
         _always.ScheduleEvent(EVENT_RAGE_TICK, 2s);
         _always.ScheduleEvent(EVENT_SQUAD, 45s);
-        _always.ScheduleEvent(EVENT_BERSERK, 10min);
+        _always.ScheduleEvent(EVENT_BERSERK, Milliseconds(GetTimeLimit(me->GetMap(), 10 * MINUTE * IN_MILLISECONDS)));
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -383,6 +383,9 @@ struct boss_soo_general_nazgrim : public SoOBossAI
     {
         if (type == SPELL_DIRECT_DAMAGE)
             damage = uint32(SpareBot(victim, int32(damage), victim == me->GetVictim() ? 60 : 50));
+        // Bonecracker runs for 30 s
+        else if (type == DOT)
+            damage = uint32(SpareBot(victim, int32(damage), 3));
     }
 
     void UpdateAI(uint32 diff) override
@@ -727,6 +730,9 @@ struct SoONazgrimKorkronAI : public ScriptedAI
     {
         if (type == SPELL_DIRECT_DAMAGE)
             damage = uint32(SpareBot(victim, int32(damage), victim == me->GetVictim() ? 35 : 20));
+        // The Arcweaver's Magistrike runs for 20 s
+        else if (type == DOT)
+            damage = uint32(SpareBot(victim, int32(damage), 3));
     }
 
     void UpdateAI(uint32 diff) override
@@ -1267,6 +1273,9 @@ class spell_soo_korkron_heal : public SpellScript
         bool const isNazgrim = target->GetEntry() == NPC_GENERAL_NAZGRIM;
         if ((!isNazgrim && !IsKorkron(target->GetEntry())) || (isNazgrim && IsRaidOfBots(target->GetMap())))
             PreventHitHeal();
+        // Bots do not strike down every shaman in time: the general must not get back more than they can take from him.
+        else if (isNazgrim && IsMostlyBots(target->GetMap()))
+            SetHitHeal(std::min<int32>(GetHitHeal(), int32(target->CountPctFromMaxHealth(1))));
     }
 
     void Register() override

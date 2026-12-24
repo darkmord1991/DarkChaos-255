@@ -42,7 +42,7 @@
  *   spell_soo_corrupted_touch          spell 149207
  *   spell_soo_sha_smash                spell 145944
  *   spell_soo_spare_bots               spells 143009, 143023, 145989, 147351
- *   spell_soo_spare_bots_aura          spell 143010
+ *   spell_soo_spare_bots_aura          spells 143010, 146606
  *
  * DC deltas vs LoA:
  *   * The Aqueous Defenders' vortex and waves were area triggers: marks that look who stands in or near them. The
@@ -1084,7 +1084,9 @@ class spell_soo_spare_bots : public SpellScript
     }
 };
 
-// 143010 - Corruption Kick: the damage over time
+uint32 const SPELL_KOVOK_POISON_BLAST = 146606;
+
+// 143010 - Corruption Kick: the damage over time. 146606 - Poison Blast: on everybody for the whole fight with Kovok
 class spell_soo_spare_bots_aura : public AuraScript
 {
     PrepareAuraScript(spell_soo_spare_bots_aura);
@@ -1092,7 +1094,7 @@ class spell_soo_spare_bots_aura : public AuraScript
     void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
         if (Unit* target = GetUnitOwner())
-            amount = SpareBot(target, amount, 8);
+            amount = SpareBot(target, amount, GetId() == SpellFor(target, SPELL_KOVOK_POISON_BLAST) ? 3 : 8);
     }
 
     void Register() override

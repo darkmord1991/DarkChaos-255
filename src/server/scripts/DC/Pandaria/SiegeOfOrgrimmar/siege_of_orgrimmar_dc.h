@@ -708,6 +708,9 @@ enum SoOGameObjects : uint32
     // Malkorok
     GO_JAGGED_IRON_GATE_ENTRANCE       = 221784,
     GO_JAGGED_IRON_GATE_EXIT           = 221785,
+    GO_UNDERHOLD_DOOR_1                = 221622,
+    GO_UNDERHOLD_DOOR_2                = 221911,
+    GO_UNDERHOLD_DOOR_3                = 223056,
 
     // Spoils of Pandaria
     GO_SECURED_STOCKPILE_OF_SPOILS     = 220823,
@@ -763,6 +766,7 @@ enum SoOGameObjects : uint32
     GO_PARAGON_ENTRANCE                = 221912,
     GO_PARAGON_ARENA_WALL              = 221264,
     GO_PARAGON_EXIT                    = 223235,
+    GO_SANCTUM_DOOR                    = 221792,
     GO_ENCASE_IN_AMBER                 = 220348,
 
     // Garrosh Hellscream
@@ -1435,6 +1439,29 @@ inline bool IsRaidOfBots(Map* map)
                 return false;
 
     return true;
+}
+
+// True if at least half of the players on the map are bots, whoever else is with them.
+inline bool IsMostlyBots(Map* map)
+{
+    uint32 bots = 0;
+    uint32 players = 0;
+    for (auto const& ref : map->GetPlayers())
+        if (Player* player = ref.GetSource())
+            if (!player->IsGameMaster())
+            {
+                ++players;
+                if (IsBot(player))
+                    ++bots;
+            }
+
+    return players && bots * 2 >= players;
+}
+
+// The time a raid has for a fight that ends by the clock. Bots hit less hard than players: half as long again.
+inline uint32 GetTimeLimit(Map* map, uint32 limit)
+{
+    return IsMostlyBots(map) ? limit * 3 / 2 : limit;
 }
 
 // A number per player that MoP shows on a bar of its own (alternate power): an aura of the script with that many

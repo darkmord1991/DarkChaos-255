@@ -265,7 +265,7 @@ struct boss_dark_animus : public BossAI
             me->EngageWithTarget(player);
     }
 
-    // While he is immune to players his threat list stays offline, so the first one in combat with him starts the fight.
+    // While he is immune to players his threat list stays offline, so the first one in combat with him opens the fight.
     void JustEnteredCombat(Unit* who) override
     {
         if (!me->IsEngaged())
@@ -897,9 +897,7 @@ struct npc_animus_orb : public ScriptedAI
         if (_isUsed || !attacker || !attacker->GetCharmerOrOwnerPlayerOrPlayerItself())
             return;
 
-        // It hides in here only if the fight has begun.
-        if (InstanceScript* instance = me->GetInstanceScript())
-            SendAction(instance->GetCreature(DATA_DARK_ANIMUS), ACTION_ENCOUNTER_START);
+        Begin();
     }
 
     void UpdateAI(uint32 diff) override
@@ -917,13 +915,32 @@ struct npc_animus_orb : public ScriptedAI
 
         _checkTimer = 0;
         if (HasGuards(me))
+        {
             me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-        else
-            me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+            _botSeconds = 0;
+            return;
+        }
+
+        me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+        // A raid of bots that stands here and does not strike the orb: it begins without the blow.
+        _botSeconds = IsRaidOfBotsWaiting(me->GetMap(), Center, HallRadius) ? _botSeconds + 2 : 0;
+        if (_botSeconds >= 90)
+        {
+            _botSeconds = 0;
+            Begin();
+        }
     }
 
 private:
+    // It hides in here only if the fight has begun.
+    void Begin()
+    {
+        if (InstanceScript* instance = me->GetInstanceScript())
+            SendAction(instance->GetCreature(DATA_DARK_ANIMUS), ACTION_ENCOUNTER_START);
+    }
+
     uint32 _checkTimer = 0;
+    uint32 _botSeconds = 0;
     bool _isUsed = false;
 };
 

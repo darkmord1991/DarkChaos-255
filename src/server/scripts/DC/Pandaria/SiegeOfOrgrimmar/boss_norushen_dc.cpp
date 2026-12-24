@@ -375,11 +375,11 @@ struct boss_soo_amalgam_of_corruption : public SoOBossAI
             AddPct(damage, 10);
     }
 
-    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type, SpellSchoolMask /*mask*/) override
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type, SpellSchoolMask mask) override
     {
-        // Self Doubt grows on a tank nobody takes over from.
+        // Self Doubt grows on a tank nobody takes over from. Icy Fear, his only frost spell, hits everybody every 3 s.
         if (type == SPELL_DIRECT_DAMAGE)
-            damage = uint32(SpareBot(victim, int32(damage), 70));
+            damage = uint32(SpareBot(victim, int32(damage), (mask & SPELL_SCHOOL_MASK_FROST) ? 5 : 70));
     }
 
     void SetGUID(ObjectGuid const& guid, int32 id) override
@@ -437,10 +437,13 @@ struct boss_soo_amalgam_of_corruption : public SoOBossAI
         }
 
         _fightTime += diff;
-        if (_fightTime >= BerserkTime)
+        if (!_timeLimit)
+            _timeLimit = GetTimeLimit(me->GetMap(), BerserkTime);
+
+        if (_fightTime >= _timeLimit)
         {
             // Whoever is in a trial comes back for it.
-            _fightTime = BerserkTime - 10 * IN_MILLISECONDS;
+            _fightTime = _timeLimit - 10 * IN_MILLISECONDS;
             EndTrials();
             DoCastSelf(SPELL_QUARANTINE_MEASURES, true);
             return;
@@ -885,6 +888,7 @@ private:
     uint32 _coming = 0;
     uint32 _secondTime = 0;
     uint32 _fightTime = 0;
+    uint32 _timeLimit = 0;                          // worked out once, so that it does not jump when players leave
     bool _isFighting = false;
     bool _isOver = false;
 };

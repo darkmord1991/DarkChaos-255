@@ -680,7 +680,7 @@ private:
         if (!_kind)
             return;
 
-        bool const awake = HasGuardianNear() || (IsPetrifier() && !HasHumans());
+        bool const awake = HasGuardianNear() || (IsPetrifier() && !HasHumanTank());
         if (awake == _trueForm)
             return;
 
@@ -697,14 +697,21 @@ private:
         }
     }
 
-    bool HasHumans() const
+    // Bot tanks keep all guardians in one place, where they would overload together. Only a player pulls them apart.
+    // In a raid without bots nobody is asked for his talents.
+    bool HasHumanTank() const
     {
-        return DCPandariaMSV::HasHuman(me->GetMap(), RoomCenter, RoomRadius);
+        std::vector<Player*> const fighters = DCPandariaMSV::GetFighters(me->GetMap(), RoomCenter, RoomRadius);
+        if (std::ranges::none_of(fighters, DCPandariaMSV::IsBot))
+            return !fighters.empty();
+
+        return std::ranges::any_of(fighters,
+            [](Player* player) { return !DCPandariaMSV::IsBot(player) && player->HasTankSpec(); });
     }
 
     void GatherEnergy()
     {
-        if (!_kind || !_trueForm || (!IsPetrifier() && !HasHumans()))
+        if (!_kind || !_trueForm || (!IsPetrifier() && !HasHumanTank()))
             return;
 
         uint32 const energy = std::min<uint32>(100, me->GetPower(POWER_ENERGY) + 2);

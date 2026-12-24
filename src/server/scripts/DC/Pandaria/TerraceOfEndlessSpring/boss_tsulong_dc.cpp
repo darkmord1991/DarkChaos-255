@@ -447,6 +447,8 @@ private:
         me->SetPower(POWER_ENERGY, 0);
         me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
         me->SetReactState(REACT_AGGRESSIVE);
+        // A raid of bots waits for this before it goes to him.
+        instance->SetData(DATA_TSULONG_LANDED, DONE);
     }
 
     // What was won so far is his loss now.

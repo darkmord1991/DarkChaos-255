@@ -270,6 +270,13 @@ struct boss_megaera : public BossAI
 
     void EnterEvadeMode(EvadeReason /*why*/) override { }
 
+    // The Rampage, the only spell of hers that hurts: twenty times on everybody, and nobody can avoid it.
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type, SpellSchoolMask /*school*/) override
+    {
+        if (type == SPELL_DIRECT_DAMAGE)
+            damage = uint32(SpareBot(victim, int32(damage), 3));
+    }
+
     void JustSummoned(Creature* summon) override
     {
         summons.Summon(summon);
@@ -908,8 +915,8 @@ private:
 
     void SetTouchable(bool touchable)
     {
-        // The players stay in combat with a head that is only under water. One in the fog spits at them, which a creature
-        // immune to players could not do.
+        // The players stay in combat with a head that is only under water. One in the fog spits at them, which a
+        // creature immune to players could not do.
         me->SetImmuneToPC(!touchable && _state != STATE_FOG, true);
         me->SetReactState(touchable ? REACT_AGGRESSIVE : REACT_PASSIVE);
         if (touchable)

@@ -685,7 +685,8 @@ private:
     void LeavePlatform()
     {
         me->InterruptNonMeleeSpells(false);
-        if (IsHeroic() && _platform && _platform->Echo)
+        // Bots go with him to the next platform and leave the echo alone, so a raid of bots gets none.
+        if (IsHeroic() && _platform && _platform->Echo && DCPandariaHOF::HasHuman(me->GetMap(), OratiumGround, 150.0f))
             SummonEcho(_platform->Echo, _platform->Place, false);
 
         if (!_places.empty())

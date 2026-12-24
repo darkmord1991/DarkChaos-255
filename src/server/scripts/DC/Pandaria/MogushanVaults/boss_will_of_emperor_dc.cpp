@@ -457,11 +457,29 @@ private:
         _waitTimer = 2 * IN_MILLISECONDS;
         bool const onlyBots = _instance && _instance->IsBossDone(DATA_ELEGON)
             && !_instance->IsBossDone(DATA_WILL_OF_EMPEROR)
-            && !DCPandariaMSV::GetFighters(me->GetMap(), ConsolePlace, 40.0f).empty()
-            && !DCPandariaMSV::HasHuman(me->GetMap(), ArenaCenter, 200.0f);
+            && !DCPandariaMSV::HasHuman(me->GetMap(), ArenaCenter, 200.0f)
+            && IsConsoleQuiet();
         _botSeconds = onlyBots ? _botSeconds + 2 : 0;
-        if (_botSeconds >= 10)
+        // Ten seconds when all of them are in the arena, a minute at most.
+        bool const isTogether = _botSeconds && DCPandariaMSV::GetFighters(me->GetMap(), ArenaCenter, ArenaRadius).size()
+            >= DCPandariaMSV::GetFighters(me->GetMap(), ArenaCenter).size();
+        if (_botSeconds >= (isTogether ? 10u : 60u))
             Start();
+    }
+
+    // Somebody is at the console, and the fight with its keepers is over.
+    bool IsConsoleQuiet() const
+    {
+        std::vector<Player*> const fighters = DCPandariaMSV::GetFighters(me->GetMap(), ConsolePlace, 40.0f);
+        if (fighters.empty() || std::ranges::any_of(fighters, [](Player* player) { return player->IsInCombat(); }))
+            return false;
+
+        std::list<Creature*> keepers;
+        me->GetCreatureListWithEntryInGrid(keepers, NPC_MOGUSHAN_SECRET_KEEPER, 200.0f);
+        return std::ranges::none_of(keepers, [](Creature const* keeper)
+        {
+            return keeper->IsAlive() && keeper->IsWithinDist2d(&ConsolePlace, 40.0f);
+        });
     }
 
     void Start()

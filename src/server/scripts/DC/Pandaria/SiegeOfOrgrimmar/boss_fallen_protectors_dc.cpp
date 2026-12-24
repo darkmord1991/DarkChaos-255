@@ -261,6 +261,7 @@ struct boss_soo_protector_base : public SoOBossAI
         _state = ProtectorState::Idle;
         _measures = 0;
         _fightTime = 0;
+        _timeLimit = 0;
         _isBerserk = false;
         _isAtZero = false;
         me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
@@ -382,7 +383,18 @@ struct boss_soo_protector_base : public SoOBossAI
         switch (_state)
         {
             case ProtectorState::Lotus:
-                if (_stateTime >= LotusTime)
+                if (_stateTime < LotusTime)
+                    return;
+
+                // Bots do not bring all three down at the same moment: with them, who is tied stays tied.
+                if (IsMostlyBots(me->GetMap()))
+                {
+                    _stateTime = 0;
+                    // The last lotus has healed him.
+                    me->SetHealth(1);
+                    DoCastSelf(SPELL_GOLDEN_LOTUS);
+                }
+                else
                     EndLotus();
                 return;
             case ProtectorState::Measures:
@@ -468,7 +480,10 @@ private:
     void UpdateBerserk(uint32 diff)
     {
         _fightTime += diff;
-        if (_isBerserk || _fightTime < uint32((IsHeroic() ? 10 : 15) * MINUTE * IN_MILLISECONDS))
+        if (!_timeLimit)
+            _timeLimit = GetTimeLimit(me->GetMap(), uint32((IsHeroic() ? 10 : 15) * MINUTE * IN_MILLISECONDS));
+
+        if (_isBerserk || _fightTime < _timeLimit)
             return;
 
         _isBerserk = true;
@@ -582,6 +597,7 @@ private:
     uint32 _stateTime = 0;
     uint32 _secondTime = 0;
     uint32 _fightTime = 0;
+    uint32 _timeLimit = 0;                          // worked out once, so that it does not jump when players leave
     bool _isBerserk = false;
     bool _isAtZero = false;
 };

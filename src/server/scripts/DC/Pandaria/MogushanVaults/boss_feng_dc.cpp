@@ -261,6 +261,8 @@ uint32 const SecondsBeforeBots = 10;
 uint32 const SecondsBetweenReversals = 20;
 uint32 const SecondsBeforePlainReversal = 12;
 Milliseconds const BarrierCooldown = 50s;
+// Bots do not save it for the right moment: once for each Epicenter and each Arcane Velocity.
+Milliseconds const BarrierCooldownBots = 24s;
 
 Creature* GetFengInFight(Unit const* unit)
 {
@@ -783,7 +785,7 @@ private:
         me->m_Events.AddEventAtOffset([this]
         {
             _barrierReady = true;
-        }, BarrierCooldown);
+        }, DCPandariaMSV::HasHuman(me->GetMap(), FengCenter, FengRoomRadius) ? BarrierCooldown : BarrierCooldownBots);
 
         // The dome reaches 4.5 yards on a body of size one.
         barrier->SetObjectScale(BarrierRadius / 4.2f);

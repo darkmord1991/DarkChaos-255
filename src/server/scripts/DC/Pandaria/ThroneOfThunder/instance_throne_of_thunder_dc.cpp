@@ -227,6 +227,7 @@ struct IntroZone
     uint32 Event;
     uint32 RequiredBoss;
     Box Area;
+    Box Bots = {};              // for a raid of bots only
 };
 
 IntroZone const IntroZones[] =
@@ -236,8 +237,10 @@ IntroZone const IntroZones[] =
         { 5354.0f, 5511.0f, 5820.0f, 5854.0f, 120.0f, 145.0f } },
     { DATA_COUNCIL_OF_ELDERS, DATA_COUNCIL_INTRO,  DATA_HORRIDON,
         { 6036.0f, 6058.0f, 5480.0f, 5648.0f, 120.0f, 145.0f } },
+    // Bots stop where the bridge begins: they find no way over it.
     { DATA_LEI_SHEN_TRIGGER,  DATA_TORTOS_EVENT,   DATA_COUNCIL_OF_ELDERS,
-        { 6028.0f, 6064.0f, 5040.0f, 5182.0f, 135.0f, 170.0f } },
+        { 6028.0f, 6064.0f, 5040.0f, 5182.0f, 135.0f, 170.0f },
+        { 6028.0f, 6064.0f, 5040.0f, 5225.0f, 135.0f, 170.0f } },
     { DATA_PRIMORDIUS,        DATA_PRIMORDIUS_EVENT, DATA_DURUMU,
         { 5528.0f, 5658.0f, 4589.0f, 4719.0f, 45.0f, 70.0f } }
 };
@@ -288,12 +291,15 @@ struct Passage
 };
 float const PassageGoalRadius = 60.0f;
 
+// So long the bots stay in the hall of a dead boss: for his loot, and to bring their dead back to life.
+Seconds const TimeForTheLoot = 25s;
+
 // The first one that fits counts.
 Passage const Passages[] =
 {
     // The stump of the bridge, for those who come after it has fallen (area trigger 8937).
     { DATA_TORTOS_EVENT, { 6028.0f, 6064.0f, 5100.0f, 5180.0f, 140.0f, 170.0f }, &Entrances[DATA_TORTOS + 1],
-        { 6028.0f, 6064.0f, 5100.0f, 5215.0f, 140.0f, 170.0f } },
+        { 5995.0f, 6095.0f, 5100.0f, 5235.0f, 140.0f, 170.0f } },
     // The ledge over Ji-Kun's platform (creature 69885), after her death straight on to the way out.
     { DATA_JI_KUN_EVENT, { 6089.0f, 6101.0f, 4222.0f, 4235.0f, -14.0f, 0.0f },   &Entrances[DATA_JI_KUN + 1],
         { 6055.0f, 6115.0f, 4185.0f, 4240.0f, -18.0f, 0.0f } },
@@ -626,11 +632,11 @@ public:
                     continue;
 
                 if (player->IsAlive())
-                {
                     WatchIntros(player);
-                    if (WatchPassages(player))
-                        continue;
-                }
+
+                // Dead bots go the same way as the living: nobody can walk back to them.
+                if ((player->IsAlive() || DCPandariaToT::IsBot(player)) && WatchPassages(player))
+                    continue;
 
                 // The dead as well: a body nobody can reach cannot be brought back to life.
                 WatchFall(player);
@@ -659,8 +665,10 @@ public:
         void WatchIntros(Player* player)
         {
             for (IntroZone const& zone : IntroZones)
-                if (zone.Area.Contains(player->GetPosition()) && GetData(zone.Event) != DONE
-                    && IsBossDone(zone.RequiredBoss))
+                if ((zone.Area.Contains(player->GetPosition())
+                    || (zone.Bots.Contains(player->GetPosition())
+                        && !DCPandariaToT::HasHuman(instance, player->GetPosition())))
+                    && GetData(zone.Event) != DONE && IsBossDone(zone.RequiredBoss))
                     DCPandariaToT::SendAction(GetCreature(zone.Creature), ACTION_START_INTRO);
         }
 
@@ -673,7 +681,7 @@ public:
 
                 if (passage.Area.Contains(player->GetPosition())
                     || (DCPandariaToT::IsBot(player) && passage.Bots.Contains(player->GetPosition())
-                        && LeadsTheWay(*passage.Goal)))
+                        && !player->IsInCombat() && IsTimeToLeave(passage.Event) && LeadsTheWay(*passage.Goal)))
                 {
                     SetDown(player, *passage.Goal);
                     return true;
@@ -683,6 +691,20 @@ public:
             return false;
         }
 
+        // Ji-Kun and Durumu: the way out opens with the death of the boss, and nobody comes back.
+        bool IsTimeToLeave(uint32 event)
+        {
+            if (event != DATA_JI_KUN_EVENT && event != DATA_DURUMU_EVENT)
+                return true;
+
+            Seconds const now = GameTime::GetGameTime();
+            Seconds& leaving = event == DATA_JI_KUN_EVENT ? _leavingJiKun : _leavingDurumu;
+            if (leaving == 0s)
+                leaving = now + TimeForTheLoot;
+
+            return now >= leaving;
+        }
+
         // True if a player who is no bot is at the goal, or if there is none in the raid.
         bool LeadsTheWay(Position const& goal) const
         {
@@ -690,7 +712,7 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player const* player = ref.GetSource();
-                if (!player || DCPandariaToT::IsBot(player))
+                if (!player || DCPandariaToT::IsBot(player) || player->IsGameMaster())
                     continue;
 
                 isAnybodyHere = true;
@@ -743,6 +765,8 @@ public:
         ObjectGuid _raDenIris;
         std::vector<ObjectGuid> _feathers;
         std::unordered_map<ObjectGuid, Position> _safePlaces;
+        Seconds _leavingJiKun = 0s;
+        Seconds _leavingDurumu = 0s;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override

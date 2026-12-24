@@ -243,9 +243,11 @@ struct boss_soo_sha_of_pride : public SoOBossAI
         _isUnleashing = false;
         _isUnleashed = false;
         _isHardHit = false;
+        _isCastingSwell = false;
         _isBerserk = false;
         _isSwelling = false;
         _fightTime = 0;
+        _timeLimit = 0;
         _energy = 0;
         _energyStep = 0;
         SetEnergy(me, 0);
@@ -321,7 +323,12 @@ struct boss_soo_sha_of_pride : public SoOBossAI
                 AddPride(victim);
         }
         else if (_isHardHit && type == SPELL_DIRECT_DAMAGE)
+        {
             damage = std::min<uint32>(damage, victim->CountPctFromMaxHealth(75));
+            // Unleashed he goes on hitting everybody until the end
+            if (_isUnleashed && !_isCastingSwell)
+                damage = uint32(SpareBot(victim, int32(damage), 20));
+        }
     }
 
     void SpellHitTarget(Unit* target, SpellInfo const* spellInfo) override
@@ -333,7 +340,7 @@ struct boss_soo_sha_of_pride : public SoOBossAI
     void OnSpellStart(SpellInfo const* spellInfo) override
     {
         if (spellInfo->Id == SpellFor(me, SPELL_SWELLING_PRIDE))
-            _isHardHit = true;
+            _isHardHit = _isCastingSwell = true;
     }
 
     void OnSpellFailed(SpellInfo const* spellInfo) override
@@ -342,6 +349,7 @@ struct boss_soo_sha_of_pride : public SoOBossAI
         if (spellInfo->Id == SpellFor(me, SPELL_SWELLING_PRIDE) && _isFighting)
         {
             _isHardHit = _isUnleashed;
+            _isCastingSwell = false;
             events.RescheduleEvent(EVENT_SWELLING_PRIDE, 1s);
         }
     }
@@ -355,6 +363,7 @@ struct boss_soo_sha_of_pride : public SoOBossAI
         if (spellInfo->Id == SpellFor(me, SPELL_SWELLING_PRIDE))
         {
             _isHardHit = _isUnleashed;
+            _isCastingSwell = false;
             Swell();
         }
         else if (spellInfo->Id == SpellFor(me, SPELL_IMPRISON))
@@ -404,7 +413,10 @@ struct boss_soo_sha_of_pride : public SoOBossAI
         }
 
         _fightTime += diff;
-        if (!_isBerserk && _fightTime >= BerserkTime)
+        if (!_timeLimit)
+            _timeLimit = GetTimeLimit(me->GetMap(), BerserkTime);
+
+        if (!_isBerserk && _fightTime >= _timeLimit)
         {
             _isBerserk = true;
             DoCastSelf(SPELL_BERSERK, true);
@@ -628,7 +640,7 @@ private:
         scheduler.Schedule(3s, [this, place](TaskContext const& /*context*/)
         {
             for (Player* victim : GetFighters(me->GetMap(), place, BurstingRadius))
-                StrikeSparing(me, victim, SPELL_BURSTING_PRIDE);
+                StrikeSparing(me, victim, SPELL_BURSTING_PRIDE, 10);
         });
     }
 
@@ -893,6 +905,7 @@ private:
     uint32 _missingSeconds = 0;
     uint32 _secondTime = 0;
     uint32 _fightTime = 0;
+    uint32 _timeLimit = 0;                          // worked out once, so that it does not jump when players leave
     uint32 _energy = 0;
     uint32 _energyStep = 0;
     bool _isFighting = false;
@@ -900,6 +913,7 @@ private:
     bool _isUnleashing = false;
     bool _isUnleashed = false;
     bool _isHardHit = false;
+    bool _isCastingSwell = false;
     bool _isBerserk = false;
 };
 

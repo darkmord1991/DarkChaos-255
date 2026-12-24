@@ -490,6 +490,19 @@ inline void StrikeWith(Unit* caster, Unit* victim, uint32 spellId, float factor 
     caster->DealSpellDamage(&log, true);
 }
 
+// A blow that grows by 100% with every mark its victim carries. The marks do it by themselves in MoP (aura 255 with
+// mechanic 32); this core knows no such mechanic, so they only count here.
+inline void CastGrowingBlow(Unit* caster, Unit* victim, uint32 spellId)
+{
+    SpellInfo const* spellInfo = victim ? sSpellMgr->GetSpellInfo(SpellFor(caster, spellId)) : nullptr;
+    if (!spellInfo)
+        return;
+
+    int32 const blow = spellInfo->Effects[EFFECT_0].CalcValue(caster);
+    caster->CastCustomSpell(spellInfo->Id, SPELLVALUE_BASE_POINT0,
+        blow * int32(1 + victim->GetAuraCount(spellInfo->Id)), victim, false);
+}
+
 // Health a script takes off a creature. It counts as the players' damage: the core pays loot and credit only for a
 // creature the players did half the damage to.
 inline void TakeHealth(Creature* creature, uint32 damage)

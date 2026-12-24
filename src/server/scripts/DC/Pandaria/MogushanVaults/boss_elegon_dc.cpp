@@ -387,7 +387,10 @@ struct boss_elegon : public BossAI
         }
 
         if (!UpdateVictim())
+        {
+            UpdateUnchallenged(diff);
             return;
+        }
 
         _roomEvents.Update(diff);
         while (uint32 eventId = _roomEvents.ExecuteEvent())
@@ -452,6 +455,41 @@ struct boss_elegon : public BossAI
 
 private:
     // Before the fight
+
+    // Awake, and nobody but bots on the rim: none of them comes near enough for him to notice. He begins himself, when
+    // everybody is inside of the door, healthy and with mana, or after a minute and a half.
+    void UpdateUnchallenged(uint32 diff)
+    {
+        if (_sleepTimer > diff)
+        {
+            _sleepTimer -= diff;
+            return;
+        }
+
+        _sleepTimer = 2 * IN_MILLISECONDS;
+        std::vector<Player*> const fighters = DCPandariaMSV::GetFighters(me->GetMap(), ElegonPlace, 60.0f);
+        if (fighters.empty() || me->IsEngaged() || me->IsInEvadeMode()
+            || DCPandariaMSV::HasHuman(me->GetMap(), ElegonPlace, 150.0f)
+            || std::ranges::any_of(fighters, [](Player* player) { return player->IsInCombat(); }))
+        {
+            _botSeconds = 0;
+            return;
+        }
+
+        _botSeconds += 2;
+        bool const isReady = fighters.size() >= DCPandariaMSV::GetFighters(me->GetMap(), ElegonPlace).size()
+            && std::ranges::all_of(fighters, [](Player* player)
+            {
+                return player->HealthAbovePct(90)
+                    && (!player->GetMaxPower(POWER_MANA) || player->GetPowerPct(POWER_MANA) > 90.0f);
+            });
+        if (_botSeconds < (isReady ? 20u : 90u))
+            return;
+
+        _botSeconds = 0;
+        auto const tank = std::ranges::find_if(fighters, [](Player* player) { return player->HasTankSpec(); });
+        AttackStart(tank != fighters.end() ? *tank : fighters.front());
+    }
 
     void UpdateAsleep(uint32 diff)
     {
@@ -526,6 +564,7 @@ private:
     void WakeUp()
     {
         _awake = true;
+        _botSeconds = 0;
         _phase = PHASE_VORTEX;
         me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_IMMUNE_TO_PC);
         me->SetFloatValue(UNIT_FIELD_COMBATREACH, ElegonReach);
@@ -837,8 +876,8 @@ private:
         if (!sObjectMgr->GetGameObjectTemplate(chestEntry))
             chestEntry = smallChest;
 
-        // Beside the body, on the way back to the door.
-        Position const place = DCPandariaMSV::PointFrom(ElegonPlace, 14.0f, ElegonPlace.GetOrientation());
+        // On the rim, on the way back to the door. The floor has no path mesh, so bots could not walk to it there.
+        Position const place = DCPandariaMSV::PointFrom(ElegonPlace, RimRadius, ElegonPlace.GetOrientation());
         GameObject* chest = me->SummonGameObject(chestEntry, place.GetPositionX(), place.GetPositionY(),
             place.GetPositionZ(), place.GetOrientation(), 0.0f, 0.0f, 0.0f, 0.0f, CHEST_LIFETIME);
         if (!chest)
@@ -1223,7 +1262,12 @@ private:
 // 62618 - Cosmic Spark
 struct npc_cosmic_spark : public ScriptedAI
 {
-    npc_cosmic_spark(Creature* creature) : ScriptedAI(creature) { }
+    // Without flight it finds no way to a victim on the floor, and then it cannot be hurt.
+    npc_cosmic_spark(Creature* creature) : ScriptedAI(creature)
+    {
+        me->SetCanFly(true);
+        me->SetDisableGravity(true);
+    }
 
     void IsSummonedBy(WorldObject* /*summoner*/) override
     {

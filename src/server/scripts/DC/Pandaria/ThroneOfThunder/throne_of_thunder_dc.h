@@ -649,6 +649,14 @@ inline bool HasHuman(Map* map, Position const& center, float radius = 0.0f)
     return false;
 }
 
+// Every living player of the raid is a bot, stands within the radius of the centre and fights nobody.
+inline bool IsRaidOfBotsWaiting(Map* map, Position const& center, float radius)
+{
+    std::vector<Player*> const fighters = GetFighters(map, center, radius);
+    return !fighters.empty() && !HasHuman(map, center) && fighters.size() >= GetFighters(map, center).size()
+        && std::ranges::none_of(fighters, [](Player* player) { return player->IsInCombat(); });
+}
+
 inline bool IsWipe(Map* map, Position const& center, float radius)
 {
     return GetFighters(map, center, radius).empty();
@@ -714,6 +722,24 @@ inline int32 SpareBot(Unit const* target, int32 damage, int32 maxHealthPct = 30)
     return IsBot(target) ? std::min<int32>(damage, int32(target->CountPctFromMaxHealth(maxHealthPct))) : damage;
 }
 
+// The time a raid has for a fight that ends by the clock. Bots hit less hard than players: if at least half of the
+// raid are bots, half as long again.
+inline Milliseconds GetTimeLimit(Map* map, Milliseconds limit)
+{
+    uint32 bots = 0;
+    uint32 players = 0;
+    for (auto const& ref : map->GetPlayers())
+        if (Player* player = ref.GetSource())
+            if (!player->IsGameMaster())
+            {
+                ++players;
+                if (IsBot(player))
+                    ++bots;
+            }
+
+    return players && bots * 2 >= players ? limit * 3 / 2 : limit;
+}
+
 // DoAction of a creature, if it is there and has its AI.
 inline void SendAction(Creature* creature, int32 action)
 {
@@ -759,7 +785,8 @@ inline int32 ValueOf(Unit const* caster, uint32 spellId, SpellEffIndex effect = 
 
 // Damage of a script on one unit in the name of a spell, without a cast. For spells a player would cast on his own raid
 // (they would put the raid in combat with itself) and for damage whose targets and share a script works out.
-inline void StrikeFor(Unit* caster, Unit* victim, uint32 spellId, int32 amount)
+// botHealthPct: a bot loses at most this part of its health, whatever makes the damage grow.
+inline void StrikeFor(Unit* caster, Unit* victim, uint32 spellId, int32 amount, int32 botHealthPct = 100)
 {
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SpellFor(caster, spellId));
     if (!spellInfo || amount <= 0 || !victim->IsAlive() || victim->IsImmunedToDamage(caster, spellInfo))
@@ -767,6 +794,8 @@ inline void StrikeFor(Unit* caster, Unit* victim, uint32 spellId, int32 amount)
 
     uint32 damage = caster->SpellDamageBonusDone(victim, spellInfo, uint32(amount), SPELL_DIRECT_DAMAGE, EFFECT_0);
     damage = victim->SpellDamageBonusTaken(caster, spellInfo, damage, SPELL_DIRECT_DAMAGE);
+    if (botHealthPct < 100)
+        damage = uint32(SpareBot(victim, int32(damage), botHealthPct));
 
     SpellNonMeleeDamage log(caster, victim, spellInfo, spellInfo->GetSchoolMask());
     caster->CalculateSpellDamageTaken(&log, int32(damage), spellInfo);
@@ -784,7 +813,7 @@ inline void StrikeWith(Unit* caster, Unit* victim, uint32 spellId, float factor 
 // The same for what a player has to walk out of: a bot loses at most a part of its health.
 inline void StrikeSparing(Unit* caster, Unit* victim, uint32 spellId, int32 botHealthPct = 30, float factor = 1.0f)
 {
-    StrikeFor(caster, victim, spellId, SpareBot(victim, int32(ValueOf(caster, spellId) * factor), botHealthPct));
+    StrikeFor(caster, victim, spellId, int32(ValueOf(caster, spellId) * factor), botHealthPct);
 }
 
 inline bool IsTank(Unit* unit)

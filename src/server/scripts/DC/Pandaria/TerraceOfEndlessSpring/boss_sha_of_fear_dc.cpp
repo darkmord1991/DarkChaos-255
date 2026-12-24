@@ -844,16 +844,25 @@ private:
             DoCast(player, spellId);
     }
 
-    // Two on one side of the light, or two on the other if the first are still alive.
+    // Two on the side of the light where fewer of them live.
     void SummonTerrorSpawns()
     {
-        bool const taken = std::ranges::any_of(summons, [this](ObjectGuid const& guid)
+        std::array<uint32, 2> living = { 0, 0 };
+        for (ObjectGuid const& guid : summons)
         {
             Creature* summon = ObjectAccessor::GetCreature(*me, guid);
-            return summon && summon->IsAlive() && summon->GetEntry() == NPC_TERROR_SPAWN;
-        });
+            if (!summon || !summon->IsAlive() || summon->GetEntry() != NPC_TERROR_SPAWN)
+                continue;
 
-        for (uint8 i = taken ? 2 : 0; i < (taken ? 4 : 2); ++i)
+            auto const place = std::ranges::min_element(TerrorSpawnPlaces, {}, [summon](Position const& spot)
+            {
+                return summon->GetHomePosition().GetExactDist2dSq(spot);
+            });
+            ++living[std::distance(TerrorSpawnPlaces.begin(), place) / 2];
+        }
+
+        uint8 const first = living[1] < living[0] ? 2 : 0;
+        for (uint8 i = first; i < first + 2; ++i)
             me->CastSpell(TerrorSpawnPlaces[i].GetPositionX(), TerrorSpawnPlaces[i].GetPositionY(),
                 TerrorSpawnPlaces[i].GetPositionZ(), SPELL_CONJURE_TERROR_SPAWN, true);
     }

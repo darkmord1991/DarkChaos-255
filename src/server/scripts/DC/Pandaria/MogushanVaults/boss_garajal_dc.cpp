@@ -402,6 +402,14 @@ private:
             }))
             return;
 
+        // A raid of bots leaves his room before he comes, a minute and a half at most.
+        if (_botSeconds < 90 && !DCPandariaMSV::HasHuman(me->GetMap(), GarajalCenter, 150.0f)
+            && !DCPandariaMSV::GetFighters(me->GetMap(), GarajalCenter, GarajalRoomRadius).empty())
+        {
+            _botSeconds += 2;
+            return;
+        }
+
         _leaping = true;
         _arrivalTimer = 12 * IN_MILLISECONDS;
         me->GetMotionMaster()->MoveJump(GarajalHome, 18.0f, 20.0f, POINT_HOME);
@@ -420,6 +428,15 @@ private:
 
         std::list<Creature*> scenery;
         me->GetCreatureListWithEntryInGrid(scenery, { NPC_ZANDALARI_WAR_WYVERN, NPC_TROLL_EXPLOSIVES }, 150.0f);
+        // The riders in the air drop bombs until somebody shoots at them, and no bot does.
+        if (!DCPandariaMSV::HasHuman(me->GetMap(), GarajalCenter, 150.0f))
+        {
+            std::list<Creature*> riders;
+            me->GetCreatureListWithEntryInGrid(riders, NPC_ZANDALARI_PTERROR_WING, 150.0f);
+            riders.remove_if([](Creature const* rider) { return rider->IsInCombat(); });
+            scenery.splice(scenery.end(), riders);
+        }
+
         for (Creature* creature : scenery)
             if (creature->IsAlive())
                 creature->DespawnOrUnsummon();
@@ -605,6 +622,7 @@ private:
     ObjectGuid _banished;
     uint32 _banishedSeconds = 0;
     uint32 _arrivalTimer = 2 * IN_MILLISECONDS;
+    uint32 _botSeconds = 0;
     bool _frenzied = false;
     bool _down = false;
     bool _leaping = false;

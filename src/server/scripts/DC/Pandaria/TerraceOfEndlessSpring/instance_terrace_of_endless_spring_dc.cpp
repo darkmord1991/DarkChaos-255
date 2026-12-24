@@ -286,6 +286,8 @@ public:
                     return GetPersistentData(PERSIST_APPARITIONS) ? DONE : NOT_STARTED;
                 case DATA_REFLECTION:
                     return GetPersistentData(PERSIST_REFLECTION) ? DONE : NOT_STARTED;
+                case DATA_TSULONG_LANDED:
+                    return _tsulongLanded ? DONE : NOT_STARTED;
                 default:
                     return 0;
             }
@@ -293,6 +295,12 @@ public:
 
         void SetData(uint32 type, uint32 data) override
         {
+            if (type == DATA_TSULONG_LANDED)
+            {
+                _tsulongLanded = data == DONE;
+                return;
+            }
+
             // The reflection has told its story: Lei Shi stands in the water.
             if (type != DATA_REFLECTION || data != DONE || GetPersistentData(PERSIST_REFLECTION))
                 return;
@@ -348,18 +356,36 @@ public:
         }
 
         // Nobody alive stays in the Dread Expanse while nothing goes on there: a login, a soulstone after a wipe.
-        // The dead Sha keeps his phase, so the raid has time for the loot; the light takes it home.
+        // The dead Sha keeps his phase, so the raid has time for the loot; the light takes it home. Bots do not click
+        // it: they follow some 20 seconds after the last player, and stay with one who lies there dead.
         void BringBack()
         {
+            std::vector<Player*> below;
+            bool isPlayerBelow = false;
+            for (auto const& ref : instance->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player || player->IsGameMaster() || player->GetPositionZ() >= DreadExpanseHeight)
+                    continue;
+
+                if (player->IsAlive())
+                    below.push_back(player);
+                if (!DCPandariaTES::IsBot(player) && !player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+                    isPlayerBelow = true;
+            }
+
             Creature* sha = GetCreature(DATA_SHA_OF_FEAR);
             if (sha && sha->IsAIEnabled && sha->AI()->GetData(DATA_PHASE) == 2)
-                return;
+            {
+                bool const onlyBots = IsBossDone(DATA_SHA_OF_FEAR) && !isPlayerBelow;
+                _botRounds = onlyBots ? _botRounds + 1 : 0;
+                if (_botRounds < 4)
+                    return;
+            }
 
-            for (auto const& ref : instance->GetPlayers())
-                if (Player* player = ref.GetSource())
-                    if (player->IsAlive() && !player->IsGameMaster() && player->GetPositionZ() < DreadExpanseHeight)
-                        player->NearTeleportTo(TerraceArrival.GetPositionX(), TerraceArrival.GetPositionY(),
-                            TerraceArrival.GetPositionZ(), TerraceArrival.GetOrientation());
+            for (Player* player : below)
+                player->NearTeleportTo(TerraceArrival.GetPositionX(), TerraceArrival.GetPositionY(),
+                    TerraceArrival.GetPositionZ(), TerraceArrival.GetOrientation());
         }
 
         void CheckGuards()
@@ -393,9 +419,11 @@ public:
                         player->AddAura(SPELL_LEIS_HOPE, player);
         }
 
+        bool _tsulongLanded = false;
         GuidSet _apparitions;
         GuidSet _corrupted;
         GuidSet _animated;
+        uint32 _botRounds = 0;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override

@@ -169,6 +169,7 @@ enum DurumuMisc
 
     CRIMSON_FOGS                    = 3,
     LIFE_DRAIN_HEAL_FACTOR          = 25,
+    LIFE_DRAIN_HEAL_FACTOR_BOT      = 6,            // bots do not step into the beam for each other
     LIFE_DRAIN_PCT_PER_STACK        = 60,
     MAX_WANDERING_EYES              = 6,
 
@@ -1538,14 +1539,15 @@ private:
     ObjectGuid _wall;
 };
 
-// 133768 - Arterial Cut: bleeds until the wounded one is back at full health
+// 133768 - Arterial Cut: bleeds until the wounded one is back at full health. Healer bots stop at 85 %.
 class spell_durumu_arterial_cut : public AuraScript
 {
     PrepareAuraScript(spell_durumu_arterial_cut);
 
     void HandlePeriodic(AuraEffect const* /*aurEff*/)
     {
-        if (!GetTarget()->IsFullHealth())
+        Unit* target = GetTarget();
+        if (!target->IsFullHealth() && !(IsBot(target) && target->GetHealthPct() >= 85.0f))
             return;
 
         PreventDefaultAction();
@@ -1641,8 +1643,8 @@ class spell_durumu_life_drain_hit : public SpellScript
         damage = SpareBot(target, damage, 10);
         SetHitDamage(damage);
 
-        durumu->me->CastCustomSpell(SPELL_LIFE_DRAIN_HEAL, SPELLVALUE_BASE_POINT0, damage * LIFE_DRAIN_HEAL_FACTOR,
-            durumu->me, true);
+        int32 const factor = IsBot(target) ? LIFE_DRAIN_HEAL_FACTOR_BOT : LIFE_DRAIN_HEAL_FACTOR;
+        durumu->me->CastCustomSpell(SPELL_LIFE_DRAIN_HEAL, SPELLVALUE_BASE_POINT0, damage * factor, durumu->me, true);
     }
 
     void Register() override

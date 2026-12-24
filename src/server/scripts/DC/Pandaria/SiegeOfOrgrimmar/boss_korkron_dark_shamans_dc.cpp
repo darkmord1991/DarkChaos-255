@@ -280,7 +280,8 @@ struct SoODarkShamanAI : public SoOBossAI
         me->SetReactState(REACT_AGGRESSIVE);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         events.ScheduleEvent(EVENT_FROSTSTORM, 5500ms);
-        scheduler.Schedule(9min, [this](TaskContext /*context*/)
+        Milliseconds const limit = Milliseconds(GetTimeLimit(me->GetMap(), 9 * MINUTE * IN_MILLISECONDS));
+        scheduler.Schedule(limit, [this](TaskContext /*context*/)
         {
             me->CastSpell(me, SPELL_BERSERK, true);
         });
@@ -861,6 +862,9 @@ struct npc_soo_shaman_wolf : public SoOShamanAddAI
     {
         if (type == SPELL_DIRECT_DAMAGE)
             damage = uint32(SpareBot(victim, int32(damage), victim == me->GetVictim() ? 40 : 15));
+        // Rend has no end while the wolf lives, and it grows with every bite
+        else if (type == DOT)
+            damage = uint32(SpareBot(victim, int32(damage), 7));
     }
 
     void UpdateAI(uint32 diff) override

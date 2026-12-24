@@ -402,6 +402,13 @@ struct boss_soo_galakras : public SoOBossAI
 
     bool IsInTheAir() const { return _phase == PHASE_SKY; }
 
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType type, SpellSchoolMask /*mask*/) override
+    {
+        // It grows with every pulse and hits everybody
+        if (_isPulsing && type == SPELL_DIRECT_DAMAGE)
+            damage = uint32(SpareBot(victim, int32(damage), 3));
+    }
+
     // The speaker of the raid's side has given the sign.
     void StartBattle()
     {
@@ -621,7 +628,9 @@ struct boss_soo_galakras : public SoOBossAI
                     if (_phase != PHASE_GROUND)
                         return;
 
+                    _isPulsing = true;
                     me->CastSpell(me, SPELL_PULSING_FLAMES, true);
+                    _isPulsing = false;
                     if (context.GetRepeatCounter() < 6)
                         context.Repeat(1s);
                 });
@@ -1101,6 +1110,11 @@ private:
         {
             return left->GetExactDist2dSq(&goal) < right->GetExactDist2dSq(&goal);
         });
+        // Those who still burn from the last ball come last
+        std::stable_partition(fighters.begin(), fighters.end(), [](Player* player)
+        {
+            return !HasAuraFor(player, SPELL_FLAMES_DOT);
+        });
         std::size_t const wanted = Is25ManRaid() ? 8 : 4;
         for (Player* player : fighters)
             if (touched.size() < wanted && IsBot(player) && !IsTank(player))
@@ -1109,7 +1123,7 @@ private:
         std::size_t const shares = std::max<std::size_t>(1, Is25ManRaid() ? touched.size() / 2 : touched.size());
         int32 const damage = int32(ValueOf(me, SPELL_FLAMES_EXPLOSION) / int32(shares));
         for (Player* player : GetFighters(me->GetMap(), BeachCenter, BeachRadius))
-            StrikeFor(me, player, SPELL_FLAMES_EXPLOSION, damage);
+            StrikeFor(me, player, SPELL_FLAMES_EXPLOSION, SpareBot(player, damage, 10));
 
         ball->DespawnOrUnsummon(500ms);
     }
@@ -1121,6 +1135,7 @@ private:
     Tower _callDemolisherFor = TOWER_NONE;
     uint32 _secondTime = 0;
     bool _isBeachLost = false;
+    bool _isPulsing = false;
 };
 
 namespace
@@ -2478,8 +2493,8 @@ private:
 struct npc_soo_beach_soldier : public SoOBeachAllyAI
 {
     npc_soo_beach_soldier(Creature* creature) : SoOBeachAllyAI(creature),
-        _shot(me->GetEntry() == NPC_SUNREAVER_MAGUS ? SPELL_SOLDIER_FIREBALL
-            : me->GetEntry() == NPC_ALLIANCE_VANGUARD_2 ? SPELL_SOLDIER_RIFLE_SHOT : 0)
+        _shot(me->GetEntry() == NPC_SUNREAVER_MAGUS ? uint32(SPELL_SOLDIER_FIREBALL)
+            : me->GetEntry() == NPC_ALLIANCE_VANGUARD_2 ? uint32(SPELL_SOLDIER_RIFLE_SHOT) : 0)
     {
         if (_shot)
             me->SetCombatMovement(false);

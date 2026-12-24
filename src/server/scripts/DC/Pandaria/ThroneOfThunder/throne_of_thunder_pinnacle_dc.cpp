@@ -112,19 +112,23 @@ bool HasOnlyBots(Map* map)
 {
     for (auto const& ref : map->GetPlayers())
         if (Player const* player = ref.GetSource())
-            if (!IsBot(player))
+            if (!IsBot(player) && !player->IsGameMaster())
                 return false;
 
     return true;
 }
 
-// The bots around an object go where they cannot walk to.
+// The bots around an object go where they cannot walk to. The dead as well: nobody can walk back to them.
 void TakeBotsAlong(GameObject* go, float radius, Position const& goal)
 {
-    for (Player* player : GetFighters(go->GetMap(), go->GetPosition(), radius))
-        if (IsBot(player) && !player->IsInCombat() && !player->IsBeingTeleported()
+    for (auto const& ref : go->GetMap()->GetPlayers())
+    {
+        Player* player = ref.GetSource();
+        if (player && player->IsInWorld() && IsBot(player) && !player->IsGameMaster() && !player->IsInCombat()
+            && !player->IsBeingTeleported() && player->IsWithinDist2d(go, radius)
             && std::abs(player->GetPositionZ() - go->GetPositionZ()) < 12.0f)
             SetDown(player, goal);
+    }
 }
 }
 

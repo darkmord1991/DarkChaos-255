@@ -316,6 +316,9 @@ struct SoOCityTrashAI : public ScriptedAI
     {
         if (type == SPELL_DIRECT_DAMAGE)
             damage = uint32(SpareBot(victim, int32(damage), _botHealthPct));
+        // Runthak's Bonecracker runs for 30 s
+        else if (type == DOT)
+            damage = uint32(SpareBot(victim, int32(damage), 3));
     }
 
     void UpdateAI(uint32 diff) override
@@ -652,6 +655,11 @@ struct npc_soo_shore_spike_mine : public ScriptedAI
         _isBurning = false;
         if (!IsEventDone(me, DATA_GALAKRAS_PRE_EVENT))
             me->SetNpcFlag(UNIT_NPC_FLAG_GOSSIP);
+    }
+
+    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType /*type*/, SpellSchoolMask /*schoolMask*/) override
+    {
+        damage = uint32(SpareBot(victim, int32(damage), 25));
     }
 
     void sGossipHello(Player* player) override

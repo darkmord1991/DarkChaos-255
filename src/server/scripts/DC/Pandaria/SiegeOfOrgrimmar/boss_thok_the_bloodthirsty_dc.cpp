@@ -334,7 +334,7 @@ struct boss_soo_thok : public SoOBossAI
         // After a crash the prisons may be empty.
         SendPrisonersHome();
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
-        events.ScheduleEvent(EVENT_BERSERK, 10min);
+        events.ScheduleEvent(EVENT_BERSERK, Milliseconds(GetTimeLimit(me->GetMap(), 10 * MINUTE * IN_MILLISECONDS)));
         events.ScheduleEvent(EVENT_SHOCK_BLAST, 2s);
         events.ScheduleEvent(EVENT_TAIL_LASH, 10s);
         events.ScheduleEvent(EVENT_ROAR, 12s);
@@ -886,7 +886,8 @@ private:
             else if (player == target && _frenzyTime >= _lastBite + 6)
             {
                 _lastBite = _frenzyTime;
-                StrikeFor(me, player, SPELL_DEVOUR, int32(player->CountPctFromMaxHealth(33)));
+                StrikeFor(me, player, SPELL_DEVOUR,
+                    int32(std::min(player->CountPctFromMaxHealth(33), player->CountPctFromCurHealth(70))));
                 hasEaten = true;
             }
         }
