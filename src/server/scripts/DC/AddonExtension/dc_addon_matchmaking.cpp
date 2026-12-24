@@ -40,6 +40,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <map>
 #include <set>
 #include <tuple>
@@ -431,6 +432,13 @@ namespace Matchmaking
     {
         static MatchmakingQueue instance;
         return instance;
+    }
+
+    // Players of both factions share a group only when both settings allow it, as
+    // for a listing (CheckGroupFinderJoin).
+    static bool AreMixedGroupsAllowed()
+    {
+        return sGroupFinderMgr.IsCrossFaction() && sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP);
     }
 
     // Called once at script registration and again from every
@@ -891,6 +899,16 @@ namespace Matchmaking
                     .Send(player);
                 return;
             }
+
+            bool const mixed = std::any_of(members.begin(), members.end(),
+                [player](Player const* m) { return m->GetTeamId() != player->GetTeamId(); });
+            if (mixed && !AreMixedGroupsAllowed())
+            {
+                JsonMessage(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_ERROR)
+                    .Set("error", "A group with players of both factions cannot queue.")
+                    .Send(player);
+                return;
+            }
         }
         else
         {
@@ -1082,6 +1100,7 @@ namespace Matchmaking
                 entry.difficulty  = difficulty;
                 entry.raidSize    = raidSize;
                 entry.playerClass = m->getClass();
+                entry.team        = player->GetTeamId();
                 entry.level       = m->GetLevel();
                 entry.joinedAt    = GameTime::GetGameTime().count();
                 entry.groupId     = groupId;
@@ -1191,11 +1210,13 @@ namespace Matchmaking
             return;
         }
 
-        // Count available roles in this player's category for an honest ETA.
+        // Count available roles in this player's category for an honest ETA:
+        // only the players they can be matched with.
+        bool const mixed = AreMixedGroupsAllowed();
         uint32 tanks = 0, healers = 0, dps = 0, total = 0;
         for (QueueEntry const& e : _queue)
         {
-            if (e.category != self->category || e.inProposal)
+            if (e.category != self->category || e.inProposal || (!mixed && e.team != self->team))
                 continue;
             ++total;
             if (e.roles & QROLE_TANK)   ++tanks;
@@ -1408,9 +1429,17 @@ namespace Matchmaking
 
     void MatchmakingQueue::TryFormMatches()
     {
+        // Each faction on its own, unless mixed groups are allowed.
+        std::vector<TeamId> const teams = AreMixedGroupsAllowed()
+            ? std::vector<TeamId>{ TEAM_NEUTRAL }
+            : std::vector<TeamId>{ TEAM_ALLIANCE, TEAM_HORDE };
+
         // Form as many matches as possible this tick.
-        while (TryFormDungeonMatch()) {}
-        while (TryFormRaidMatch()) {}
+        for (TeamId team : teams)
+        {
+            while (TryFormDungeonMatch(team)) {}
+            while (TryFormRaidMatch(team)) {}
+        }
     }
 
     // ------------------------------------------------------------------------
@@ -1643,7 +1672,7 @@ namespace Matchmaking
     // calls back into the queue, so holding _mutex across it introduces no lock
     // ordering of its own.
     std::vector<std::pair<ObjectGuid, uint8>> MatchmakingQueue::RecruitBotFillers(
-        RoleNeed const& need, uint8 minLevel, uint32 dungeonId, uint8 difficulty)
+        RoleNeed const& need, uint8 minLevel, uint32 dungeonId, uint8 difficulty, TeamId team)
     {
         std::vector<std::pair<ObjectGuid, uint8>> picks;
         if (!HasBotProvider() || need.Empty())
@@ -1683,17 +1712,20 @@ namespace Matchmaking
             if (remaining == 0)
                 continue;
 
-            // Over-request so the engaged/duplicate filter below still has
-            // candidates left to work with.
+            // All of them: the provider returns the same order each time, so a
+            // short list whose bots the filters below refuse would stop every
+            // later attempt too.
             std::vector<Player*> candidates;
             g_botProvider.Recruit(slot.role, floorLevel, ceilLevel,
-                static_cast<uint32>(remaining) + 4u, candidates);
+                std::numeric_limits<uint32>::max(), candidates);
 
             for (Player* bot : candidates)
             {
                 if (remaining == 0)
                     break;
                 if (!bot || !bot->IsInWorld())
+                    continue;
+                if (team != TEAM_NEUTRAL && bot->GetTeamId() != team)
                     continue;
                 ObjectGuid guid = bot->GetGUID();
                 if (taken.count(guid) || engaged(guid))
@@ -1713,7 +1745,7 @@ namespace Matchmaking
         return picks;
     }
 
-    bool MatchmakingQueue::TryFormDungeonMatch()
+    bool MatchmakingQueue::TryFormDungeonMatch(TeamId team)
     {
         std::lock_guard<std::mutex> lock(_mutex);
 
@@ -1734,7 +1766,7 @@ namespace Matchmaking
 
         for (QueueEntry const& e : _queue)
         {
-            if (e.category != QUEUE_CAT_DUNGEON || e.inProposal)
+            if (e.category != QUEUE_CAT_DUNGEON || e.inProposal || !e.IsOfTeam(team))
                 continue;
             difficulties.insert(e.difficulty);
         }
@@ -1753,7 +1785,7 @@ namespace Matchmaking
             for (std::size_t idx = 0; idx < _queue.size(); ++idx)
             {
                 QueueEntry const& e = _queue[idx];
-                if (e.category != QUEUE_CAT_DUNGEON || e.inProposal || e.difficulty != diff)
+                if (e.category != QUEUE_CAT_DUNGEON || e.inProposal || e.difficulty != diff || !e.IsOfTeam(team))
                     continue;
                 if (e.IsRandom())
                     anyPool.push_back(idx);
@@ -1892,7 +1924,7 @@ namespace Matchmaking
                 if (mapId == 0)
                     continue;
 
-                auto botPicks = RecruitBotFillers(shortfall, lowestLevel, mapId, diff);
+                auto botPicks = RecruitBotFillers(shortfall, lowestLevel, mapId, diff, team);
                 if (botPicks.size() < shortfall.Total())
                     continue;
 
@@ -1906,7 +1938,7 @@ namespace Matchmaking
         return false;
     }
 
-    bool MatchmakingQueue::TryFormRaidMatch()
+    bool MatchmakingQueue::TryFormRaidMatch(TeamId team)
     {
         std::lock_guard<std::mutex> lock(_mutex);
 
@@ -1917,7 +1949,7 @@ namespace Matchmaking
         for (std::size_t idx = 0; idx < _queue.size(); ++idx)
         {
             QueueEntry const& e = _queue[idx];
-            if (e.category != QUEUE_CAT_RAID || e.inProposal || e.dungeonId == 0)
+            if (e.category != QUEUE_CAT_RAID || e.inProposal || e.dungeonId == 0 || !e.IsOfTeam(team))
                 continue;
             buckets[std::make_tuple(e.dungeonId, e.raidSize, e.difficulty)].push_back(idx);
         }
@@ -1958,7 +1990,7 @@ namespace Matchmaking
                 if (kv.second < _queue.size())
                     lowestLevel = std::min<uint8>(lowestLevel, _queue[kv.second].level);
 
-            auto botPicks = RecruitBotFillers(shortfall, lowestLevel, map, diff);
+            auto botPicks = RecruitBotFillers(shortfall, lowestLevel, map, diff, team);
             if (botPicks.size() < shortfall.Total())
                 continue;
 
@@ -3090,10 +3122,13 @@ namespace Matchmaking
         // re-took _mutex and linear-scanned _queue (FindEntry) once per
         // recipient - O(N^2) lock/scan per broadcast for a value that was
         // already in hand during the first pass.
-        // (guid, joinedAt, inProposal) -- the last one is per recipient, so it
-        // cannot be hoisted out of the loop like the role counts.
-        std::vector<std::tuple<ObjectGuid, time_t, bool>> recipients;
-        uint32 tanks = 0, healers = 0, dps = 0, total = 0;
+        // (guid, joinedAt, inProposal, team) -- per recipient, so they cannot be
+        // hoisted out of the loop like the role counts.
+        std::vector<std::tuple<ObjectGuid, time_t, bool, TeamId>> recipients;
+        // The counts of each faction, or all in TEAM_NEUTRAL when they may mix.
+        struct Waiting { uint32 tanks = 0, healers = 0, dps = 0, total = 0; };
+        std::array<Waiting, TEAM_NEUTRAL + 1> waiting;
+        bool const mixed = AreMixedGroupsAllowed();
 
         {
             std::lock_guard<std::mutex> lock(_mutex);
@@ -3102,32 +3137,35 @@ namespace Matchmaking
             {
                 if (e.category != category)
                     continue;
+                TeamId const team = mixed ? TEAM_NEUTRAL : e.team;
                 if (!e.inProposal)
                 {
-                    ++total;
-                    if (e.roles & QROLE_TANK)   ++tanks;
-                    if (e.roles & QROLE_HEALER) ++healers;
-                    if (e.roles & QROLE_DPS)    ++dps;
+                    Waiting& w = waiting[team];
+                    ++w.total;
+                    if (e.roles & QROLE_TANK)   ++w.tanks;
+                    if (e.roles & QROLE_HEALER) ++w.healers;
+                    if (e.roles & QROLE_DPS)    ++w.dps;
                 }
-                recipients.emplace_back(e.guid, e.joinedAt, e.inProposal);
+                recipients.emplace_back(e.guid, e.joinedAt, e.inProposal, team);
             }
         }
 
         time_t now = GameTime::GetGameTime().count();
-        for (auto const& [guid, joinedAt, inProposal] : recipients)
+        for (auto const& [guid, joinedAt, inProposal, team] : recipients)
         {
             Player* p = ObjectAccessor::FindConnectedPlayer(guid);
             if (!p)
                 continue;
 
+            Waiting const& w = waiting[team];
             JsonMessage msg(Module::GROUP_FINDER, Opcode::GroupFinder::SMSG_QUEUE_STATUS);
             msg.Set("queued", true)
                 .Set("category", static_cast<int32>(category))
                 .Set("waitSeconds", static_cast<int32>(now - joinedAt))
-                .Set("tanks", static_cast<int32>(tanks))
-                .Set("healers", static_cast<int32>(healers))
-                .Set("dps", static_cast<int32>(dps))
-                .Set("total", static_cast<int32>(total))
+                .Set("tanks", static_cast<int32>(w.tanks))
+                .Set("healers", static_cast<int32>(w.healers))
+                .Set("dps", static_cast<int32>(w.dps))
+                .Set("total", static_cast<int32>(w.total))
                 .Set("proposalPending", inProposal);
             AppendWaitEstimates(msg, category);
             msg.Send(p);

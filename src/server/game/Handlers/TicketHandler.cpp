@@ -17,6 +17,7 @@
 
 #include "Chat.h"
 #include "GameTime.h"
+#include "Hyperlinks.h"
 #include "Language.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -102,10 +103,9 @@ void WorldSession::HandleGMTicketCreateOpcode(WorldPacket& recvData)
             recvData.rfinish(); // Will still have compressed data in buffer.
         }
 
-        if (!chatLog.empty() && !ValidateHyperlinksAndMaybeKick(chatLog))
-        {
-            return;
-        }
+        // Others wrote the chat log: a bad link in it costs the log, not the ticket.
+        if (!Acore::Hyperlinks::CheckAllLinks(chatLog))
+            chatLog.clear();
 
         ticket = new GmTicket(GetPlayer());
         ticket->SetPosition(mapId, x, y, z);

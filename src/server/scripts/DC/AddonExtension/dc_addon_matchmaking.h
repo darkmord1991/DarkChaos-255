@@ -174,11 +174,15 @@ namespace Matchmaking
         uint8 difficulty = 0;           // dungeon/raid difficulty enum value
         uint32 raidSize  = 0;           // 10 or 25 for raids, 0 for dungeons
         uint8 playerClass = 0;
+        TeamId team       = TEAM_NEUTRAL;   // of the party leader for a queued party
         uint8 level       = 80;
         time_t joinedAt   = 0;
         bool inProposal   = false;      // pulled into an active proposal
         uint32 groupId    = 0;          // 0 = solo; else the party leader's guid
                                         // (all members of a queued party share it)
+
+        // TEAM_NEUTRAL stands for both factions.
+        [[nodiscard]] bool IsOfTeam(TeamId wanted) const { return wanted == TEAM_NEUTRAL || team == wanted; }
     };
 
     // A formed match awaiting ready-check confirmation.
@@ -335,8 +339,9 @@ namespace Matchmaking
 
         // Matching
         void TryFormMatches();
-        bool TryFormDungeonMatch();
-        bool TryFormRaidMatch();
+        // Among the queued players of one faction, or of both with TEAM_NEUTRAL.
+        bool TryFormDungeonMatch(TeamId team);
+        bool TryFormRaidMatch(TeamId team);
         // Returns false when no proposal was formed (the picks are then left
         // untouched in the queue) -- the match loop relies on that to terminate.
         // `matchedEntry` maps each pick to the _queue index the matcher used
@@ -351,10 +356,11 @@ namespace Matchmaking
         // Recruit bots to complete a group the queued players cannot fill on
         // their own. `need` is what is still missing after the human placement;
         // returns the (guid, role) pairs to add, empty when backfill is off, no
-        // provider is registered, or not enough suitable bots exist.
+        // provider is registered, or not enough suitable bots exist. `team` is
+        // the faction the bots must have, TEAM_NEUTRAL for any.
         // (caller holds _mutex)
         std::vector<std::pair<ObjectGuid, uint8>> RecruitBotFillers(
-            RoleNeed const& need, uint8 minLevel, uint32 dungeonId, uint8 difficulty);
+            RoleNeed const& need, uint8 minLevel, uint32 dungeonId, uint8 difficulty, TeamId team);
 
         // True when the longest-waiting of these _queue entries has waited past
         // the backfill delay. (caller holds _mutex)
