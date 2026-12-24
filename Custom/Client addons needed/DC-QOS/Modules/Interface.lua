@@ -1400,6 +1400,60 @@ function Interface.OnDisable()
 end
 
 -- ============================================================
+-- Camera options of the DarkChaos client (console variables, kept by the client itself). A client without them
+-- answers nil for the first and gets no controls.
+-- ============================================================
+local CAMERA_SLIDERS = {
+    { cvar = "dcCameraFov", text = "Field of view (degrees)", min = 50, max = 110, step = 5, factor = 1 },
+    { cvar = "dcCameraShake", text = "Camera shake (%)", min = 0, max = 100, step = 5, factor = 100 },
+    { cvar = "dcCameraShoulder", text = "Action camera: to the side (yards)", min = -4, max = 4, step = 0.5, factor = 1 },
+    { cvar = "dcCameraLow", text = "Action camera: character lower (%)", min = 0, max = 100, step = 5, factor = 100 },
+}
+
+local function CreateCameraOptions(parent, yOffset)
+    if type(GetCVar) ~= "function" or GetCVar("dcCameraFov") == nil then
+        return yOffset
+    end
+
+    for _, info in ipairs(CAMERA_SLIDERS) do
+        local slider = addon:CreateSlider(parent)
+        slider:SetPoint("TOPLEFT", 16, yOffset)
+        slider:SetWidth(220)
+        slider:SetMinMaxValues(info.min, info.max)
+        slider:SetValueStep(info.step)
+        slider.Text:SetText(info.text)
+        slider.Low:SetText(tostring(info.min))
+        slider.High:SetText(tostring(info.max))
+        slider:SetValue((tonumber(GetCVar(info.cvar)) or 0) * info.factor)
+        slider:SetScript("OnValueChanged", function(self, value)
+            -- The slider reports values between its steps while it is dragged
+            local rounded = math.floor(value / info.step + 0.5) * info.step
+            if self._dcqosLastValue == rounded then return end
+            self._dcqosLastValue = rounded
+            SafeSetCVar(info.cvar, tostring(rounded / info.factor))
+        end)
+        yOffset = yOffset - 50
+    end
+
+    local steadyCb = addon:CreateCheckbox(parent)
+    steadyCb:SetPoint("TOPLEFT", 16, yOffset)
+    steadyCb.Text:SetText("Steady camera (against motion sickness)")
+    steadyCb:SetChecked(tonumber(GetCVar("dcCameraSteady")) == 1)
+    steadyCb:SetScript("OnClick", function(self)
+        SafeSetCVar("dcCameraSteady", self:GetChecked() and "1" or "0")
+    end)
+    steadyCb:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Steady camera")
+        GameTooltip:AddLine("No shakes, no bobbing and no rocking with the mount, and your character stays in the middle of the picture. Switches the action camera off while it is on.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    steadyCb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    return yOffset - 35
+end
+
+-- ============================================================
 -- Settings Panel Creation
 -- ============================================================
 function Interface.CreateSettings(parent)
@@ -1507,6 +1561,8 @@ function Interface.CreateSettings(parent)
         end
     end)
     yOffset = yOffset - 55
+
+    yOffset = CreateCameraOptions(parent, yOffset)
 
     -- ============================================================
     -- Buff/Aura Frame Section
