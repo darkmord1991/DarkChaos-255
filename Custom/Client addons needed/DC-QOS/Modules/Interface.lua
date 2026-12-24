@@ -1564,6 +1564,11 @@ function Interface.CreateSettings(parent)
 
     yOffset = CreateCameraOptions(parent, yOffset)
 
+    -- Targeting.lua; a client without the functions has none
+    if addon.CreateTargetingOptions then
+        yOffset = addon:CreateTargetingOptions(parent, yOffset)
+    end
+
     -- ============================================================
     -- Buff/Aura Frame Section
     -- ============================================================

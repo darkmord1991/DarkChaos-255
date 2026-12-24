@@ -44,7 +44,7 @@ GameTooltip, UIParent, Minimap = object("tooltip"), object("frame"), object("fra
 local module
 local settings = setmetatable({}, { __index = function() return nil end })
 DCQOS = setmetatable({
-  settings = { interface = settings }, defaults = {},
+  settings = { interface = settings }, defaults = {}, CreateTargetingOptions = false,
   RegisterModule = function(_, _, m) module = m end,
   CreateSlider = function() return widget("slider") end,
   CreateCheckbox = function() return widget("checkbox") end,
