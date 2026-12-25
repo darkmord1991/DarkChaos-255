@@ -408,13 +408,39 @@ local function TotalSpent(tree, rankOf)
 	return total
 end
 
+-- Points spent from the server's view. Kept with the ranks (rankCache), and for as long.
+local function CommittedSpent(config, tree)
+	local ranks = rankCache[config]
+	local total = ranks and ranks[tree]
+	if not total then
+		total = TotalSpent(tree, RankFunction(config, true))
+		ranks = rankCache[config]
+		if ranks then
+			ranks[tree] = total
+		end
+	end
+	return total
+end
+
+-- Points spent with the staged changes.
+local function EffectiveSpent(config, tree)
+	local total = CommittedSpent(config, tree)
+	for nodeID, rank in pairs(config.staged) do
+		local node = tree.nodes[nodeID]
+		if node then
+			total = total + rank - CommittedRank(config, node)
+		end
+	end
+	return total
+end
+
 -- Total talent points the group owns (spent + unspent), from the server's view.
 local function TotalPoints(config, tree)
 	if config.kind == "view" or config.kind == "loadout" then
-		return config.viewTotal or TotalSpent(tree, RankFunction(config, true))
+		return config.viewTotal or CommittedSpent(config, tree)
 	end
 	local unspent = G.GetUnspentTalentPoints(config.inspect or false, config.isPet or false, config.group) or 0
-	return unspent + TotalSpent(tree, RankFunction(config, true))
+	return unspent + CommittedSpent(config, tree)
 end
 Traits.TotalPoints = TotalPoints
 
@@ -633,7 +659,7 @@ function C_Traits.GetNodeInfo(configID, nodeID)
 		return nil
 	end
 	local rankOf = RankFunction(config)
-	local unspent = TotalPoints(config, tree) - TotalSpent(tree, rankOf)
+	local unspent = TotalPoints(config, tree) - EffectiveSpent(config, tree)
 	return NodeInfoFor(config, tree, node, rankOf, unspent, treeID)
 end
 
@@ -816,7 +842,7 @@ function C_Traits.PurchaseRank(configID, nodeID)
 	end
 	local rankOf = RankFunction(config)
 	local rank = rankOf(node)
-	local unspent = TotalPoints(config, tree) - TotalSpent(tree, rankOf)
+	local unspent = TotalPoints(config, tree) - EffectiveSpent(config, tree)
 	if rank >= node.maxRank or unspent <= 0 or not IsGateMet(tree, node, rankOf) or not IsPrereqMet(tree, node, rankOf) then
 		return false
 	end
@@ -1245,7 +1271,7 @@ function Traits.CanSpendMore(configID)
 		return false
 	end
 	local rankOf = RankFunction(config)
-	if TotalPoints(config, tree) - TotalSpent(tree, rankOf) <= 0 then
+	if TotalPoints(config, tree) - EffectiveSpent(config, tree) <= 0 then
 		return false
 	end
 	for _, node in pairs(tree.nodes) do
@@ -1359,7 +1385,7 @@ function C_ClassTalents.LoadConfig(configID, autoApply)
 
 	-- Loadouts saved on another level can overspend or skip gates: keep only what is valid.
 	local rankOf = RankFunction(config)
-	local unspent = TotalPoints(config, tree) - TotalSpent(tree, rankOf)
+	local unspent = TotalPoints(config, tree) - EffectiveSpent(config, tree)
 	if unspent < 0 or #Traits.FindInvalidNodes(tree, rankOf) > 0 then
 		wipe(config.staged)
 		NotifyTreeChanged(activeID, treeID)

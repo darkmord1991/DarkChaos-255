@@ -262,6 +262,11 @@ function PetModule:IsPetCollected(petId)
     end
 
     -- 2) Fallback: detect via client companion list (covers missing/unsynced server collection).
+    return self:_IsPetKnownToClient(petId, def)
+end
+
+-- Whether the client's own companion list holds this pet.
+function PetModule:_IsPetKnownToClient(petId, def)
     if def then
         local creatureId = def.creatureId or def.creature_id
         local spellId = def.spellId or def.spell_id
@@ -306,6 +311,8 @@ end
 -- FILTERING
 -- ============================================================================
 
+-- Returns the matching pets and, once definitions are here, how many pets are
+-- owned and how many there are before any filter: the walk works that out anyway.
 function PetModule:GetFilteredPets(filters)
     filters = filters or {}
     local results = {}
@@ -369,16 +376,25 @@ function PetModule:GetFilteredPets(filters)
         return results
     end
     
-    local count = 0
-    for _ in pairs(definitions) do count = count + 1 end
-    -- DC:Debug("GetFilteredPets: definitions count = " .. count)
+    local searchLower = filters.search and filters.search ~= "" and string.lower(filters.search)
+    local owned, total = 0, 0
 
     for petId, def in pairs(definitions) do
         if not ShouldSuppressPetDefinition(petId, def) then
             local normalizedPetId = _num(petId) or _num(def and (def.itemId or def.item_id)) or petId
-            local collected = self:IsPetCollected(normalizedPetId)
             local collData = self:GetCollectionEntryForPet(normalizedPetId, def)
-            
+            local collected
+            if self:GetPetDefinition(normalizedPetId) == def then
+                collected = collData ~= nil or self:_IsPetKnownToClient(normalizedPetId, def)
+            else
+                collected = self:IsPetCollected(normalizedPetId)
+            end
+
+            total = total + 1
+            if collected then
+                owned = owned + 1
+            end
+
             local include = true
             
             -- Collected filter
@@ -398,8 +414,7 @@ function PetModule:GetFilteredPets(filters)
             end
             
             -- Search filter
-            if filters.search and filters.search ~= "" then
-                local searchLower = string.lower(filters.search)
+            if searchLower then
                 local nameLower = string.lower(def.name or "")
                 if not string.find(nameLower, searchLower, 1, true) then
                     include = false
@@ -431,7 +446,10 @@ function PetModule:GetFilteredPets(filters)
     end
     
     -- DC:Debug("GetFilteredPets: results count = " .. #results)
-    return results
+    if total == 0 then
+        return results
+    end
+    return results, owned, total
 end
 
 -- ============================================================================
@@ -529,17 +547,18 @@ function PetModule:GetStats()
     
     for petId, def in pairs(definitions) do
         if not ShouldSuppressPetDefinition(petId, def) then
-        total = total + 1
-
-        if self:IsPetCollected(petId) then
-                owned = owned + 1
+            local rarity = def.rarity or 1
+            local perRarity = byRarity[rarity]
+            if not perRarity then
+                perRarity = { owned = 0, total = 0 }
+                byRarity[rarity] = perRarity
             end
 
-            local rarity = def.rarity or 1
-            byRarity[rarity] = byRarity[rarity] or { owned = 0, total = 0 }
-            byRarity[rarity].total = byRarity[rarity].total + 1
+            total = total + 1
+            perRarity.total = perRarity.total + 1
             if self:IsPetCollected(petId) then
-                byRarity[rarity].owned = byRarity[rarity].owned + 1
+                owned = owned + 1
+                perRarity.owned = perRarity.owned + 1
             end
         end
     end

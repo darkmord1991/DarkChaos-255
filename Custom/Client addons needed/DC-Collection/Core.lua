@@ -882,6 +882,10 @@ local function ParseStructuredSourceString(source)
     return nil
 end
 
+-- Texts of the source strings read so far. A list of 2,000 mounts asks for each
+-- of them on every rebuild, and reading one takes a dozen pattern searches.
+local formattedSources = {}
+
 function DC:FormatSource(source)
     if not source then
         return ""
@@ -889,8 +893,15 @@ function DC:FormatSource(source)
 
     local t = type(source)
     if t == "string" then
-        local parsed = ParseStructuredSourceString(source)
-        return parsed or source
+        local text = formattedSources[source]
+        if not text then
+            text = ParseStructuredSourceString(source) or source
+            -- An item or spell the client does not know yet may get its name later.
+            if not text:find("^Item ID: ") and not text:find("^Spell ID: ") then
+                formattedSources[source] = text
+            end
+        end
+        return text
     end
 
     if t ~= "table" then

@@ -52,6 +52,17 @@ function ObjectPoolMixin:Acquire()
 	return object, new
 end
 
+-- Not retail: makes one more object ahead of its use. Acquire hands it out later as if it had been
+-- released, so the caller does now what it does with a new one.
+function ObjectPoolMixin:MakeSpare()
+	local object = self.createFunc(self)
+	if self.resetFunc then
+		self.resetFunc(self, object, true)
+	end
+	tinsert(self.inactiveObjects, object)
+	return object
+end
+
 function ObjectPoolMixin:Release(object, canFailToFindObject)
 	local active = self.activeObjects[object] ~= nil
 	if not active then

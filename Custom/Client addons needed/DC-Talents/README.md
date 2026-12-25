@@ -18,7 +18,7 @@ so a new retail build is a resync, not a merge.
 | Folder | What |
 | --- | --- |
 | `Retail/` | Retail Lua, copied verbatim (one prelude on line 1 so line numbers match Blizzard's), and retail XML converted to Lua tables (`*.xml.lua`). **Generated, never edit.** |
-| `Core/` | The runtime that makes retail code run on 3.3.5: a private environment (`Env`), an XML interpreter (`Templates`), per-object retail widget methods (`Engine`), atlases, rotated line textures for arrows (`Line`), a Lua animation engine, retail pools, and retail C API emulation (`RetailAPI`). |
+| `Core/` | The runtime that makes retail code run on 3.3.5: a private environment (`Env`), an XML interpreter (`Templates`), retail widget methods shared by all frames of a kind (`Engine`), atlases, rotated line textures for arrows (`Line`), a Lua animation engine, retail pools, and retail C API emulation (`RetailAPI`). |
 | `DC/` | The Dark Chaos layer. `Traits` emulates `C_Traits` / `C_ClassTalents` / the spec API over WotLK talents; `Layout` places three trees on the retail canvas and maps each tree to its retail spec; `Loadouts` stores loadouts in saved variables; `Server` speaks to the `TLNT` module; `Standins` replaces retail systems that are not ported (hero talents, PvP talents, the menu system, scroll boxes); `Overrides` changes retail mixins (tooltips, headers, loadout menu, tabs); `PetTalents` is the pet tab; `Frame` builds and opens the window. |
 | `Data/` | Generated: retail enums/strings/colours (`RetailData`), atlases (`AtlasInfo`, `AtlasExtra`), and `TalentData` from the server's Talent.dbc. |
 | `Textures/` | Arrow line and arrow-head textures for 3.3.5's rotation. |
@@ -40,7 +40,9 @@ Rules the runtime keeps:
 - **Regions retail leaves unanchored are placed the retail way** (`Core/Templates.lua`): the 3.3.5
   loader gives them no points, so a texture fills its parent and a font string is centred on it.
 - **No mask textures** on 3.3.5: effects retail clips with a mask (the node border sheen) stay off.
-- **Built on first open.** `PlayerSpellsFrame` and the loadout dialogs are deferred (`DC/Early.lua`).
+- **Built ahead.** `PlayerSpellsFrame` and the loadout dialogs are deferred (`DC/Early.lua`). From 12 seconds after
+  login, outside of fights, `UI.StartBuildingAhead` (`DC/Frame.lua`) builds the hidden window and then one talent
+  button at a time; opening it earlier builds the rest at once.
 
 WotLK on the retail model (details in `DC/Traits.lua`): talent id = node = entry = definition;
 trees `1000 + classID` / `2000 + pet tab`; configs 1 and 2 are the talent groups, 50 the pet,

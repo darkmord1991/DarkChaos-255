@@ -743,17 +743,45 @@ end
 -- Entry points
 -- ----------------------------------------------------------------------------
 
-function Engine.PrepareRegion(region)
-	if not region or region.__dcPrepared then
-		return region
+-- All frames of one kind (Button, Texture, ...) find their native methods in one shared table, so what
+-- we add is the same for all of them. It is put together once per kind, in a table that falls back to the
+-- native one, and an object is prepared by pointing its metatable there: writing the ~50 methods into
+-- every object made half of the first opening's memory. Methods written into an object (mixins, hooks)
+-- win over the shared ones, as they do over the native ones.
+local sharedMetas = {}
+
+-- Prepares an object the shared way. Returns false when it already carries a method of its own that ours
+-- would replace (a native template wrote it): the caller then writes ours into the object.
+local function UseSharedMethods(object, install, objectType)
+	local meta = getmetatable(object)
+	local native = meta and meta.__index
+	if type(native) ~= "table" then
+		return false
 	end
+	local shared = sharedMetas[native]
+	if not shared then
+		local methods = setmetatable({}, { __index = native })
+		install(methods, objectType)
+		shared = { __index = methods }
+		sharedMetas[native] = shared
+	end
+	local methods = shared.__index
+	for key in pairs(object) do
+		if rawget(methods, key) ~= nil then
+			return false
+		end
+	end
+	setmetatable(object, shared)
+	return true
+end
+
+local function InstallRegionMethods(region, objectType)
 	region.__dcPrepared = true
 
 	for name, func in pairs(RegionMethods) do
 		Install(region, name, func)
 	end
 
-	local objectType = region.GetObjectType and region:GetObjectType()
 	if objectType == "Texture" then
 		for name, func in pairs(TextureMethods) do
 			if AuthoritativeTextureMethods[name] then
@@ -782,15 +810,21 @@ function Engine.PrepareRegion(region)
 	end
 
 	Override(region, "SetPoint", NormalizedSetPoint)
+end
+
+function Engine.PrepareRegion(region)
+	if not region or region.__dcPrepared then
+		return region
+	end
+	local objectType = region.GetObjectType and region:GetObjectType()
+	if not UseSharedMethods(region, InstallRegionMethods, objectType) then
+		InstallRegionMethods(region, objectType)
+	end
 	return region
 end
 
-function Engine.PrepareFrame(frame, requestedType)
-	if not frame or frame.__dcPrepared then
-		return frame
-	end
+local function InstallFrameMethods(frame)
 	frame.__dcPrepared = true
-	frame.__dcRequestedType = requestedType
 
 	for name, func in pairs(RegionMethods) do
 		Install(frame, name, func)
@@ -818,6 +852,16 @@ function Engine.PrepareFrame(frame, requestedType)
 	if frame.GetNormalTexture then
 		PrepareButtonAccessors(frame)
 	end
+end
+
+function Engine.PrepareFrame(frame, requestedType)
+	if not frame or frame.__dcPrepared then
+		return frame
+	end
+	if not UseSharedMethods(frame, InstallFrameMethods) then
+		InstallFrameMethods(frame)
+	end
+	frame.__dcRequestedType = requestedType
 
 	-- Regions created by native templates inside CreateFrame are prepared too.
 	for _, region in ipairs({ frame:GetRegions() }) do

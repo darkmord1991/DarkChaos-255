@@ -105,6 +105,64 @@ function UI.EnsureFrame()
 	return frame
 end
 
+-- Building the window with its ~80 talent buttons takes long enough to see the picture stop on the first
+-- key press. So it is built ahead, a piece per picture, once the player has been in the world for a while
+-- and is not fighting. Opening it earlier builds what is missing, as before.
+local AHEAD_DELAY = 12 -- seconds in the world before the first piece
+local AHEAD_PAUSE = 0.05 -- seconds between two pieces
+local AHEAD_RETRY = 5 -- seconds until the next look while fighting
+
+-- A spare button of the kind the talent `nodeID` uses, made as TalentFrameBaseMixin:AcquireTalentButton does.
+local function BuildSpareButton(talents, configID, nodeID)
+	local nodeInfo = C_Traits.GetNodeInfo(configID, nodeID)
+	local entryInfo = nodeInfo and C_Traits.GetEntryInfo(configID, nodeInfo.activeEntry.entryID)
+	local template = entryInfo and talents.getTemplateType(nodeInfo, entryInfo.type)
+	if not template then
+		return
+	end
+	local mixin = talents.getSpecializedMixin(nodeInfo, entryInfo.type) or TalentButtonBaseMixin
+	local pool = talents.talentButtonCollection:GetOrCreatePool("BUTTON", talents.ButtonsParent, template,
+		GenerateClosure(talents.TalentButtonCollectionReset, talents), nil, mixin)
+	local button = pool:MakeSpare()
+	button:Init(talents)
+	button:Hide()
+end
+
+function UI.StartBuildingAhead()
+	local nodeIDs, nextNode
+	local configID = ns.Traits.GetActiveConfigID()
+
+	local function BuildPiece()
+		if Settings().replaceStockFrame == false or G.UnitLevel("player") < SHOW_TALENT_LEVEL then
+			return
+		end
+		if G.InCombatLockdown() then
+			G.C_Timer.After(AHEAD_RETRY, BuildPiece)
+			return
+		end
+		if not nodeIDs then
+			if UI.GetFrame() then
+				return -- opened already
+			end
+			local treeID = ns.Traits.GetPlayerTreeID()
+			nodeIDs, nextNode = treeID and C_Traits.GetTreeNodes(treeID) or {}, 1
+			if #nodeIDs == 0 or not UI.EnsureFrame() then
+				return
+			end
+		else
+			local talents = UI.GetFrame().TalentsFrame
+			if talents.talentButtonCollection:GetNumActive() > 0 or not nodeIDs[nextNode] then
+				return -- opened meanwhile, or finished
+			end
+			BuildSpareButton(talents, configID, nodeIDs[nextNode])
+			nextNode = nextNode + 1
+		end
+		G.C_Timer.After(AHEAD_PAUSE, BuildPiece)
+	end
+
+	G.C_Timer.After(AHEAD_DELAY, BuildPiece)
+end
+
 -- Height (UIParent units) taken by the bars along the bottom edge.
 local function BottomReserve()
 	local uiScale = G.UIParent:GetEffectiveScale()
@@ -667,6 +725,7 @@ startup:SetScript("OnEvent", function(self, event, arg1)
 		self:UnregisterEvent("PLAYER_ENTERING_WORLD")
 		ns.Server.SendHello()
 		TryMigrate(1)
+		UI.StartBuildingAhead()
 	else
 		-- The screen size changed while the window is open (every open re-fits too).
 		local frame = UI.GetFrame()

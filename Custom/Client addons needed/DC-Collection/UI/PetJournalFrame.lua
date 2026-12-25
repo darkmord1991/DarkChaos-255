@@ -750,9 +750,13 @@ function PetJournal:UpdatePetList(keepPage)
         return
     end
 
-    local pets = DC.PetModule:GetFilteredPets({
+    local pets, owned, total = DC.PetModule:GetFilteredPets({
         search = searchText,
     })
+    if not owned then
+        local stats = DC.PetModule:GetStats()
+        owned, total = stats.owned, stats.total
+    end
 
     if not showCollected or not showNotCollected then
         local filtered = {}
@@ -778,19 +782,22 @@ function PetJournal:UpdatePetList(keepPage)
         pets = filtered
     end
 
+    -- Favorites first, then collected, then by name: worked out once per pet,
+    -- not for each of the thousands of comparisons.
+    for _, p in ipairs(pets) do
+        p.sortName = p.name or ""
+        p.sortRank = (p.is_favorite and 0 or 2) + (p.collected and 0 or 1)
+    end
     table.sort(pets, function(a, b)
-        if a.is_favorite and not b.is_favorite then return true end
-        if b.is_favorite and not a.is_favorite then return false end
-        if a.collected and not b.collected then return true end
-        if b.collected and not a.collected then return false end
-        return (a.name or "") < (b.name or "")
+        local rankA, rankB = a.sortRank, b.sortRank
+        if rankA ~= rankB then return rankA < rankB end
+        return a.sortName < b.sortName
     end)
 
     self.filteredPets = pets
 
-    local stats = DC.PetModule:GetStats()
     if self.frame and self.frame.listFrame and self.frame.listFrame.statsText then
-        self.frame.listFrame.statsText:SetText(string.format("%d / %d", stats.owned, stats.total))
+        self.frame.listFrame.statsText:SetText(string.format("%d / %d", owned, total))
     end
     
     if not keepPage then

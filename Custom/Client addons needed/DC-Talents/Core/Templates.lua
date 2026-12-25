@@ -113,27 +113,34 @@ end
 -- Small helpers
 -- ----------------------------------------------------------------------------
 
+-- The definitions never change after loading, and one window builds the same template dozens of times
+-- (every talent button). What is worked out from a definition is therefore kept in the definition itself:
+-- its children by tag, its parsed key values and anchors, the merged scripts and layers of its chain.
+-- The lists handed out are shared: callers only read them.
+local None = {}
+
 local function Children(el, tag)
-	local list = {}
-	if el.children then
-		for _, child in ipairs(el.children) do
-			if not tag or child.tag == tag then
-				list[#list + 1] = child
-			end
-		end
+	if not el.children then
+		return None
 	end
-	return list
+	local byTag = el.byTag
+	if not byTag then
+		byTag = {}
+		for _, child in ipairs(el.children) do
+			local list = byTag[child.tag]
+			if not list then
+				list = {}
+				byTag[child.tag] = list
+			end
+			list[#list + 1] = child
+		end
+		el.byTag = byTag
+	end
+	return byTag[tag] or None
 end
 
 local function FirstChild(el, tag)
-	if el.children then
-		for _, child in ipairs(el.children) do
-			if child.tag == tag then
-				return child
-			end
-		end
-	end
-	return nil
+	return Children(el, tag)[1]
 end
 
 local function Attr(el, key)
@@ -152,15 +159,22 @@ local function Num(value, default)
 	return n
 end
 
+local splitLists = {}
+
 local function SplitList(value)
-	local list = {}
-	if value then
+	if not value then
+		return None
+	end
+	local list = splitLists[value]
+	if not list then
+		list = {}
 		for item in value:gmatch("[^,]+") do
 			item = item:match("^%s*(.-)%s*$")
 			if item ~= "" then
 				list[#list + 1] = item
 			end
 		end
+		splitLists[value] = list
 	end
 	return list
 end
@@ -218,8 +232,16 @@ function XML.GetTemplate(name)
 	return templates[name]
 end
 
+-- Chains worked out so far, by their inherits= list. A new template can change any of them.
+local chains = {}
+local generation = 0
+
 function XML.RegisterTemplate(name, element, source)
-	templates[name] = element
+	if templates[name] ~= element then
+		templates[name] = element
+		chains = {}
+		generation = generation + 1
+	end
 	templateSource[name] = source
 end
 
@@ -249,11 +271,23 @@ local function ExpandInherits(inherits, chain, natives, seen)
 	end
 end
 
+-- The lists are shared by everything built from the same definition: read them only.
 function XML.ResolveChain(inherits, ownElement)
+	if ownElement and ownElement.chainGeneration == generation and ownElement.chainInherits == inherits then
+		return ownElement.chain, ownElement.chainNatives
+	end
+	if not ownElement and inherits and chains[inherits] then
+		return chains[inherits].chain, chains[inherits].natives
+	end
+
 	local chain, natives, seen = {}, {}, {}
 	ExpandInherits(inherits, chain, natives, seen)
 	if ownElement then
 		chain[#chain + 1] = ownElement
+		ownElement.chain, ownElement.chainNatives = chain, natives
+		ownElement.chainInherits, ownElement.chainGeneration = inherits, generation
+	elseif inherits then
+		chains[inherits] = { chain = chain, natives = natives }
 	end
 	return chain, natives
 end
@@ -277,7 +311,7 @@ end
 
 local function FinishContext(ctx)
 	for _, entry in ipairs(ctx.anchors) do
-		local ok, err = pcall(entry.apply)
+		local ok, err = pcall(entry.apply, entry.object, entry.element)
 		if not ok then
 			ReportError("anchor", err)
 		end
@@ -295,7 +329,8 @@ end
 -- KeyValues, attributes, sizes, anchors
 -- ----------------------------------------------------------------------------
 
-local function ApplyKeyValues(object, element)
+local function ReadKeyValues(element)
+	local list = {}
 	for _, block in ipairs(Children(element, "KeyValues")) do
 		for _, kv in ipairs(Children(block, "KeyValue")) do
 			local key = Attr(kv, "key")
@@ -305,18 +340,35 @@ local function ApplyKeyValues(object, element)
 				if Attr(kv, "keyType") == "number" then
 					key = tonumber(key) or key
 				end
-				local resolved
+				local entry = { key = key }
 				if valueType == "number" then
-					resolved = tonumber(value)
+					entry.value = tonumber(value)
 				elseif valueType == "boolean" then
-					resolved = Bool(value)
+					entry.value = Bool(value)
 				elseif valueType == "global" then
-					resolved = XML.ResolvePath(value)
+					entry.path = value -- looked up at each use: the global may not exist yet
 				else
-					resolved = value
+					entry.value = value
 				end
-				object[key] = resolved
+				list[#list + 1] = entry
 			end
+		end
+	end
+	return list
+end
+
+local function ApplyKeyValues(object, element)
+	local list = element.keyValues
+	if not list then
+		list = ReadKeyValues(element)
+		element.keyValues = list
+	end
+	for index = 1, #list do
+		local entry = list[index]
+		if entry.path then
+			object[entry.key] = XML.ResolvePath(entry.path)
+		else
+			object[entry.key] = entry.value
 		end
 	end
 end
@@ -397,33 +449,41 @@ local function ResolveAnchorTarget(object, anchor)
 	return nil
 end
 
-local function QueueAnchors(ctx, object, element)
-	local anchors = FirstChild(element, "Anchors")
-	local setAllPoints = Attr(element, "setAllPoints")
-	if not anchors and setAllPoints == nil then
-		return
+local function ReadAnchors(element)
+	local list = {}
+	for _, anchor in ipairs(Children(FirstChild(element, "Anchors") or None, "Anchor")) do
+		local point = Attr(anchor, "point") or "CENTER"
+		local x, y = ReadOffset(anchor)
+		list[#list + 1] = {
+			element = anchor, point = point, relativePoint = Attr(anchor, "relativePoint") or point, x = x, y = y,
+		}
 	end
+	return list
+end
 
-	ctx.anchors[#ctx.anchors + 1] = {
-		apply = function()
-			if Bool(setAllPoints) then
-				object:SetAllPoints()
-			end
-			if anchors then
-				for _, anchor in ipairs(Children(anchors, "Anchor")) do
-					local point = Attr(anchor, "point") or "CENTER"
-					local relativePoint = Attr(anchor, "relativePoint") or point
-					local x, y = ReadOffset(anchor)
-					local target = ResolveAnchorTarget(object, anchor)
-					if target ~= nil then
-						object:SetPoint(point, target, relativePoint, x, y)
-					else
-						object:SetPoint(point, object:GetParent(), relativePoint, x, y)
-					end
-				end
-			end
-		end,
-	}
+local function ApplyAnchors(object, element)
+	if Bool(Attr(element, "setAllPoints")) then
+		object:SetAllPoints()
+	end
+	local list = element.anchorList
+	if not list then
+		list = ReadAnchors(element)
+		element.anchorList = list
+	end
+	for index = 1, #list do
+		local anchor = list[index]
+		local target = ResolveAnchorTarget(object, anchor.element)
+		if target == nil then
+			target = object:GetParent()
+		end
+		object:SetPoint(anchor.point, target, anchor.relativePoint, anchor.x, anchor.y)
+	end
+end
+
+local function QueueAnchors(ctx, object, element)
+	if FirstChild(element, "Anchors") or Attr(element, "setAllPoints") ~= nil then
+		ctx.anchors[#ctx.anchors + 1] = { apply = ApplyAnchors, object = object, element = element }
+	end
 end
 XML.QueueAnchors = QueueAnchors
 
@@ -488,9 +548,15 @@ local function MakeScriptFunction(scriptElement)
 	return nil
 end
 
--- Composes the Scripts blocks of a whole chain into one function per handler.
+-- Composes the Scripts blocks of a whole chain into one function per handler (false: cleared). The
+-- functions take the object as their argument, so everything built from the chain shares them.
 local function ComposeScripts(chain)
-	local composed = {}
+	local composed = chain.scripts
+	if composed then
+		return composed
+	end
+	composed = {}
+	chain.scripts = composed
 	for _, element in ipairs(chain) do
 		for _, scripts in ipairs(Children(element, "Scripts")) do
 			for _, script in ipairs(scripts.children or {}) do
@@ -665,6 +731,17 @@ local function ApplyRegionCommon(ctx, owner, region, element)
 	QueueAnchors(ctx, region, element)
 end
 
+local function ApplyDefaultAnchor(region, isFontString)
+	if region:GetNumPoints() > 0 then
+		return
+	end
+	if isFontString then
+		region:SetPoint("CENTER")
+	else
+		region:SetAllPoints()
+	end
+end
+
 -- Retail places a texture or font string whose definition names no anchors (setAllPoints="false"
 -- opts out); the 3.3.5 loader leaves it without points, and a region without points never draws.
 -- A texture fills its parent (retail's GrayOverlay dims a whole tree that way). A font string is
@@ -675,18 +752,7 @@ local function QueueDefaultAnchor(ctx, region, chain, isFontString)
 			return
 		end
 	end
-	ctx.anchors[#ctx.anchors + 1] = {
-		apply = function()
-			if region:GetNumPoints() > 0 then
-				return
-			end
-			if isFontString then
-				region:SetPoint("CENTER")
-			else
-				region:SetAllPoints()
-			end
-		end,
-	}
+	ctx.anchors[#ctx.anchors + 1] = { apply = ApplyDefaultAnchor, object = region, element = isFontString }
 end
 
 local function BuildLine(ctx, owner, layer, sublevel, chain)
@@ -802,7 +868,7 @@ function XML.BuildRegion(ctx, owner, layer, sublevel, element)
 	return region
 end
 
-local function BuildLayers(ctx, frame, chain)
+local function ReadLayers(chain)
 	local entries = {}
 	local sequence = 0
 	for _, element in ipairs(chain) do
@@ -830,8 +896,17 @@ local function BuildLayers(ctx, frame, chain)
 		end
 		return a.sequence < b.sequence
 	end)
+	return entries
+end
 
-	for _, entry in ipairs(entries) do
+local function BuildLayers(ctx, frame, chain)
+	local entries = chain.layers
+	if not entries then
+		entries = ReadLayers(chain)
+		chain.layers = entries
+	end
+	for index = 1, #entries do
+		local entry = entries[index]
 		XML.BuildRegion(ctx, frame, entry.level, entry.sublevel, entry.element)
 	end
 end
