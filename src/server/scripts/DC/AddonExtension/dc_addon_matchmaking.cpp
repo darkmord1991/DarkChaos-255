@@ -65,6 +65,8 @@ namespace Matchmaking
                 return { 3, 8, 29 };  // 40-man (classic)
             if (raidSize >= 25)
                 return { 2, 6, 17 };  // 25-man
+            if (raidSize >= 20)
+                return { 2, 5, 13 };  // 20-man
             return { 2, 3, 5 };       // 10-man
         }
 
@@ -280,25 +282,29 @@ namespace Matchmaking
                         r.name = MapName(m);
                         r.expansion = m->Expansion();
 
-                        // WotLK raids carry MapDifficulty rows (10/25 N/H). Classic
-                        // and TBC raids have none, so fall back to Map.dbc maxPlayers
-                        // as a single fixed-size option (covers 40/25/20/10-man).
-                        for (uint8 d = 0; d <= 3; ++d)
+                        auto addOption = [&](uint8 difficulty, uint32 size)
                         {
-                            if (GetMapDifficultyData(m->MapID, Difficulty(d)))
-                            {
-                                r.difficulties.push_back(d);
-                                uint32 size = (d == 1 || d == 3) ? 25u : 10u;
-                                r.options.emplace_back(d, size);
-                            }
-                        }
+                            RaidOption option;
+                            option.difficulty = difficulty;
+                            option.size = size;
+                            uint32 minItemLevel = 0;
+                            uint32 maxLevel = 0;
+                            FillDifficultyRequirement(m->MapID, difficulty, option.minLevel, minItemLevel, maxLevel);
+                            r.difficulties.push_back(difficulty);
+                            r.options.push_back(option);
+                        };
 
+                        // The difficulty id does not give the size: 0 is the 40-man
+                        // of Molten Core and the 25-man of the Sunwell, 0-2 are the
+                        // three 20-man modes of Timbermaw Hold.
+                        for (uint8 d = 0; d <= 3; ++d)
+                            if (MapDifficulty const* mapDiff = GetMapDifficultyData(m->MapID, Difficulty(d)))
+                                addOption(d, mapDiff->maxPlayers ? mapDiff->maxPlayers
+                                    : ((d == 1 || d == 3) ? 25u : 10u));
+
+                        // No MapDifficulty row at all: one mode at the Map.dbc size.
                         if (r.options.empty())
-                        {
-                            uint32 size = m->maxPlayers > 0 ? m->maxPlayers : 10u;
-                            r.difficulties.push_back(0);
-                            r.options.emplace_back(static_cast<uint8>(0), size);
-                        }
+                            addOption(0, m->maxPlayers > 0 ? m->maxPlayers : 10u);
 
                         g_raids.push_back(r);
                     }
@@ -367,6 +373,17 @@ namespace Matchmaking
                 return 0;
             DungeonEntry const* d = FindDungeon(mapId);
             return d ? d->maxLevel[difficulty] : 0;
+        }
+
+        uint32 GetRaidSize(uint32 mapId, uint8 difficulty)
+        {
+            for (RaidEntry const& raid : GetRaids())
+                if (raid.mapId == mapId)
+                    for (RaidOption const& option : raid.options)
+                        if (option.difficulty == difficulty)
+                            return option.size;
+
+            return 0;
         }
 
         bool MapSupportsDifficulty(uint32 mapId, uint8 difficulty)
@@ -832,8 +849,6 @@ namespace Matchmaking
 
         if (category == QUEUE_CAT_RAID)
         {
-            if (raidSize != 10 && raidSize != 25 && raidSize != 40)
-                raidSize = 10;
             // Raids are always one specific instance.
             if (dungeonId == 0 && !dungeonIds.empty())
                 dungeonId = dungeonIds[0];
@@ -846,6 +861,11 @@ namespace Matchmaking
                     .Send(player);
                 return;
             }
+
+            // The size follows from the raid and its difficulty; the one in the
+            // request is ignored (older addons send 10 for Molten Core). 0 = not
+            // offered, which the difficulty check below refuses.
+            raidSize = InstanceCatalog::GetRaidSize(dungeonId, difficulty);
         }
         else
         {
@@ -3326,12 +3346,16 @@ namespace Matchmaking
 
             JsonValue opts;
             opts.SetArray();
-            for (auto const& pr : r.options)
+            for (InstanceCatalog::RaidOption const& option : r.options)
             {
                 JsonValue oo;
                 oo.SetObject();
-                oo.Set("d", JsonValue(static_cast<int32>(pr.first)));
-                oo.Set("s", JsonValue(static_cast<int32>(pr.second)));
+                oo.Set("d", JsonValue(static_cast<int32>(option.difficulty)));
+                oo.Set("s", JsonValue(static_cast<int32>(option.size)));
+                oo.Set("level", JsonValue(static_cast<int32>(option.minLevel)));
+                // Per-player lock reason, as for the dungeons above.
+                oo.Set("lock", JsonValue(sMatchmakingQueue.GetEntryLockReason(player, r.mapId,
+                    option.difficulty, true)));
                 opts.Push(oo);
             }
             o.Set("options", opts);

@@ -259,18 +259,40 @@ ok(GF.compactRewardRow:IsShown(), "daily reward line stays on the Mythic+ picker
 print("== raid picker ==")
 -- ---------------------------------------------------------------------------
 GF:SelectCompactType("raid")
-ok(shownRows() == 3, "one row per raid size/difficulty (got " .. shownRows() .. ")")
+ok(shownRows() == 1 and rowFor(533) ~= nil, "opens on 10 Normal: Naxxramas only (got " .. shownRows() .. ")")
 ok(not GF.compactTypeDropdown:IsShown(), "Raid Finder has no Type row")
+ok(GF.compactDiffDropdown:IsShown() and GF.compactDiffDropdown._ddtext == "10 Normal",
+    "Raid Finder shows the Difficulty dropdown")
+ok(GF.compactDiffDropdown._point[5] == GF.compactTypeDropdown._point[5],
+    "Difficulty takes the place of the hidden Type row")
+menuButtons = {}
+GF.compactDiffDropdown._init(GF.compactDiffDropdown, 1)
+ok(#menuButtons == 3 and menuButtons[1].info.text == "10 Normal" and menuButtons[2].info.text == "40 Normal"
+    and menuButtons[3].info.text == "25 Heroic", "menu lists exactly the sizes and tiers the raids offer")
+menuButtons[2].info.func()
+ok(shownRows() == 1 and rowFor(409) ~= nil and GF.compactDiffDropdown._ddtext == "40 Normal",
+    "40 Normal lists Molten Core")
+menuButtons[3].info.func()
 ok(GF.retailContentTitle._text == "Raid Finder", "attic title switches to Raid Finder")
 local naxx25
 for _, row in ipairs(GF.compactRowPool) do
     if row:IsShown() and row.entry.queueMapId == 533 and row.entry.queueSize == 25 then naxx25 = row end
 end
 ok(naxx25 ~= nil and not (naxx25.check and naxx25.check:IsShown()), "raid rows have no checkbox")
-ok(naxx25 and naxx25.meta._text == "25 Heroic", "raid row shows size + difficulty")
+ok(naxx25 and naxx25.meta._text == "25 Heroic", "raid row names size + difficulty when the server sends no level")
 GF:CompactSelectRow(naxx25, naxx25.entry)
 ok(GF.compactSelectedEntry == naxx25.entry and naxx25.bg:IsShown(), "raid row single-selects with the select bar")
 ok(GF.compactPrimaryButton._text == "Find Group", "raid picker keeps the plain Find Group label")
+GF:SetQueueRaidMode(10)
+ok(GF.compactSelectedEntry and GF.compactSelectedEntry.queueMapId == 533 and GF.compactSelectedEntry.queueSize == 10,
+    "the picked raid stays picked at the new difficulty")
+GF:SetQueueRaidMode(40)
+ok(GF.compactSelectedEntry == nil, "a raid the new difficulty does not offer is not selected any more")
+local joins = 0
+local realJoin = DCAddonProtocol.GroupFinder.JoinQueue
+DCAddonProtocol.GroupFinder.JoinQueue = function() joins = joins + 1 end
+ok(GF:QueueForCurrent() == false and joins == 0, "Find Group does not queue for a raid that is not on screen")
+DCAddonProtocol.GroupFinder.JoinQueue = realJoin
 
 -- ---------------------------------------------------------------------------
 print("== premade groups ==")
@@ -368,6 +390,152 @@ ok(GF.appDialog.title._text == "Apply to Utgarde Keep", "apply dialog names the 
 GF:ShowCompactCreateDialog("mythic")
 ok(GF.compactCreateDialog ~= nil and GF.compactCreateDialog:IsShown(), "create dialog shown")
 ok(GF.compactCreateDialog.title._text == "Create Mythic+", "create dialog names the category")
+
+-- ---------------------------------------------------------------------------
+print("== eras and order ==")
+-- ---------------------------------------------------------------------------
+-- 3.3.5's Map.dbc knows no expansion above 2, so the server sends every newer map as WotLK and DarkChaos's own
+-- as Classic; the finder regroups them (GF.ERAS, GF:InstanceExpansion).
+ok(GF:InstanceExpansion(669, 2) == 3 and GF:InstanceExpansion("671", "2") == 3, "Cata map ids regroup to era 3")
+ok(GF:InstanceExpansion(1136, 2) == 4 and GF:InstanceExpansion(1712, 2) == 5 and GF:InstanceExpansion(2296, 2) == 6
+    and GF:InstanceExpansion(824, 0) == 7 and GF:InstanceExpansion(249, 0) == 2,
+    "Pandaria, Legion, Shadowlands, DarkChaos and Onyxia regroup too")
+ok(GF:InstanceExpansion(631, 2) == 2 and GF:InstanceExpansion(533, nil) == 2 and GF:InstanceExpansion(409, 0) == 0,
+    "other maps keep the server's era (WotLK when missing)")
+
+local function shownHeaderTexts()
+    local texts = {}
+    for _, header in ipairs(GF.compactHeaderPool or {}) do
+        if header:IsShown() then table.insert(texts, header.text._text) end
+    end
+    return table.concat(texts, ", ")
+end
+local function shownMaps()
+    local maps = {}
+    for _, row in ipairs(GF.compactRowPool) do
+        if row:IsShown() then table.insert(maps, row.entry.queueMapId) end
+    end
+    return table.concat(maps, " ")
+end
+local function raidOptions(level, lock)
+    return { { d = 0, s = 10, level = level, lock = lock }, { d = 1, s = 25, level = level, lock = lock },
+        { d = 2, s = 10, level = level, lock = lock }, { d = 3, s = 25, level = level, lock = lock } }
+end
+
+GF.retailNavContext = nil
+GF.queueRaidMode = nil
+GF:OnQueueCatalog({
+    dungeons = {
+        { mapId = 823, name = "Crescent Grove", expansion = 0, reqLevel = { 88, 125, 130 }, maxLevel = { 0, 0, 0 } },
+        { mapId = 389, name = "Ragefire Chasm", expansion = 0, reqLevel = { 8, 80, 80 }, maxLevel = { 0, 0, 0 } },
+        { mapId = 36, name = "Deadmines", expansion = 0, reqLevel = { 10, 80, 80 }, maxLevel = { 0, 0, 0 } },
+        { mapId = 1477, name = "Halls of Valor", expansion = 2, reqLevel = { 244, 255, 255 }, maxLevel = { 0, 0, 0 } },
+        { mapId = 1456, name = "Eye of Azshara", expansion = 2, reqLevel = { 230, 255, 255 }, maxLevel = { 0, 0, 0 } },
+        { mapId = 960, name = "Temple of the Jade Serpent", expansion = 2, reqLevel = { 190, 230, 230 }, maxLevel = { 0, 0, 0 } },
+        { mapId = 725, name = "The Stonecore", expansion = 2, reqLevel = { 126, 130, 230 }, maxLevel = { 0, 0, 0 } },
+        { mapId = 574, name = "Utgarde Keep", expansion = 2, reqLevel = { 65, 80, 80 }, maxLevel = { 0, 0, 0 } },
+    },
+    raids = {
+        -- Sizes as a server built before 2026-12-25 sends them: guessed from the difficulty id.
+        { mapId = 409, name = "Molten Core", expansion = 0, options = { { d = 0, s = 10 } } },
+        { mapId = 580, name = "The Sunwell", expansion = 1, options = { { d = 0, s = 10 } } },
+        { mapId = 819, name = "Timbermaw Hold", expansion = 0,
+          options = { { d = 0, s = 10 }, { d = 1, s = 25 }, { d = 2, s = 10 } } },
+        { mapId = 1712, name = "Antorus, the Burning Throne", expansion = 2,
+          options = raidOptions(255, "Requires level 255") },
+        { mapId = 1520, name = "The Emerald Nightmare", expansion = 2, options = raidOptions(1, "") },
+        { mapId = 1136, name = "Siege of Orgrimmar", expansion = 2, options = raidOptions(1, "") },
+        { mapId = 1098, name = "Throne of Thunder", expansion = 2, options = raidOptions(1, "") },
+        { mapId = 631, name = "Icecrown Citadel", expansion = 2, options = raidOptions(1, "") },
+        { mapId = 249, name = "Onyxia's Lair", expansion = 0, options = { { d = 0, s = 10 }, { d = 1, s = 25 } } },
+        { mapId = 533, name = "Naxxramas", expansion = 2, options = { { d = 0, s = 10 }, { d = 1, s = 25 } } },
+    },
+})
+GF.queueDungeonDifficulty = 0
+GF:SelectCompactType("dungeons")
+ok(shownHeaderTexts() == "Classic, Wrath of the Lich King, DarkChaos, Cataclysm, Mists of Pandaria, Legion",
+    "dungeon headers in era order (got " .. shownHeaderTexts() .. ")")
+ok(shownMaps() == "0 389 36 574 823 725 960 1456 1477", "dungeons by era, then level (got " .. shownMaps() .. ")")
+GF:SetQueueDungeonDifficulty(1)
+ok(shownMaps() == "0 389 36 574 823 725 960 1456 1477",
+    "Heroic keeps the levelling order where the level is the same (got " .. shownMaps() .. ")")
+GF:SetQueueDungeonDifficulty(0)
+
+GF:SelectCompactType("raid")
+menuButtons = {}
+GF.compactDiffDropdown._init(GF.compactDiffDropdown, 1)
+local modeTexts = {}
+for _, b in ipairs(menuButtons) do table.insert(modeTexts, b.info.text) end
+ok(table.concat(modeTexts, ", ")
+    == "10 Normal, 20 Normal, 25 Normal, 40 Normal, 10 Heroic, 20 Heroic, 25 Heroic, 20 Mythic",
+    "raid difficulties with the real sizes (got " .. table.concat(modeTexts, ", ") .. ")")
+ok(shownHeaderTexts() == "Wrath of the Lich King, Mists of Pandaria, Legion",
+    "raid headers in era order (got " .. shownHeaderTexts() .. ")")
+ok(shownMaps() == "533 249 631 1098 1136 1520 1712", "raids in release order, one row each (got " .. shownMaps() .. ")")
+local antorus = rowFor(1712)
+ok(antorus.entry.locked and antorus.meta._text == "255+", "a locked raid is greyed and shows its level")
+GF:SetQueueRaidMode(25)
+ok(shownMaps() == "580 533 249 631 1098 1136 1520 1712", "25 Normal has the Sunwell (got " .. shownMaps() .. ")")
+GF:SetQueueRaidMode(220)
+local timbermaw = rowFor(819)
+ok(shownRows() == 1 and timbermaw.entry.queueDifficulty == 2 and timbermaw.entry.queueSize == 20
+    and timbermaw.entry.difficultyName == "20 Mythic", "20 Mythic queues Timbermaw Hold at difficulty 2")
+GF.queueRaidMode = nil
+
+print("== Cataclysm era ==")
+GF.retailNavContext = nil
+GF:OnQueueCatalog({
+    dungeons = {
+        { mapId = 574, name = "Utgarde Keep", expansion = 2, reqLevel = { 68, 80, 80 }, maxLevel = { 74, 0, 0 } },
+        { mapId = 725, name = "The Stonecore", expansion = 2, reqLevel = { 126, 130, 130 }, maxLevel = { 130, 0, 0 } },
+    },
+    raids = {
+        { mapId = 669, name = "Blackwing Descent", expansion = 2, options = { { d = 0, s = 10 }, { d = 1, s = 25 } } },
+        { mapId = 631, name = "Icecrown Citadel", expansion = 2, options = { { d = 0, s = 10 } } },
+    },
+})
+ok(GF.queueCatalog.raids[1].expansion == 3 and GF.queueCatalog.raids[2].expansion == 2
+    and GF.queueCatalog.dungeons[2].expansion == 3, "queue catalog entries carry the regrouped era")
+GF:SelectCompactType("raid")
+ok(shownHeaderTexts() == "Wrath of the Lich King, Cataclysm",
+    "raid picker: WotLK header, then Cataclysm (got " .. shownHeaderTexts() .. ")")
+ok(shownMaps() == "631 669", "ICC sorts before Blackwing Descent (got " .. shownMaps() .. ")")
+local bwdTarget
+for _, t in ipairs(GF:GetQueueTargets("raid")) do
+    if t.mapId == 669 then bwdTarget = t end
+end
+ok(bwdTarget and bwdTarget.name:find("[Cata]", 1, true) == 11, "Blackwing Descent carries the [Cata] tag")
+
+-- Raid tab list (SMSG_RAID_LIST, server order = its expansion, then name).
+_G.wipe = _G.wipe or function(t) for k in pairs(t) do t[k] = nil end return t end  -- 3.3.5 client global
+dofile(ADDON .. [[UI\RaidTab.lua]])
+GF:UpdateRaidList({
+    { id = 409, name = "Molten Core", mapId = 409, era = 0, minDiff = 0, maxDiff = 0 },
+    { id = 669, name = "Blackwing Descent", mapId = 669, era = 2, minDiff = 0, maxDiff = 3 },
+    { id = 631, name = "Icecrown Citadel", mapId = 631, era = 2, minDiff = 0, maxDiff = 3 },
+    { id = 533, name = "Naxxramas", mapId = 533, era = 2, minDiff = 0, maxDiff = 1 },
+    { id = 671, name = "The Bastion of Twilight", mapId = 671, era = 2, minDiff = 0, maxDiff = 3 },
+})
+local order = {}
+for _, r in ipairs(GF:GetRaidCatalog()) do table.insert(order, r.mapId .. ":" .. r.era) end
+ok(table.concat(order, " ") == "409:0 533:2 631:2 669:3 671:3",
+    "raid list re-sorted so each era is one block (got " .. table.concat(order, " ") .. ")")
+
+GF:ShowCompactCreateDialog("raid")
+local drop = GF.compactCreateDialog.targetDrop
+menuButtons = {}
+drop._init(drop, 1)
+ok(#menuButtons == 3 and menuButtons[3].info.text == "Cataclysm" and menuButtons[3].info.value == 3,
+    "create dialog: one submenu per era with raids, none for The Burning Crusade")
+menuButtons = {}
+_G.UIDROPDOWNMENU_MENU_VALUE = 3
+drop._init(drop, 2)
+ok(#menuButtons == 2 and menuButtons[1].info.text == "Blackwing Descent"
+    and menuButtons[2].info.text == "The Bastion of Twilight", "Cataclysm submenu lists the Cata raids")
+_G.UIDROPDOWNMENU_MENU_VALUE = 2
+menuButtons = {}
+drop._init(drop, 2)
+ok(#menuButtons == 2, "WotLK submenu keeps only the WotLK raids (got " .. #menuButtons .. ")")
 
 print("")
 print(string.format("RESULT: %d passed, %d failed", pass, fail))

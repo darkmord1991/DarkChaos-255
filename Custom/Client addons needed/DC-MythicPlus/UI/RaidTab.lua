@@ -21,12 +21,11 @@ local raidListRequested = false
 local ERA_CLASSIC = 0
 local ERA_TBC = 1
 local ERA_WOTLK = 2
-local ERA_CATA = 3  -- client-side only: the server sends Cata maps as 2, GF:InstanceExpansion regroups them
+local ERA_CATA = 3  -- client-side only, like every era above 2 (see GF.ERAS)
 
 -- Default raid data with proper era and difficulty info
 -- Difficulty ranges: minDiff to maxDiff
---   Classic: 0 = 40-man (or 20-man for ZG/AQ20)
---   TBC: 0 = 10-man, 1 = 25-man
+--   Classic and TBC: 0 only, at the raid's own size
 --   WotLK and Cataclysm: 0 = 10N, 1 = 25N, 2 = 10H, 3 = 25H
 local DEFAULT_RAIDS = {
     -- Classic Raids
@@ -38,14 +37,14 @@ local DEFAULT_RAIDS = {
     
     -- TBC Raids
     { id = 201, name = "Karazhan", mapId = 532, era = ERA_TBC, bosses = 12, minDiff = 0, maxDiff = 0 },
-    { id = 202, name = "Gruul's Lair", mapId = 565, era = ERA_TBC, bosses = 2, minDiff = 1, maxDiff = 1 },
-    { id = 203, name = "Magtheridon's Lair", mapId = 544, era = ERA_TBC, bosses = 1, minDiff = 1, maxDiff = 1 },
-    { id = 204, name = "Serpentshrine Cavern", mapId = 548, era = ERA_TBC, bosses = 6, minDiff = 1, maxDiff = 1 },
-    { id = 205, name = "Tempest Keep", mapId = 550, era = ERA_TBC, bosses = 4, minDiff = 1, maxDiff = 1 },
-    { id = 206, name = "Mount Hyjal", mapId = 534, era = ERA_TBC, bosses = 5, minDiff = 1, maxDiff = 1 },
-    { id = 207, name = "Black Temple", mapId = 564, era = ERA_TBC, bosses = 9, minDiff = 1, maxDiff = 1 },
+    { id = 202, name = "Gruul's Lair", mapId = 565, era = ERA_TBC, bosses = 2, minDiff = 0, maxDiff = 0 },
+    { id = 203, name = "Magtheridon's Lair", mapId = 544, era = ERA_TBC, bosses = 1, minDiff = 0, maxDiff = 0 },
+    { id = 204, name = "Serpentshrine Cavern", mapId = 548, era = ERA_TBC, bosses = 6, minDiff = 0, maxDiff = 0 },
+    { id = 205, name = "Tempest Keep", mapId = 550, era = ERA_TBC, bosses = 4, minDiff = 0, maxDiff = 0 },
+    { id = 206, name = "Mount Hyjal", mapId = 534, era = ERA_TBC, bosses = 5, minDiff = 0, maxDiff = 0 },
+    { id = 207, name = "Black Temple", mapId = 564, era = ERA_TBC, bosses = 9, minDiff = 0, maxDiff = 0 },
     { id = 208, name = "Zul'Aman", mapId = 568, era = ERA_TBC, bosses = 6, minDiff = 0, maxDiff = 0 },
-    { id = 209, name = "Sunwell Plateau", mapId = 580, era = ERA_TBC, bosses = 6, minDiff = 1, maxDiff = 1 },
+    { id = 209, name = "Sunwell Plateau", mapId = 580, era = ERA_TBC, bosses = 6, minDiff = 0, maxDiff = 0 },
     
     -- WotLK Raids
     { id = 301, name = "Naxxramas", mapId = 533, era = ERA_WOTLK, bosses = 15, minDiff = 0, maxDiff = 1 },
@@ -114,11 +113,9 @@ function GF:UpdateRaidList(raidData)
             tierSize = tonumber(r.tierSize),
         })
     end
-    -- The server sorts by its own expansion; the Cataclysm regrouping above needs a re-sort.
+    -- The server sorts by its own expansion, then name.
     table.sort(RAID_LIST, function(a, b)
-        if a.era ~= b.era then return a.era < b.era end
-        if a.name ~= b.name then return a.name < b.name end
-        return (tonumber(a.mapId) or 0) < (tonumber(b.mapId) or 0)
+        return GF:RaidSortsBefore(a.era, a.mapId, a.name, b.era, b.mapId, b.name)
     end)
 
     raidListLoaded = true
@@ -126,13 +123,11 @@ function GF:UpdateRaidList(raidData)
 end
 
 -- Expose the raid catalog (id/name/mapId/era/bosses/minDiff/maxDiff) so the
--- matchmaking queue picker can build raid+difficulty rows. Falls back to the
--- built-in defaults and kicks off a server refresh if nothing is loaded yet.
+-- matchmaking queue picker can build raid+difficulty rows. The first call asks
+-- the server for its list; the built-in defaults, which end at Cataclysm,
+-- stand in until it arrives.
 function GF:GetRaidCatalog()
-    if #RAID_LIST == 0 then
-        InitializeRaidList()
-        RequestRaidList()
-    end
+    RequestRaidList()
     return RAID_LIST
 end
 

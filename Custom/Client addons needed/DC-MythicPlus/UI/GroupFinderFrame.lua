@@ -163,25 +163,81 @@ function namespace.ResolveLFGIconCandidates(descriptor, isRaid, includeGeneric)
     return out
 end
 
--- Cataclysm instances. 3.3.5's Map.dbc knows no expansion above 2 (a higher ExpansionID locks every account out
--- of the map), so the ported Cata maps carry 2 and the server sends them as WotLK; the finder lists them under
--- their own era. Retail ids; the ones not ported yet (Throne of the Tides 643, Blackrock Caverns 645,
--- Firelands 720, Baradin Hold 757, Zul'Gurub 859, End Time 938, Well of Eternity 939, Hour of Twilight 940,
--- Dragon Soul 967) are listed so they land here once they are.
-GF.EXPANSION_CATACLYSM = 3
-local CATACLYSM_MAPS = {
-    [643] = true, [644] = true, [645] = true, [657] = true, [669] = true, [670] = true, [671] = true,
-    [720] = true, [725] = true, [754] = true, [755] = true, [757] = true, [859] = true, [938] = true,
-    [939] = true, [940] = true, [967] = true,
+-- Eras the finder groups instances under, in display order; `id` is what the entries carry. The server can only
+-- send 0-2: 3.3.5's Map.dbc knows no expansion above 2 (a higher ExpansionID locks every account out of the map),
+-- so the ported Cataclysm, Pandaria, Legion and Shadowlands maps arrive as WotLK and DarkChaos's own instances as
+-- Classic. DarkChaos sits between WotLK and Cataclysm because its instances fill levels 88-130.
+GF.ERAS = {
+    { id = 0, label = "Classic", tag = "|cffffd100[Classic]|r " },
+    { id = 1, label = "The Burning Crusade", tag = "|cff1eff00[TBC]|r " },
+    { id = 2, label = "Wrath of the Lich King", tag = "|cff0070dd[WotLK]|r " },
+    { id = 7, label = "DarkChaos", tag = "|cff32c4ff[DC]|r " },
+    { id = 3, label = "Cataclysm", tag = "|cffff8000[Cata]|r " },
+    { id = 4, label = "Mists of Pandaria", tag = "|cff00ff96[MoP]|r " },
+    { id = 5, label = "Legion", tag = "|cffa335ee[Legion]|r " },
+    { id = 6, label = "Shadowlands", tag = "|cff8788ee[SL]|r " },
 }
 
--- Expansion the finder groups an instance under: the server's value (WotLK when missing), except for the
--- Cataclysm maps above.
+-- Instances whose era is not the one the server sends. EVERY new import belongs in here: a map that is missing
+-- shows up under Wrath of the Lich King. Some Cataclysm ids are not ported yet and listed ahead.
+local ERA_MAPS = {
+    [2] = { 249 }, -- Onyxia's Lair: Classic in Map.dbc, but this is the level 80 version
+    [7] = { 819, 820, 821, 822, 823, 824 },
+    [3] = { 643, 644, 645, 657, 669, 670, 671, 720, 725, 754, 755, 757, 825, 859, 938, 939, 940, 967 },
+    [4] = { 959, 960, 961, 962, 994, 996, 1001, 1004, 1007, 1008, 1009, 1011, 1098, 1136 },
+    [5] = { 1456, 1458, 1466, 1477, 1492, 1493, 1501, 1516, 1520, 1530, 1544, 1571, 1648, 1651, 1676, 1677,
+            1712, 1753 },
+    [6] = { 2296 },
+}
+
+-- Raids in release order. Entry levels cannot order them: within one era they are nearly all the same.
+local RAID_ORDER = {
+    409, 469, 309, 509, 531, 2921,                  -- Classic
+    532, 565, 544, 548, 550, 534, 564, 568, 580,    -- The Burning Crusade
+    533, 615, 616, 624, 603, 649, 249, 631, 724,    -- Wrath of the Lich King
+    669, 671, 754, 757, 720, 967,                   -- Cataclysm
+    1008, 1009, 996, 1098, 1136,                    -- Mists of Pandaria
+    1520, 1648, 1530, 1676, 1712,                   -- Legion
+    2296,                                           -- Shadowlands
+}
+
+local ERA_BY_ID, ERA_RANK, ERA_OF_MAP, RAID_RANK = {}, {}, {}, {}
+for rank, era in ipairs(GF.ERAS) do
+    ERA_BY_ID[era.id], ERA_RANK[era.id] = era, rank
+end
+for eraId, maps in pairs(ERA_MAPS) do
+    for _, mapId in ipairs(maps) do ERA_OF_MAP[mapId] = eraId end
+end
+for rank, mapId in ipairs(RAID_ORDER) do RAID_RANK[mapId] = rank end
+
+-- Era the finder groups an instance under: ERA_MAPS, else the server's value (WotLK when missing).
 function GF:InstanceExpansion(mapId, expansion)
-    if CATACLYSM_MAPS[tonumber(mapId) or -1] then
-        return GF.EXPANSION_CATACLYSM
-    end
-    return tonumber(expansion) or 2
+    return ERA_OF_MAP[tonumber(mapId) or -1] or tonumber(expansion) or 2
+end
+
+function GF:EraLabel(eraId)
+    local era = ERA_BY_ID[eraId]
+    return era and era.label or ("Expansion " .. tostring(eraId))
+end
+
+function GF:EraTag(eraId)
+    local era = ERA_BY_ID[eraId]
+    return era and era.tag or ""
+end
+
+-- Position of an era in the lists; an unknown one goes last.
+function GF:EraRank(eraId)
+    return ERA_RANK[eraId] or #GF.ERAS + 1
+end
+
+-- Sort order of two raids: era, release, name (a raid missing from RAID_ORDER closes its era).
+function GF:RaidSortsBefore(eraA, mapA, nameA, eraB, mapB, nameB)
+    local ea, eb = self:EraRank(eraA), self:EraRank(eraB)
+    if ea ~= eb then return ea < eb end
+    local ra = RAID_RANK[tonumber(mapA) or -1] or #RAID_ORDER + 1
+    local rb = RAID_RANK[tonumber(mapB) or -1] or #RAID_ORDER + 1
+    if ra ~= rb then return ra < rb end
+    return (nameA or "") < (nameB or "")
 end
 
 local RETAIL_TEXTURE_ROOT ="Interface\\AddOns\\DC-MythicPlus\\Textures\\Retail\\"
@@ -1150,12 +1206,28 @@ function GF:CompactSelectRow(row, entry)
 
     self.compactSelectedRow = row
     self.compactSelectedEntry = entry
+    if entry and entry.isQueueTarget and entry.queueCategory == 2 then
+        self.raidPickMapId = entry.queueMapId
+    end
 
     if row and row.bg then
         SetRetailBlueMenuBackground(row.bg, "selected")
     end
 
     self:UpdateCompactButtons()
+end
+
+-- Select the raid picked before the list was drawn again (another difficulty, a fresh catalog). It stays
+-- unselected while the new list does not offer it, so Find Group never queues for a raid that is not on screen.
+function GF:RestoreRaidPick()
+    if not self.raidPickMapId then return end
+    for _, row in ipairs(self.compactRowPool or {}) do
+        local entry = row:IsShown() and row.entry
+        if entry and entry.queueMapId == self.raidPickMapId and not entry.locked then
+            self:CompactSelectRow(row, entry)
+            return
+        end
+    end
 end
 
 -- Repaint every visible tick-row checkbox from the tick set. Like the stock
@@ -1182,9 +1254,6 @@ end
 -- Row geometry. The finder pickers use the stock LFGSpecificChoiceTemplate
 -- read (one 20px line: checkbox, name, level range); premade listings use the
 -- retail LFGListSearchEntry read (two lines, 38px).
-local EXPANSION_LABELS = {
-    [0] = "Classic", [1] = "The Burning Crusade", [2] = "Wrath of the Lich King", [3] = "Cataclysm",
-}
 local PICKER_ROW_HEIGHT = 20
 local LISTING_ROW_HEIGHT = 38
 local HEADER_ROW_HEIGHT = 22
@@ -1299,7 +1368,7 @@ function GF:CompactRenderRows(entries, emptyTitle, emptySubtext)
     self.compactEmptySub:Hide()
 
     -- The Dungeon/Raid Finder navs show a queue-target picker: one compact
-    -- line per dungeon (or raid size), grouped under expansion headers the way
+    -- line per dungeon or raid, grouped under expansion headers the way
     -- the retail list is. The Premade Groups nav lists player groups, two
     -- lines each.
     local pickerMode = self.retailNavContext ~= "premade"
@@ -1333,7 +1402,7 @@ function GF:CompactRenderRows(entries, emptyTitle, emptySubtext)
             header:ClearAllPoints()
             header:SetSize(rowWidth, HEADER_ROW_HEIGHT)
             header:SetPoint("TOPLEFT", 0, -yOffset)
-            header.text:SetText(EXPANSION_LABELS[exp] or ("Expansion " .. tostring(exp)))
+            header.text:SetText(GF:EraLabel(exp))
             header:Show()
             yOffset = yOffset + HEADER_ROW_HEIGHT
             lastExp = exp
@@ -1416,11 +1485,12 @@ function GF:CompactRenderRows(entries, emptyTitle, emptySubtext)
             row.meta:SetPoint("RIGHT", -6, 0)
             row.meta:SetWidth(86)
             row.meta:SetFontObject(GameFontNormalSmall)
-            if entry.queueCategory == 2 then
-                row.meta:SetText(entry.difficultyName or "")
-            else
-                row.meta:SetText(FormatLevelRange(entry))
+            -- A server built before 2026-12-25 sends no raid levels; name the size then.
+            local levels = FormatLevelRange(entry)
+            if levels == "" and entry.queueCategory == 2 then
+                levels = entry.difficultyName or ""
             end
+            row.meta:SetText(levels)
             row.meta:Show()
 
             row.sub:Hide()
@@ -1634,6 +1704,15 @@ function GF:SetQueueDungeonDifficulty(difficulty)
     end
 end
 
+-- Raid Finder difficulty: a raid mode key (size + tier, see GF:GetRaidModes).
+function GF:SetQueueRaidMode(mode)
+    self.queueRaidMode = mode
+    if self.compactMode and self.retailNavContext ~= "premade"
+        and self.compactSelectedKind == "raid" then
+        self:SelectCompactType("raid")
+    end
+end
+
 -- Hide every content view and reset the view flags; each Show* entry point
 -- calls this first so exactly one view is up.
 function GF:HideContentViews()
@@ -1669,7 +1748,7 @@ end
 -- Stock UIDropDownMenu initialisers. The Type menu lists what the active nav
 -- section offers (Dungeon Finder and Raid Finder only their own content; the
 -- Premade Groups nav the full catalog); Difficulty is Normal / Heroic for the
--- Specific Dungeons queue.
+-- Specific Dungeons queue and size + tier ("25 Heroic") for the Raid Finder.
 local function InitTypeDropdown(_, level)
     local context
     if GF.retailNavContext == "premade" then
@@ -1698,6 +1777,22 @@ local function InitTypeDropdown(_, level)
 end
 
 local function InitDifficultyDropdown(_, level)
+    if GF.compactSelectedKind == "raid" then
+        local current = GF:GetRaidMode()
+        for _, mode in ipairs(GF:GetRaidModes()) do
+            local info = UIDropDownMenu_CreateInfo()
+            info.text = GF:RaidModeLabel(mode)
+            info.value = mode
+            info.checked = (mode == current)
+            info.func = function()
+                PlayUISound("UChatScrollButton")
+                GF:SetQueueRaidMode(mode)
+            end
+            UIDropDownMenu_AddButton(info, level)
+        end
+        return
+    end
+
     for difficulty = 0, 1 do
         local info = UIDropDownMenu_CreateInfo()
         info.text = GF.DUNGEON_DIFFICULTY_LABELS[difficulty] or tostring(difficulty)
@@ -1731,10 +1826,10 @@ function GF:SelectCompactType(kind)
     end
 
     local finderMode = self.retailNavContext ~= "premade"
-    -- The difficulty row only applies to the Specific Dungeons queue
-    -- (Mythic+ is locked to Mythic difficulty), and the Raid Finder has a
-    -- single type, so its Type row is pointless.
-    local showDifficulty = finderMode and kind == "dungeons"
+    -- The difficulty row applies to the Specific Dungeons queue and the Raid
+    -- Finder (Mythic+ is locked to Mythic difficulty). The Raid Finder has a
+    -- single type, so its Type row is pointless and Difficulty takes its place.
+    local showDifficulty = finderMode and (kind == "dungeons" or kind == "raid")
     local showTypeRow = not (finderMode and kind == "raid")
 
     if self.compactTypeDropdown then
@@ -1755,8 +1850,11 @@ function GF:SelectCompactType(kind)
     if self.compactDiffDropdown then
         if UIDropDownMenu_SetText then
             UIDropDownMenu_SetText(self.compactDiffDropdown,
-                self.DUNGEON_DIFFICULTY_LABELS[self.queueDungeonDifficulty or 0] or "Normal")
+                (finderMode and kind == "raid") and self:RaidModeLabel(self:GetRaidMode())
+                or self.DUNGEON_DIFFICULTY_LABELS[self.queueDungeonDifficulty or 0] or "Normal")
         end
+        self.compactDiffDropdown:SetPoint("TOPLEFT", 74, -(self.FILTER_TOP - 6
+            + (showTypeRow and self.FILTER_ROW_HEIGHT or 0)))
         if showDifficulty then
             self.compactDiffDropdown:Show()
             if self.compactDiffLabel then self.compactDiffLabel:Show() end
@@ -1816,6 +1914,9 @@ function GF:SelectCompactType(kind)
             kind == "raid" and "No raids available" or "No dungeons available",
             kind == "raid" and "Pick a raid, then click Find Group."
                 or "Tick the dungeons you want, or none for Any, then click Find Group.")
+        if kind == "raid" then
+            self:RestoreRaidPick()
+        end
         return
     end
 
@@ -1927,20 +2028,20 @@ function GF:SetCreateTarget(name, mapId)
     end
 end
 
--- Dropdown init: dungeons and raids are both grouped by expansion (submenus
--- so the long lists never overflow the screen).
-local CREATE_TARGET_ERAS = {
-    [0] = "Classic", [1] = "The Burning Crusade", [2] = "Wrath of the Lich King", [3] = "Cataclysm",
-}
-
-local function AddCreateTargetEraHeaders(level)
-    for eraId = 0, 3 do
-        local info = UIDropDownMenu_CreateInfo()
-        info.text = CREATE_TARGET_ERAS[eraId]
-        info.value = eraId
-        info.hasArrow = true
-        info.notCheckable = true
-        UIDropDownMenu_AddButton(info, level)
+-- Dropdown init: raids are grouped by expansion (submenus so the long list
+-- never overflows the screen); an era without raids gets no submenu.
+local function AddCreateTargetEraHeaders(level, catalog)
+    local used = {}
+    for _, r in ipairs(catalog) do used[tonumber(r.era) or 2] = true end
+    for _, era in ipairs(GF.ERAS) do
+        if used[era.id] then
+            local info = UIDropDownMenu_CreateInfo()
+            info.text = era.label
+            info.value = era.id
+            info.hasArrow = true
+            info.notCheckable = true
+            UIDropDownMenu_AddButton(info, level)
+        end
     end
 end
 
@@ -1951,11 +2052,11 @@ local function InitCreateTargetDropdown(_, level)
     local kind = dialog.kind or "mythic"
 
     if kind == "raid" then
+        local catalog = (GF.GetRaidCatalog and GF:GetRaidCatalog()) or {}
         if level == 1 then
-            AddCreateTargetEraHeaders(level)
+            AddCreateTargetEraHeaders(level, catalog)
         elseif level == 2 then
             local eraId = UIDROPDOWNMENU_MENU_VALUE
-            local catalog = (GF.GetRaidCatalog and GF:GetRaidCatalog()) or {}
             for _, r in ipairs(catalog) do
                 if (tonumber(r.era) or 2) == eraId then
                     local info = UIDropDownMenu_CreateInfo()
@@ -2884,8 +2985,9 @@ function GF:CreateCompactMainFrame()
     typeLabel:SetText("Type:")
     self.compactTypeLabel = typeLabel
 
-    -- Dungeon difficulty ("Specific Dungeons" only): the matchmaking queue
-    -- supports Normal and Heroic here; Mythic runs through the Mythic+ type.
+    -- Difficulty, for "Specific Dungeons" (Normal and Heroic; Mythic runs
+    -- through the Mythic+ type) and the Raid Finder. SelectCompactType moves
+    -- it up a row where there is no Type row.
     local diffDropdown = CreateFrame("Frame", "DCGroupFinderDifficultyDropDown",
         browserFrame, "UIDropDownMenuTemplate")
     diffDropdown:SetPoint("TOPLEFT", 74, -(self.FILTER_TOP + self.FILTER_ROW_HEIGHT - 6))

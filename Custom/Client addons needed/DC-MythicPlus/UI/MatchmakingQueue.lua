@@ -104,8 +104,7 @@ function GF:QueueForCurrent()
     local roles = (self.GetCompactRoleMask and self:GetCompactRoleMask()) or 4
     if roles == 0 then roles = 4 end
 
-    -- Adopt the picked row (raid picker) into the queue selection. Dungeons use
-    -- the blizzlike tick list instead of a single selection.
+    -- Raids queue for the selected row, dungeons for the blizzlike tick list.
     local entry = self.compactSelectedEntry
     if entry and entry.locked then
         self:SetStatusMessage((entry.lockReason or "You cannot queue for that yet")
@@ -115,20 +114,13 @@ function GF:QueueForCurrent()
     -- What is queued already; a refused second join must not take its place (OnQueueError).
     local previous = { category = self._queueCategory, label = self._queueLabel }
 
-    if entry and entry.isQueueTarget and entry.queueCategory == QUEUE_CAT_RAID then
-        self.queueRaidSelection = {
-            mapId = entry.queueMapId,
-            size = entry.queueSize,
-            difficulty = entry.queueDifficulty,
-        }
-    end
-
     if kind == "raid" then
-        local sel = self.queueRaidSelection
-        if not sel or not sel.mapId then
+        -- Only the row selected on screen counts: an earlier pick may belong to another difficulty.
+        if not (entry and entry.isQueueTarget and entry.queueCategory == QUEUE_CAT_RAID) then
             self:SetStatusMessage("Pick a raid from the list, then click Find Group.")
             return false
         end
+        local sel = { mapId = entry.queueMapId, size = entry.queueSize, difficulty = entry.queueDifficulty }
         self._queueCategory = QUEUE_CAT_RAID
         self._queueLabel = self:DescribeQueueSelection(kind, QUEUE_CAT_RAID, nil, nil, sel)
         DC.GroupFinder.JoinQueue(QUEUE_CAT_RAID, roles, sel.mapId,
@@ -194,20 +186,86 @@ end
 -- Queue target picker (rows shown in the finder list)
 -- =====================================================================
 
-local EXP_TAG = {
-    [0] = "|cffffd100[Classic]|r ", [1] = "|cff1eff00[TBC]|r ", [2] = "|cff0070dd[WotLK]|r ",
-    [3] = "|cffff8000[Cata]|r ",
-}
-
+-- Same numbers as GetRaidNeed on the server.
 local function CompositionForSize(size)
     if size >= 40 then return 3, 8, 29 end
     if size >= 25 then return 2, 6, 17 end
+    if size >= 20 then return 2, 5, 13 end
     return 2, 3, 5  -- 10-man
 end
 
+-- Raids with one fixed size. A server built before 2026-12-25 derives the size from the difficulty id (0 = 10,
+-- 1 = 25) and sends Molten Core as a 10-man; this keeps the list right there too.
+local FIXED_RAID_SIZE = {
+    [409] = 40, [469] = 40, [531] = 40, [2921] = 40, [309] = 20, [509] = 20,
+    [534] = 25, [544] = 25, [548] = 25, [550] = 25, [564] = 25, [565] = 25, [580] = 25,
+    [819] = 20, [824] = 20,
+}
+
+-- Tier of a raid difficulty id. The 10/25 raids use 0-3 = 10N, 25N, 10H, 25H; the 20-man raids 0-2 = Normal,
+-- Heroic, Mythic; the 40-man ones have a single mode, whatever its id.
+local RAID_TIERS = { [0] = "Normal", [1] = "Heroic", [2] = "Mythic" }
+
+local function RaidTier(diff, size)
+    if size == 20 then return RAID_TIERS[diff] and diff or 0 end
+    if size == 10 or size == 25 then return diff >= 2 and 1 or 0 end
+    return 0
+end
+
+-- A raid mode is one entry of the Raid Finder's Difficulty dropdown: tier * 100 + size, so the numeric order is
+-- the menu order (all Normal sizes, then Heroic, then Mythic).
+local function RaidMode(diff, size)
+    return RaidTier(diff, size) * 100 + size
+end
+
+function GF:RaidModeLabel(mode)
+    return string.format("%d %s", mode % 100, RAID_TIERS[math.floor(mode / 100)] or "Normal")
+end
+
 local function RaidDiffLabel(diff, size)
-    local heroic = (diff == 2 or diff == 3)
-    return string.format("%d %s", size, heroic and "Heroic" or "Normal")
+    return GF:RaidModeLabel(RaidMode(diff, size))
+end
+
+-- Raids to pick from: the server's catalog, or the older RaidTab list in the same shape until it arrives.
+local function RaidEntries(self)
+    local raids = self.queueCatalog and self.queueCatalog.raids
+    if type(raids) == "table" and #raids > 0 then return raids end
+
+    raids = {}
+    for _, raid in ipairs((self.GetRaidCatalog and self:GetRaidCatalog()) or {}) do
+        local options = {}
+        for d = tonumber(raid.minDiff) or 0, tonumber(raid.maxDiff) or 0 do
+            table.insert(options, { d = d, s = raid.tierSize or FIXED_RAID_SIZE[raid.mapId]
+                or ((d == 1 or d == 3) and 25 or 10) })
+        end
+        table.insert(raids, { mapId = raid.mapId, name = raid.name, expansion = raid.era, options = options })
+    end
+    return raids
+end
+
+-- Every raid mode at least one raid offers, in menu order.
+function GF:GetRaidModes()
+    local seen, modes = {}, {}
+    for _, r in ipairs(RaidEntries(self)) do
+        for _, opt in ipairs(r.options or {}) do
+            local mode = RaidMode(tonumber(opt.d) or 0, tonumber(opt.s) or 10)
+            if not seen[mode] then
+                seen[mode] = true
+                table.insert(modes, mode)
+            end
+        end
+    end
+    table.sort(modes)
+    return modes
+end
+
+-- The chosen raid mode, or the first one on offer (10 Normal) while nothing valid is chosen.
+function GF:GetRaidMode()
+    local modes = self:GetRaidModes()
+    for _, mode in ipairs(modes) do
+        if mode == self.queueRaidMode then return mode end
+    end
+    return modes[1] or 10
 end
 
 -- Human-readable name of one catalog entry, for the queue label below.
@@ -280,12 +338,15 @@ function GF:OnQueueCatalog(data)
         dungeons = decode(data and data.dungeons),
         raids = decode(data and data.raids),
     }
-    -- Cataclysm maps arrive as WotLK (expansion 2, see GF:InstanceExpansion); the pickers sort and draw their
-    -- headers from this field.
+    -- Newer maps arrive as WotLK (expansion 2, see GF.ERAS); the pickers sort and draw their headers from this
+    -- field.
     for _, list in pairs(self.queueCatalog) do
         for _, entry in ipairs(list) do
             if type(entry) == "table" then
                 entry.expansion = self:InstanceExpansion(entry.mapId, entry.expansion)
+                for _, opt in ipairs(entry.options or {}) do
+                    opt.s = FIXED_RAID_SIZE[tonumber(entry.mapId)] or opt.s
+                end
             end
         end
     end
@@ -306,7 +367,7 @@ function GF:OnQueueCatalog(data)
 end
 
 -- Build the selectable list of queue targets for the current finder category.
--- Prefers the dynamic server catalog (all dungeons/raids, grouped by expansion);
+-- Prefers the dynamic server catalog (all dungeons/raids, grouped by era);
 -- falls back to the older local lists and requests the catalog if not cached.
 function GF:GetQueueTargets(kind)
     self:RequestQueueCatalog()
@@ -314,46 +375,32 @@ function GF:GetQueueTargets(kind)
     local cat = self.queueCatalog
 
     if kind == "raid" then
-        local raids = cat and cat.raids
-        if type(raids) == "table" and #raids > 0 then
-            for _, r in ipairs(raids) do
-                local exp = tonumber(r.expansion) or 2
-                for _, opt in ipairs(r.options or {}) do
-                    local d = tonumber(opt.d) or 0
-                    local s = tonumber(opt.s) or 10
+        -- One row per raid at the size and tier the Difficulty dropdown shows.
+        local mode = self:GetRaidMode()
+        local playerLevel = UnitLevel("player") or 1
+        for _, r in ipairs(RaidEntries(self)) do
+            local exp = tonumber(r.expansion) or 2
+            for _, opt in ipairs(r.options or {}) do
+                local d = tonumber(opt.d) or 0
+                local s = tonumber(opt.s) or 10
+                if RaidMode(d, s) == mode then
                     local t, h, dd = CompositionForSize(s)
-                    table.insert(targets, {
+                    table.insert(targets, AddLockState({
                         isQueueTarget = true, queueCategory = QUEUE_CAT_RAID,
                         queueMapId = r.mapId, queueSize = s, queueDifficulty = d,
                         _exp = exp, _name = r.name or ("Map " .. tostring(r.mapId)),
-                        name = (EXP_TAG[exp] or "") .. (r.name or "Raid"),
+                        name = self:EraTag(exp) .. (r.name or "Raid"),
                         dungeonName = r.name, mapId = r.mapId,
+                        reqLevel = tonumber(opt.level),
                         difficultyName = RaidDiffLabel(d, s),
                         needTank = t, needHealer = h, needDps = dd,
-                    })
+                    }, playerLevel, opt.lock ~= "" and opt.lock or nil))
                 end
             end
-            table.sort(targets, function(a, b)
-                if a._exp ~= b._exp then return a._exp < b._exp end
-                if a._name ~= b._name then return a._name < b._name end
-                return (a.queueSize or 0) < (b.queueSize or 0)
-            end)
-        else
-            -- Fallback: the older RaidTab catalog (WotLK-centric).
-            local catalog = (self.GetRaidCatalog and self:GetRaidCatalog()) or {}
-            for _, raid in ipairs(catalog) do
-                local s = (raid.era == 0 and 40) or 25
-                local t, h, dd = CompositionForSize(s)
-                table.insert(targets, {
-                    isQueueTarget = true, queueCategory = QUEUE_CAT_RAID,
-                    queueMapId = raid.mapId, queueSize = s,
-                    queueDifficulty = tonumber(raid.minDiff) or 0,
-                    name = raid.name, dungeonName = raid.name, mapId = raid.mapId,
-                    difficultyName = RaidDiffLabel(tonumber(raid.minDiff) or 0, s),
-                    needTank = t, needHealer = h, needDps = dd,
-                })
-            end
         end
+        table.sort(targets, function(a, b)
+            return self:RaidSortsBefore(a._exp, a.mapId, a._name, b._exp, b.mapId, b._name)
+        end)
     else
         -- Dungeons: an "Any" option plus every dungeon from the catalog.
         -- "Specific Dungeons" shows the Difficulty button's Normal/Heroic;
@@ -432,14 +479,17 @@ function GF:GetQueueTargets(kind)
         if type(dungeons) == "table" and #dungeons > 0 then
             local sorted = {}
             for _, d in ipairs(dungeons) do table.insert(sorted, d) end
-            -- Sort by expansion (addon) -> difficulty tier (required level) ->
-            -- name, so the long list reads Classic -> TBC -> WotLK, low -> high.
+            -- Era -> required level -> Normal level -> name. The Normal level
+            -- keeps Heroic in levelling order, where most of an era needs the
+            -- same level.
             table.sort(sorted, function(a, b)
-                local ea, eb = tonumber(a.expansion) or 2, tonumber(b.expansion) or 2
+                local ea = self:EraRank(tonumber(a.expansion) or 2)
+                local eb = self:EraRank(tonumber(b.expansion) or 2)
                 if ea ~= eb then return ea < eb end
-                local la = DungeonReqLevel(a, queueDiff)
-                local lb = DungeonReqLevel(b, queueDiff)
-                if la ~= lb then return la < lb end
+                for _, diff in ipairs({ queueDiff, 0 }) do
+                    local la, lb = DungeonReqLevel(a, diff), DungeonReqLevel(b, diff)
+                    if la ~= lb then return la < lb end
+                end
                 return (a.name or "") < (b.name or "")
             end)
             for _, d in ipairs(sorted) do
@@ -449,7 +499,7 @@ function GF:GetQueueTargets(kind)
                     isQueueTarget = true, queueCategory = QUEUE_CAT_DUNGEON,
                     queueMapId = d.mapId, queueDifficulty = queueDiff,
                     _exp = exp, _level = reqLevel,
-                    name = (EXP_TAG[exp] or "") .. (d.name or ("Map " .. tostring(d.mapId))),
+                    name = self:EraTag(exp) .. (d.name or ("Map " .. tostring(d.mapId))),
                     dungeonName = d.name, mapId = d.mapId,
                     reqLevel = reqLevel,
                     reqItemLevel = DungeonReqItemLevel(d, queueDiff),

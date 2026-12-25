@@ -47,16 +47,21 @@ namespace Matchmaking
     // ------------------------------------------------------------------------
     namespace InstanceCatalog
     {
+        // One queueable raid difficulty with the size MapDifficulty.dbc (or Map.dbc) gives it.
+        struct RaidOption
+        {
+            uint8 difficulty = 0;
+            uint32 size = 0;
+            uint32 minLevel = 0;           // entry level, 0 = no requirement
+        };
+
         struct RaidEntry
         {
             uint32 mapId = 0;
             std::string name;
             uint32 expansion = 0;          // 0=Classic, 1=TBC, 2=WotLK
             std::vector<uint8> difficulties;  // raid difficulty ids that exist
-            // Each queueable option: { difficultyId, raidSize }. Covers single-
-            // difficulty Classic/TBC raids (size from Map.dbc maxPlayers) as well
-            // as WotLK 10/25 N/H.
-            std::vector<std::pair<uint8, uint32>> options;
+            std::vector<RaidOption> options;  // one per entry in difficulties
         };
 
         // Difficulties a 5-man can be queued at: Normal / Heroic / Mythic(EPIC).
@@ -91,12 +96,15 @@ namespace Matchmaking
         uint32 GetDungeonMinLevel(uint32 mapId, uint8 difficulty);
         uint32 GetDungeonMinItemLevel(uint32 mapId, uint8 difficulty);
         uint32 GetDungeonMaxLevel(uint32 mapId, uint8 difficulty);
+
+        // Size of a raid at a difficulty, 0 when the catalog does not offer it.
+        uint32 GetRaidSize(uint32 mapId, uint8 difficulty);
     }
 
     enum QueueCategory : uint8
     {
         QUEUE_CAT_DUNGEON = 1,  // 5-man Mythic 0 dungeon
-        QUEUE_CAT_RAID    = 2   // raid (10/25)
+        QUEUE_CAT_RAID    = 2   // raid (10/20/25/40)
     };
 
     enum QueueRoleFlag : uint8
