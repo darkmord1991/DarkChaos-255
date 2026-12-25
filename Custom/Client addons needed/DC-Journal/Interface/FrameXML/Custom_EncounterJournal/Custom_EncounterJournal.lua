@@ -315,8 +315,9 @@ function EJ_GetNumTiers()
 	return JOURNALTIER and tCount(JOURNALTIER) or nil
 end
 
+-- Without a choice of the player: the levelling bracket they are in (DarkChaos_Brackets.lua).
 function EJ_GetCurrentTier()
-	return EJ_TIER_SELECTED or 3
+	return EJ_TIER_SELECTED or (DCJournal and DCJournal.GetPlayerTierIndex and DCJournal.GetPlayerTierIndex()) or 3
 end
 
 function EJ_GetTierInfo( index )
@@ -334,12 +335,22 @@ function EJ_SelectTier( index )
 	EJ_TIER_SELECTED = index
 end
 
+-- Background and colours of a tier: a tier with a look of its own names the row, the others go by their place.
+local function GetTierStyle( index )
+	local tierID = select(3, EJ_GetTierInfo(index))
+	local style = tierID and DCJournal and DCJournal.tierStyles and DCJournal.tierStyles[tierID]
+	return EJ_TIER_DATA[style or index] or EJ_TIER_DATA[1]
+end
+
 local INSTANCE_REALM_FLAG = {
 	[E_REALM_ID.SCOURGE] = 128,
 	[E_REALM_ID.ALGALON] = 256,
 };
 
 local function SortInstances(aData, bData)
+	if DCJournal and DCJournal.InstanceSortsBefore then
+		return DCJournal.InstanceSortsBefore(aData, bData)
+	end
 	return aData[EJ_CONST_INSTANCE_ORDERINDEX] < bData[EJ_CONST_INSTANCE_ORDERINDEX]
 end
 
@@ -1439,7 +1450,7 @@ function EncounterJournal_OnShow( self, ... )
 	local instanceID = EJ_GetCurrentInstance()
 	local _, instanceType, difficultyID = GetInstanceInfo()
 
-	local tierData = EJ_TIER_DATA[EJ_GetCurrentTier()]
+	local tierData = GetTierStyle(EJ_GetCurrentTier())
 	instanceSelect.bg:SetTexture(tierData.backgroundTexture)
 	instanceSelect.raidsTab.selectedGlow:SetVertexColor(tierData.r, tierData.g, tierData.b)
 	instanceSelect.dungeonsTab.selectedGlow:SetVertexColor(tierData.r, tierData.g, tierData.b)
@@ -1558,7 +1569,7 @@ function EJ_ContentTab_Select(id)
 	elseif id == instanceSelect.LootJournalTab:GetID() then
 		tierData = EJ_TIER_DATA[1]
 	else
-		tierData = EJ_TIER_DATA[EJ_GetCurrentTier()]
+		tierData = GetTierStyle(EJ_GetCurrentTier())
 	end
 	selectedTab.selectedGlow:SetVertexColor(tierData.r, tierData.g, tierData.b)
 	selectedTab.selectedGlow:Show()
@@ -1645,7 +1656,7 @@ function EncounterJournal_TierDropDown_Select( _, tier, ... )
 	instanceSelect.dungeonsTab.grayBox:Hide()
 	instanceSelect.raidsTab.grayBox:Hide()
 
-	local tierData = EJ_TIER_DATA[tier]
+	local tierData = GetTierStyle(tier)
 	instanceSelect.bg:SetTexture(tierData.backgroundTexture)
 	instanceSelect.raidsTab.selectedGlow:SetVertexColor(tierData.r, tierData.g, tierData.b)
 	instanceSelect.dungeonsTab.selectedGlow:SetVertexColor(tierData.r, tierData.g, tierData.b)
@@ -1720,6 +1731,9 @@ function EncounterJournal_ListInstances()
 		instanceButton.tooltipTitle = name
 		instanceButton.tooltipText = description
 		instanceButton.link = link
+		if DCJournal and DCJournal.UpdateTile then
+			DCJournal.UpdateTile(instanceButton)
+		end
 		instanceButton:Show()
 
 		index = index + 1
@@ -1884,6 +1898,7 @@ function EncounterJournal_DisplayInstance( instanceID, noButton )
 			and bossDisplay and bossDisplay > 0 and bossButton.creature.SetPortrait then
 			bossButton.creature:SetPortrait(bossDisplay)
 		else
+			DCJournal.HidePortraitModel(bossButton.creature)
 			bossButton.creature:SetTexture(bossImage)
 		end
 		bossButton:UnlockHighlight()
@@ -2074,6 +2089,7 @@ function EncounterJournal_DisplayEncounter(encounterID, noButton)
 		self.overviewFrame.loreDescription:SetText(description)
 		self.overviewFrame.overviewDescription:SetWidth(self.overviewFrame:GetWidth() - 5)
 		self.overviewFrame.overviewDescription.Text:SetWidth(self.overviewFrame:GetWidth() - 5)
+		overviewDescription = EncounterJournal_ParseDifficultyMacros(overviewDescription)
 		EncounterJournal_SetBullets(self.overviewFrame.overviewDescription, overviewDescription, false)
 		local bulletHeight = 0
 		if (self.overviewFrame.Bullets and #self.overviewFrame.Bullets > 0) then
@@ -2127,6 +2143,7 @@ function EncounterJournal_DisplayEncounter(encounterID, noButton)
 			and bossDisplay and bossDisplay > 0 and bossButton.creature.SetPortrait then
 			bossButton.creature:SetPortrait(bossDisplay)
 		else
+			DCJournal.HidePortraitModel(bossButton.creature)
 			bossButton.creature:SetTexture(bossImage)
 		end
 
@@ -2723,45 +2740,60 @@ function EncounterJournal_SetDescriptionWithBullets(infoHeader, description)
 	infoHeader.descriptionBGBottom:Hide()
 end
 
+-- "$[3,4 text$]" shows its text on these difficulties only, "$[!3,4 text$]" as a red warning.
 function EncounterJournal_ParseDifficultyMacros(description)
-    if not string.find(description, "$%[(!?)") then
-        return description
-    end
+	if not string.find(description, "%$%[") then
+		return description
+	end
 
-    local toReplace = {}
+	description = string.gsub(description, "%$%[(!?)([%d,]+)%s(.-)%$%]", function(modificator, difficulty, text)
+		if not tContains({ strsplit(",", difficulty) }, tostring(SelectedDifficulty)) then
+			return ""
+		end
+		if modificator == "!" then
+			text = string.gsub(text, "^(%s*)(%S.*)$", "%1|TInterface\\EncounterJournal\\UI-EJ-WarningTextIcon.blp:0|t|cffb70e0e%2|r")
+		end
+		return text
+	end)
 
-    for modificator, difficulty, text in string.gmatch(description,"%$%[(!?)([%d,]+)%s(.-)%$%]") do
-    	local difficultyData = {strsplit(",", difficulty)}
-    	local textDefoult = string.format("$%%[%s%s %s$%%]", modificator, difficulty, text)
+	-- What the texts of the other difficulties leave behind.
+	description = string.gsub(description, "\n\n\n+", "\n\n")
+	return (string.gsub(description, "%s+$", ""))
+end
 
-    	if modificator == "!" then
-    		text = string.gsub(text, "^([\n]*)(%s*%w.+)", "%1|TInterface\\EncounterJournal\\UI-EJ-WarningTextIcon.blp:0|t|cffb70e0e%2|r")
-    	end
-
-    	if tContains(difficultyData, tostring(SelectedDifficulty)) then
-    		table.insert(toReplace, {textDefoult, text})
-    	else
-    		table.insert(toReplace, {textDefoult, ""})
-    	end
-    end
-
-    for _, value in pairs(toReplace) do
-    	description = description:gsub(value[1], value[2])
-    end
-
-    return description
+-- Height of a text in the overview font at this width. SimpleHTML cannot tell its own on this client.
+local measureText
+local function GetTextHeight(text, width)
+	if not text or text == "" then
+		return 0
+	end
+	if not measureText then
+		measureText = EncounterJournal:CreateFontString(nil, "ARTWORK", "GameFontBlack")
+		measureText:SetJustifyH("LEFT")
+		measureText:SetAlpha(0)
+		measureText:SetPoint("TOPLEFT")
+	end
+	measureText:SetWidth(width)
+	measureText:SetText(text)
+	local height = measureText:GetStringHeight() or 0
+	measureText:SetText("")
+	if height > 0 then
+		return height + 2
+	end
+	return utf8len(text) / 60 * 16
 end
 
 function EncounterJournal_SetBullets(object, description, hideBullets)
 	local parent = object:GetParent()
-	local parentWidth = 60
-	local characterHeight = 16
+	local width = object:GetWidth() or 0
+	if width < 100 then
+		width = 300
+	end
 
 	if (not string.find(description, "\$bullet;")) then
 		object.Text:SetText(description)
 		object.textString = description
-		local Height = (utf8len(description) / parentWidth) * characterHeight
-		object:SetHeight(Height)
+		object:SetHeight(GetTextHeight(description, width))
 		-- object:SetHeight(object.Text:GetContentHeight())
 		EncounterJournal_CleanBullets(parent)
 		return
@@ -2770,16 +2802,16 @@ function EncounterJournal_SetBullets(object, description, hideBullets)
 	local desc = string.match(description, "(.-)\$bullet;")
 
 	if (desc) then
+		desc = string.gsub(desc, "%s+$", "")
 		object.Text:SetText(desc)
 		object.textString = desc
-		local Height = (utf8len(desc) / parentWidth) * characterHeight
-		object:SetHeight(Height)
+		object:SetHeight(GetTextHeight(desc, width))
 		-- object:SetHeight(object.Text:GetContentHeight())
 	end
 
 	local bullets = {}
 	for v in string.gmatch(description,"\$bullet;([^$]+)") do
-		tinsert(bullets, v)
+		tinsert(bullets, (string.match(v, "^%s*(.-)%s*$")))
 	end
 
 	local k = 1
@@ -2813,10 +2845,7 @@ function EncounterJournal_SetBullets(object, description, hideBullets)
 			end
 			bullet.Text:SetText(text)
 
-			local Height = (utf8len(text) / parentWidth) * characterHeight or 0
-			if (Height ~= 0) then
-				bullet:SetHeight(Height)
-			end
+			bullet:SetHeight(GetTextHeight(text, 300 - 26))
 
 			-- if (bullet.Text:GetContentHeight() ~= 0) then
 				-- bullet:SetHeight(bullet.Text:GetContentHeight())
@@ -3392,6 +3421,8 @@ function EncounterJournal_OpenJournal(difficultyID, instanceID, encounterID, sec
 	EJ_HideNonInstancePanels()
 	ShowUIPanel(EncounterJournal)
 	if instanceID then
+		-- The way back from this page leads to the bracket it is in.
+		EJ_SelectTier(EJ_GetTierIndex(JOURNALTIERXINSTANCE[instanceID]) or EJ_GetCurrentTier())
 		NavBar_Reset(EncounterJournal.navBar)
 		EncounterJournal_DisplayInstance(instanceID)
 		if not difficultyID or difficultyID == -1 then
@@ -3455,7 +3486,7 @@ function EncounterJournal_OpenJournal(difficultyID, instanceID, encounterID, sec
 
 		end
 	elseif tierIndex then
-		EncounterJournal_TierDropDown_Select(EncounterJournal, tierIndex+1)
+		EncounterJournal_TierDropDown_Select(EncounterJournal, tierIndex)
 	else
 		EncounterJournal_ListInstances()
 	end

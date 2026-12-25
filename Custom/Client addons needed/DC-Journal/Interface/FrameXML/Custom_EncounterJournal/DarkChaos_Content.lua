@@ -66,7 +66,7 @@ local function default(v, d)
 end
 
 -- Register (or rename) a tier shown in the top-right dropdown.
--- DCJournal.SetTier(80, "Dark Chaos")
+-- The tiers are the levelling brackets of DarkChaos_Brackets.lua, which loads later; a new bracket belongs there.
 function DCJournal.SetTier(tierID, name)
     for _, t in ipairs(JOURNALTIER) do
         if t[1] == tierID then t[2] = name return end
@@ -517,20 +517,17 @@ DCJournal.AddLoot(900116, 402021)  -- Hakkar's Eternal Seal (epic)
 DCJournal.AddLoot(900116, 402016)  -- Talisman of the Blood God (rare)
 
 -- ---------------------------------------------------------------------
---  Blackwing Descent -- Cataclysm raid downport (map 669). Listed under
---  its own "Dark Chaos" raid tier (id 80) since it isn't Blizzard's
---  Classic/BC/WotLK content. Bosses, abilities, and loot below are taken
+--  Blackwing Descent -- Cataclysm raid downport (map 669), in the bracket
+--  of the Twilight Highlands (DarkChaos_Brackets.lua). Bosses, abilities, and loot below are taken
 --  from the live ported C++ AI (src/server/scripts/DC/BlackwingDescent/)
 --  and the applied world DB (creature_template / reference_loot_template),
 --  not generic retail trivia.
 -- ---------------------------------------------------------------------
-DCJournal.SetTier(80, "Dark Chaos")
-
 local BLACKWING_DESCENT = 900300
 
 DCJournal.AddInstance({
     id             = BLACKWING_DESCENT,
-    tier           = 80,
+    tier           = 83,
     isRaid         = true,
     name           = "Blackwing Descent",
     lore           = "Deep beneath Blackrock Mountain, Nefarian -- eldest son of Deathwing -- has returned to carry on the twisted work of his father's ally, the Twilight's Hammer cult. In the ruins of his old lair he forges an army of aberrations and reanimated dragonflesh, guarded by golem constructs and the elemental horror Magmaw, while his sister Onyxia stands ready at his side.",
@@ -1871,7 +1868,7 @@ local STRATHOLME_DC = 906000
 
 DCJournal.CloneInstance(236, {
     id             = STRATHOLME_DC,
-    tier           = 80,
+    tier           = 81,
     name           = "Stratholme (DC)",
     lore           = "The Dark Chaos cut of the plagued city, standing in the Eastern Plaguelands of the Lordaeron extension rather than on the shared realm map. The Scarlet Crusade still holds the western districts and Baron Rivendare still holds the Slaughterhouse; what changed is that both gates, the service entrance and the way out belong to this realm, so the city can be re-tuned without touching anyone else's Stratholme.",
     mapID          = 821,
@@ -1891,7 +1888,7 @@ local SCHOLOMANCE_DC = 907000
 
 DCJournal.CloneInstance(767, {
     id             = SCHOLOMANCE_DC,
-    tier           = 80,
+    tier           = 81,
     name           = "Scholomance (DC)",
     lore           = "The necromantic academy beneath Caer Darrow, cloned onto Dark Chaos' own map so that its four exits open onto the Western Plaguelands of the Lordaeron extension. The Barov estate, the crypts and Darkmaster Gandling's lesson plan are unchanged -- this is the classic school, not the later remodel.",
     mapID          = 822,
@@ -1918,7 +1915,7 @@ local NAXXRAMAS_40 = 908000
 
 local NAXX40 = DCJournal.CloneInstance(754, {
     id             = NAXXRAMAS_40,
-    tier           = 80,
+    tier           = 81,
     isRaid         = true,
     name           = "Naxxramas 40 (SoD)",
     lore           = "The Season of Discovery necropolis, downported whole and hung over the Eastern Plaguelands of the Lordaeron extension instead of Dragonblight. Kel'Thuzad's citadel as it was fought at level 60: four wings, forty players, and the Frozen Runes still gating the way up to the Frostwyrm Lair.",
@@ -1996,7 +1993,7 @@ local SFK_CATA = 909000
 
 DCJournal.AddInstance({
     id             = SFK_CATA,
-    tier           = 80,
+    tier           = 81,
     name           = "Shadowfang Keep (Cataclysm)",
     lore           = "Arugal is long dead and his keep has changed hands. Lord Godfrey and the Gilnean nobles who murdered Sylvanas fled here, and the Forsaken came after them -- so the halls above Pyrewood are now held by traitors, their hired dead, and the worgen spirits that never left. The walk in is the same doorway in Silverpine Forest; almost nothing behind it is.",
     buttonIcon     = "Interface\\EncounterJournal\\UI-EJ-DUNGEONBUTTON-ShadowfangKeep",

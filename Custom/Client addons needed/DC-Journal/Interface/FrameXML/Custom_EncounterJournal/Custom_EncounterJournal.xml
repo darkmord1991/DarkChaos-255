@@ -3,14 +3,17 @@
 	<Script file="Custom_EncounterJournal_Data.lua"/>
 	<Script file="Custom_EncounterJournal_Loot_Data.lua"/>
 	<Script file="DarkChaos_Content.lua"/>
+	<Script file="DarkChaos_Instances.lua"/>
+	<Script file="DarkChaos_Brackets.lua"/>
 	<Script file="..\EncounterJournal_Bootstrap.lua"/>
 	<Script file="DarkChaos_MythicPlus.lua"/>
 	<Script file="DarkChaos_CurrentInstance.lua"/>
+	<Script file="DarkChaos_ModelViews.lua"/>
 	<Script file="DarkChaos_Fixups.lua"/>
 	<Script file="DarkChaos_Difficulty.lua"/>
 
 	<Button name="EncounterTierTabTemplate" virtual="true" parentArray="Tabs">
-		<Size x="120" y="36"/>
+		<Size x="104" y="36"/>
 		<HitRectInsets>
 			<AbsInset left="-12" right="-12" top="0" bottom="0"/>
 		</HitRectInsets>
@@ -297,6 +300,8 @@
 					GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 					GameTooltip:SetItemByID(self.itemID)
 					self.showingTooltip = true
+				elseif DCJournal and DCJournal.ShowTileTooltip then
+					self.showingTooltip = DCJournal.ShowTileTooltip(self)
 				end
 			</OnEnter>
 			<OnLeave>
@@ -1795,13 +1800,13 @@
 						</Scripts>
 					</Button>
 					<Frame name="$parentTierDropDown" parentKey="tierDropDown" inherits="UIDropDownMenuTemplate">
-						<Size x="156" y="32"/>
+						<Size x="200" y="32"/>
 						<Anchors>
 							<Anchor point="TOPRIGHT" x="0" y="-10"/>
 						</Anchors>
 						<Scripts>
 							<OnShow>
-								UIDropDownMenu_SetWidth(self, 156)
+								UIDropDownMenu_SetWidth(self, 200)
 								UIDropDownMenu_JustifyText(self, "LEFT")
 								UIDropDownMenu_Initialize(self, EJTierDropDown_Initialize)
 							</OnShow>

@@ -20,8 +20,10 @@ function C_CreatureMixin:GetCreatureDisplayId(creatureEntry)
 end
 
 -- Puts a creature on a model frame. SetCreature wants a creature_template entry and shows nothing (or, for
--- a display id, another creature) unless the client has that entry cached; the client DLL's
--- SetCreatureDisplay takes the display id itself. Returns true when a model was asked for.
+-- a display id, another creature) unless the client has that entry cached. Our own client's SetDisplayInfo
+-- takes the display id itself; on a DressUpModel it also dresses an NPC of a player race (a PlayerModel, and
+-- SetCreatureDisplay on both, shows that one plain white) and picks the right shape of a creature with several.
+-- The old client has only the DLL's SetCreatureDisplay. Returns true when a model was asked for.
 function C_CreatureMixin:ShowDisplay(model, displayId, creatureEntry)
     if model.ClearModel then
         pcall(model.ClearModel, model)
@@ -29,14 +31,19 @@ function C_CreatureMixin:ShowDisplay(model, displayId, creatureEntry)
 
     displayId, creatureEntry = tonumber(displayId) or 0, tonumber(creatureEntry) or 0
     if displayId > 0 then
-        if type(SetCreatureDisplay) == "function" then
-            local ok, shown = pcall(SetCreatureDisplay, model, displayId)
-            if ok and (shown == true or shown == 1) then
+        local ok, shown
+        if type(model.SetDisplayInfo) == "function" then
+            -- The second argument fits the camera to the body, for creatures its own camera cuts off.
+            ok, shown = pcall(model.SetDisplayInfo, model, displayId, DCJournal_FittedModels and DCJournal_FittedModels[displayId])
+            if ok and shown then
                 return true
             end
         end
-        if type(model.SetDisplayInfo) == "function" and pcall(model.SetDisplayInfo, model, displayId) then
-            return true
+        if type(SetCreatureDisplay) == "function" then
+            ok, shown = pcall(SetCreatureDisplay, model, displayId)
+            if ok and (shown == true or shown == 1) then
+                return true
+            end
         end
     end
     if creatureEntry > 0 and type(model.SetCreature) == "function" then

@@ -65,6 +65,12 @@ That folder is built into the Patch-4 MPQ. If the journal shows missing
   Canonical Blizzard English names were used where known
   (e.g. *The Deadmines*, *Shadowfang Keep*, *Plagueheart Raiment*, *Scorched
   Earth*).
+  The base data had slipped names: some sixty bosses of the old dungeons (all of
+  Maraudon, Dire Maul, Gnomeregan, Lower Blackrock Spire, Razorfen) and five
+  instances bore a neighbour's name, and most ability names were translated back
+  from Russian. Corrected on 2026-12-25 from the creature entry, the retail tables
+  and the names in our `Spell.csv`; `test_journalbrackets.lua` compares boss names
+  with their pictures. The long descriptions are still translations.
 * **`SharedStrings.lua`** is a bilingual table (`enGB` + `ruRU`); it already
   serves English on a non-ruRU client, so its Russian half was left intact.
 * **`ItemsCache.lua`** is a fallback name cache that stores *both* an English
@@ -90,8 +96,8 @@ entry is to **copy an existing row and edit it** — the field order matters.
 | `JOURNALENCOUNTERCREATURE` | encounterID | list of `{ name, "", creatureID, bossImageTex, encounterID, … }` |
 | `JOURNALENCOUNTERITEM` | encounterID | list of `{ itemID, encounterID, …numbers… }` (pure IDs — no text) |
 | `JOURNALENCOUNTERSECTION` | sectionID | `{ sectionID, abilityName, abilityDescription, …flags / parent ids / spellID / icon… }` |
-| `JOURNALTIER` | — | list of `{ tierID, tierName }` (e.g. Classic Dungeons / Burning Crusade / Wrath of the Lich King) |
-| `JOURNALTIERXINSTANCE` | instanceID | `tierID` (maps each instance to its expansion tier) |
+| `JOURNALTIER` | — | list of `{ tierID, tierName }`; replaced at load by the levelling brackets of `DarkChaos_Brackets.lua` |
+| `JOURNALTIERXINSTANCE` | instanceID | `tierID` (maps each instance to its bracket) |
 
 * Texture paths are root client paths (`interface\\encounterjournal\\...`) — add
   the matching `.blp` to the client patch folder above.
@@ -119,8 +125,15 @@ entry is to **copy an existing row and edit it** — the field order matters.
 
 The Adventure Guide gains two extra top-level content tabs next to **Instance**
 and **Raids**: **Open World** and **Mythic+** (tab buttons are in
-`Custom_EncounterJournal.xml`; labels in `EncounterJournal_Strings.lua`). Two
-DC-owned files drive them (loaded after the data, so they never touch upstream):
+`Custom_EncounterJournal.xml`; labels in `EncounterJournal_Strings.lua`), and its
+drop-down lists levelling brackets instead of expansions. DC-owned files drive
+this (loaded after the data, so they never touch upstream):
+
+* **`Custom_EncounterJournal/DarkChaos_Brackets.lua`** — the brackets, the order
+  of the tiles and the entry level on them (see below).
+
+* **`Custom_EncounterJournal/DarkChaos_Instances.lua`** — generated pages of 50
+  instances (see "Generated pages"). Never edit it by hand.
 
 * **`Custom_EncounterJournal/DarkChaos_Content.lua`** — DC custom journal content
   via the `DCJournal.*` helper API (see the file header). Currently registers the
@@ -128,7 +141,7 @@ DC-owned files drive them (loaded after the data, so they never touch upstream):
   Bloodthirsty, Nalak the Storm Lord, Ancient Terror, Vorath the Drowned, General
   Rak'zor, Reawakened Avatar of Hakkar — creature/display/loot ids from the live
   DC world DB). Pass `openWorld = true` to `AddInstance` to list an instance under
-  the **Open World** tab (instead of `tier = <id>` for a normal expansion). A
+  the **Open World** tab (instead of `tier = <id>` of a bracket). A
   copy-and-adapt template is at the bottom of the file.
 
 * **`Custom_EncounterJournal/DarkChaos_MythicPlus.lua`** — wires the **Open World**
@@ -148,21 +161,75 @@ DC-owned files drive them (loaded after the data, so they never touch upstream):
 * **`Custom_EncounterJournal/DarkChaos_Difficulty.lua`** — raid/party sizes
   outside the stock 5/10/25 layout, and Mythic (see below).
 
-### DC content currently in the journal
+### Levelling brackets
 
-| Instance | Map | Kind | Tier | Source |
+| Bracket | Tier id | What it holds |
+|---|---|---|
+| Classic (1-60) | 68 | the base data's Classic pages |
+| Outland (60-70) | 70 | Burning Crusade, incl. Hyjal, Black Temple, Sunwell, Magisters' Terrace and the Caverns of Time |
+| Northrend (70-80) | 72 | Wrath of the Lich King, incl. The Culling of Stratholme and Trial of the Champion |
+| The Sundered Wilds (80-130) | 80 | Crescent Grove, Blackfathom Deeps (Ashenvale), The Stonecore; Castle Nathria, Timbermaw Hold, Emerald Sanctum |
+| The Fallen Kingdom (130-160) | 81 | Shadowfang Keep (Cataclysm), Stratholme, Scholomance, Naxxramas 40 |
+| Uldum (160-170) | 82 | Lost City, Vortex Pinnacle, Halls of Origination; Throne of the Four Winds |
+| Twilight Highlands (170-190) | 83 | Blackrock Caverns, Grim Batol; Blackwing Descent, The Bastion of Twilight |
+| Pandaria (190-230) | 84 | 9 dungeons, 5 raids |
+| Broken Isles (230-255) | 85 | 13 dungeons, 5 raids |
+
+* An instance is in the bracket of the land its door is in. Its entry level can be
+  another one (Naxxramas 40 asks for 60, Throne of the Four Winds for 190); the
+  tile and its tooltip name the level.
+* The journal opens on the bracket of the player's level; at 60, 70, 80, 130 ... the
+  next one starts. A choice in the drop-down holds until the window is closed.
+* Dungeons stand in the order of their entry level, raids in the order of
+  `RAID_ORDER` in `DarkChaos_Brackets.lua`.
+* Entry levels (`DCJournal.entryLevels`) are `dungeon_access_template` of the live
+  server, written into `DarkChaos_Instances.lua` by the generator. Raids with a
+  single mode show no difficulty choice.
+* **A new instance needs three things**: the bracket's id as `tier` (or a line in
+  `MAPS` of the generator), a place in `RAID_ORDER` if it is a raid, and a new run
+  of the generator for its entry level.
+
+### Generated pages
+
+`_tools/dc-journal/` writes `DarkChaos_Instances.lua`:
+
+```
+python -I ej_fetch.py < /dev/null     reads bosses, models, loot, entry levels from the live database (read only)
+python -I ej_build.py < /dev/null     writes the Lua file; --unknown lists texts with a value the client data lacks
+```
+
+* **Texts, abilities and art names come from the 8.3.7 client**, the last one before
+  Grim Batol, the Vortex Pinnacle and the Seat of the Triumvirate were reworked. Its
+  tables are decoded with `wow.export-main/tools/db2-decode.js` into
+  `K:/tmp/dc-journal/bfa/`.
+* **No damage or healing amounts**: retail's do not hold on this server, so they are
+  left out ("inflicting Fire damage to nearby enemies"). Percentages, durations,
+  distances and stacks stay.
+* **Mythic raid abilities are left out**, because these raids are ported with 10/25
+  Normal and Heroic. Siege of Orgrimmar is the exception: what 5.4 called Heroic
+  became Mythic later, so its Mythic abilities are our Heroic ones. Legion's
+  five-player dungeons have their Mythic abilities.
+* **Bosses, models and loot are this server's.** Left out: items that drop in three or
+  more instances (tokens, world drops) and recipes that most bosses of an instance share.
+* Hyjal, Black Temple and Sunwell have no text in any retail client, Hyjal and
+  Sunwell no abilities either: their bosses open on the loot page.
+* Ids are the retail ids + 1,000,000; hand-made pages use 900,000-909,999.
+
+### Hand-made DC content
+
+| Instance | Map | Kind | Bracket | Source |
 |---|---|---|---|---|
 | Giant Isles (world bosses) | — | open world | Open World tab | authored |
-| Blackwing Descent | 669 | 10/25 raid | Dark Chaos | authored |
-| Timbermaw Hold | 819 | 20 raid | Dark Chaos | authored |
-| Emerald Sanctum | 824 | 20 raid | Dark Chaos | authored |
-| Castle Nathria | 2296 | 10/25 raid | Dark Chaos | authored |
-| Naxxramas 40 (SoD) | 2921 | 40 raid | Dark Chaos | cloned from Naxxramas (754) |
-| Blackfathom Deeps (Ashenvale) | 820 | 5 dungeon | Dark Chaos | authored |
-| Crescent Grove | 823 | 5 dungeon | Dark Chaos | authored |
-| Shadowfang Keep (Cataclysm) | 825 | 5 dungeon | Dark Chaos | authored |
-| Stratholme (DC) | 821 | 5 dungeon | Dark Chaos | cloned from Stratholme (236) |
-| Scholomance (DC) | 822 | 5 dungeon | Dark Chaos | cloned from Scholomance (767) |
+| Blackwing Descent | 669 | 10/25 raid | Twilight Highlands | authored |
+| Timbermaw Hold | 819 | 20 raid | Sundered Wilds | authored |
+| Emerald Sanctum | 824 | 20 raid | Sundered Wilds | authored |
+| Castle Nathria | 2296 | 10/25 raid | Sundered Wilds | authored |
+| Naxxramas 40 (SoD) | 2921 | 40 raid | Fallen Kingdom | cloned from Naxxramas (754) |
+| Blackfathom Deeps (Ashenvale) | 820 | 5 dungeon | Sundered Wilds | authored |
+| Crescent Grove | 823 | 5 dungeon | Sundered Wilds | authored |
+| Shadowfang Keep (Cataclysm) | 825 | 5 dungeon | Fallen Kingdom | authored |
+| Stratholme (DC) | 821 | 5 dungeon | Fallen Kingdom | cloned from Stratholme (236) |
+| Scholomance (DC) | 822 | 5 dungeon | Fallen Kingdom | cloned from Scholomance (767) |
 
 Bosses, ability text and loot for the **authored** entries are taken from the live
 encounter scripts under `src/server/scripts/DC/` and the applied world DB, not from
@@ -195,7 +262,7 @@ only new keys are written.
 
 ```lua
 local NAXX40 = DCJournal.CloneInstance(754, {
-    id = 908000, tier = 80, isRaid = true, name = "Naxxramas 40 (SoD)",
+    id = 908000, tier = 81, isRaid = true, name = "Naxxramas 40 (SoD)",
     mapID = 2921, order = 5, hideDifficulty = true, copyLoot = false,
 })
 DCJournal.AddClonedLoot(NAXX40, "Anub'Rekhan", { 22726, 22355, --[[ ... ]] })
@@ -279,12 +346,10 @@ the part after a colon — which is what makes *"Coilfang: The Steamvault"* find
 with its journal name are listed explicitly in `MAP_NAME_ALIASES`. **Add an entry
 there** if you add an instance whose journal name differs from its map name.
 
-That resolves **73 of the 87 instance maps in `Map.dbc`**; the rest are instances
-the journal simply has no page for (Black Temple, The Sunwell, Magister's
-Terrace, Culling of Stratholme, Trial of the Crusader, Battle for Mount Hyjal,
-the two Caverns of Time dungeons), plus the guild-house maps and Karazhan Crypts.
-One known quirk: the SoD evaluation map 2921 is also called *"Naxxramas"*, so it
-resolves to the WotLK Naxxramas page.
+Instances with a world map area of their own are recognised by it first
+(`DCJournal.RegisterInstanceWorldMapArea`): that is what tells the three
+Scholomances and the two Stratholmes and Shadowfang Keeps apart. When only the name
+is left, the page with the lowest id wins, i.e. the base data's own one.
 
 The file also replaces `EncounterJournal_ResetDisplay`, which stock-side always
 selected the **Instance** tab — a raid landed on its page with the Dungeon tab
@@ -318,14 +383,34 @@ so a miss can never inherit stale art, then:
 
 | Texture shape | Behaviour |
 |---|---|
-| wide (w/h > 1.5) — a boss-button banner | always render a live 3D model over the medallion; a square `.blp` can never fit here |
-| square — search results, creature list, ability headers | use the `.blp` when it loads, 3D model when it does not |
+| wide (w/h > 1.5) — a boss-button banner | `UI-EJ-BOSS-DC-<id>.blp` when it loads, 3D model over the medallion when it does not; a square portrait can never fit here |
+| square — search results, creature list, ability headers | `Portrait_model_<id>.blp` when it loads, 3D model when it does not |
+
+Both kinds of picture are photographed in the test client by
+`_tools/dc-journal/ej_portraits.py` (its docstring has the four steps; choices
+corrected by eye stand in `portraits-override.json` beside it). **Run it after every
+instance import**, together with the page generator: the live model is only a stopgap.
+
+Live models are `DressUpModel` frames filled with `SetDisplayInfo(id)`
+(`C_Creature:ShowDisplay`). On a `PlayerModel`, or with `SetCreatureDisplay`, an NPC of
+a player race is plain white and a creature with several shapes shows all of them.
+The Model tab uses the client's own camera, except for the displays in the generated
+`DarkChaos_ModelViews.lua` (`ej_portraits.py list-models`, `ej_portraits.sh`, `views`):
+there that camera cuts the creature off, so it is fitted to the body.
 
 Bosses that have hand-made `UI-EJ-BOSS-*` art never reach this path at all —
 `EJ_GetCreatureInfo` hands back the real icon and the journal calls `SetTexture`,
-not `SetPortrait`. The model framing knobs (`MODEL_CAMERA`, `BANNER_INSET`) are
-grouped at the top of the file; `SetCamera(0)` is the head close-up on this
-client.
+not `SetPortrait`. The live model keeps the client's own camera. No setting suits every
+creature: `SetCamera(0)` (the head close-up) shows nothing at all for a model
+without a portrait camera, and the fitted camera of `SetDisplayInfo(id, true)`
+trusts the size data of the model, which is wrong in many converted ones.
+
+Boss list, ability list and search results are scroll frames. The client draws a
+model inside a scroll child at the wrong place and size (small stray creatures on
+the left page, an empty portrait). The model therefore hangs on the scroll frame
+itself, anchored to the portrait, and hides while its row is not completely in
+view. Whoever puts a picture on such a texture with `SetTexture` calls
+`DCJournal.HidePortraitModel(texture)` first.
 
 **2. Loot that arrives late.** `EJ_BuildLootData` silently drops any item whose
 `GetItemInfo()` is still `nil`, and custom items are not in the 3.3.5 client's

@@ -14,9 +14,9 @@
 --     rendered the template's red "?".
 --
 --     Fixed by resetting to a known-good texture BEFORE attempting the
---     portrait (so a miss can never inherit stale art), and then, when the
---     portrait genuinely did not load, putting a live 3D model of the creature
---     in the medallion instead. Bosses that do have hand-made UI-EJ-BOSS-*
+--     portrait (so a miss can never inherit stale art). The missing pictures are
+--     photographed by _tools/dc-journal/ej_portraits.py; for a creature it has
+--     not seen yet a live 3D model stands in the medallion. Bosses that do have hand-made UI-EJ-BOSS-*
 --     art never reach this path and are untouched.
 --
 --  2. LOOT THAT ARRIVES LATE
@@ -35,12 +35,8 @@ DCJournal = DCJournal or {}
 
 local FALLBACK_ICON  = "Interface\\EncounterJournal\\UI-EJ-BOSS-Default"
 local PORTRAIT_PATH  = "Interface\\PORTRAITS\\Portrait_model_"
-
--- Model framing knobs, kept together so they are easy to retune in-game.
--- SetCamera(0) is the head close-up on this client (see the note in
--- DC-Collection/UI/PetJournalFrame.lua, which avoids it for exactly that
--- reason) -- which is what a medallion portrait wants.
-local MODEL_CAMERA     = 0
+-- Banners of bosses without art of their own; both kinds come from _tools/dc-journal/ej_portraits.py.
+local BANNER_PATH    = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-"
 
 -- UI-EJ-BOSS-*.blp are 128x64 banners; Interface\PORTRAITS\Portrait_model_*.blp
 -- are 64x64 squares. Anything wider than this ratio is a banner.
@@ -55,7 +51,50 @@ local BANNER_INSET = { left = 4, right = 42, top = 8, bottom = 8 }
 --  1. Boss portraits
 -- ---------------------------------------------------------------------
 
+-- Black disc behind a creature in a round portrait; the medallion of FALLBACK_ICON carries a red "?".
+local DISC = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+
 local models = setmetatable({}, { __mode = "k" })
+
+-- The client draws a scroll frame's content into a picture of its own, but a
+-- model in there lands on the screen instead, at the wrong place and size. So a
+-- portrait inside a scroll frame gets its model from the scroll frame itself.
+-- Nothing clips it there: it hides while its row is not completely in view.
+local scrolled = {}
+
+local function ScrollFrameOf(frame)
+    while frame and frame:GetObjectType() ~= "ScrollFrame" do
+        frame = frame:GetParent()
+    end
+    return frame
+end
+
+local function InView(model, scroll)
+    local top, bottom = model:GetTop(), model:GetBottom()
+    local scrollTop, scrollBottom = scroll:GetTop(), scroll:GetBottom()
+    if not (top and bottom and scrollTop and scrollBottom) then return false end
+    return top <= scrollTop + 1 and bottom >= scrollBottom - 1
+end
+
+local function UpdateScrolledModels()
+    for model, texture in pairs(scrolled) do
+        local show = model.dcDisplayID and texture:IsVisible() and InView(model, model:GetParent())
+        if show and not model:IsShown() then
+            model:Show()
+        elseif not show and model:IsShown() then
+            model:Hide()
+        end
+    end
+end
+
+local watcher
+local function WatchScrolledModel(model, texture)
+    scrolled[model] = texture
+    if not watcher then     -- not while this file loads: the journal's frame comes after it
+        watcher = CreateFrame("Frame", nil, EncounterJournal)
+        watcher:SetScript("OnUpdate", UpdateScrolledModels)
+    end
+end
 
 local function IsWideBanner(texture)
     local w, h = texture:GetWidth() or 0, texture:GetHeight() or 0
@@ -64,7 +103,23 @@ end
 
 local function HideModel(texture)
     local model = models[texture]
-    if model then model:Hide() end
+    if model then
+        model.dcDisplayID = nil
+        model:Hide()
+    end
+    texture:SetVertexColor(1, 1, 1)
+end
+
+-- For whoever puts a picture on such a texture without SetPortrait.
+DCJournal.HidePortraitModel = HideModel
+
+-- The live model is the fallback for a creature nobody has photographed yet, with
+-- the client's own camera. Not SetCamera(0), the head close-up: a model without a
+-- portrait camera then has none at all and shows nothing. Nor the fitted camera of
+-- SetDisplayInfo(id, true): many converted models carry wrong size data. Works on a
+-- visible frame only.
+local function Draw(model)
+    return C_Creature:ShowDisplay(model, model.dcDisplayID)
 end
 
 local function ShowModel(texture, displayID)
@@ -73,13 +128,12 @@ local function ShowModel(texture, displayID)
         local parent = texture:GetParent()
         if not parent then return end
 
-        local ok, created = pcall(CreateFrame, "PlayerModel", nil, parent)
+        local scroll = ScrollFrameOf(parent)
+        local ok, created = pcall(CreateFrame, "DressUpModel", nil, scroll or parent)
         if not ok or not created then return end
         model = created
-
-        -- Above the medallion art, which stays as the frame behind the model.
-        if parent.GetFrameLevel then
-            model:SetFrameLevel(parent:GetFrameLevel() + 5)
+        if scroll then
+            WatchScrolledModel(model, texture)
         end
 
         if IsWideBanner(texture) then
@@ -91,44 +145,46 @@ local function ShowModel(texture, displayID)
 
         -- A model frame loses its content when it is hidden and shown again
         -- (the boss buttons are hidden wholesale by EncounterJournal_ClearDetails),
-        -- so re-apply on show rather than relying on the next SetPortrait call.
+        -- so draw on show rather than relying on the next SetPortrait call.
         model:SetScript("OnShow", function(self)
-            if self.dcDisplayID then
-                C_Creature:ShowDisplay(self, self.dcDisplayID)
-                if self.SetCamera then pcall(self.SetCamera, self, MODEL_CAMERA) end
+            if self.dcDisplayID and not Draw(self) then
+                HideModel(texture)
+                texture:SetTexture(FALLBACK_ICON)
             end
         end)
 
+        model:Hide()
         models[texture] = model
     end
 
-    model.dcDisplayID = displayID
-
-    if not C_Creature:ShowDisplay(model, displayID) then
-        -- A client without the DLL function: the medallion stays empty.
-        model.dcDisplayID = nil
-        model:Hide()
-        return
+    -- Above the medallion art, which stays as the background of the model.
+    model:SetFrameLevel(texture:GetParent():GetFrameLevel() + 5)
+    if not IsWideBanner(texture) then
+        texture:SetTexture(DISC)
     end
-    if model.SetCamera then pcall(model.SetCamera, model, MODEL_CAMERA) end
-    if model.SetPosition then pcall(model.SetPosition, model, 0, 0, 0) end
-    if model.SetFacing then pcall(model.SetFacing, model, 0) end
+    texture:SetVertexColor(0, 0, 0)
 
+    -- Hidden first, so that OnShow draws it now, or when the page is opened. A
+    -- client that cannot draw it puts the question mark back there.
+    model:Hide()
+    model.dcDisplayID = displayID
     model:Show()
+    if scrolled[model] then
+        UpdateScrolledModels()
+    end
 end
 
--- Whether Portrait_model_<id>.blp actually loaded. SetTexture's return value is
+-- Whether the picture made for this display id actually loaded. SetTexture's return value is
 -- checked first, and GetTexture() second: a failed load leaves the previously
 -- set path in place, which is exactly the stale-art symptom this file exists
 -- for, so the path not having changed is itself the "did not load" signal.
-local function PortraitLoaded(texture, displayID)
-    local path = PORTRAIT_PATH .. displayID
+local function PictureLoaded(texture, path)
     local returned = texture:SetTexture(path)
     if returned then return true end
 
     local current = texture:GetTexture()
     if type(current) ~= "string" then return false end
-    return string.find(string.lower(current), string.lower("Portrait_model_" .. displayID), 1, true) ~= nil
+    return string.find(string.lower(current), string.lower(path), 1, true) ~= nil
 end
 
 local function DCSetPortrait(texture, displayID)
@@ -142,20 +198,14 @@ local function DCSetPortrait(texture, displayID)
         return
     end
 
-    if IsWideBanner(texture) then
-        -- A boss-button banner. Even when Portrait_model_<id>.blp exists it is a
-        -- 64x64 square, so dropping it in here stretches it to twice its width --
-        -- which is what made Old Serra'kis render as a smeared green blur. Always
-        -- render the creature instead, over the default medallion frame.
-        ShowModel(texture, displayID)
-        return
-    end
-
-    if PortraitLoaded(texture, displayID) then
+    -- A boss button takes a 128x64 banner. Portrait_model_<id>.blp is a 64x64
+    -- square: in there it is stretched to twice its width, which is what made Old
+    -- Serra'kis render as a smeared green blur.
+    if PictureLoaded(texture, (IsWideBanner(texture) and BANNER_PATH or PORTRAIT_PATH) .. displayID) then
         HideModel(texture)
     else
-        -- No portrait art for this display id. Restore the medallion frame and
-        -- render the creature itself over it.
+        -- No picture of this display id. Restore the medallion frame and render
+        -- the creature itself over it.
         texture:SetTexture(FALLBACK_ICON)
         ShowModel(texture, displayID)
     end

@@ -66,13 +66,14 @@ function DCJournal.RebuildInstanceIndex()
     for _, data in pairs(JOURNALINSTANCE) do
         local id = data[F_ID]
         if id then
+            -- Several pages can bear one name (the Scholomance of level 45 and Pandaria's). pairs() has no
+            -- order, so the lowest id wins: the base data's own page. The copies are told apart by their
+            -- world map area, see DCJournal.GetCurrentInstanceID.
             local key = norm(data[F_NAME])
-            -- First registration wins, so an alias below is never overwritten
-            -- by a later same-named entry.
-            if key and not byName[key] then byName[key] = id end
+            if key and (not byName[key] or id < byName[key]) then byName[key] = id end
 
             local mapID = tonumber(data[F_MAPID])
-            if mapID and mapID > 0 and not byMapID[mapID] then byMapID[mapID] = id end
+            if mapID and mapID > 0 and (not byMapID[mapID] or id < byMapID[mapID]) then byMapID[mapID] = id end
         end
     end
 
