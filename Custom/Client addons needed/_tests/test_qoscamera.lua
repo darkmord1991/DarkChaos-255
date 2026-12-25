@@ -45,6 +45,7 @@ local module
 local settings = setmetatable({}, { __index = function() return nil end })
 DCQOS = setmetatable({
   settings = { interface = settings }, defaults = {}, CreateTargetingOptions = false, CreateReadAloudOptions = false,
+  CreatePortraitRingOptions = false,
   RegisterModule = function(_, _, m) module = m end,
   CreateSlider = function() return widget("slider") end,
   CreateCheckbox = function() return widget("checkbox") end,

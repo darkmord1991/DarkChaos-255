@@ -1244,45 +1244,60 @@ end
 -- Player Frame Offset
 -- ============================================================
 -- Stock X anchors from FrameXML; both frames share one Y so they stay level.
+-- ringX: further right with a dragon ring (PortraitRings.lua), whose wing would
+-- be cut off at the edge of the screen otherwise.
 local UNIT_FRAME_ANCHORS = {
-    { name = "PlayerFrame", x = -19 },
-    { name = "TargetFrame", x = 250 },
+    { name = "PlayerFrame", x = -19, ringX = 18 },
+    { name = "TargetFrame", x = 250, ringX = 0 },
 }
 
-local function SetupPlayerFrameOffset()
+local afterCombat = CreateFrame("Frame")
+
+local function PlaceUnitFrames()
     local settings = addon.settings.interface
     if not settings.enabled then return end
 
-    local yOffset = settings.playerFrameOffsetY or 0
+    -- Both frames are protected
+    if InCombatLockdown() then
+        afterCombat:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
 
-    local function ApplyOffset()
-        if InCombatLockdown() then return end
+    -- The dragon ring of elite creatures and of PortraitRings.lua begins 2px
+    -- below the top of the frame rect, the plain ring about 10px. Leave room
+    -- for the dragon: the info bar is drawn over the frames and would cut it.
+    local top = GetTopBarInset() + 2 + (settings.playerFrameOffsetY or 0)
+    local hasRing = (settings.portraitRing or "none") ~= "none"
 
-        -- The unit-frame texture carries ~16px of transparent padding above
-        -- the visible art (that's the margin stock UI shows below the screen
-        -- edge). Pull the frame rect up by most of it so the art sits just a
-        -- few px under the info bar without crossing into it.
-        local top = GetTopBarInset() + 12 + yOffset
-
-        -- Re-assert absolute anchors: relative nudges accumulated drift via
-        -- module re-enables and the client layout cache once a frame counted
-        -- as user-placed. Explicit Frame Mover placements still win.
-        local fm = addon.settings.frameMover
-        for _, info in ipairs(UNIT_FRAME_ANCHORS) do
-            local frame = _G[info.name]
-            if frame and not (fm and fm.enabled and fm.frames and fm.frames[info.name]) then
-                frame:ClearAllPoints()
-                frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", info.x, top)
-                if frame.IsUserPlaced and frame:IsUserPlaced() then
-                    pcall(frame.SetUserPlaced, frame, false)
-                end
+    -- Re-assert absolute anchors: relative nudges accumulated drift via
+    -- module re-enables and the client layout cache once a frame counted
+    -- as user-placed. Explicit Frame Mover placements still win.
+    local fm = addon.settings.frameMover
+    for _, info in ipairs(UNIT_FRAME_ANCHORS) do
+        local frame = _G[info.name]
+        if frame and not (fm and fm.enabled and fm.frames and fm.frames[info.name]) then
+            frame:ClearAllPoints()
+            frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", info.x + (hasRing and info.ringX or 0), top)
+            if frame.IsUserPlaced and frame:IsUserPlaced() then
+                pcall(frame.SetUserPlaced, frame, false)
             end
         end
     end
+end
+
+afterCombat:SetScript("OnEvent", function(self)
+    self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    PlaceUnitFrames()
+end)
+
+addon.PlaceUnitFrames = PlaceUnitFrames
+
+local function SetupPlayerFrameOffset()
+    if not addon.settings.interface.enabled then return end
 
     -- Apply after UI loads (and again once late-loading bars have settled)
-    addon:DelayedCall(0.5, ApplyOffset)
-    addon:DelayedCall(2.0, ApplyOffset)
+    addon:DelayedCall(0.5, PlaceUnitFrames)
+    addon:DelayedCall(2.0, PlaceUnitFrames)
 end
 
 -- ============================================================
@@ -1739,7 +1754,12 @@ function Interface.CreateSettings(parent)
         addon:SetSetting("interface.hideGryphons", self:GetChecked())
         addon:Print("Requires /reload to take effect", true)
     end)
-    yOffset = yOffset - 25
+    yOffset = yOffset - 35
+
+    -- PortraitRings.lua
+    if addon.CreatePortraitRingOptions then
+        yOffset = addon:CreatePortraitRingOptions(parent, yOffset)
+    end
     
     -- ============================================================
     -- Info Section
