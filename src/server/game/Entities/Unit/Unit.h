@@ -967,6 +967,12 @@ public:
     [[nodiscard]] bool CanHaveThreatList(bool skipAliveCheck = false) const;
     void AddThreat(Unit* victim, float fThreat, SpellSchoolMask schoolMask = SPELL_SCHOOL_MASK_NORMAL, SpellInfo const* threatSpell = nullptr);
     void AtTargetAttacked(Unit* target, bool canInitialAggro);
+    [[nodiscard]] bool IsInDuelWith(Unit const* target) const;
+    // Extra attacks and procs of the hit that ended a duel are not part of it, even if the players are enemies
+    [[nodiscard]] bool HasJustEndedDuelWith(Unit const* target) const;
+    void SetEndedDuelOpponent(ObjectGuid const& opponentGuid) { _endedDuelOpponentGuid = opponentGuid; }
+    // Whether the units of two players can fight each other now, without a look at stealth or range
+    [[nodiscard]] bool CanFightPlayerUnit(Unit const* target) const;
 
     // ThreatManager/CombatManager accessors
     ThreatManager& GetThreatMgr() { return m_threatManager; }
@@ -1816,6 +1822,7 @@ public:
     [[nodiscard]] bool IsStopped() const { return !(HasUnitState(UNIT_STATE_MOVING)); }
     void StopMoving();
     void StopMovingOnCurrentPos();   /// @brief Disable the unit movement by clearing UNIT_STATE_MOVING and stopping the spline.
+    void StopClientMovement();       /// @brief Clear the moving and turning flags of a client that lost control.
     virtual void PauseMovement(uint32 timer = 0, uint8 slot = 0); // timer in ms
     void ResumeMovement(uint32 timer = 0, uint8 slot = 0);
 
@@ -2329,6 +2336,7 @@ private:
     uint32 _lastExtraAttackSpell;
     std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
     ObjectGuid _lastDamagedTargetGuid;
+    ObjectGuid _endedDuelOpponentGuid; ///< set until the next update when a duel ends
     std::optional<float> _displayScale; ///< scale passed with the current display, empty = native scale
 
     SpellHistory* _spellHistory;

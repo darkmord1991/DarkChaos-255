@@ -2580,76 +2580,50 @@ bool Player::CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry /*
     return true;
 }
 
-// The 3.3.5a client keeps a cast it sent as pending until the server answers it. A request dropped without an answer
-// left that entry behind: a frozen precast animation, and no melee for spells with interrupt flag 0x8.
-// Ported from CoA ced01cd4e9 (#15358).
-void Player::CancelSpellCastRequest(PendingSpellCastRequest const& request)
+void Player::ExecuteSpellCastRequest(PendingSpellCastRequest& request)
 {
-    WorldSession* session = GetSession();
-    if (!session || session->PlayerLogout())
-        return;
-
-    if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(request.spellId))
-        Spell::SendCastResult(this, spellInfo, request.castCount, SPELL_FAILED_DONT_REPORT);
-
-    // SMSG_CAST_FAILED first, so the client frees its pending cast quietly, then the item slot is unlocked.
-    if (request.isItem && request.itemGuid)
-        if (Item* item = GetItemByGuid(request.itemGuid))
-            SendEquipError(EQUIP_ERR_NONE, item, nullptr);
-}
-
-void Player::CancelSpellQueue()
-{
-    if (SpellQueue.empty())
-        return;
-
-    std::deque<PendingSpellCastRequest> pending;
-    pending.swap(SpellQueue);
-
-    for (PendingSpellCastRequest const& request : pending)
-        CancelSpellCastRequest(request);
-}
-
-void Player::ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* request, bool isCancel /* = false*/)
-{
-    if (isCancel)
+    if (WorldSession* session = GetSession())
     {
-        request->cancelInProgress = true;
-        CancelSpellCastRequest(*request);
-        return;
-    }
-
-    if (WorldSession* session = GetSession(); session && !session->PlayerLogout())
-    {
-        _executingCastRequestQueuedTime = request->QueuedTime;
-        if (request->isItem)
-            session->HandleUseItemOpcode(request->requestPacket);
+        _executingCastRequestQueuedTime = request.QueuedTime;
+        if (request.isItem)
+            session->HandleUseItemOpcode(request.requestPacket);
         else
-            session->HandleCastSpellOpcode(request->requestPacket);
+            session->HandleCastSpellOpcode(request.requestPacket);
 
         _executingCastRequestQueuedTime.reset();
     }
+}
+
+void Player::CancelSpellCastRequests()
+{
+    // The client keeps a cast pending, with its action button lit, until the server answers it
+    for (PendingSpellCastRequest const& request : SpellQueue)
+        if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(request.spellId))
+            Spell::SendCastResult(this, spellInfo, request.CastCount, SPELL_FAILED_DONT_REPORT);
+
+    SpellQueue.clear();
 }
 
 void Player::ProcessSpellQueue()
 {
     while (!SpellQueue.empty())
     {
-        PendingSpellCastRequest& request = SpellQueue.front(); // Peek at the first spell
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(request.spellId);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SpellQueue.front().spellId); // Peek at the first spell
         if (!spellInfo)
         {
-            LOG_ERROR("entities.player", "Player::ProcessSpellQueue: Invalid spell {}", request.spellId);
-            CancelSpellQueue();
+            LOG_ERROR("entities.player", "Player::ProcessSpellQueue: Invalid spell {}", SpellQueue.front().spellId);
+            CancelSpellCastRequests();
             break;
         }
-        if (CanExecutePendingSpellCastRequest(spellInfo, request.ItemEntry))
+        if (CanExecutePendingSpellCastRequest(spellInfo, SpellQueue.front().ItemEntry))
         {
-            // Taken off the queue before it runs: the cast can kill or teleport the player, which cancels the queue
-            // (e.g. spell_pri_vampiric_touch damaging the caster), and the handler still reads this request's packet.
-            PendingSpellCastRequest requestToExecute = std::move(SpellQueue.front());
+            // Take the request out first: its own cast answers it, and that cast can clear the queue.
+            // Example scenario:
+            //   Handling a spell → Dealing damage to yourself (e.g., spell_pri_vampiric_touch) →
+            //   Killing yourself → Player::setDeathState() → CancelSpellCastRequests().
+            PendingSpellCastRequest request = std::move(SpellQueue.front());
             SpellQueue.pop_front();
-            ExecuteOrCancelSpellCastRequest(&requestToExecute);
+            ExecuteSpellCastRequest(request);
         }
         else // If the first spell can't execute, stop processing
             break;

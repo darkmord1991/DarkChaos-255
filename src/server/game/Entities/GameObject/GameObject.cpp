@@ -2731,7 +2731,12 @@ void GameObject::ModifyHealth(int32 change, Unit* attackerOrHealer /*= nullptr*/
         newState = GO_DESTRUCTIBLE_INTACT;
 
     if (newState == GetDestructibleState())
+    {
+        if (change < 0)
+            ToggleGameObjectFlag(GO_FLAG_IMPACT);
+
         return;
+    }
 
     SetDestructibleState(newState, player, false);
 }
@@ -2740,6 +2745,8 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
 {
     // the user calling this must know he is already operating on destructible gameobject
     ASSERT(GetGoType() == GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING);
+
+    RemoveGameObjectFlag(GO_FLAG_IMPACT);
 
     switch (state)
     {

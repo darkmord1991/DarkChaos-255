@@ -1176,8 +1176,8 @@ void Player::setDeathState(DeathState s, bool /*despawn = false*/)
             return;
         }
 
-        // cancel all pending spell cast requests when dying (the client is told each one failed)
-        CancelSpellQueue();
+        // clear all pending spell cast requests when dying
+        CancelSpellCastRequests();
 
         // drunken state is cleared on death
         SetDrunkValue(0);
@@ -1308,7 +1308,7 @@ bool Player::BuildEnumData(PreparedQueryResult result, WorldPacket* data)
     *data << uint32(fields[16].Get<uint32>());                 // guild id
 
     if (playerFlags & PLAYER_FLAGS_RESTING)
-        playerFlags |= CHARACTER_FLAG_RESTING;
+        charFlags |= CHARACTER_FLAG_RESTING;
     if (atLoginFlags & AT_LOGIN_RESURRECT)
         playerFlags &= ~PLAYER_FLAGS_GHOST;
     if (playerFlags & PLAYER_FLAGS_HIDE_HELM)
@@ -1721,7 +1721,7 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
                     InterruptNonMeleeSpells(true);
 
             // queued casts would run on the new map; drop them and tell the client
-            CancelSpellQueue();
+            CancelSpellCastRequests();
 
             //remove auras before removing from map...
             RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_CHANGE_MAP | AURA_INTERRUPT_FLAG_MOVE | AURA_INTERRUPT_FLAG_TURNING);
@@ -2611,19 +2611,19 @@ void Player::SendLogXPGain(uint32 GivenXP, Unit* victim, uint32 BonusXP, bool re
     SendDirectMessage(&data);
 }
 
-void Player::GiveXP(uint32 xp, Unit* victim, float group_rate, bool isLFGReward)
+uint32 Player::GiveXP(uint32 xp, Unit* victim, float group_rate, bool isLFGReward)
 {
     if (xp < 1)
-        return;
+        return 0;
 
     if (!IsAlive() && !GetBattlegroundId() && !isLFGReward)
-        return;
+        return 0;
 
     if (HasPlayerFlag(PLAYER_FLAGS_NO_XP_GAIN) || HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
-        return;
+        return 0;
 
     if (victim && victim->IsCreature() && !victim->ToCreature()->hasLootRecipient())
-        return;
+        return 0;
 
     uint8 level = GetLevel();
     sScriptMgr->OnPlayerBeforeGetLevelForXPGain(this, level);
@@ -2646,7 +2646,7 @@ void Player::GiveXP(uint32 xp, Unit* victim, float group_rate, bool isLFGReward)
             maxLevel = std::min(maxLevel, trialLevelCap);
 
     if (level >= maxLevel)
-        return;
+        return 0;
 
     if (HasPlayerFlag(PLAYER_FLAGS_PARTIAL_PLAY_TIME))
         xp = std::max(1u, xp / 2);
@@ -2663,7 +2663,7 @@ void Player::GiveXP(uint32 xp, Unit* victim, float group_rate, bool isLFGReward)
     // hooks and multipliers can modify the xp with a zero or negative value
     // check again before sending invalid xp to the client
     if (xp < 1)
-        return;
+        return 0;
 
     // Instrumentation: log actual GiveXP calls so we can correlate XP award and hotspot aura state (temporary).
     // Downgraded to DEBUG to avoid flooding normal server logs; raise to INFO when actively debugging.
@@ -2701,6 +2701,8 @@ void Player::GiveXP(uint32 xp, Unit* victim, float group_rate, bool isLFGReward)
             m_lastDCRXPSendTime = uint32(now);
         }
     }
+
+    return xp + bonus_xp;
 }
 
 // Admin/utility: force-give XP even if PLAYER_FLAGS_NO_XP_GAIN is set.
@@ -6182,6 +6184,29 @@ void Player::SendDirectMessage(WorldPacket const* data) const
     m_session->SendPacket(data);
 }
 
+void Player::SetObjectScale(float scale)
+{
+    float const oldScale = GetObjectScale();
+
+    Unit::SetObjectScale(scale);
+    SetFloatValue(UNIT_FIELD_BOUNDINGRADIUS, scale * DEFAULT_WORLD_OBJECT_SIZE);
+    SetFloatValue(UNIT_FIELD_COMBATREACH, scale * DEFAULT_COMBAT_REACH);
+
+    // The client doesn't change its own height with the scale, and has no lower one for a small player
+    if (IsInWorld() && std::max(scale, 1.0f) != std::max(oldScale, 1.0f))
+        SendCollisionHeight();
+}
+
+void Player::SendCollisionHeight()
+{
+    WorldPacket data(SMSG_MOVE_SET_COLLISION_HGT, GetPackGUID().size() + 4 + 4);
+    data << GetPackGUID();
+    data << GetSession()->GetOrderCounter(); // movement counter
+    data << GetCollisionHeight();
+    SendDirectMessage(&data);
+    GetSession()->IncrementOrderCounter();
+}
+
 void Player::SendCinematicStart(uint32 CinematicSequenceId) const
 {
     WorldPacket data(SMSG_TRIGGER_CINEMATIC, 4);
@@ -7072,6 +7097,61 @@ bool Player::IsOutdoorPvPActive()
     return IsAlive() && !HasInvisibilityAura() && !HasStealthAura() && IsPvP() && !HasUnitMovementFlag(MOVEMENTFLAG_FLYING) && !IsInFlight();
 }
 
+namespace
+{
+// The players and units of the two sides of a duel
+bool BelongsToDuelist(Unit const* unit, Player const* owner)
+{
+    if (unit == owner)
+        return true;
+
+    if (unit->IsPlayer())
+        return false;
+
+    return unit->GetAffectingPlayer() == owner;
+}
+
+std::vector<ObjectGuid> GetDuelSideGuids(Player const* side, Player const* otherSide)
+{
+    std::vector<ObjectGuid> guids;
+    guids.reserve(1 + side->m_Controlled.size());
+    guids.push_back(side->GetGUID());
+    for (Unit const* controlled : side->m_Controlled)
+        if (controlled != otherSide)
+            guids.push_back(controlled->GetGUID());
+
+    return guids;
+}
+
+Unit* GetDuelSideUnit(Player* side, ObjectGuid const& guid)
+{
+    if (guid == side->GetGUID())
+        return side;
+
+    return ObjectAccessor::GetUnit(*side, guid);
+}
+
+// Removes the debuffs that one side of a duel got from the other side since the duel started
+void RemoveDuelDebuffs(Player* side, Player const* otherSide, time_t startTime)
+{
+    for (ObjectGuid const& unitGuid : GetDuelSideGuids(side, otherSide))
+        if (Unit* unit = GetDuelSideUnit(side, unitGuid))
+            unit->RemoveAppliedAuras([otherSide, startTime](AuraApplication const* aurApp)
+            {
+                Aura const* aura = aurApp->GetBase();
+                if (aurApp->IsPositive() || aura->GetApplyTime() < startTime)
+                    return false;
+
+                if (aura->GetCasterGUID() == otherSide->GetGUID())
+                    return true;
+
+                // A pet or guardian can be gone before its debuff
+                Unit const* caster = aura->GetCaster();
+                return caster ? BelongsToDuelist(caster, otherSide) : aura->GetCasterGUID().IsAnyTypeCreature();
+            });
+}
+}
+
 void Player::EndDuelCombat()
 {
     if (!duel || !duel->Opponent)
@@ -7079,42 +7159,11 @@ void Player::EndDuelCombat()
 
     Player* opponent = duel->Opponent;
 
-    auto belongsTo = [](Unit const* unit, Player const* owner) -> bool
+    auto interruptSideAgainst = [](Player* side, Player const* otherSide)
     {
-        if (unit == owner)
-            return true;
-
-        if (unit->IsPlayer())
-            return false;
-
-        return unit->GetAffectingPlayer() == owner;
-    };
-
-    auto collectSideGuids = [](Player const* side, Player const* otherSide)
-    {
-        std::vector<ObjectGuid> guids;
-        guids.reserve(1 + side->m_Controlled.size());
-        guids.push_back(side->GetGUID());
-        for (Unit const* controlled : side->m_Controlled)
-            if (controlled != otherSide)
-                guids.push_back(controlled->GetGUID());
-
-        return guids;
-    };
-
-    auto resolveUnit = [](Player* side, ObjectGuid const& guid) -> Unit*
-    {
-        if (guid == side->GetGUID())
-            return side;
-
-        return ObjectAccessor::GetUnit(*side, guid);
-    };
-
-    auto interruptSideAgainst = [&belongsTo, &collectSideGuids, &resolveUnit](Player* side, Player const* otherSide)
-    {
-        for (ObjectGuid const& unitGuid : collectSideGuids(side, otherSide))
+        for (ObjectGuid const& unitGuid : GetDuelSideGuids(side, otherSide))
         {
-            Unit* unit = resolveUnit(side, unitGuid);
+            Unit* unit = GetDuelSideUnit(side, unitGuid);
             if (!unit)
                 continue;
 
@@ -7133,7 +7182,7 @@ void Player::EndDuelCombat()
                     if (WorldObject const* channelTarget = spell->m_targets.GetObjectTargetChannel(unit))
                         spellTarget = channelTarget->ToUnit();
 
-                if (spellTarget && belongsTo(spellTarget, otherSide))
+                if (spellTarget && BelongsToDuelist(spellTarget, otherSide))
                 {
                     bool const isChannel = (i == CURRENT_CHANNELED_SPELL);
                     unit->InterruptSpell(CurrentSpellTypes(i), isChannel, true);
@@ -7142,22 +7191,22 @@ void Player::EndDuelCombat()
         }
     };
 
-    auto stopCombatAgainst = [&belongsTo, &collectSideGuids, &resolveUnit](Player* side, Player const* otherSide)
+    auto stopCombatAgainst = [](Player* side, Player const* otherSide)
     {
-        for (ObjectGuid const& unitGuid : collectSideGuids(side, otherSide))
+        for (ObjectGuid const& unitGuid : GetDuelSideGuids(side, otherSide))
         {
-            Unit* unit = resolveUnit(side, unitGuid);
+            Unit* unit = GetDuelSideUnit(side, unitGuid);
             if (!unit)
                 continue;
 
             if (Unit const* victim = unit->GetVictim())
-                if (belongsTo(victim, otherSide))
+                if (BelongsToDuelist(victim, otherSide))
                     if (unit->AttackStop() && unit->IsPlayer())
                         unit->ToPlayer()->SendAttackSwingCancelAttack();
 
             std::vector<ObjectGuid> opponentAttackers;
             for (Unit const* attacker : unit->getAttackers())
-                if (belongsTo(attacker, otherSide))
+                if (BelongsToDuelist(attacker, otherSide))
                     opponentAttackers.push_back(attacker->GetGUID());
 
             for (ObjectGuid const& attackerGuid : opponentAttackers)
@@ -7166,11 +7215,11 @@ void Player::EndDuelCombat()
                         if (attacker->AttackStop() && attacker->IsPlayer())
                             attacker->ToPlayer()->SendAttackSwingCancelAttack();
 
-            auto endRefsAgainst = [unit, otherSide, &belongsTo](auto const& refs)
+            auto endRefsAgainst = [unit, otherSide](auto const& refs)
             {
                 std::vector<ObjectGuid> toEnd;
                 for (auto const& [guid, ref] : refs)
-                    if (belongsTo(ref->GetOther(unit), otherSide))
+                    if (BelongsToDuelist(ref->GetOther(unit), otherSide))
                         toEnd.push_back(guid);
 
                 for (ObjectGuid const& guid : toEnd)
@@ -7204,6 +7253,7 @@ void Player::DuelComplete(DuelCompleteType type)
 
     Player* opponent      = duel->Opponent;
     bool wasActive        = duel->State != DUEL_STATE_CHALLENGED;
+    bool wasInProgress    = duel->State == DUEL_STATE_IN_PROGRESS;
     duel->State           = DUEL_STATE_COMPLETED;
     opponent->duel->State = DUEL_STATE_COMPLETED;
 
@@ -7231,24 +7281,8 @@ void Player::DuelComplete(DuelCompleteType type)
     switch (type)
     {
     case DUEL_FLED:
-        // if initiator and opponent are on the same team
-        // or initiator and opponent are not PvP enabled, forcibly stop attacking
-        if (GetTeamId() == opponent->GetTeamId())
-        {
-            AttackStop();
-            opponent->AttackStop();
-        }
-        else
-        {
-            if (!IsPvP())
-            {
-                AttackStop();
-            }
-            if (!opponent->IsPvP())
-            {
-                opponent->AttackStop();
-            }
-        }
+        if (wasInProgress)
+            EndDuelCombat();
         break;
     case DUEL_WON:
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOSE_DUEL, 1);
@@ -7284,29 +7318,13 @@ void Player::DuelComplete(DuelCompleteType type)
         duel->Initiator->RemoveGameObject(obj, true);
     }
 
-    /* remove auras */
-    AuraApplicationMap& itsAuras = opponent->GetAppliedAuras();
-    for (AuraApplicationMap::iterator i = itsAuras.begin(); i != itsAuras.end();)
+    // a duel that hasn't started yet has no start time and no debuffs
+    if (wasInProgress)
     {
-        Aura const* aura = i->second->GetBase();
-        if (!i->second->IsPositive() && aura->GetCasterGUID() == GetGUID() && aura->GetApplyTime() >= duel->StartTime)
-        {
-            opponent->RemoveAura(i);
-        }
-        else
-        {
-            ++i;
-        }
-    }
-
-    AuraApplicationMap& myAuras = GetAppliedAuras();
-    for (AuraApplicationMap::iterator i = myAuras.begin(); i != myAuras.end();)
-    {
-        Aura const* aura = i->second->GetBase();
-        if (!i->second->IsPositive() && aura->GetCasterGUID() == opponent->GetGUID() && aura->GetApplyTime() >= duel->StartTime)
-            RemoveAura(i);
-        else
-            ++i;
+        RemoveDuelDebuffs(opponent, this, duel->StartTime);
+        RemoveDuelDebuffs(this, opponent, duel->StartTime);
+        SetEndedDuelOpponent(opponent->GetGUID());
+        opponent->SetEndedDuelOpponent(GetGUID());
     }
 
     // cleanup combo points
@@ -13870,9 +13888,9 @@ void Player::SetClientControl(Unit* target, bool allowMove, bool packetOnly /*= 
     if (packetOnly)
         return;
 
-    if (!allowMove)
-        if (Player* player = target->ToPlayer())
-            player->StopClientMovement();
+    // Not for a creature that can move: it may be falling, and without the falling flag others see it hang in the air
+    if (!allowMove && (target->IsPlayer() || target->IsRooted()))
+        target->StopClientMovement();
 
     if (this != target)
         SetViewpoint(target, allowMove);
@@ -13901,31 +13919,6 @@ void Player::SetClientControl(Unit* target, bool allowMove, bool packetOnly /*= 
         }
         else
             target->SetControlled(false, UNIT_STATE_ROOT);
-    }
-}
-
-// A client that loses control of a player stops it: it clears the moving and turning flags, not the ones for swimming,
-// flying and so on. The server has to do the same: it ignores the packets of a charmed, feared or confused player.
-void Player::StopClientMovement()
-{
-    uint32 flags = MOVEMENTFLAG_MASK_MOVING_OR_TURN;
-
-    bool const onSpline = !movespline->Finalized();
-    if (onSpline) // these two belong to the spline, which clears them when it ends
-        flags &= ~(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD);
-
-    if (!HasUnitMovementFlag(flags))
-        return;
-
-    RemoveUnitMovementFlag(flags);
-
-    // Other clients keep moving the player until they are told; the start of a spline already tells them.
-    // Not SendMovementFlagUpdate, which skips rooted units: a rooted player can turn, and no moving flag is left here
-    if (!onSpline && IsInWorld())
-    {
-        WorldPacket data;
-        BuildHeartBeatMsg(&data);
-        SendMessageToSet(&data, false);
     }
 }
 
@@ -14667,8 +14660,8 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
         return nullptr;
     }
 
-    // questitems use the blocked field for other purposes
-    if (!qitem && item->is_blocked)
+    // master loot never unblocks quest items, so for those only a running roll counts
+    if (item->is_blocked && (!qitem || loot->IsRolledFor(loot->items.size() + qitem->index)))
     {
         SendLootRelease(GetLootGUID());
         return nullptr;

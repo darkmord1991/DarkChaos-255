@@ -1083,21 +1083,16 @@ struct PendingSpellCastRequest
 {
     uint32 spellId;
     uint32 category;
+    uint8 CastCount;
     WorldPacket requestPacket;
     bool isItem = false;
-    bool cancelInProgress = false;
     uint32 ItemEntry = 0;
     SystemTimePoint QueuedTime;
-    // The client's cast counter and item, echoed in SMSG_CAST_FAILED when the request is dropped (CancelSpellQueue):
-    // the client keeps a pending cast until it gets a reply.
-    uint8 castCount = 0;
-    ObjectGuid itemGuid;
 
-    PendingSpellCastRequest(uint32 spellId, uint32 category, WorldPacket&& packet, bool item = false,
-        bool cancel = false, uint32 itemEntry = 0, uint8 castCount = 0, ObjectGuid itemGuid = ObjectGuid::Empty)
-        : spellId(spellId), category(category), requestPacket(std::move(packet)), isItem(item),
-          cancelInProgress(cancel), ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime()),
-          castCount(castCount), itemGuid(itemGuid) {}
+    PendingSpellCastRequest(uint32 spellId, uint32 category, uint8 castCount, WorldPacket&& packet, bool item = false,
+        uint32 itemEntry = 0)
+        : spellId(spellId), category(category), CastCount(castCount), requestPacket(std::move(packet)), isItem(item),
+          ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime()) {}
 };
 
 class Player : public Unit, public GridObject<Player>
@@ -1136,12 +1131,8 @@ public:
     void AddToWorld() override;
     void RemoveFromWorld() override;
 
-    void SetObjectScale(float scale) override
-    {
-        Unit::SetObjectScale(scale);
-        SetFloatValue(UNIT_FIELD_BOUNDINGRADIUS, scale * DEFAULT_WORLD_OBJECT_SIZE);
-        SetFloatValue(UNIT_FIELD_COMBATREACH, scale * DEFAULT_COMBAT_REACH);
-    }
+    void SetObjectScale(float scale) override;
+    void SendCollisionHeight();
 
     // instanceId: the dungeon copy the destination must still be in when the client finishes loading (0: any)
     bool TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options = 0, Unit* target = nullptr, bool newInstance = false, uint32 instanceId = 0);
@@ -1252,7 +1243,8 @@ public:
     void SetHas310Flyer(bool on) { if (on) m_ExtraFlags |= PLAYER_EXTRA_HAS_310_FLYER; else m_ExtraFlags &= ~PLAYER_EXTRA_HAS_310_FLYER; }
     void SetPvPDeath(bool on) { if (on) m_ExtraFlags |= PLAYER_EXTRA_PVP_DEATH; else m_ExtraFlags &= ~PLAYER_EXTRA_PVP_DEATH; }
 
-    void GiveXP(uint32 xp, Unit* victim, float group_rate = 1.0f, bool isLFGReward = false);
+    // Returns the XP added, with the rested or Recruit-A-Friend bonus
+    uint32 GiveXP(uint32 xp, Unit* victim, float group_rate = 1.0f, bool isLFGReward = false);
     // Admin/utility: force-give XP even if PLAYER_FLAGS_NO_XP_GAIN is set.
     // This temporarily clears the flag, performs the GiveXP logic, and restores the flag.
     // Use only for admin-forced grants; normal game logic should continue to call GiveXP().
@@ -1407,7 +1399,8 @@ public:
     InventoryResult BotCanUseItem(ItemTemplate const* pItem) const;
     InventoryResult CanUseItem(ItemTemplate const* pItem) const;
     [[nodiscard]] InventoryResult CanUseAmmo(uint32 item) const;
-    InventoryResult CanRollForItemInLFG(ItemTemplate const* item, WorldObject const* lootedObject) const;
+    // Need Before Greed: whether the player may choose Need for the item
+    InventoryResult CanRollNeedForItem(ItemTemplate const* proto) const;
     Item* StoreNewItem(ItemPosCountVec const& pos, uint32 item, bool update, int32 randomPropertyId = 0, bool refund = false);
     Item* StoreNewItem(ItemPosCountVec const& pos, uint32 item, bool update, int32 randomPropertyId, AllowedLooterSet& allowedLooters, bool refund = false);
     Item* StoreItem(ItemPosCountVec const& pos, Item* pItem, bool update);
@@ -1575,6 +1568,8 @@ public:
     bool GiveQuestSourceItem(Quest const* quest);
     bool TakeQuestSourceItem(uint32 questId, bool msg);
     uint32 CalculateQuestRewardXP(Quest const* quest);
+    bool IsQuestXPPaidAsMoney();                            // at the max level, or if a script says so
+    int32 GetQuestWindowMoney(Quest const* quest);          // for quest windows: reward or (negative) required money
     [[nodiscard]] bool GetQuestRewardStatus(uint32 quest_id) const;
     [[nodiscard]] QuestStatus GetQuestStatus(uint32 quest_id) const;
     void SetQuestStatus(uint32 questId, QuestStatus status, bool update = true);
@@ -1703,7 +1698,7 @@ public:
     [[nodiscard]] bool CanShareQuest(uint32 quest_id) const;
 
     void SendQuestComplete(uint32 quest_id);
-    void SendQuestReward(Quest const* quest, uint32 XP);
+    void SendQuestReward(Quest const* quest, uint32 XP, int32 money);
     void SendQuestFailed(uint32 questId, InventoryResult reason = EQUIP_ERR_OK);
     void SendQuestTimerFailed(uint32 quest_id);
     void SendCanTakeQuestResponse(QuestFailedReason msg) const;
@@ -2547,7 +2542,6 @@ public:
 
     void SetClientControl(Unit* target, bool allowMove, bool packetOnly = false);
 
-    void StopClientMovement();
     void SetMover(Unit* target);
 
     void SetSeer(WorldObject* target) { m_seer = target; }
@@ -2898,10 +2892,8 @@ public:
     std::deque<PendingSpellCastRequest> SpellQueue;
     PendingSpellCastRequest const* GetCastRequest(uint32 category) const;
     bool CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry = 0);
-    void ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* castRequest, bool isCancel = false);
-    // Drops every queued request and tells the client each one failed (death, far teleport, cancel).
-    void CancelSpellQueue();
-    void CancelSpellCastRequest(PendingSpellCastRequest const& request);
+    void ExecuteSpellCastRequest(PendingSpellCastRequest& request);
+    void CancelSpellCastRequests();
     bool CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry = 0);
     [[nodiscard]] Optional<SystemTimePoint> GetQueuedCastEarliestGcdStart() const;
 

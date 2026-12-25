@@ -496,6 +496,8 @@ public:
     void DelayedChannel();
     uint32 getState() const { return m_spellState; }
     void setState(uint32 state) { m_spellState = state; }
+    static constexpr uint32 MISSILE_TRAJECTORY_WAIT_TIMEOUT = 2500;
+
     bool HasUpdatedProjectilePosition() const { return _projectilePositionUpdated; }
     void MarkProjectilePositionUpdated() { _projectilePositionUpdated = true; }
     bool HasUpdatedMissileTrajectory() const { return _missileTrajectoryUpdated; }
@@ -685,6 +687,7 @@ public:
     uint64 m_delayMoment;                               // moment of next delay call, used internally
     uint64 m_delayTrajectory;                           // Xinef: Trajectory delay
     bool m_immediateHandled;                            // were immediate actions handled? (used by delayed spells only)
+    ObjectGuid DuelOpponentGUID;                        // opponent in the duel in which the spell was cast
 
     // These vars are used in both delayed spell system and modified immediate spell system
     bool m_referencedFromCurrentSpell;                  // mark as references to prevent deleted and access by dead pointers
@@ -756,6 +759,7 @@ public:
     void AddDestTarget(SpellDestination const& dest, uint32 effIndex);
 
     void DoAllEffectOnTarget(TargetInfo* target);
+    bool IsCastInEndedDuel(Unit const* target) const;
     SpellMissInfo DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleAura);
     void DoTriggersOnSpellHit(Unit* unit, uint8 effMask);
     void DoAllEffectOnTarget(GOTargetInfo* target);
@@ -819,6 +823,7 @@ public:
     bool _fromPreDeathAura{false};
     bool _projectilePositionUpdated{false};
     bool _missileTrajectoryUpdated{false};
+    uint32 _missileTrajectoryWaitTimer{0};
 
     // if need this can be replaced by Aura copy
     // we can't store original aura link to prevent access to deleted auras
