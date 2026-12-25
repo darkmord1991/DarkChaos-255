@@ -962,7 +962,10 @@ function addon:GetMapUtils()
     -- POIs, teleport destinations -- whose owner never changes. The PLAYER must
     -- not go through it: the cache key is quantized to a yard, so a moving
     -- player would mint a fresh entry (and a string.format) every yard walked.
-    local function ResolveOwningAreaUncached(gameMapId, worldX, worldY)
+    --
+    -- zoneId (optional): AreaTable id of the zone the point lies in. Its own page
+    -- wins over a smaller one that overlaps it.
+    local function ResolveOwningAreaUncached(gameMapId, worldX, worldY, zoneId)
         gameMapId = tonumber(gameMapId)
         if not gameMapId then
             return nil
@@ -982,6 +985,9 @@ function addon:GetMapUtils()
                 local normX = (left - worldY) / (left - right)
                 local normY = (top - worldX) / (top - bottom)
                 if normX >= 0 and normX <= 1 and normY >= 0 and normY <= 1 then
+                    if areaId == zoneId then
+                        return id
+                    end
                     local rectArea = math.abs(left - right) * math.abs(top - bottom)
                     if not bestArea or rectArea < bestArea then
                         bestId, bestArea = id, rectArea
@@ -993,7 +999,7 @@ function addon:GetMapUtils()
         return bestId
     end
 
-    local function ResolveOwningArea(gameMapId, worldX, worldY)
+    local function ResolveOwningArea(gameMapId, worldX, worldY, zoneId)
         gameMapId = tonumber(gameMapId)
         if not gameMapId then
             return nil
@@ -1002,13 +1008,13 @@ function addon:GetMapUtils()
         -- POI/teleport positions are fixed world data, so a resolved owner
         -- stays valid for the session; memoize per point to keep map redraws
         -- off the full bounds scan.
-        local key = gameMapId .. ":" .. string.format("%.0f:%.0f", worldX, worldY)
+        local key = gameMapId .. ":" .. string.format("%.0f:%.0f:%d", worldX, worldY, zoneId or 0)
         local cached = exclusiveOwnerCache[key]
         if cached ~= nil then
             return (cached ~= false) and cached or nil
         end
 
-        local bestId = ResolveOwningAreaUncached(gameMapId, worldX, worldY)
+        local bestId = ResolveOwningAreaUncached(gameMapId, worldX, worldY, zoneId)
 
         exclusiveOwnerCache[key] = bestId or false
         return bestId
@@ -1160,6 +1166,63 @@ function addon:GetMapUtils()
         return viewGameMapId
     end
 
+    -- The zone boxes of a map overlap. On the Broken Isles the box of Suramar covers
+    -- half of Azsuna and is the smaller one, so the smallest-box rule put a player in
+    -- Azsuna on the Suramar map: no rare marker on the minimap, because every marker
+    -- there belonged to "another zone". For the player nobody has to guess: the client
+    -- knows the zone, and SetMapToCurrentZone opens its map.
+    --
+    -- Asked once per zone; the answer is kept by zone name. Without an answer (a
+    -- dungeon, a city without a map of its own) it is asked again after five seconds,
+    -- and never while the world map is open, because that would turn the page.
+    local ZONE_AREA_RETRY = 5
+    local zoneAreaCache = {}
+    local zoneAreaRetryAt = {}
+    local playerAreaZone = nil
+    local playerAreaGuessed = false
+
+    local function GetPlayerZoneName()
+        return (type(GetRealZoneText) == "function") and GetRealZoneText() or ""
+    end
+
+    local function IsWorldMapOpen()
+        return (WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()) and true or false
+    end
+
+    local function CanAskPlayerZone(zone, gameMapId)
+        if zone == "" or type(GetCurrentMapAreaID) ~= "function" or IsWorldMapOpen() then
+            return false
+        end
+        return GetTime() >= (zoneAreaRetryAt[gameMapId .. ":" .. zone] or 0)
+    end
+
+    local function ResolvePlayerAreaByZone(zone, gameMapId, worldX, worldY)
+        local key = gameMapId .. ":" .. zone
+        local uiMapId = zoneAreaCache[key]
+        if uiMapId then
+            return AreaContainsWorldPoint(uiMapId, gameMapId, worldX, worldY) and uiMapId or nil
+        end
+
+        if not CanAskPlayerZone(zone, gameMapId) then
+            return nil
+        end
+        zoneAreaRetryAt[key] = GetTime() + ZONE_AREA_RETRY
+
+        mapUtils.SafeSetMapToCurrentZone()
+        uiMapId = tonumber(GetCurrentMapAreaID())
+        if not uiMapId then
+            return nil
+        end
+
+        local inside, _, _, areaId = AreaContainsWorldPoint(uiMapId, gameMapId, worldX, worldY)
+        if not inside or not areaId or areaId == 0 then
+            return nil
+        end
+
+        zoneAreaCache[key] = uiMapId
+        return uiMapId
+    end
+
     local playerPositionFrame = nil
     local playerPositionCache = {}
 
@@ -1174,8 +1237,11 @@ function addon:GetMapUtils()
             if gameMapId then
                 -- Re-use the area the player was last in for as long as it still
                 -- contains them, so the full rectangle scan runs on a zone
-                -- change rather than on every frame.
-                if playerAreaUiMapId and playerAreaGameMapId == gameMapId then
+                -- change rather than on every frame. An area that was only guessed
+                -- (the world map was open) is asked again once the map is closed.
+                local zone = GetPlayerZoneName()
+                if playerAreaUiMapId and playerAreaGameMapId == gameMapId and playerAreaZone == zone
+                    and not (playerAreaGuessed and CanAskPlayerZone(zone, gameMapId)) then
                     local inside, normX, normY =
                         AreaContainsWorldPoint(playerAreaUiMapId, gameMapId, worldX, worldY)
                     if inside then
@@ -1183,13 +1249,23 @@ function addon:GetMapUtils()
                     end
                 end
 
-                local owner = ResolveOwningAreaUncached(gameMapId, worldX, worldY)
-                if owner then
-                    local uiMapId = owner + 1
+                local uiMapId = ResolvePlayerAreaByZone(zone, gameMapId, worldX, worldY)
+                local guessed = not uiMapId
+                if guessed and playerAreaGameMapId == gameMapId
+                    and AreaContainsWorldPoint(playerAreaUiMapId, gameMapId, worldX, worldY) then
+                    -- A spot without a zone map (the rim of a zone): stay on the last one.
+                    uiMapId = playerAreaUiMapId
+                elseif guessed then
+                    local owner = ResolveOwningAreaUncached(gameMapId, worldX, worldY)
+                    uiMapId = owner and (owner + 1) or nil
+                end
+
+                if uiMapId then
                     local inside, normX, normY =
                         AreaContainsWorldPoint(uiMapId, gameMapId, worldX, worldY)
                     if inside then
                         playerAreaUiMapId, playerAreaGameMapId = uiMapId, gameMapId
+                        playerAreaZone, playerAreaGuessed = zone, guessed
                         return normX, normY, uiMapId, worldX, worldY, gameMapId, worldZ
                     end
                 end
@@ -1243,7 +1319,8 @@ function addon:GetMapUtils()
 
     -- exclusive (optional): when true, a point that lies inside several zone
     -- rectangles is drawn only on the one it belongs to.
-    function mapUtils.WorldToMapPosition(uiMapId, gameMapId, worldX, worldY, exclusive)
+    -- zoneId (optional): the zone the point lies in, when the server said so.
+    function mapUtils.WorldToMapPosition(uiMapId, gameMapId, worldX, worldY, exclusive, zoneId)
         uiMapId = tonumber(uiMapId)
         worldX = tonumber(worldX)
         worldY = tonumber(worldY)
@@ -1272,7 +1349,7 @@ function addon:GetMapUtils()
 
         -- Zone rows only: a continent row (areaId 0) shows the whole map.
         if exclusive and areaId and areaId ~= 0 then
-            local owner = ResolveOwningArea(areaMapId, worldX, worldY)
+            local owner = ResolveOwningArea(areaMapId, worldX, worldY, zoneId)
             if owner and owner ~= entryId then
                 return nil
             end

@@ -25,7 +25,9 @@
  *                 the gatekeeper NPC, walk-through trigger or runestone standing
  *                 at an instance door. Entry-matched because these carry either no
  *                 ScriptName (SmartAI gatekeepers) or a ScriptName shared with the
- *                 instance's exit trigger.
+ *                 instance's exit trigger. Every other door comes from the
+ *                 `areatrigger_teleport` rows that lead into a dungeon or raid (see
+ *                 AddAreaTriggerEntrances), so a new instance needs no line here.
  *
  * kPOIExclusions subtracts from all of that: a (map, type) pair listed there is
  * detected as usual and then dropped before it is ever sent, for the places
@@ -60,13 +62,18 @@
 #include "dc_addon_namespace.h"
 #include "Config.h"
 #include "DBCStores.h"
+#include "DatabaseEnv.h"
 #include "GameObjectData.h"
+#include "GridDefines.h"
+#include "GridTerrainData.h"
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
+#include "StringFormat.h"
 #include "UnitDefines.h"
+#include "World.h"
 #include "WorldSession.h"
 
 #include <algorithm>
@@ -76,7 +83,9 @@
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace DCAddon
@@ -127,7 +136,8 @@ namespace MapPOIs
     // SmartAI and so carry no ScriptName to key off, and matching on the word
     // "gatekeeper" or "portal" in a name is exactly the mistake the teleporter type
     // documents above: the world is full of bunnies and trainers that would become
-    // bogus markers. One line per new entrance.
+    // bogus markers. Only entrances without a walk-in area trigger need a line here:
+    // the others come from the world database (AddAreaTriggerEntrances).
     struct InstanceEntrance
     {
         uint32 entry;
@@ -231,13 +241,15 @@ namespace MapPOIs
         std::string name;           // empty => client falls back to the type label
         char const* type = nullptr;
         uint32 entry = 0;           // spawn template entry, for duplicate collapsing
-        ObjectGuid::LowType spawnId = 0; // creature/gameobject spawn guid, only for the startup log
+        ObjectGuid::LowType spawnId = 0; // creature/gameobject spawn guid, 0 for area trigger doors
+        bool isObject = false;      // spawnId is a gameobject's
         uint32 map = 0;
         float x = 0.0f;
         float y = 0.0f;
         float z = 0.0f;
         uint32 hostileMask = 0;     // FactionTemplate hostile mask (0 = visible to everyone)
         uint32 taxiNode = 0;        // flight POIs: TaxiNodes.dbc id, 0 when unmatched
+        uint32 zone = 0;            // zone it stands in, picks the world map page (0 = smallest page there)
     };
 
     // Two spawns of the same template closer than this are one map marker
@@ -386,6 +398,202 @@ namespace MapPOIs
         pois.push_back(std::move(poi));
     }
 
+    static bool IsInstanceEntrance(MapPOI const& poi)
+    {
+        return std::strcmp(poi.type, PoiType::DUNGEON) == 0 || std::strcmp(poi.type, PoiType::RAID) == 0;
+    }
+
+    static bool IsWithinRange(MapPOI const& poi, AreaTrigger const& trigger, float range)
+    {
+        float const dx = poi.x - trigger.x;
+        float const dy = poi.y - trigger.y;
+        return poi.map == trigger.map && (dx * dx) + (dy * dy) <= range * range;
+    }
+
+    // Last map id of the stock 3.3.5 client; every later one came with an import.
+    constexpr uint32 LAST_STOCK_MAP = 724;
+
+    // Doors of one instance closer than this are one marker (the four wings of the
+    // Scarlet Monastery), and so are a door and the gatekeeper standing next to it.
+    constexpr float SAME_ENTRANCE_RANGE = 80.0f;
+
+    // Doors of two instances this close would hide each other's pin, so they share one
+    // that names both (Seat of the Triumvirate and Antorus in Dalaran).
+    constexpr float SHARED_DOOR_RANGE = 15.0f;
+
+    // Dungeon and raid pins from the walk-in doors in `areatrigger_teleport`. Doors that
+    // lead from a stock map into a stock instance are left out: the client's own world
+    // map has those. Returns how many kPOIExclusions suppressed.
+    static uint32 AddAreaTriggerEntrances(std::vector<MapPOI>& pois)
+    {
+        uint32 excludedCount = 0;
+        std::vector<MapPOI> doors;
+
+        // Sorted by id: the merging below must not depend on the hash map's order.
+        auto const& store = sObjectMgr->GetAllAreaTriggerTeleports();
+        std::map<uint32, AreaTriggerTeleport> const teleports(store.begin(), store.end());
+
+        for (auto const& [triggerId, teleport] : teleports)
+        {
+            AreaTrigger const* trigger = sObjectMgr->GetAreaTrigger(triggerId);
+            if (!trigger || (trigger->map <= LAST_STOCK_MAP && teleport.target_mapId <= LAST_STOCK_MAP))
+                continue;
+
+            // A trigger without a size only tells the server where an instance starts
+            // (Castle Nathria); nobody can walk into it.
+            if (trigger->radius <= 0.0f && trigger->length <= 0.0f && trigger->width <= 0.0f
+                && trigger->height <= 0.0f)
+                continue;
+
+            MapEntry const* outside = sMapStore.LookupEntry(trigger->map);
+            MapEntry const* inside = sMapStore.LookupEntry(teleport.target_mapId);
+            if (!outside || !outside->IsWorldMap() || !inside || !inside->IsDungeon())
+                continue;
+
+            char const* type = inside->IsRaid() ? PoiType::RAID : PoiType::DUNGEON;
+            if (IsExcludedPOI(trigger->map, type))
+            {
+                ++excludedCount;
+                continue;
+            }
+
+            if (std::any_of(pois.begin(), pois.end(), [&](MapPOI const& poi)
+                { return IsInstanceEntrance(poi) && IsWithinRange(poi, *trigger, SAME_ENTRANCE_RANGE); }))
+                continue;
+
+            if (std::any_of(doors.begin(), doors.end(), [&](MapPOI const& door)
+                { return door.entry == inside->MapID && IsWithinRange(door, *trigger, SAME_ENTRANCE_RANGE); }))
+                continue;
+
+            std::string const name = inside->name[LOCALE_enUS] ? inside->name[LOCALE_enUS] : "";
+            auto const shared = std::find_if(doors.begin(), doors.end(), [&](MapPOI const& door)
+                { return IsWithinRange(door, *trigger, SHARED_DOOR_RANGE); });
+            if (shared != doors.end())
+            {
+                shared->name.append(" / ").append(name);
+                if (inside->IsRaid())
+                    shared->type = PoiType::RAID;
+                continue;
+            }
+
+            MapPOI door;
+            door.name = name;
+            door.type = type;
+            door.entry = inside->MapID;
+            door.map = trigger->map;
+            door.x = trigger->x;
+            door.y = trigger->y;
+            door.z = trigger->z;
+            doors.push_back(std::move(door));
+        }
+
+        std::move(doors.begin(), doors.end(), std::back_inserter(pois));
+        return excludedCount;
+    }
+
+    // Zones the spawn tables name. They are filled for the imported maps and know the
+    // buildings, which the terrain does not (the shrines in Pandaria).
+    static void FillZonesFromDatabase(std::vector<MapPOI>& pois, bool objects)
+    {
+        std::unordered_map<ObjectGuid::LowType, MapPOI*> bySpawn;
+        std::string guids;
+        for (MapPOI& poi : pois)
+        {
+            if (!poi.spawnId || poi.isObject != objects)
+                continue;
+
+            bySpawn[poi.spawnId] = &poi;
+            guids += (guids.empty() ? "" : ",") + std::to_string(poi.spawnId);
+        }
+
+        if (guids.empty())
+            return;
+
+        QueryResult result = WorldDatabase.Query("SELECT guid, zoneId FROM {} WHERE zoneId <> 0 AND guid IN ({})",
+            objects ? "gameobject" : "creature", guids);
+        if (!result)
+            return;
+
+        do
+        {
+            Field* fields = result->Fetch();
+            if (auto const itr = bySpawn.find(fields[0].Get<uint32>()); itr != bySpawn.end())
+                itr->second->zone = fields[1].Get<uint16>();
+        } while (result->NextRow());
+    }
+
+    // For the pins still without a zone. Reads the terrain file and drops it again:
+    // Map::GetZoneId would create the grid, movement mesh included, for some 400 grids.
+    static void FillZonesFromTerrain(std::vector<MapPOI>& pois)
+    {
+        std::map<std::string, std::vector<MapPOI*>> byFile;
+        for (MapPOI& poi : pois)
+        {
+            if (poi.zone)
+                continue;
+
+            GridCoord const grid = Acore::ComputeGridCoord(poi.x, poi.y);
+            byFile[Acore::StringFormat("{}maps/{:03}{:02}{:02}.map", sWorld->GetDataPath(), poi.map,
+                grid.x_coord, grid.y_coord)].push_back(&poi);
+        }
+
+        for (auto const& [file, filePois] : byFile)
+        {
+            GridTerrainData terrain;
+            if (terrain.Load(file) != TerrainMapDataReadResult::Success)
+                continue;
+
+            for (MapPOI* poi : filePois)
+                if (AreaTableEntry const* area = sAreaTableStore.LookupEntry(terrain.getArea(poi->x, poi->y)))
+                    poi->zone = area->zone ? area->zone : area->ID;
+        }
+    }
+
+    // Whether a point lies on the map page of a capital of its map.
+    static bool IsOnCapitalPage(std::vector<AreaTableEntry const*> const& capitals, MapPOI const& poi)
+    {
+        for (AreaTableEntry const* capital : capitals)
+        {
+            if (capital->mapid != poi.map)
+                continue;
+
+            // Percent of the page; left as it is when the zone has no page.
+            float x = poi.x;
+            float y = poi.y;
+            Map2ZoneCoordinates(x, y, capital->ID);
+            if ((x != poi.x || y != poi.y) && x >= 0.0f && x <= 100.0f && y >= 0.0f && y <= 100.0f)
+                return true;
+        }
+
+        return false;
+    }
+
+    // Zone map pages overlap (Suramar's covers half of Azsuna), so the position alone does
+    // not tell the client which page a pin belongs on.
+    static void FillZones(std::vector<MapPOI>& pois)
+    {
+        FillZonesFromDatabase(pois, false);
+        FillZonesFromDatabase(pois, true);
+        FillZonesFromTerrain(pois);
+
+        std::vector<AreaTableEntry const*> capitals;
+        for (AreaTableEntry const* area : sAreaTableStore)
+            if (!area->zone && (area->flags & AREA_FLAG_CAPITAL))
+                capitals.push_back(area);
+
+        // Undercity and Ironforge lie below the land of another zone. Their pages are the
+        // smallest ones there, so a pin without a zone ends up on them.
+        for (MapPOI& poi : pois)
+        {
+            AreaTableEntry const* zone = sAreaTableStore.LookupEntry(poi.zone);
+            if (zone && !(zone->flags & AREA_FLAG_CAPITAL) && IsOnCapitalPage(capitals, poi))
+                poi.zone = 0;
+        }
+
+        LOG_INFO("dc.addon", "MapPOI (MPOI): {} of {} map markers know their zone",
+            std::count_if(pois.begin(), pois.end(), [](MapPOI const& poi) { return poi.zone != 0; }), pois.size());
+    }
+
     static std::vector<MapPOI> BuildPOIList()
     {
         std::vector<MapPOI> pois;
@@ -458,6 +666,7 @@ namespace MapPOIs
             poi.type = goType;
             poi.entry = data.id;
             poi.spawnId = spawnId;
+            poi.isObject = true;
             poi.map = data.mapid;
             poi.x = data.posX;
             poi.y = data.posY;
@@ -468,6 +677,11 @@ namespace MapPOIs
 
             AddPOI(pois, std::move(poi));
         }
+
+        std::size_t const spawnedEntrances = std::count_if(pois.begin(), pois.end(), IsInstanceEntrance);
+        excludedCount += AddAreaTriggerEntrances(pois);
+
+        FillZones(pois);
 
         uint32 flightCount = 0;
         std::vector<MapPOI const*> flightWithoutNode;
@@ -508,12 +722,12 @@ namespace MapPOIs
         // make: listing a door in kInstanceEntrances and then suppressing it is a
         // contradiction worth seeing in the log.
         std::size_t const configuredEntrances = std::size(kInstanceEntrances) + std::size(kInstanceEntranceObjects);
-        if (dungeonCount + raidCount < configuredEntrances)
+        if (spawnedEntrances < configuredEntrances)
             LOG_WARN("dc.addon",
                 "MapPOI (MPOI): {} instance entrance(s) configured but only {} found spawned - "
                 "check kInstanceEntrances / kInstanceEntranceObjects against the creature and "
                 "gameobject tables",
-                configuredEntrances, dungeonCount + raidCount);
+                configuredEntrances, spawnedEntrances);
 
         // A flight master with no taxi node cannot be discovery-gated, so the
         // client falls back to always drawing it. Worth surfacing: it usually
@@ -591,6 +805,7 @@ namespace MapPOIs
             mix(static_cast<uint32>(static_cast<int32>(poi.y)));
             mix(static_cast<uint32>(static_cast<int32>(poi.z)));
             mix(poi.taxiNode);
+            mix(poi.zone);
         }
 
         return hash;
@@ -721,6 +936,8 @@ namespace MapPOIs
             obj.Set("z", JsonValue(static_cast<double>(poi->z)));
             if (poi->taxiNode)
                 obj.Set("k", JsonValue(poi->taxiNode));
+            if (poi->zone)
+                obj.Set("a", JsonValue(poi->zone));
             arr.Push(obj);
         }
 

@@ -358,8 +358,8 @@ local function GetVisibleMarkers(currentMapId)
         playerGameMapId = select(6, mapUtils.GetPlayerPosition())
     end
 
-    local function PlaceWorldPoint(pointMap, worldX, worldY, worldZ)
-        local normX, normY = mapUtils.WorldToMapPosition(currentMapId, pointMap, worldX, worldY, true)
+    local function PlaceWorldPoint(pointMap, worldX, worldY, worldZ, zoneId)
+        local normX, normY = mapUtils.WorldToMapPosition(currentMapId, pointMap, worldX, worldY, true, zoneId)
         if normX and normY then
             return normX, normY
         end
@@ -514,7 +514,7 @@ local function GetVisibleMarkers(currentMapId)
             if typeInfo and type(pois) == "table" and poiData:IsTypeEnabled(poiType) then
                 for i = 1, #pois do
                     local poi = pois[i]
-                    local normX, normY = PlaceWorldPoint(poi.map, poi.x, poi.y, poi.z)
+                    local normX, normY = PlaceWorldPoint(poi.map, poi.x, poi.y, poi.z, poi.zone)
                     if normX and normY then
                         markers[#markers + 1] = {
                             category = "poi",

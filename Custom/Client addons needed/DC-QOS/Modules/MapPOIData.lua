@@ -174,7 +174,7 @@ function MapPOIData:GetTypeKeys()
 end
 
 local state = {
-    list = {},             -- array of { type, name, map, x, y, z, taxiNode }
+    list = {},             -- array of { type, name, map, x, y, z, taxiNode, zone }
     byType = {},           -- type -> array of POIs (same tables as list)
     requested = false,     -- we have kicked off a sync
     requestedAt = 0,       -- when its last page was asked for
@@ -342,6 +342,8 @@ local function OnPOIResponse(data)
                 z = tonumber(raw.z),
                 -- Flight POIs only; absent when the server matched no taxi node.
                 taxiNode = tonumber(raw.k),
+                -- The zone whose map page it belongs on; absent = the smallest page there.
+                zone = tonumber(raw.a),
             }
             state.list[#state.list + 1] = poi
 

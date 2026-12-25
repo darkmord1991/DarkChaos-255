@@ -386,7 +386,7 @@ local function RebuildCandidates(poiData, mapUtils, mode, anchorA, anchorB, mapI
                         -- Legacy path: WorldToMapPosition rejects points that are
                         -- not on the map area currently under the player, so this
                         -- doubles as the map filter.
-                        normX, normY = mapUtils.WorldToMapPosition(mapId, poi.map, poi.x, poi.y, true)
+                        normX, normY = mapUtils.WorldToMapPosition(mapId, poi.map, poi.x, poi.y, true, poi.zone)
                         keep = normX and normY
                     end
 
