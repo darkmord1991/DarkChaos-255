@@ -112,7 +112,17 @@ _G.DCAddonProtocol = {
         GetSpectateList = function() table.insert(requests, "spectate") end,
     },
 }
+-- HinterlandBG.lua's messages (its own test is test_hinterlandhud.lua).
+local hlbgHandlers, hlbgSent = {}, {}
+_G.DCAddonProtocol.RegisterHandler = function(_, module, opcode, fn)
+    if module == "HLBG" then hlbgHandlers[opcode] = fn end
+end
+_G.DCAddonProtocol.Send = function(_, module, opcode)
+    if module == "HLBG" then table.insert(hlbgSent, opcode) end
+end
+_G.GetRealZoneText = function() return "Hinterland Battleground" end
 
+dofile(ADDON .. [[HinterlandBG.lua]])
 dofile(ADDON .. [[UI\GroupFinderFrame.lua]])
 dofile(ADDON .. [[UI\MatchmakingQueue.lua]])
 local GF = DCMythicPlusHUD.GroupFinder
@@ -347,6 +357,60 @@ ok(filterCount == 4, "4 spectate filters")
 GF:ShowHinterlandPanel()
 ok(GF.hlbgPanel:IsShown() and not GF.spectatePanel:IsShown(), "Hinterland panel replaces Spectate")
 ok(GF.compactPrimaryButton._text == "Join Queue", "Hinterland action is Join Queue")
+do
+    local panel, action = GF.hlbgPanel, GF.compactPrimaryButton
+    local function has(text, needle) return type(text) == "string" and text:find(needle, 1, true) ~= nil end
+    local function status() return panel.status:GetText() end
+    local chat, oldChat = {}, _G.DEFAULT_CHAT_FRAME
+    _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) table.insert(chat, m) end }
+    GF:UpdateHinterlandPanel()
+    ok(has(status(), "Asking the server") and has(panel.rules:GetText(), "runs out loses"),
+        "before the first answer: a waiting line and the rules")
+
+    hlbgHandlers[0x10]("0", "571", "0")
+    hlbgHandlers[0x13]("0", "0", "0", "1", "1", "0", "2", "4")
+    ok(has(status(), "Not in queue") and has(status(), "1 more needed to start") and #chat == 0,
+        "not queued: how many are missing, nothing announced")
+    ok(not has(status(), "State:"), "and no battle state: the server only knows the player's own battle")
+
+    hlbgSent = {}
+    GF:CompactPrimaryAction()
+    ok(hlbgSent[1] == 0x04, "Join Queue asks for the queue")
+    hlbgHandlers[0x13]("1", "0", "0", "2", "1", "1", "2", "4")
+    ok(has(status(), "You are in the queue") and has(status(), "Players queued:|r 2") and not has(status(), "0 / 2"),
+        "queued: the number of players, no made-up position")
+    ok(has(status(), "Not known yet"), "an unknown wait is called unknown  <-- used to read Starting soon!")
+    ok(has(chat[#chat], "You have joined") and action._text == "Leave Queue", "the join is announced, the button leaves")
+    hlbgHandlers[0x13]("1", "0", "95", "2", "1", "1", "2", "4")
+    ok(has(status(), "1 min 35 sec"), "a known wait is shown")
+
+    local lines = #chat
+    hlbgHandlers[0x10]("3", "1411", "600")
+    hlbgHandlers[0x13]("1", "0", "0", "0", "0", "0", "2", "1")
+    ok(has(status(), "You are in the battle") and has(status(), "Battle in progress") and not action:IsShown(),
+        "in the match: no queue text and no queue button")
+    ok(#chat == lines, "the start of the battle is not announced as leaving the queue")
+    hlbgHandlers[0x17]("6", "4", "0", "1")
+    GF:UpdateHinterlandPanel()
+    ok(has(panel.rules:GetText(), "Fog:|r Creatures") and has(panel.rules:GetText(), "Storm:|r Damage taken"),
+        "the rules explain every active affix")
+
+    hlbgHandlers[0x10]("0", "0", "0")
+    ok(action:IsShown() and action._text == "Join Queue", "after the match the player can queue again")
+    hlbgHandlers[0x13]("1", "0", "0", "1", "1", "0", "2", "4")
+    hlbgSent = {}
+    GF:CompactPrimaryAction()
+    hlbgHandlers[0x13]("0", "0", "0", "0", "0", "0", "2", "4")
+    ok(hlbgSent[1] == 0x05 and has(chat[#chat], "no longer in the Hinterland BG queue")
+        and has(status(), "Be the first to join"), "Leave Queue leaves and says so")
+
+    GF.mainFrame:Show()
+    GF:ToggleHinterland()
+    ok(not GF.mainFrame:IsShown(), "the toggle closes the window on this panel")
+    GF:ToggleHinterland()
+    ok(GF.mainFrame:IsShown() and panel:IsShown(), "and opens it there again")
+    _G.DEFAULT_CHAT_FRAME = oldChat
+end
 ok(GF.bottomTabs.pvp.isActive == true, "Hinterland lights the PvP tab")
 
 GF.retailNavContext = nil

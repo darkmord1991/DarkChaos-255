@@ -1,8 +1,8 @@
 -- DC_DebugUtils.lua
 -- Centralized debug logging utility for all DC addons
--- Standalone shared addon: defines the global _G.DC_DebugUtils. Consumers
--- (DC-HinterlandBG, DC-Mapupgrades, ...) list it in ## OptionalDeps so it
--- loads first; every call site also guards on _G.DC_DebugUtils being present.
+-- Standalone shared addon: defines the global _G.DC_DebugUtils. Consumers list it in
+-- ## OptionalDeps so it loads first; every call site also guards on _G.DC_DebugUtils
+-- being present.
 
 if not _G.DC_DebugUtils then
     _G.DC_DebugUtils = {}

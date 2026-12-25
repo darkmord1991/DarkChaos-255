@@ -235,7 +235,7 @@ namespace HinterlandBGConstants
     }
 
     // One-line effect summary. Used by the in-game announce and mirrored in the
-    // DC-HinterlandBG addon (HLBG_Stubs.lua) - keep both in step.
+    // DC-MythicPlus addon (HinterlandBG.lua) - keep both in step.
     inline char const* GetAffixDescription(uint8 affixCode)
     {
         switch (affixCode)

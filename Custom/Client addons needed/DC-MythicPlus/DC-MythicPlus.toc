@@ -15,6 +15,9 @@ Json.lua
 # Core HUD
 Core.lua
 
+# Hinterland battleground: match and queue state (the Group Finder and the HUD read it)
+HinterlandBG.lua
+
 # World-map death markers (reads namespace.runTracker, so loads after Core.lua)
 DeathPins.lua
 
@@ -27,6 +30,7 @@ UI\MinimapQueue.lua
 UI\MythicTab.lua
 UI\RaidTab.lua
 UI\LiveRunsTab.lua
+UI\HinterlandHUD.lua
 
 # Run members on the minimap, the dungeon map and the spectator bar while
 # spectating (hooked from LiveRunsTab.lua's spectator bar)

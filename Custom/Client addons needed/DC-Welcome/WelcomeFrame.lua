@@ -664,18 +664,18 @@ local function PopulateFeatures(scrollChild)
             color = {1, 0, 0},  -- Red
             shortDesc = "Open-world PvP with objectives and raid-style gameplay!",
             fullDesc = L["FEATURE_HLBG"] and L["FEATURE_HLBG"].desc or "Open-world PvP zone with objective-based gameplay.",
-            howTo = "When Hinterland BG is active, open the addon UI to view queue status, objectives, and live match information.",
+            howTo = "Open the Hinterland BG section of the Group Finder to join the queue or watch the running match. The match HUD appears by itself once you are in.",
             bullets = {
-                "Queue HUD and battleground status display",
-                "Live objective and scoreboard tracking",
-                "Match history and player statistics",
+                "Queue status and joining in the Group Finder",
+                "Match HUD with resources, players, kills, time, and affix",
+                "Watch a running match without joining it",
                 "Integrated with seasonal competition systems",
-                "Dedicated settings panel for the HLBG UI",
+                "Player rankings in the leaderboards",
             },
             unlock = L["FEATURE_HLBG"] and L["FEATURE_HLBG"].unlock or "Unlocks at level 80",
             commands = {
-                { cmd = "/hlbgshow", desc = "Toggle the Hinterland BG UI" },
-                { cmd = "/hlbgconfig", desc = "Open HLBG settings" },
+                { cmd = "/hlbg", desc = "Toggle the Hinterland BG section of the Group Finder" },
+                { cmd = "/hlbg settings", desc = "Open the match HUD settings" },
             },
         },
         {

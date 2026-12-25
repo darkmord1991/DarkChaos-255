@@ -25,14 +25,14 @@ DCWelcome.RegisteredAddons = {
     -- =========================================================================
     -- Only addons that actually exist in: Custom\Client addons needed\
     -- DC-MythicPlus, DC-Leaderboards, DC-Mapupgrades, DC-ItemUpgrade,
-    -- DC-AOESettings, DC-InfoBar, DC-Collection, DC-QOS, DC-HinterlandBG
+    -- DC-AOESettings, DC-InfoBar, DC-Collection, DC-QOS
     -- 
     -- VERIFIED globals and slash commands:
     -- - DCMythicPlusHUD + SlashCmdList["DCM"] (/dcm) + SlashCmdList["DCGF"] (/dcgf)
     -- - DarkChaos_ItemUpgrade + SlashCmdList["DCUPGRADE"] (/dcu, /upgrade)
     -- - DCAoELootSettings + SlashCmdList["DCAOELOOT"] (/aoeloot, /dcaoe)
     -- - DCHotspot + SlashCmdList["DCHOTSPOT"] (/dchotspot, /dchs)
-    -- - HLBG + SlashCmdList["HLBGSHOW"] (/hlbgshow) + SlashCmdList["HLBGCONFIG"] (/hlbgconfig)
+    -- - DCMythicPlusHUD.Hinterland + SlashCmdList["DCHINTERLAND"] (/hlbg, /hlbg settings)
     -- =========================================================================
     {
         id = "dc-mythicplus",
@@ -335,61 +335,30 @@ DCWelcome.RegisteredAddons = {
     {
         id = "dc-hinterlandbg",
         name = "Hinterland BG",
-        description = "Queue HUD, live stats, match history, and settings for DarkChaos's Hinterland BG.",
+        description = "Queue for DarkChaos's Hinterland BG, watch the running match, and set up its match HUD.",
         icon = DCWelcome.ADDON_PATH .. "Textures\\Icons\\HinterlandBG_64.tga",
         color = {1, 0, 0},  -- Red
         category = "PvP",
         minLevel = 80,
-        openCommand = "/hlbgshow",
-        settingsCommand = "/hlbgconfig",
+        openCommand = "/hlbg",
+        settingsCommand = "/hlbg settings",
         openFunc = function()
-            -- Match the behavior of the PVP frame HLBG button
-            if HLBG and HLBG.UI and HLBG.UI.Frame then
-                -- Temporarily re-parent to UIParent so it's visible without PVP frame
-                -- Store original parent to restore later if needed
-                local frame = HLBG.UI.Frame
-                local pvpFrame = _G["PVPParentFrame"] or _G["PVPFrame"]
-                
-                -- If parent is PVP frame and it's not visible, re-parent to UIParent
-                if frame:GetParent() == pvpFrame and pvpFrame and not pvpFrame:IsShown() then
-                    frame:SetParent(UIParent)
-                    frame:SetFrameStrata("DIALOG")
-                    frame:ClearAllPoints()
-                    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-                end
-                
-                -- Show the HLBG frame
-                frame:Show()
-                
-                -- Show the first tab (History) by default
-                if HLBG.UI.Tabs and HLBG.UI.Tabs[1] then
-                    local tabIdx = (DCHLBGDB and DCHLBGDB.lastInnerTab) or 1
-                    -- Try to click the tab
-                    local tab = HLBG.UI.Tabs[tabIdx]
-                    if tab and tab:GetScript("OnClick") then
-                        tab:GetScript("OnClick")(tab)
-                    end
-                end
-            elseif SlashCmdList["HLBGSHOW"] then
-                SlashCmdList["HLBGSHOW"]("")
+            -- Part of DC-MythicPlus: a panel of the Group Finder
+            if SlashCmdList["DCHINTERLAND"] then
+                SlashCmdList["DCHINTERLAND"]("")
             else
-                DCWelcome.Print("Hinterland BG UI not available")
+                DCWelcome.Print("Hinterland BG needs the DC-MythicPlus addon")
             end
         end,
         settingsFunc = function()
-            -- Open Interface Options panel for HLBG settings
-            local panel = _G["DCHLBG_InterfaceOptions"]
-            if panel then
-                InterfaceOptionsFrame_OpenToCategory(panel)
-                InterfaceOptionsFrame_OpenToCategory(panel)  -- Call twice for WoW bug
-            elseif HLBG and HLBG.UI and HLBG.UI.Settings then
-                HLBG.UI.Settings:Show()
+            if SlashCmdList["DCHINTERLAND"] then
+                SlashCmdList["DCHINTERLAND"]("settings")
             else
-                DCWelcome.Print("HLBG settings not available. Use Interface > AddOns > DC HLBG Addon")
+                DCWelcome.Print("Hinterland BG needs the DC-MythicPlus addon")
             end
         end,
         isLoaded = function()
-            return HLBG ~= nil or SlashCmdList["HLBGSHOW"] ~= nil
+            return SlashCmdList["DCHINTERLAND"] ~= nil
         end,
     },
     {

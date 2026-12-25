@@ -149,7 +149,7 @@ DCWelcome.ExtendedFAQ = {
         id = 33,
         category = "systems",
         question = "What is the Hinterland Battleground?",
-        answer = "Hinterland BG is DarkChaos's open-world PvP battleground with a dedicated addon, queue HUD, live stats, and seasonal support. Use the Addons tab to open the HLBG UI when the addon is loaded.",
+        answer = "Hinterland BG is DarkChaos's open-world PvP battleground with its own match HUD and seasonal support. Type /hlbg to open its section of the Group Finder, where you join the queue or watch the running match.",
     },
     {
         id = 34,

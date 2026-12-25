@@ -993,29 +993,6 @@ function GF:ToggleBlizzardPVP()
     return false
 end
 
-function GF:JoinHinterlandQueue(joinAsGroup)
-    local HLBG = rawget(_G, "HLBG")
-    if HLBG and type(HLBG.TryJoinViaBlizzardQueue) == "function"
-        and HLBG.TryJoinViaBlizzardQueue(joinAsGroup and true or false) then
-        return true
-    end
-
-    if HLBG and type(HLBG.JoinQueue) == "function" then
-        HLBG.JoinQueue()
-        return true
-    end
-
-    -- DC-HinterlandBG not loaded: fall back to the protocol quick-queue.
-    local DC = GetDCProtocol()
-    if DC and DC.Hinterland and DC.Hinterland.QuickQueue then
-        DC.Hinterland.QuickQueue()
-        return true
-    end
-
-    return false
-end
-
-
 local function NormalizeCompactEntries(entries)
     if type(entries) == "string" then
         local DC = GetDCProtocol()
@@ -1622,9 +1599,9 @@ function GF:UpdateCompactButtons()
     end
 
     if self.hlbgPanelShown then
-        local HLBG = rawget(_G, "HLBG")
-        primary:SetText((HLBG and HLBG.IsInQueue) and "Leave Queue" or "Join Queue")
-        LayoutActionButtons(self, true, false)
+        local hinterland = namespace.Hinterland
+        primary:SetText(hinterland:IsInQueue() and "Leave Queue" or "Join Queue")
+        LayoutActionButtons(self, not hinterland:IsInMatch(), false)
         return
     end
 
@@ -1982,17 +1959,17 @@ function GF:CompactPrimaryAction()
     end
 
     if kind == "hlbg" then
-        local HLBG = rawget(_G, "HLBG")
-        local leaving = HLBG and HLBG.IsInQueue
+        local hinterland = namespace.Hinterland
+        local leaving = hinterland:IsInQueue()
         local ok
         if leaving then
-            ok = self:LeaveHinterlandQueue()
+            ok = hinterland:LeaveQueue()
         else
-            ok = self:JoinHinterlandQueue(false)
+            ok = hinterland:JoinQueue(false)
         end
 
         if not ok then
-            self:SetStatusMessage("Hinterland BG queue helper is not available.")
+            self:SetStatusMessage("The Hinterland BG queue is not available right now.")
         else
             -- Immediate feedback; the join/leave confirmation follows from the
             -- server (see UpdateHinterlandPanel state-change announcements).
@@ -2420,38 +2397,6 @@ end
 -- Hinterland BG queue panel (left-nav section)
 -- =====================================================================
 
-function GF:RequestHinterlandStatus()
-    local HLBG = rawget(_G, "HLBG")
-    if HLBG and type(HLBG.RequestQueueStatus) == "function" then
-        HLBG.RequestQueueStatus()
-        return true
-    end
-
-    local DC = GetDCProtocol()
-    if DC and DC.Hinterland and DC.Hinterland.GetStatus then
-        DC.Hinterland.GetStatus()
-        return true
-    end
-
-    return false
-end
-
-function GF:LeaveHinterlandQueue()
-    local HLBG = rawget(_G, "HLBG")
-    if HLBG and type(HLBG.LeaveQueue) == "function" then
-        HLBG.LeaveQueue()
-        return true
-    end
-
-    local DC = GetDCProtocol()
-    if DC and DC.Hinterland and DC.Hinterland.LeaveQueue then
-        DC.Hinterland.LeaveQueue()
-        return true
-    end
-
-    return false
-end
-
 function GF:IsSpectatingHinterland()
     return self._spectatorSessionActive and self._spectatorSystem == "hlbg"
 end
@@ -2474,106 +2419,112 @@ end
 -- announcements react within seconds instead of the 10s background refresh.
 function GF:ScheduleHinterlandStatusPolls()
     if not (C_Timer and C_Timer.After) then return end
-    C_Timer.After(1, function() GF:RequestHinterlandStatus() end)
-    C_Timer.After(3, function() GF:RequestHinterlandStatus() end)
+    C_Timer.After(1, function() namespace.Hinterland:RequestStatus() end)
+    C_Timer.After(3, function() namespace.Hinterland:RequestStatus() end)
 end
 
--- Render the queue status from the shared HLBG state (kept current by the
--- DC-HinterlandBG addon via DC protocol + chat parsing).
-function GF:UpdateHinterlandPanel()
-    local HLBG = rawget(_G, "HLBG")
+-- Blizzard-style join/leave confirmation (chat + status + sound) whenever the
+-- queue state actually changes, no matter which way the player queued.
+function GF:AnnounceHinterlandQueue()
+    local hinterland = namespace.Hinterland
+    if not hinterland.queue.known then return end
 
-    -- Blizzard-style join/leave confirmation (chat + status + sound) whenever
-    -- the queue state actually changes, no matter which path updated it.
-    if HLBG then
-        local inQueue = HLBG.IsInQueue and true or false
-        if self._hlbgWasInQueue == nil then
-            self._hlbgWasInQueue = inQueue
-        elseif inQueue ~= self._hlbgWasInQueue then
-            self._hlbgWasInQueue = inQueue
-            self:PrintImportant(inQueue
-                and "You have joined the Hinterland BG queue."
-                or "You are no longer in the Hinterland BG queue.")
-            if PlaySound then
-                pcall(PlaySound, inQueue and "PVPENTERQUEUE" or "PVPLEAVEQUEUE")
+    local inQueue = hinterland:IsInQueue()
+    local before = self._hlbgWasInQueue
+    self._hlbgWasInQueue = inQueue
+
+    -- The queue also ends when the battle begins; that needs no message.
+    if before == nil or before == inQueue or hinterland:IsInMatch() then return end
+
+    self:PrintImportant(inQueue
+        and "You have joined the Hinterland BG queue."
+        or "You are no longer in the Hinterland BG queue.")
+    if PlaySound then
+        pcall(PlaySound, inQueue and "PVPENTERQUEUE" or "PVPLEAVEQUEUE")
+    end
+end
+
+local function HinterlandWaitText(seconds)
+    -- The server only knows a wait once somebody has been through the queue.
+    if seconds <= 0 then
+        return "Not known yet"
+    elseif seconds < 60 then
+        return string.format("%d sec", seconds)
+    end
+    return string.format("%d min %d sec", math.floor(seconds / 60), seconds % 60)
+end
+
+local function HinterlandQueueText(hinterland)
+    local queue = hinterland.queue
+    if hinterland:IsInMatch() then
+        return "|cFF00FF00You are in the battle.|r\n\n|cFFFFD700State:|r " .. hinterland:GetStateText()
+    elseif not queue.known then
+        return "|cFFAAAAAAAsking the server for the queue...|r"
+    end
+
+    local sides = string.format("|cFF00AAFFAlliance:|r %d  |cFFFF4444Horde:|r %d", queue.alliance, queue.horde)
+    if hinterland:IsInQueue() then
+        return string.format(
+            "|cFF00FF00You are in the queue!|r\n\n"
+            .. "|cFFFFD700Players queued:|r %d\n%s\n"
+            .. "|cFFFFD700Est. Wait:|r %s\n"
+            .. "|cFFFFD700State:|r %s\n\n"
+            .. "You get an invitation when the battle is ready.",
+            queue.total, sides, HinterlandWaitText(queue.waitSeconds), hinterland:GetStateText())
+    elseif queue.total == 0 then
+        return "|cFFAAAAAANot in queue|r\n\nNo players queued. Be the first to join!"
+    end
+
+    local needed = queue.minPlayers - queue.total
+    return string.format(
+        "|cFFAAAAAANot in queue|r\n\n"
+        .. "|cFFFFD700Players queued:|r %d\n%s\n%s\n\n"
+        .. "Click Join Queue to take part in the next battle.",
+        queue.total, sides,
+        needed > 0 and string.format("|cFFFF4444%d more needed to start|r", needed)
+            or "|cFF00FF00Enough players to start|r")
+end
+
+local function HinterlandRulesText(hinterland)
+    local lines = { hinterland.RULES_TEXT }
+    if hinterland:IsInMatch() or hinterland.spectating then
+        for _, code in ipairs(hinterland.match.affixes or {}) do
+            local affix = hinterland.AFFIXES[code]
+            if affix then
+                lines[#lines + 1] = string.format("|cFFFFD700%s:|r %s", affix.name, affix.effect)
             end
         end
     end
+    return table.concat(lines, "\n\n")
+end
+
+-- Paint the panel from the shared state in HinterlandBG.lua, which calls this on
+-- every change.
+function GF:UpdateHinterlandPanel()
+    self:AnnounceHinterlandQueue()
 
     local panel = self.hlbgPanel
     if not panel or not panel:IsShown() then return end
 
-    if panel.watchButton then
-        panel.watchButton:SetText(self:IsSpectatingHinterland() and "Stop Watching" or "Watch Live Match")
-    end
-
-    if not HLBG then
-        panel.status:SetText("|cffff4444The DC-HinterlandBG addon is not loaded.|r\n\n"
-            .. "Queue status is unavailable; Join Queue will try the\n"
-            .. "server protocol directly.")
-        self:UpdateCompactButtons()
-        return
-    end
-
-    local total = tonumber(HLBG.QueueTotal) or 0
-    local alliance = tonumber(HLBG.AllianceQueued) or 0
-    local horde = tonumber(HLBG.HordeQueued) or 0
-    local minPlayers = tonumber(HLBG.MinPlayersToStart) or 10
-    local state = tostring(HLBG.BattleState or "UNKNOWN")
-
-    local stateDisplay = state
-    if state == "WAITING" then
-        stateDisplay = "|cFFAAAA00Waiting for players|r"
-    elseif state == "WARMUP" then
-        stateDisplay = "|cFF00FF00Warmup - Battle starting soon!|r"
-    elseif state == "IN_PROGRESS" then
-        stateDisplay = "|cFFFF0000Battle in progress|r"
-    elseif state == "FINISHED" then
-        stateDisplay = "|cFF98FB98Battle finished|r"
-    end
-
-    if HLBG.IsInQueue then
-        local estWait = tonumber(HLBG.EstimatedWaitSeconds) or 0
-        local estWaitDisplay = "Starting soon!"
-        if estWait >= 60 then
-            estWaitDisplay = string.format("%d min %d sec", math.floor(estWait / 60), estWait % 60)
-        elseif estWait > 0 then
-            estWaitDisplay = string.format("%d sec", estWait)
-        end
-
-        panel.status:SetText(string.format(
-            "|cFF00FF00You are in the queue!|r\n\n"
-            .. "|cFFFFD700Position:|r %d / %d\n"
-            .. "|cFF00AAFFAlliance:|r %d  |cFFFF4444Horde:|r %d\n"
-            .. "|cFFFFD700Est. Wait:|r %s\n"
-            .. "|cFFFFD700Battle State:|r %s\n\n"
-            .. "You will be teleported when the battle starts.",
-            tonumber(HLBG.QueuePosition) or 0, total, alliance, horde,
-            estWaitDisplay, stateDisplay))
-    elseif total > 0 then
-        local playersNeeded = math.max(0, minPlayers - total)
-        local neededStr = playersNeeded > 0
-            and string.format("|cFFFF4444Need %d more players|r", playersNeeded)
-            or "|cFF00FF00Ready to start!|r"
-
-        panel.status:SetText(string.format(
-            "|cFFAAAAAANot in queue|r\n\n"
-            .. "%d / %d player(s) queued\n"
-            .. "|cFF00AAFFAlliance:|r %d  |cFFFF4444Horde:|r %d\n"
-            .. "%s\n"
-            .. "|cFFFFD700Battle State:|r %s\n\n"
-            .. "Click Join Queue to participate in the next battle.",
-            total, minPlayers, alliance, horde, neededStr, stateDisplay))
-    else
-        panel.status:SetText(string.format(
-            "|cFFAAAAAANot in queue|r\n\n"
-            .. "No players queued\n"
-            .. "|cFFFFD700Battle State:|r %s\n\n"
-            .. "Be the first to join!",
-            stateDisplay))
-    end
-
+    local hinterland = namespace.Hinterland
+    panel.status:SetText(HinterlandQueueText(hinterland))
+    panel.rules:SetText(HinterlandRulesText(hinterland))
+    panel.watchButton:SetText(self:IsSpectatingHinterland() and "Stop Watching" or "Watch Live Match")
     self:UpdateCompactButtons()
+end
+
+-- Open the window on the Hinterland panel (DC-InfoBar, DC-Welcome, /hlbg).
+function GF:OpenHinterland()
+    self:Show()
+    self:ShowHinterlandPanel()
+end
+
+function GF:ToggleHinterland()
+    if self.hlbgPanelShown and self.mainFrame and self.mainFrame:IsShown() then
+        self:Hide()
+    else
+        self:OpenHinterland()
+    end
 end
 
 function GF:ShowHinterlandPanel()
@@ -2582,18 +2533,6 @@ function GF:ShowHinterlandPanel()
     self.hlbgPanelShown = true
     self.compactSelectedKind = "hlbg"
     self.compactSelectedEntry = nil
-
-    -- Repaint the panel whenever the HLBG addon refreshes its own queue UI.
-    local HLBG = rawget(_G, "HLBG")
-    if HLBG and not self._hlbgQueueUiHooked
-        and type(HLBG.UpdateQueueUI) == "function" then
-        local original = HLBG.UpdateQueueUI
-        HLBG.UpdateQueueUI = function(...)
-            original(...)
-            GF:UpdateHinterlandPanel()
-        end
-        self._hlbgQueueUiHooked = true
-    end
 
     if self.hlbgPanel then
         self.hlbgPanel:Show()
@@ -3065,8 +3004,7 @@ function GF:CreateCompactMainFrame()
         end
     end
 
-    -- Hinterland BG queue panel (mirrors the standalone DC-HinterlandBG
-    -- Queue tab: live status text + join/leave through the HLBG helpers).
+    -- Hinterland BG queue panel: live status, the rules, join/leave and watch.
     local hlbgPanel = CreateFrame("Frame", nil, views)
     hlbgPanel:SetPoint("TOPLEFT", 6, -6)
     hlbgPanel:SetPoint("BOTTOMRIGHT", -6, self.LIST_BOTTOM)
@@ -3087,17 +3025,23 @@ function GF:CreateCompactMainFrame()
     hlbgWatch:SetScript("OnClick", function() GF:ToggleHinterlandSpectate() end)
     hlbgPanel.watchButton = hlbgWatch
 
+    local hlbgRules = hlbgPanel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hlbgRules:SetPoint("BOTTOM", 0, 44)
+    hlbgRules:SetWidth(insetWidth - 60)
+    hlbgRules:SetJustifyH("CENTER")
+    hlbgPanel.rules = hlbgRules
+
     hlbgPanel:SetScript("OnShow", function(panel)
         panel._refreshAcc = 0
-        GF:RequestHinterlandStatus()
+        namespace.Hinterland:RequestStatus()
         GF:UpdateHinterlandPanel()
     end)
-    -- 10s auto-refresh while visible (same cadence as the standalone addon).
+    -- The server does not push queue changes, so ask while the panel is open.
     hlbgPanel:SetScript("OnUpdate", function(panel, elapsed)
         panel._refreshAcc = (panel._refreshAcc or 0) + elapsed
         if panel._refreshAcc < 10 then return end
         panel._refreshAcc = 0
-        GF:RequestHinterlandStatus()
+        namespace.Hinterland:RequestStatus()
     end)
 
     -- Status line at the foot of the inset, above every view.

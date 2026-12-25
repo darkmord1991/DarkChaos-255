@@ -67,7 +67,7 @@ L["WHATS_NEW_FEATURES"] = {
     "|cffd9a64dGuild Housing|r - Instanced guild houses with a decoration catalog, edit mode, and per-house budget.",
     "|cff66ccffAdventure Guide|r - Encounter Journal with DarkChaos instances, boss abilities, and loot tables.",
     "|cffffd700Introduction Quests|r - A guided line through teleporters, upgrades, keystones, housing, and HLBG.",
-    "|cffff0000Hinterland Battleground|r - Open-world PvP with queue HUD, live stats, and seasonal tracking.",
+    "|cffff0000Hinterland Battleground|r - Open-world PvP with a match HUD, spectating, and seasonal tracking.",
     "|cffff66ffSeason Systems|r - Season points, token and essence tracking, reward popups, and leaderboards.",
     "|cffff6600Challenge Modes|r - Hardcore, Iron Man, Self-Crafted, and other special-rule runs via the Challenge Mode Manager.",
     "|cffa335eeUnified Addons Hub|r - Open and configure the full DarkChaos addon stack from one place.",
@@ -161,7 +161,7 @@ L["FEATURE_AOE_LOOT"] = {
 L["FEATURE_HLBG"] = {
     name = "|cffff0000Hinterland Battleground|r",
     icon = "Interface\\Icons\\Achievement_bg_winAB",
-    desc = "Objective-based open-world PvP with queue tools, a dedicated HUD, live stats, and seasonal support.",
+    desc = "Objective-based open-world PvP with a queue in the Group Finder, a match HUD, spectating, and seasonal support.",
     unlock = "Check the current queue requirements",
 }
 

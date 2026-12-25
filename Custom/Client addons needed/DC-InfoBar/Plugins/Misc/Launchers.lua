@@ -247,41 +247,15 @@ local function BuildLauncherList()
         })
     end
 
-    -- HinterlandBG
-    if IsAddOnLoaded and IsAddOnLoaded("DC-HinterlandBG") then
+    -- Hinterland BG (its panel in the Group Finder of DC-MythicPlus)
+    if IsAddOnLoaded and IsAddOnLoaded("DC-MythicPlus") then
         table.insert(launchers, {
             key = "hinterlandbg",
-            name = "HinterlandBG",
+            name = "Hinterland BG",
             icon = "Interface\\AddOns\\DC-Welcome\\Textures\\Icons\\HinterlandBG_64.tga",
-            hint = "Open HinterlandBG",
+            hint = "Queue for the Hinterland battleground",
             onClick = function()
-                local HLBG = rawget(_G, "HLBG")
-
-                if HLBG and HLBG.UI and HLBG.UI.Frame then
-                    local frame = HLBG.UI.Frame
-
-                    -- HLBG historically parents its frame to PvP UI; reparent so it can be shown from anywhere.
-                    if frame.GetParent and frame:GetParent() ~= UIParent and frame.SetParent then
-                        frame:SetParent(UIParent)
-                        frame:ClearAllPoints()
-                        frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-                    end
-
-                    if frame.IsShown and frame:IsShown() then
-                        frame:Hide()
-                    else
-                        frame:Show()
-                        if frame.Raise then frame:Raise() end
-                    end
-                    return
-                end
-
-                -- Fallbacks
-                if _G.SlashCmdList and type(_G.SlashCmdList["HLBGSHOW"]) == "function" then
-                    _G.SlashCmdList["HLBGSHOW"]("")
-                else
-                    RunSlashCommand("/hlbgshow")
-                end
+                RunSlashCommand("/hlbg")
             end,
         })
     end
@@ -347,7 +321,7 @@ local function BuildSettingsList()
             end
         elseif e.key == "hinterlandbg" then
             entry.onClick = function()
-                RunSlashCommand("/hlbgconfig")
+                RunSlashCommand("/hlbg settings")
             end
         elseif e.key == "groupfinder" then
             entry.onClick = function()

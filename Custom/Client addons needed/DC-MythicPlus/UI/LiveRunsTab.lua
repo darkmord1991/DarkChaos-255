@@ -445,7 +445,7 @@ function GF:ApplySpectatorHUDData(hud, data)
 
     if system == "hlbg" then
         hud.dungeonText:SetText("Hinterland Battleground")
-        -- HLBG status 2 = warmup (see HLBG_Handlers.lua's BattleState mapping).
+        -- Status 2 = warmup (see HinterlandBG.lua).
         if math.floor(tonumber(data.status) or 0) == 2 then
             hud.timerText:SetText("Warmup")
         else
@@ -506,6 +506,9 @@ function GF:UpdateSpectatorHUD(runData)
     end
 
     self:ShowSpectatorHUD(runData)
+    if self._spectatorSystem == "hlbg" and namespace.Hinterland then
+        namespace.Hinterland:ApplySpectatorSnapshot(runData)
+    end
     if self.UpdateSpectateSession then
         self:UpdateSpectateSession()
     end
@@ -520,6 +523,9 @@ function GF:BeginSpectateSession(data)
     self._spectatorSessionActive = true
     self._spectatorSystem = data.system or "mplus"
     self._spectatorSessionId = tonumber(data.id or data.runId)
+    if namespace.Hinterland then
+        namespace.Hinterland:SetSpectating(self._spectatorSystem == "hlbg")
+    end
 
     -- Show the bar straight away (with its Leave button); the first snapshot
     -- fills it in.
@@ -586,6 +592,9 @@ function GF:EndSpectateSession()
     self._spectatorSystem = nil
     self._spectatorSessionId = nil
     self._spectatorLabel = nil
+    if namespace.Hinterland then
+        namespace.Hinterland:SetSpectating(false)
+    end
 
     if self.spectatorHUD then
         self.spectatorHUD:Hide()

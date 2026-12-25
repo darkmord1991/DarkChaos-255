@@ -28,8 +28,8 @@
  *
  * These are worth pinning because three separate things must agree: the
  * per-affix arrays in BattlegroundHLBG (indexed directly by affix code), the
- * announce text, and the DC-HinterlandBG addon's own copy of the name and
- * description tables in HLBG_Stubs.lua. Drift between them is silent - an affix
+ * announce text, and the DC-MythicPlus addon's own copy of the name and
+ * description tables in HinterlandBG.lua. Drift between them is silent - an affix
  * with no name renders as "Affix 7" in the client and nobody notices.
  */
 using namespace HinterlandBGConstants;

@@ -266,22 +266,15 @@ local function ToggleInfoBar()
 end
 
 local function OpenHLBG()
-    if DispatchSlash("HLBGSHOW", "") then
+    if DispatchSlash("DCHINTERLAND", "") then
         return true
     end
 
-    PrintMessage("Hinterland BG addon is not available.")
+    PrintMessage("Hinterland BG needs the DC-MythicPlus addon.")
     return false
 end
 
 local function OpenHLBGLeaderboards()
-    local hlbg = rawget(_G, "HLBG")
-    if hlbg and hlbg.OpenLeaderboards then
-        HideWelcomePanel()
-        hlbg:OpenLeaderboards()
-        return true
-    end
-
     return OpenLeaderboards("hlbg")
 end
 
@@ -320,7 +313,23 @@ local function OpenWishlist()
     return OpenCollections()
 end
 
+-- State of the Hinterland battleground (DC-MythicPlus/HinterlandBG.lua), or nil without that addon.
+local function GetHinterland()
+    local mythic = rawget(_G, "DCMythicPlusHUD")
+    return mythic and mythic.Hinterland
+end
+
+-- Redraw once the server has answered the status request; it does not push queue changes.
+local function RequestHinterlandStatus()
+    local hinterland = GetHinterland()
+    if hinterland and hinterland:RequestStatus() and C_Timer and C_Timer.After then
+        C_Timer.After(1.5, function() Director:Refresh(false) end)
+    end
+end
+
 local function RequestFreshData()
+    RequestHinterlandStatus()
+
     if DCWelcome and DCWelcome.RequestProgressData then
         DCWelcome:RequestProgressData()
     end
@@ -560,27 +569,6 @@ local function BuildKeystoneData()
     }
 end
 
-local function BuildHLBGData()
-    local hlbg = rawget(_G, "HLBG")
-    if not hlbg then
-        return nil
-    end
-
-    local resources = rawget(_G, "RES")
-    return {
-        state = SafeText(hlbg.BattleState, "UNKNOWN"),
-        inQueue = hlbg.IsInQueue and true or false,
-        queuePosition = SafeNumber(hlbg.QueuePosition, 0),
-        queueTotal = SafeNumber(hlbg.QueueTotal, 0),
-        waitSeconds = SafeNumber(hlbg.EstimatedWaitSeconds, 0),
-        allianceQueued = SafeNumber(hlbg.AllianceQueued, 0),
-        hordeQueued = SafeNumber(hlbg.HordeQueued, 0),
-        minPlayers = SafeNumber(hlbg.MinPlayersToStart, 0),
-        affixText = SafeText(hlbg._affixText, "No affix synced"),
-        timeLeft = SafeNumber((resources and resources.DURATION) or hlbg._timeLeft, 0),
-    }
-end
-
 local function GetCandidateCount(source, names)
     if type(source) ~= "table" then
         return 0
@@ -774,7 +762,7 @@ local function BuildDirectorCue()
     local season = GetSeasonInfo()
     local hotspots = BuildHotspotEntries() or {}
     local bosses = BuildWorldBossEntries() or {}
-    local hlbg = BuildHLBGData()
+    local hinterland = GetHinterland()
 
     if keys.keysNeeded and keys.keysNeeded > 0 then
         return string.format(
@@ -814,10 +802,10 @@ local function BuildDirectorCue()
             FormatDuration(boss.spawnIn))
     end
 
-    if hlbg and hlbg.inQueue then
-        return string.format(
-            "Director Cue: stay queued for HLBG, estimated wait %s.",
-            FormatDuration(hlbg.waitSeconds))
+    if hinterland and hinterland:IsInQueue() then
+        local wait = hinterland.queue.waitSeconds
+        return "Director Cue: stay queued for the Hinterland BG" ..
+            (wait > 0 and ", estimated wait " .. FormatDuration(wait) or "") .. "."
     end
 
     return "Director Cue: use this tab as the weekly handoff for keys, " ..
@@ -1069,15 +1057,13 @@ local function BuildWorldCard()
 end
 
 local function BuildHLBGCard()
-    local data = BuildHLBGData()
-    if not data then
+    local hinterland = GetHinterland()
+    if not hinterland then
         return {
-            title = "HLBG Status",
+            title = "Hinterland BG",
             lines = {
-                "DC-HinterlandBG is not loaded, so queue and match status are hidden.",
-                "Install it from the Addons tab to surface queue pressure and live match data.",
-                "When installed, this card shows queue length, affixes, and match time left.",
-                "Use it to spot PvP windows without leaving the welcome hub.",
+                "DC-MythicPlus is not loaded, so queue and match status are hidden.",
+                "It brings the Hinterland queue, the match HUD and the Group Finder.",
             },
             primary = {
                 text = "Addons Hub",
@@ -1087,36 +1073,31 @@ local function BuildHLBGCard()
         }
     end
 
-    local stateText = data.state
-    if data.inQueue then
-        stateText = "QUEUED"
+    local lines = { "State: |cffffff00" .. hinterland:GetStateText() .. "|r" }
+    if hinterland:IsInMatch() then
+        local match = hinterland.match
+        local timeLeft = hinterland:GetTimeLeft()
+        lines[2] = string.format("Resources: Alliance %d | Horde %d", match.alliance, match.horde)
+        lines[3] = "Time left: " .. (timeLeft > 0 and FormatDuration(timeLeft) or "--")
+        lines[4] = "Affix: " .. Truncate(hinterland:GetAffixText() or "Not known yet", 54)
+    elseif hinterland.queue.known then
+        local queue = hinterland.queue
+        lines[2] = string.format("Queued: |cff00ff00%d|r (Alliance %d, Horde %d) | Min to start: %d",
+            queue.total, queue.alliance, queue.horde, queue.minPlayers)
+        if hinterland:IsInQueue() then
+            lines[3] = "Wait: " .. (queue.waitSeconds > 0 and FormatDuration(queue.waitSeconds) or "Not known yet")
+        end
+    else
+        lines[2] = "Press Refresh to ask the server for the queue."
     end
 
-    local lines = {
-        string.format(
-            "State: |cffffff00%s|r | Queue: |cff00ff00%d/%d|r",
-            stateText,
-            data.queuePosition,
-            data.queueTotal),
-        string.format(
-            "Wait: %s | Alliance/Horde queued: %d/%d",
-            data.waitSeconds > 0 and FormatDuration(data.waitSeconds) or "Instant",
-            data.allianceQueued,
-            data.hordeQueued),
-        string.format(
-            "Min to start: %d | Match clock: %s",
-            data.minPlayers,
-            data.timeLeft > 0 and FormatDuration(data.timeLeft) or "Idle"),
-        "Affix: " .. Truncate(data.affixText, 54),
-    }
-
     return {
-        title = "HLBG Status",
+        title = "Hinterland BG",
         lines = lines,
         primary = {
-            text = "Open HLBG",
+            text = "Open Queue",
             onClick = OpenHLBG,
-            enabled = (SlashCmdList and SlashCmdList["HLBGSHOW"] ~= nil),
+            enabled = true,
         },
         secondary = {
             text = "Boards",

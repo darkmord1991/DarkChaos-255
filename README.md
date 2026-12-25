@@ -160,10 +160,9 @@ Shipped in `Custom/Client addons needed/`. All DC addons share the FelLeather ba
 |-------|-----|---------|
 | **DC-AddonProtocol** | 2.0.0 | Communication library: JSON, request/response tracking, error handling, connection status, per-module wrappers |
 | **DC-AddonProtocolUI** | 2.0.0 | Load-on-demand settings / diagnostics / request-log panels (`/dcpanel`, `/dcdiag`, `/dc log`) |
-| **DC-MythicPlus** | 1.0.0 | M+ HUD (timer/affixes), Group Finder, Live Runs, Spectator, keystone activation, token vendor, seasonal portals, Great Vault UI |
+| **DC-MythicPlus** | 1.0.0 | M+ HUD (timer/affixes), Group Finder, Hinterland BG queue and match HUD, Live Runs, Spectator, keystone activation, token vendor, seasonal portals, Great Vault UI |
 | **DC-ItemUpgrade** | 2.3 | Upgrade interface with tiers T1–T5, heirlooms, transmutation, client cache |
 | **DC-Collection** | 1.0.0 | Mounts, pets, titles, heirlooms, toys, transmog wardrobe + outfits, community tab, wishlist, shop |
-| **DC-HinterlandBG** | 1.4.0 | HLBG queue, HUD, live stats, match history, leaderboard adapter, settings |
 | **DC-Leaderboards** | 1.4.0 | Unified full-screen leaderboards for all competitive content |
 | **DC-Welcome** | 2.1.0 | First-login flow, progress tracking, addon hub, seasons/challenge/prestige UI, FAQ, minimap button, XP bar for 80+ |
 | **DC-InfoBar** | 1.0.0 | Modular info bar: season, prestige, keystone, affixes, world boss, events, location, XP/rep, gold, durability, bags, performance, clock |
