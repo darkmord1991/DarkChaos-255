@@ -206,8 +206,11 @@ local CONTINENT_MAP_IDS = {
     -- playable map and pins must stay visible there.
     [641] = true,  -- Deepholm        (WorldMapArea 640,  map 646)
     [1206] = true, -- Pandaria        (WorldMapArea 1205, map 870)
+    [1226] = true, -- Broken Isles    (WorldMapArea 1225, map 1220)
     [1251] = true, -- Azshara Crater  (WorldMapArea 1250, map 1451)
     [1263] = true, -- Mount Hyjal     (WorldMapArea 1262, map 750)
+    [1287] = true, -- Uldum, Tanaris  (WorldMapArea 1286, map 752)
+    [1289] = true, -- Twilight Highlands and neighbours (WorldMapArea 1288, map 753)
 }
 
 -- Is the world map currently showing a continent overview rather than a zone?
@@ -462,6 +465,17 @@ end
 -- by the minimap's border art. A visibility margin only -- never part of the
 -- yards-to-pixels scale.
 local MINIMAP_EDGE_PADDING = 10
+
+-- Farthest a marker can be and still show: half the widest view, with some room.
+local MINIMAP_REACH = 260
+
+-- The full minimap pass runs this often, in seconds.
+local MINIMAP_PASS = 0.2
+
+-- The markers that pass looks at (NearbyEntities) are picked again after this many
+-- yards or seconds, and at once when a marker, the list or the map changes.
+local NEARBY_STEP = 200
+local NEARBY_SECONDS = 5
 
 -- Visible minimap diameter in yards, outdoor table, by zoom step.
 local MINIMAP_DIAMETER = { [0] = 466.6, [1] = 400, [2] = 333.3, [3] = 266.6, [4] = 200, [5] = 133.3 }
@@ -817,6 +831,56 @@ local function EntityMatchesMap(entity, activeMapId, showAll)
     return entMapId == tonumber(activeMapId)
 end
 
+-- World position of a server-sourced rare or death marker on the given game map,
+-- nil when its zone page is not one of that map's.
+--
+-- The minimap needs yards, not zones. Matching the marker's zone against the
+-- player's hid a rare whenever the two disagreed although it stood in sight:
+-- inside a building (the client then names the old zone), across a zone border,
+-- in a zone without a map page. nx/ny belong to the marker's zone page, and the
+-- box of that page turns them back into world coordinates.
+local pageBoxesByMap = {}
+
+local function PageBoxFor(gameMapId, zoneId)
+    local boxes = pageBoxesByMap[gameMapId]
+    if not boxes then
+        local fn = rawget(_G, "GetWorldMapAreaIDsForMap") or rawget(_G, "C_Map_GetWorldMapAreaIDsForMap")
+        local ok, ids
+        if type(fn) == "function" then
+            ok, ids = pcall(fn, gameMapId)
+        end
+
+        boxes = {}
+        if ok and type(ids) == "table" then
+            for i = 1, #ids do
+                local uiMapId = tonumber(ids[i])
+                local areaId, _, left, right, top, bottom = WorldMapBoxFor(uiMapId)
+                if areaId and areaId > 0 and left and right and top and bottom
+                    and left ~= right and top ~= bottom then
+                    -- Two pages of one zone (Highmountain): the server uses the last row.
+                    local known = boxes[areaId]
+                    if not known or uiMapId > known.uiMapId then
+                        boxes[areaId] = { uiMapId = uiMapId, left = left, right = right, top = top, bottom = bottom }
+                    end
+                end
+            end
+        end
+        pageBoxesByMap[gameMapId] = boxes
+    end
+
+    return boxes[zoneId]
+end
+
+local function EntityWorldPosition(entity, gameMapId)
+    if not entity.serverSourced and entity.kind ~= "death" then return nil end
+
+    local box = PageBoxFor(gameMapId, tonumber(entity.mapId))
+    if not box then return nil end
+
+    -- Left and right are world Y, top and bottom are world X.
+    return box.top - entity.ny * (box.top - box.bottom), box.left - entity.nx * (box.left - box.right)
+end
+
 local function ResolveTexture(state, hotspot)
     local db = state and state.db
     local style = db and db.pinIconStyle or "xp"
@@ -1022,6 +1086,10 @@ function Pins:Init(state)
     self.minimapEntSeen = {}
     -- What the minimap pins were last placed from; see MinimapViewChanged.
     self.minimapView = {}
+    -- The markers around the player, and what they were picked for; see NearbyEntities.
+    self.nearby = { ents = {}, worldX = {}, worldY = {}, count = 0 }
+    self.entityRevision = 0
+    self.minimapTracked = 0
 
     -- Drop continent-level entries an older build learned into SavedVariables.
     -- They outlive the code fix: a stored customZoneMapping[1262] = <zone id>
@@ -1085,7 +1153,7 @@ function Pins:Init(state)
         -- the pins the last rebuild left visible, which keeps them gliding
         -- smoothly (and tracking minimap rotation) between rebuilds.
         self.minimapUpdate = self.minimapUpdate + elapsed
-        if self.minimapUpdate >= 0.2 then
+        if self.minimapUpdate >= MINIMAP_PASS then
             self.minimapUpdate = 0
             self:UpdateMinimapPins()
         else
@@ -1115,11 +1183,24 @@ function Pins:UpdateWorldPins()
     self:ScheduleWorldPinUpdate()
 end
 
+-- For every change of a hotspot, a marker or a setting. The minimap follows with the
+-- next picture: a server message with forty records calls this many times in a row.
 function Pins:Refresh()
+    self.entityRevision = (self.entityRevision or 0) + 1
     self.forceUpdate = true  -- Force update even if map hasn't changed
     self.lastMapId = nil  -- Clear cached map ID
     self:ScheduleWorldPinUpdate()
-    self:UpdateMinimapPins()
+    self.minimapUpdate = MINIMAP_PASS
+end
+
+-- For a marker that only turned active or inactive. The minimap pass reads that
+-- anyway, so just an open world map has to be drawn again.
+function Pins:RefreshStatus()
+    if WorldMapFrame and WorldMapFrame:IsShown() then
+        self.forceUpdate = true
+        self.lastMapId = nil
+        self:ScheduleWorldPinUpdate()
+    end
 end
 
 function Pins:CountHotspots()
@@ -1908,11 +1989,73 @@ function Pins:InvalidateMinimapView()
     end
 end
 
+-- The markers that can show on the minimap around here: rares and death markers by
+-- their distance, everything without a place on this game map by its zone page. The
+-- list of all markers is long (every rare of every continent, 500 and more), and
+-- hardly any of it is ever close, so the pass below does not walk it each time.
+--
+-- Whoever changes a marker calls Refresh, which makes this list anew. A boss of the
+-- player's zone stays in it whatever the blacklists say: those also ask which map is
+-- open, so the pass asks them itself. The few seconds of age cover the rest, such as
+-- a zone text that changes on a page the client's table does not know.
+function Pins:NearbyEntities(list, playerMap, gameMap, pwx, pwy)
+    local near = self.nearby
+    local now = Now()
+    if near.list == list and near.length == #list and near.revision == self.entityRevision
+        and near.playerMap == playerMap and near.gameMap == gameMap
+        and now >= near.time and now - near.time < NEARBY_SECONDS
+        and (not gameMap or (math.abs(pwx - near.x) <= NEARBY_STEP and math.abs(pwy - near.y) <= NEARBY_STEP)) then
+        return near
+    end
+
+    near.list, near.length, near.revision = list, #list, self.entityRevision
+    near.playerMap, near.gameMap, near.time = playerMap, gameMap, now
+    near.x, near.y = pwx, pwy
+
+    local ents, worldX, worldY = near.ents, near.worldX, near.worldY
+    local reach = MINIMAP_REACH + NEARBY_STEP
+    local zone = playerMap and WorldMapZoneFor(playerMap)
+    local count = 0
+
+    for _, ent in ipairs(list) do
+        if ent and ent.id and ent.mapId and ent.nx and ent.ny then
+            local kind = ent.kind
+            local x, y
+            if gameMap and kind ~= "boss" then
+                x, y = EntityWorldPosition(ent, gameMap)
+            end
+
+            local take
+            if x then
+                take = math.abs(x - pwx) < reach and math.abs(y - pwy) < reach
+            elseif playerMap then
+                -- The player's page names its zone: no marker of another one matches it.
+                local byZone = ent.serverSourced or kind == "boss" or kind == "death"
+                if not (byZone and zone and zone ~= tonumber(ent.mapId)) then
+                    take = kind == "boss" or EntityMatchesMap(ent, playerMap, false)
+                end
+            end
+
+            if take then
+                count = count + 1
+                ents[count], worldX[count], worldY[count] = ent, x or false, y or false
+            end
+        end
+    end
+
+    for i = count + 1, near.count do
+        ents[i], worldX[i], worldY[i] = nil, nil, nil
+    end
+    near.count = count
+    return near
+end
+
 function Pins:UpdateMinimapPins()
     local db = self.state.db
     if not db or not db.showMinimapPins or not Minimap then
         for id in pairs(self.minimapPins) do self:DestroyPin(self.minimapPins, id) end
         for id in pairs(self.entityMinimapPins) do self:DestroyPin(self.entityMinimapPins, id) end
+        self.minimapTracked = 0
         self:InvalidateMinimapView()
         return
     end
@@ -1923,6 +2066,7 @@ function Pins:UpdateMinimapPins()
         -- dcTracked off as well: the per-frame pass must not bring them back.
         for _, pin in pairs(self.minimapPins) do pin:Hide(); pin.dcTracked = false end
         for _, pin in pairs(self.entityMinimapPins) do pin:Hide(); pin.dcTracked = false end
+        self.minimapTracked = 0
         self:InvalidateMinimapView()
         return
     end
@@ -1966,12 +2110,16 @@ function Pins:UpdateMinimapPins()
                 local targetNx, targetNy
                 local worldX, worldY
                 local offsetX, offsetY
+                local far = false
 
                 if worldMode then
                     worldX, worldY = tonumber(hotspot.x), tonumber(hotspot.y)
                     if worldX and worldY then
-                        offsetX, offsetY = ProjectWorldToMinimap(
-                            pwx, pwy, worldX, worldY, minimapRadius)
+                        far = math.abs(worldX - pwx) >= MINIMAP_REACH or math.abs(worldY - pwy) >= MINIMAP_REACH
+                        if not far then
+                            offsetX, offsetY = ProjectWorldToMinimap(
+                                pwx, pwy, worldX, worldY, minimapRadius)
+                        end
                     end
                 end
 
@@ -1983,7 +2131,8 @@ function Pins:UpdateMinimapPins()
                     end
                 end
 
-                if worldX or targetNx then
+                -- One out of reach is not tracked: the per-frame pass has nothing to do for it.
+                if (worldX or targetNx) and not far then
                     local pin = self.minimapPins[id]
                         or (offsetX and self:AcquireMinimapPin(id, hotspot))
                     if pin then
@@ -2021,22 +2170,37 @@ function Pins:UpdateMinimapPins()
     end
     ClearTable(entSeen)
     local list = db.entities and db.entities.list
-    if type(list) == "table" and playerMap then
-        for _, ent in ipairs(list) do
-            if ent and ent.id and ent.mapId and ent.nx and ent.ny and EntityMatchesMap(ent, playerMap, false) then
-                local kind = ent.kind
-                local enabled = (kind == "boss" and db.showMinimapBossPins and db.showWorldBossPins)
-                    or (kind == "rare" and db.showRarePins)
-                    or (kind == "death")
-                if enabled then
+    if type(list) == "table" and (playerMap or worldMode) then
+        local near = self:NearbyEntities(list, playerMap, worldMode and playerGameMap or nil, pwx, pwy)
+        for i = 1, near.count do
+            local ent = near.ents[i]
+            local kind = ent.kind
+            local enabled = (kind == "boss" and db.showMinimapBossPins and db.showWorldBossPins)
+                or (kind == "rare" and db.showRarePins)
+                or (kind == "death")
+            if enabled then
+                -- Rares and death markers go by yards. Bosses keep the zone match, which
+                -- carries their blacklists.
+                local entWorldX, entWorldY = near.worldX[i] or nil, near.worldY[i] or nil
+                local show
+                if entWorldX then
+                    show = math.abs(entWorldX - pwx) < MINIMAP_REACH and math.abs(entWorldY - pwy) < MINIMAP_REACH
+                else
+                    show = kind ~= "boss" or EntityMatchesMap(ent, playerMap, false)
+                end
+                if show then
                     -- Real yards -> pixels, honouring zoom and rotation, and nil
                     -- when the entity is outside the visible ring. Anything past
                     -- the edge is simply not drawn, the way the client's own
                     -- minimap blips behave -- piling them onto the rim would say
                     -- "it is right there" about something a zone away.
-                    local offsetX, offsetY = ProjectToMinimap(
-                        playerMap, px, py, ent.nx, ent.ny, minimapRadius)
-                    -- Reuse a pin this entity already owns even when it is out of range right now,
+                    local offsetX, offsetY
+                    if entWorldX then
+                        offsetX, offsetY = ProjectWorldToMinimap(pwx, pwy, entWorldX, entWorldY, minimapRadius)
+                    else
+                        offsetX, offsetY = ProjectToMinimap(playerMap, px, py, ent.nx, ent.ny, minimapRadius)
+                    end
+                    -- Reuse a pin this entity already owns even when it is just out of range right now,
                     -- so the per-frame pass below can bring it back the instant it re-enters the
                     -- ring. Only a first entry into range creates one, so no pin is minted for an
                     -- entity that has never been visible.
@@ -2058,6 +2222,7 @@ function Pins:UpdateMinimapPins()
                             pin.lastActive = active
                         end
                         pin.targetNx, pin.targetNy = ent.nx, ent.ny
+                        pin.targetWorldX, pin.targetWorldY = entWorldX, entWorldY
                         pin.dcTracked = true
                         if offsetX then
                             pin:ClearAllPoints()
@@ -2073,13 +2238,25 @@ function Pins:UpdateMinimapPins()
         end
     end
 
+    local tracked = 0
     for id, pin in pairs(self.minimapPins) do
-        if not seen[id] then pin:Hide(); pin.dcTracked = false end
+        if seen[id] then
+            tracked = tracked + 1
+        elseif pin.dcTracked then
+            pin:Hide()
+            pin.dcTracked = false
+        end
     end
 
     for id, pin in pairs(self.entityMinimapPins) do
-        if not entSeen[id] then pin:Hide(); pin.dcTracked = false end
+        if entSeen[id] then
+            tracked = tracked + 1
+        elseif pin.dcTracked then
+            pin:Hide()
+            pin.dcTracked = false
+        end
     end
+    self.minimapTracked = tracked
 end
 
 -- Cheap per-frame pass: re-project and re-anchor only the pins the last full
@@ -2101,9 +2278,9 @@ function Pins:RepositionMinimapPins()
         return
     end
 
-    -- No minimap pin exists at all (the usual case away from hotspots and
-    -- rares): nothing to place, so not even the player position is read.
-    if next(self.minimapPins) == nil and next(self.entityMinimapPins) == nil then
+    -- The last full pass left no pin to place (the usual case away from hotspots
+    -- and rares), so not even the player position is read.
+    if (self.minimapTracked or 0) == 0 then
         return
     end
 
@@ -2147,21 +2324,25 @@ function Pins:RepositionMinimapPins()
         end
     end
 
-    -- Entities are stored as normalized zone coordinates, so they still need a
-    -- normalized player position. It is absent only where no zone rectangle
-    -- contains the player, and there is nothing to project against then.
-    if px and py and playerMap then
-        for _, pin in pairs(self.entityMinimapPins) do
-            if pin.dcTracked and pin.targetNx and pin.targetNy then
-                local offsetX, offsetY = ProjectToMinimap(
+    -- Rares and death markers carry a world position. The others are stored as
+    -- normalized zone coordinates and need a normalized player position, which is
+    -- absent only where no zone rectangle contains the player.
+    for _, pin in pairs(self.entityMinimapPins) do
+        if pin.dcTracked and pin.targetNx and pin.targetNy then
+            local offsetX, offsetY
+            if worldMode and pin.targetWorldX then
+                offsetX, offsetY = ProjectWorldToMinimap(
+                    pwx, pwy, pin.targetWorldX, pin.targetWorldY, minimapRadius)
+            elseif px and py and playerMap then
+                offsetX, offsetY = ProjectToMinimap(
                     playerMap, px, py, pin.targetNx, pin.targetNy, minimapRadius)
-                if offsetX then
-                    pin:ClearAllPoints()
-                    pin:SetPoint("CENTER", Minimap, "CENTER", offsetX, offsetY)
-                    if not pin:IsShown() then pin:Show() end
-                elseif pin:IsShown() then
-                    pin:Hide()
-                end
+            end
+            if offsetX then
+                pin:ClearAllPoints()
+                pin:SetPoint("CENTER", Minimap, "CENTER", offsetX, offsetY)
+                if not pin:IsShown() then pin:Show() end
+            elseif pin:IsShown() then
+                pin:Hide()
             end
         end
     end

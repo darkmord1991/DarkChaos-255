@@ -375,9 +375,10 @@ end
 --
 -- Staleness handling: the index is lazily rebuilt whenever db.entities.list
 -- is replaced (new table, e.g. EnsureEntityTables/import) or its length
--- changes (add/remove). An in-place rename cannot be detected that way, so
--- every index hit is verified against the entity's current name and the index
--- falls back to the linear scan (and invalidates itself) on any mismatch.
+-- changes (add/remove). Every place that renames, adds or removes an entity
+-- drops the index too (SetEntityName, nameIndex = nil), so a name that is not
+-- in it belongs to no entity. That is the answer for nearly every unit that
+-- dies or is targeted, and it must not cost a walk over 500 names.
 local nameIndex = nil
 local nameIndexSource = nil
 local nameIndexCount = 0
@@ -397,6 +398,13 @@ local function BuildNameIndex(list)
     end
 end
 
+local function SetEntityName(ent, name)
+    if ent.name ~= name then
+        ent.name = name
+        nameIndex = nil
+    end
+end
+
 function Core:FindEntityByName(name)
     local db = state.db
     if not db or not db.entities or not db.entities.list then
@@ -410,20 +418,7 @@ function Core:FindEntityByName(name)
         BuildNameIndex(list)
     end
 
-    local hit = nameIndex[needle]
-    if hit and NormalizeNameForMatch(hit.name) == needle then
-        return hit
-    end
-
-    -- Index miss (or stale hit after an in-place rename): fall back to the
-    -- linear scan and rebuild the index on the next lookup.
-    for _, ent in ipairs(list) do
-        if ent and ent.name and NormalizeNameForMatch(ent.name) == needle then
-            nameIndex = nil
-            return ent
-        end
-    end
-    return nil
+    return nameIndex[needle]
 end
 
 function Core:GetEntityStatus(entityId)
@@ -432,12 +427,8 @@ function Core:GetEntityStatus(entityId)
     return db.entityStatus[tonumber(entityId) or entityId]
 end
 
-function Core:SetEntityActive(entityId, active, reason)
-    if not state.db then return false end
-    EnsureEntityTables(state.db)
-    local id = tonumber(entityId)
-    if not id then return false end
-
+-- Writes the state down without redrawing anything.
+local function StoreEntityActive(id, active, reason)
     local st = state.db.entityStatus[id] or {}
     local now = NowEpoch()
     if active then
@@ -451,9 +442,17 @@ function Core:SetEntityActive(entityId, active, reason)
         st.lastKilledReason = reason or "manual"
     end
     state.db.entityStatus[id] = st
+end
 
-    if Pins and Pins.Refresh then
-        Pins:Refresh()
+function Core:SetEntityActive(entityId, active, reason)
+    if not state.db then return false end
+    EnsureEntityTables(state.db)
+    local id = tonumber(entityId)
+    if not id then return false end
+
+    StoreEntityActive(id, active, reason)
+    if Pins and Pins.RefreshStatus then
+        Pins:RefreshStatus()
     end
     return true
 end
@@ -493,6 +492,7 @@ function Core:AddEntity(kind, name)
         created = NowEpoch(),
     }
     table.insert(state.db.entities.list, ent)
+    nameIndex = nil
 
     if Pins and Pins.Refresh then
         Pins:Refresh()
@@ -589,7 +589,7 @@ function Core:ImportWorldBossesFromInfoBar()
 
             local existing = findBySpawnOrEntryOrName(spawnId, entry, name)
             if existing then
-                if name and name ~= "" then existing.name = name end
+                if name and name ~= "" then SetEntityName(existing, name) end
                 if zoneLabel and zoneLabel ~= "" then existing.zoneLabel = zoneLabel end
                 if spawnId then existing.spawnId = spawnId end
                 if entry then existing.entry = entry end
@@ -615,6 +615,7 @@ function Core:ImportWorldBossesFromInfoBar()
                     zoneLabel = zoneLabel,
                     created = NowEpoch(),
                 })
+                nameIndex = nil
                 added = added + 1
             end
         end
@@ -625,6 +626,10 @@ function Core:ImportWorldBossesFromInfoBar()
     end
     return added
 end
+
+-- Runs every two seconds for some twenty bosses that hardly ever change: only a boss
+-- that turned active or inactive is written down as such and redrawn.
+local bossEntities = {}
 
 function Core:SyncWorldBossStatusFromInfoBar()
     if not state.db then return end
@@ -656,7 +661,21 @@ function Core:SyncWorldBossStatusFromInfoBar()
         state._autoImportedBosses = true
     end
 
-    local changed = false
+    -- The bosses among the markers, in the list's order: the rares around them are
+    -- twenty times as many.
+    local bossCount = 0
+    for _, ent in ipairs(state.db.entities.list) do
+        if ent and ent.kind == "boss" then
+            bossCount = bossCount + 1
+            bossEntities[bossCount] = ent
+        end
+    end
+    for i = #bossEntities, bossCount + 1, -1 do
+        bossEntities[i] = nil
+    end
+
+    local now = NowEpoch()
+    local matchedAny = false
     for _, boss in ipairs(bosses) do
         if type(boss) == "table" then
             local spawnId = tonumber(boss.spawnId) or nil
@@ -664,37 +683,41 @@ function Core:SyncWorldBossStatusFromInfoBar()
             local name = boss.name
 
             local matched
-            for _, ent in ipairs(state.db.entities.list) do
-                if ent and ent.kind == "boss" then
-                    if spawnId and ent.spawnId and tonumber(ent.spawnId) == tonumber(spawnId) then
-                        matched = ent
-                        break
-                    end
-                    if entry and ent.entry and tonumber(ent.entry) == tonumber(entry) then
-                        matched = ent
-                        break
-                    end
-                    if name and ent.name and NormalizeNameForMatch(ent.name) == NormalizeNameForMatch(name) then
-                        matched = ent
-                        break
-                    end
+            for i = 1, bossCount do
+                local ent = bossEntities[i]
+                if spawnId and ent.spawnId and tonumber(ent.spawnId) == spawnId then
+                    matched = ent
+                    break
+                end
+                if entry and ent.entry and tonumber(ent.entry) == entry then
+                    matched = ent
+                    break
+                end
+                if name and ent.name and NormalizeNameForMatch(ent.name) == NormalizeNameForMatch(name) then
+                    matched = ent
+                    break
                 end
             end
 
-            if matched then
+            local id = matched and tonumber(matched.id)
+            if id then
+                matchedAny = true
                 if BossIsActiveFromInfoBarRecord(boss) then
-                    local ok = self:SetEntityActive(matched.id, true, "dcinfobar")
-                    if ok then changed = true end
+                    -- Again each time: it stays active for a while after the last report.
+                    StoreEntityActive(id, true, "dcinfobar")
                 elseif BossIsInactiveFromInfoBarRecord(boss) then
-                    local ok = self:SetEntityActive(matched.id, false, "dcinfobar")
-                    if ok then changed = true end
+                    local st = state.db.entityStatus[id]
+                    if st and (tonumber(st.activeUntil) or 0) > now then
+                        StoreEntityActive(id, false, "dcinfobar")
+                    end
                 end
             end
         end
     end
 
-    if changed and Pins and Pins.Refresh then
-        Pins:Refresh()
+    -- The minimap reads the state by itself; an open world map is drawn again.
+    if matchedAny and Pins and Pins.RefreshStatus then
+        Pins:RefreshStatus()
     end
 end
 
@@ -708,6 +731,7 @@ function Core:RemoveEntity(entityId)
     for i = #list, 1, -1 do
         if list[i] and list[i].id == id then
             table.remove(list, i)
+            nameIndex = nil
             break
         end
     end
@@ -1228,7 +1252,7 @@ local function UpsertBossEntityFromServerRecord(b)
 
     local ent = findExisting()
     if ent then
-        if name and name ~= "" then ent.name = name end
+        if name and name ~= "" then SetEntityName(ent, name) end
         if zoneLabel and zoneLabel ~= "" then ent.zoneLabel = zoneLabel end
         if spawnId then ent.spawnId = spawnId end
         if entry then ent.entry = entry end
@@ -1257,6 +1281,7 @@ local function UpsertBossEntityFromServerRecord(b)
         created = NowEpoch(),
     }
     table.insert(state.db.entities.list, ent)
+    nameIndex = nil
     return ent
 end
 
@@ -1362,7 +1387,7 @@ local function UpsertRareEntityFromServerRecord(r)
 
     local ent = findExisting()
     if ent then
-        if name and name ~= "" then ent.name = name end
+        if name and name ~= "" then SetEntityName(ent, name) end
         if zoneLabel and zoneLabel ~= "" then ent.zoneLabel = zoneLabel end
         if spawnId then ent.spawnId = spawnId end
         if entry then ent.entry = entry end
@@ -1392,6 +1417,7 @@ local function UpsertRareEntityFromServerRecord(r)
         created = NowEpoch(),
     }
     table.insert(state.db.entities.list, ent)
+    nameIndex = nil
     return ent
 end
 
@@ -1435,6 +1461,7 @@ local function PruneExpiredDeathEntities()
             if expiresAt and expiresAt <= now then
                 local id = tonumber(ent.id)
                 table.remove(list, i)
+                nameIndex = nil
                 if id and state.db.entityStatus then
                     state.db.entityStatus[id] = nil
                 end
@@ -1453,6 +1480,7 @@ local function RemoveAllDeathEntities()
         if ent and ent.kind == "death" then
             local id = tonumber(ent.id)
             table.remove(list, i)
+            nameIndex = nil
             if id and state.db.entityStatus then
                 state.db.entityStatus[id] = nil
             end
@@ -1524,7 +1552,7 @@ local function UpsertDeathEntityFromServerRecord(d)
 
     -- Entity display fields
     local victim = (ent.victimName and tostring(ent.victimName) ~= "" and tostring(ent.victimName)) or "Unknown"
-    ent.name = "Death: " .. victim
+    SetEntityName(ent, "Death: " .. victim)
 
     -- Position (only if valid; otherwise do not place a pin)
     ent.mapId = mapId
