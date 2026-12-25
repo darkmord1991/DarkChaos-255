@@ -1056,7 +1056,10 @@ function addon:GetMapUtils()
         end
 
         local ok, normX, normY = pcall(nativeFn, gameMapId, worldX, worldY, tonumber(worldZ) or 0)
-        if not ok then
+        -- 0, 0 is the client's "no answer": another map or floor is on display, or
+        -- the point lies off it. Taken for a position it piled every pin of the
+        -- player's map into the corner of the page.
+        if not ok or (normX == 0 and normY == 0) then
             return nil
         end
 

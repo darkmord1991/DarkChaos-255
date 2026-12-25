@@ -326,6 +326,32 @@ local function ClusterQuestMarkerPoints(points, mapId)
     return clusters
 end
 
+-- City pages without a WorldMapArea rectangle, by UI map id: the rectangle of
+-- their first floor from DungeonMap.dbc, which Lua cannot read. The client
+-- translates onto such a page only while the player stands in the city; with
+-- this the pins whose zone the server named show from anywhere.
+local CITY_PAGES = {
+    -- Dalaran, Broken Isles (DungeonMap 2086)
+    [1227] = { map = 1220, zone = 7502, left = 4873.33, right = 4050.08, top = -583.244, bottom = -1132.08 },
+}
+
+local function PlaceOnCityPage(uiMapId, pointMap, worldX, worldY, zoneId)
+    local page = CITY_PAGES[tonumber(uiMapId) or 0]
+    if not page or tonumber(pointMap) ~= page.map or tonumber(zoneId) ~= page.zone then
+        return nil
+    end
+    if type(GetCurrentMapDungeonLevel) == "function" and (GetCurrentMapDungeonLevel() or 0) > 1 then
+        return nil
+    end
+
+    local normX = (page.left - worldY) / (page.left - page.right)
+    local normY = (page.top - worldX) / (page.top - page.bottom)
+    if normX < 0 or normX > 1 or normY < 0 or normY > 1 then
+        return nil
+    end
+    return normX, normY
+end
+
 local function GetVisibleMarkers(currentMapId)
     local settings = GetSettings()
     local markers = {}
@@ -360,6 +386,11 @@ local function GetVisibleMarkers(currentMapId)
 
     local function PlaceWorldPoint(pointMap, worldX, worldY, worldZ, zoneId)
         local normX, normY = mapUtils.WorldToMapPosition(currentMapId, pointMap, worldX, worldY, true, zoneId)
+        if normX and normY then
+            return normX, normY
+        end
+
+        normX, normY = PlaceOnCityPage(currentMapId, pointMap, worldX, worldY, zoneId)
         if normX and normY then
             return normX, normY
         end
