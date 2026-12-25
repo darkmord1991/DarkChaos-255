@@ -232,6 +232,9 @@ void AddSC_spell_hotspot_buff_800001();       // Hotspot/spell_hotspot_buff_8000
 // --- Battle for Gilneas ---
 void AddBattleForGilneasScripts();            // Gilneas/BattlegroundBFG.cpp
 
+// --- Arenas of Cataclysm, Pandaria and Legion ---
+void AddSC_dc_arenas();                       // Arenas/dc_arenas.cpp
+
 // --- Hinterland battleground system ---
 void AddSC_npc_thrall_hinterlandbg();         // HinterlandBG/hlbg_npc_thrall_warchief.cpp
 void AddSC_hinterlandbg_Varian_wrynn();       // HinterlandBG/hlbg_npc_varian.cpp
@@ -634,6 +637,9 @@ void AddDCScripts()
 
     LogSection("Battle for Gilneas");
     DC_LOAD(AddBattleForGilneasScripts);
+
+    LogSection("Later Expansion Arenas");
+    DC_LOAD(AddSC_dc_arenas);
 
     LogSection("Hinterland Battleground System");
     DC_LOAD(AddSC_npc_thrall_hinterlandbg);

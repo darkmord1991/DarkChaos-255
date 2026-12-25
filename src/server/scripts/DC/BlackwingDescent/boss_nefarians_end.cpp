@@ -612,6 +612,14 @@ struct boss_nefarians_end : public BossAI
 
     void UpdateAI(uint32 diff) override
     {
+        // He is always summoned, after a wipe without a summoner. The core calls JustRespawned() for spawned creatures
+        // only, so it is called here once.
+        if (!_isSetUp)
+        {
+            _isSetUp = true;
+            JustRespawned();
+        }
+
         if (!UpdateVictim() && !events.IsInPhase(PHASE_ONE))
             return;
 
@@ -871,6 +879,7 @@ private:
 
     bool _elevatorLowered;
     bool _encounterReset;
+    bool _isSetUp = false;
     uint8 _nextElectrocuteHealthPercentage;
     uint8 _deadChromaticPrototypes;
 };
@@ -886,6 +895,12 @@ struct npc_nefarians_end_onyxia : public ScriptedAI
     {
         if (_instance->GetData(DATA_NEFARIANS_END_INTRO_DONE))
             DoAction(ACTION_REANIMATED);
+    }
+
+    // The core calls JustRespawned() for spawned creatures only, never for summoned ones.
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        JustRespawned();
     }
 
     void JustEngagedWith(Unit* /*who*/) override
@@ -1127,6 +1142,12 @@ struct npc_nefarians_end_animated_bone_warrior : public ScriptedAI
         }, 800ms);
     }
 
+    // The core calls JustRespawned() for spawned creatures only, never for summoned ones.
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        JustRespawned();
+    }
+
     void JustDied(Unit* /*killer*/) override
     {
         me->DespawnOrUnsummon(4s);
@@ -1263,6 +1284,9 @@ struct npc_nefarians_end_shadowblaze : public NullCreatureAI
         if (Creature* nefarian = _instance->GetCreature(DATA_NEFARIANS_END))
             if (nefarian->IsAIEnabled)
                 nefarian->AI()->JustSummoned(me);
+
+        // The core calls it for spawned creatures only.
+        JustRespawned();
     }
 
     void SpellHitTarget(Unit* target, SpellInfo const* spell) override

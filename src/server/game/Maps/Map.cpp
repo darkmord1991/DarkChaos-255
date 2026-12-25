@@ -233,35 +233,38 @@ void Map::LoadGrid(float x, float y)
     EnsureGridLoaded(Cell(x, y));
 }
 
+namespace
+{
+    bool HasSpawnsOrCorpses(Map const* map, uint32 gridId)
+    {
+        CellObjectGuids const& guids = sObjectMgr->GetGridObjectGuids(map->GetId(), map->GetSpawnMode(), gridId);
+        if (!guids.creatures.empty() || !guids.gameobjects.empty())
+            return true;
+
+        std::unordered_set<Corpse*> const* corpses = map->GetCorpsesInGrid(gridId);
+        return corpses && !corpses->empty();
+    }
+}
+
 void Map::LoadAllGrids()
 {
-    GridTerrainLoader::GridTileBitset gridsToLoad;
-    if (!GridTerrainLoader::GetAvailableTilesForMap(GetId(), gridsToLoad))
-        gridsToLoad.set();
+    // DarkChaos: only an instance leaves out the grids without files, spawns and corpses. Those are most of the 4,096
+    // and took 2.4 MB per instance. Such a grid loads when a player comes near or something is added to it (AddToMap).
+    GridTerrainLoader::GridTileBitset gridsWithFiles;
+    bool const leaveOutEmpty = GetInstanceId() && GridTerrainLoader::GetAvailableTilesForMap(GetId(), gridsWithFiles);
 
-    CellObjectGuidsMap const& mapObjectGuids = sObjectMgr->GetMapObjectGuids(GetId(), GetSpawnMode());
-    for (auto const& [gridId, cellGuids] : mapObjectGuids)
-    {
-        if (gridId < gridsToLoad.size() && (!cellGuids.creatures.empty() || !cellGuids.gameobjects.empty()))
-            gridsToLoad.set(gridId);
-    }
-
-    for (auto const& [gridId, corpses] : _corpsesByGrid)
-    {
-        if (gridId < gridsToLoad.size() && !corpses.empty())
-            gridsToLoad.set(gridId);
-    }
-
+    // From the last grid to the first one, as before: the order decides what a script hears of first
     bool anyLoaded = false;
-    for (uint16 gy = 0; gy < MAX_NUMBER_OF_GRIDS; ++gy)
+    for (uint16 gx = MAX_NUMBER_OF_GRIDS; gx-- > 0;)
     {
-        uint32 const rowOffset = static_cast<uint32>(gy) * MAX_NUMBER_OF_GRIDS;
-        for (uint16 gx = 0; gx < MAX_NUMBER_OF_GRIDS; ++gx)
+        for (uint16 gy = MAX_NUMBER_OF_GRIDS; gy-- > 0;)
         {
-            if (!gridsToLoad.test(rowOffset + gx))
+            GridCoord const gridCoord(gx, gy);
+            uint32 const gridId = gridCoord.GetId();
+            if (leaveOutEmpty && !gridsWithFiles.test(gridId) && !HasSpawnsOrCorpses(this, gridId))
                 continue;
 
-            EnsureGridCreated(GridCoord(gx, gy));
+            EnsureGridCreated(gridCoord);
             if (_mapGridManager.LoadGrid(gx, gy))
                 anyLoaded = true;
         }
@@ -385,10 +388,17 @@ bool Map::AddToMap(T* obj, bool checkTransport)
     }
 
     Cell cell(cellCoord);
-    if (obj->isActiveObject())
+    GridCoord const gridCoord(cell.GridX(), cell.GridY());
+
+    // DarkChaos: a grid that LoadAllGrids left out. There is nothing to spawn in it, but searches skip a grid that is
+    // not loaded, and everything in an instance can be found.
+    bool const isLeftOutGrid = GetInstanceId() && !IsGridLoaded(gridCoord) &&
+        !HasSpawnsOrCorpses(this, gridCoord.GetId());
+
+    if (obj->isActiveObject() || isLeftOutGrid)
         EnsureGridLoaded(cell);
     else
-        EnsureGridCreated(GridCoord(cell.GridX(), cell.GridY()));
+        EnsureGridCreated(gridCoord);
 
     AddToGrid(obj, cell);
 

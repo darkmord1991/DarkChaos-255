@@ -147,10 +147,13 @@ struct boss_saprish : public BossAI
 
     void DoAction(int32 action) override
     {
-        if (action == ACTION_APPEAR && !me->IsInCombat())
+        // Hidden and in combat: a bot struck before he was there. He has to come out all the same.
+        if (action == ACTION_APPEAR && (!me->IsInCombat() || !me->IsVisible()))
         {
             summons.DespawnAll();
             Appear();
+            if (me->IsInCombat())
+                summons.DoZoneInCombat();
         }
     }
 

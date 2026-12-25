@@ -851,6 +851,8 @@ public:
             if (Creature* malgath = SummonInvader(NPC_LORD_MALGATH, PointsMalgath, MalgathFightSpot))
             {
                 _strength = int32(PointsMalgath);
+                // His template cannot be attacked: he is a herald until now.
+                malgath->SetImmuneToAll(false);
                 SayToMap(malgath, SAY_MALGATH_FIGHT);
                 Notice("Lord Malgath himself steps into the hall!");
             }

@@ -37,6 +37,12 @@
 //   * Override lights 2768 / 2810         -> not used (Cata Light ids); only the zone weather changes.
 //   * Almost-full-strength emote         -> spoken by Nezir (text group 7) instead of the 21252 world trigger, whose
 //                                          creature_text is shared with every other map.
+//   * A raid of bots alone (LeadBots)     -> stays together: it is carried to Nezir, then to Rohash and Anshal as each
+//                                          councillor before falls to 1 %, and to Al'Akir at the end. A councillor whose
+//                                          turn it is not waits, and one at 1 % does not heal up. The jet streams leave
+//                                          such a raid alone, a fall puts a bot back on the platform instead of
+//                                          killing it, and Al'Akir's phase 3 is fought on his platform. With one
+//                                          person in the raid none of this happens.
 
 #include "AreaBoundary.h"
 #include "Creature.h"
@@ -83,7 +89,8 @@ enum Events
     EVENT_ANNOUNCE_ALMOST_FULL_STRENGTH,
     EVENT_CONCLAVE_AT_FULL_STRENGTH,
     EVENT_BERSERK_CONCLAVE,
-    EVENT_CHECK_PLAYERS
+    EVENT_CHECK_PLAYERS,
+    EVENT_LEAD_BOTS
 };
 
 enum Texts
@@ -153,13 +160,41 @@ float const RelentlessStormReturnDistance = 80.0f;
 float const RelentlessStormFloorRadius = 75.0f;
 float const RelentlessStormFloorZ = 200.0f;
 
-Position GetJetStreamLanding(JetStreamBox const& jet)
+// A raid of bots alone fights one councillor after the other, in this order.
+struct BotTurn
 {
-    Position const& from = OuterPlatforms[jet.From];
-    Position const& to = OuterPlatforms[jet.To];
+    uint32 Data;
+    uint32 Entry;
+    Platforms From;
+    Platforms On;
+};
+
+BotTurn const BotTurns[] =
+{
+    { DATA_NEZIR,  BOSS_NEZIR,  PLATFORM_ENTRANCE, PLATFORM_NEZIR  },
+    { DATA_ROHASH, BOSS_ROHASH, PLATFORM_NEZIR,    PLATFORM_ROHASH },
+    { DATA_ANSHAL, BOSS_ANSHAL, PLATFORM_ROHASH,   PLATFORM_ANSHAL }
+};
+
+// Seconds out of combat before such a raid is carried on: all alive, and with dead among them.
+uint32 const BotRestSeconds = 20;
+uint32 const BotRestWithDeadSeconds = 120;
+// Seconds between a councillor's fall and the way to the next.
+uint32 const BotTurnSeconds = 2;
+float const BotLandingSpread = 5.0f;
+
+Position GetPlatformLanding(Platforms fromPlatform, Platforms toPlatform)
+{
+    Position const& from = OuterPlatforms[fromPlatform];
+    Position const& to = OuterPlatforms[toPlatform];
     float const angle = to.GetAngle(&from);
     return { to.GetPositionX() + JetStreamLandingInset * std::cos(angle),
         to.GetPositionY() + JetStreamLandingInset * std::sin(angle), to.GetPositionZ() + 0.5f, angle + float(M_PI) };
+}
+
+Position GetJetStreamLanding(JetStreamBox const& jet)
+{
+    return GetPlatformLanding(jet.From, jet.To);
 }
 
 bool IsInJetStreamBox(Player const* player, JetStreamBox const& jet)
@@ -193,6 +228,7 @@ public:
             _alakirPhase = ALAKIR_PHASE_NONE;
             _timeMs = 0;
             _events.ScheduleEvent(EVENT_CHECK_PLAYERS, 250ms);
+            _events.ScheduleEvent(EVENT_LEAD_BOTS, 1s);
         }
 
         void OnCreatureCreate(Creature* creature) override
@@ -327,6 +363,8 @@ public:
         {
             if (type == DATA_ALAKIR_PHASE)
                 return _alakirPhase;
+            if (type == DATA_CONCLAVE_BOT_TARGET)
+                return _botTarget;
 
             return 0;
         }
@@ -376,6 +414,10 @@ public:
                         CheckPlayers();
                         _events.Repeat(250ms);
                         break;
+                    case EVENT_LEAD_BOTS:
+                        LeadBots();
+                        _events.Repeat(1s);
+                        break;
                     default:
                         break;
                 }
@@ -395,6 +437,9 @@ public:
         uint32 _conclaveEnergy;
         uint32 _alakirPhase;
         uint32 _timeMs;
+        uint32 _botTarget = 0;      // entry of the councillor whose turn it is
+        uint32 _botSeconds = 0;
+        bool _botsAlone = false;
 
         void SetConclaveEnergy(uint32 energy)
         {
@@ -502,6 +547,136 @@ public:
             return false;
         }
 
+        // The next place of a raid of bots alone.
+        void LeadBots()
+        {
+            _botsAlone = IsRaidOfBots(instance);
+            if (!_botsAlone || GetBossState(DATA_CONCLAVE_OF_WIND) != IN_PROGRESS)
+                _botTarget = 0;
+
+            if (!_botsAlone)
+                return;
+
+            if (GetBossState(DATA_CONCLAVE_OF_WIND) == IN_PROGRESS)
+            {
+                LeadBotsInConclave();
+                return;
+            }
+
+            if (GetBossState(DATA_CONCLAVE_OF_WIND) != DONE)
+            {
+                BotTurn const& first = BotTurns[0];
+                RestAndCarry(OuterPlatforms[first.On], ConclavePlatformRadius, GetPlatformLanding(first.From, first.On));
+                return;
+            }
+
+            Creature* alakir = GetCreature(DATA_ALAKIR);
+            if (GetBossState(DATA_ALAKIR) != DONE && alakir && alakir->IsAlive())
+                RestAndCarry(AlakirPlatformPos, AlakirPlatformRadius,
+                    GetSlipstreamLanding(alakir->GetHomePosition(), alakir->GetCombatReach(), SlipstreamPositions[2]));
+        }
+
+        void LeadBotsInConclave()
+        {
+            for (BotTurn const& turn : BotTurns)
+            {
+                Creature* councillor = GetCreature(turn.Data);
+                if (!councillor || !councillor->IsAlive() || !councillor->IsAIEnabled ||
+                    councillor->AI()->GetData(DATA_IS_GATHERING_STRENGTH))
+                    continue;
+
+                if (_botTarget != turn.Entry)
+                {
+                    _botTarget = turn.Entry;
+                    _botSeconds = 0;
+                    return;
+                }
+
+                if (++_botSeconds >= BotTurnSeconds)
+                    CarryBots(OuterPlatforms[turn.On], ConclavePlatformRadius, GetPlatformLanding(turn.From, turn.On),
+                        true);
+                return;
+            }
+        }
+
+        // Out of combat: some time to raise the dead, eat and drink, then on to the next platform.
+        void RestAndCarry(Position const& platform, float radius, Position const& landing)
+        {
+            bool isAway = false;
+            bool hasDead = false;
+            for (auto const& ref : instance->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player || player->IsGameMaster())
+                    continue;
+
+                if (player->IsBeingTeleported() || player->IsInCombat())
+                {
+                    _botSeconds = 0;
+                    return;
+                }
+
+                if (!player->IsAlive())
+                    hasDead = true;
+                else if (player->GetExactDist2d(&platform) > radius)
+                    isAway = true;
+            }
+
+            if (!isAway)
+            {
+                _botSeconds = 0;
+                return;
+            }
+
+            if (++_botSeconds < (hasDead ? BotRestWithDeadSeconds : BotRestSeconds))
+                return;
+
+            _botSeconds = 0;
+            CarryBots(platform, radius, landing, false);
+        }
+
+        void CarryBots(Position const& platform, float radius, Position const& landing, bool withDead)
+        {
+            for (auto const& ref : instance->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player || player->IsGameMaster() || player->IsBeingTeleported() ||
+                    player->GetExactDist2d(&platform) <= radius)
+                    continue;
+
+                if (!player->IsAlive() && (!withDead || player->HasPlayerFlag(PLAYER_FLAGS_GHOST)))
+                    continue;
+
+                PutOnPlatform(player, landing);
+            }
+        }
+
+        void PutOnPlatform(Player* player, Position const& landing)
+        {
+            float const angle = frand(0.0f, 2.0f * float(M_PI));
+            float const distance = frand(0.0f, BotLandingSpread);
+            player->NearTeleportTo(landing.GetPositionX() + distance * std::cos(angle),
+                landing.GetPositionY() + distance * std::sin(angle), landing.GetPositionZ(), landing.GetOrientation());
+        }
+
+        // A bot fell off a platform in a fight: it stands on it again. Bots do not see the edge.
+        void CatchBot(Player* player)
+        {
+            if (GetBossState(DATA_CONCLAVE_OF_WIND) == IN_PROGRESS)
+            {
+                for (BotTurn const& turn : BotTurns)
+                    if (turn.Entry == _botTarget || !_botTarget)
+                    {
+                        PutOnPlatform(player, GetPlatformLanding(turn.From, turn.On));
+                        return;
+                    }
+            }
+
+            Creature* alakir = GetCreature(DATA_ALAKIR);
+            PutOnPlatform(player, GetSlipstreamLanding(AlakirPlatformPos, alakir ? alakir->GetCombatReach() : 0.0f,
+                SlipstreamPositions[2]));
+        }
+
         void CheckPlayers()
         {
             for (auto const& ref : instance->GetPlayers())
@@ -510,11 +685,15 @@ public:
                 if (!player || !player->IsAlive() || player->IsBeingTeleported() || player->IsGameMaster())
                     continue;
 
-                if (_alakirPhase == ALAKIR_PHASE_THREE)
+                if (_alakirPhase == ALAKIR_PHASE_THREE && !_botsAlone)
                 {
                     CheckRelentlessStorm(player);
                     continue;
                 }
+
+                // Wind Burst of phase 3 lets everybody fly, but a raid of bots stays on the ground.
+                if (_alakirPhase == ALAKIR_PHASE_THREE)
+                    player->RemoveAurasDueToSpell(SPELL_EYE_OF_THE_STORM);
 
                 auto itr = _jetStreams.find(player->GetGUID());
 
@@ -527,6 +706,8 @@ public:
                         player->NearTeleportTo(landing.GetPositionX(), landing.GetPositionY(), landing.GetPositionZ(),
                             landing.GetOrientation());
                     }
+                    else if (IsEncounterInProgress() && _botsAlone)
+                        CatchBot(player);
                     else if (IsEncounterInProgress())
                     {
                         player->SetPlayerFlag(PLAYER_FLAGS_IS_OUT_OF_BOUNDS);
@@ -545,7 +726,7 @@ public:
                 if (itr != _jetStreams.end() && itr->second.CooldownEnd > _timeMs)
                     continue;
 
-                if (CheckSlipstreams(player))
+                if (CheckSlipstreams(player) || _botsAlone)
                     continue;
 
                 for (JetStreamBox const& jet : JetStreams)

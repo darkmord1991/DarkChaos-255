@@ -231,6 +231,7 @@ int32 const SubduedPct              = 25;
 int32 const RejoinedLeavesPct       = 85;
 int32 const StormPct                = 55;
 int32 const YieldPct                = 10;
+uint8 const TestStacks              = 10;           // of Odyn's Test: another tank's turn
 uint32 const GossipMenuSkyJump      = 20502;
 
 Position const OdynFloorPos         = { 2399.73f, 528.816f, 748.997f, 0.0f };
@@ -361,14 +362,19 @@ struct boss_odyn_tov : public TOVBossAI
         }
     }
 
-    // Odyn's Test: every further blow on the same target makes him faster.
+    // Odyn's Test: every further blow on the same target makes him faster. A blow on somebody else ends it.
     void DamageDealt(Unit* victim, uint32& /*damage*/, DamageEffectType type, SpellSchoolMask /*school*/) override
     {
         if (type != DIRECT_DAMAGE)
             return;
 
         if (victim->GetGUID() == _lastMeleeTarget)
+        {
             DoCastSelf(SPELL_ODYNS_TEST, true);
+            Aura const* test = GetAuraFor(me, SPELL_ODYNS_TEST);
+            if (test && test->GetStackAmount() >= TestStacks)
+                After(1ms, [this]() { ChangeTank(); });
+        }
         else
         {
             RemoveAuraFor(me, SPELL_ODYNS_TEST);
@@ -607,6 +613,26 @@ private:
     Milliseconds LeapTime(Position const& goal) const
     {
         return Milliseconds(uint32(me->GetExactDist2d(&goal) / LeapSpeed * IN_MILLISECONDS));
+    }
+
+    // RelieveTank for stacks that are on him instead of the tank. No bot knows that it has to take him then.
+    void ChangeTank()
+    {
+        Player* tank = me->GetVictim() ? me->GetVictim()->ToPlayer() : nullptr;
+        if (!tank)
+            return;
+
+        for (Player* other : Fighters())
+        {
+            if (other == tank || other->IsCharmed() || !IsTank(other) || (!IsBot(other) && !IsBot(tank))
+                || HasAuraFor(other, SPELL_STORMFORGED_SPEAR_HIT))
+                continue;
+
+            ThreatManager& threat = me->GetThreatMgr();
+            threat.AddThreat(other, threat.GetThreat(tank) * 1.5f + 1.0f, nullptr, true, true);
+            threat.ModifyThreatByPercent(tank, -50);
+            return;
+        }
     }
 
     bool IsSubdued(uint32 type) const
@@ -1025,6 +1051,7 @@ struct OdynLieutenantAI : public ScriptedAI
                 break;
             case ACTION_DONE:
                 Withdraw();
+                LeaveCombat();
                 Befriend();
                 me->setActive(false);
                 break;
@@ -1193,12 +1220,19 @@ private:
         me->SetStandState(UNIT_STAND_STATE_STAND);
         me->SetReactState(REACT_PASSIVE);
         me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+        LeaveCombat();
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MoveJump(_balcony, LeapSpeed, LeapHeight);
+    }
+
+    void LeaveCombat()
+    {
+        // What still burns on it would pull the raid back into a fight that nobody ends.
+        me->RemoveAppliedAuras([](AuraApplication const* application) { return !application->IsPositive(); });
         me->AttackStop();
         me->CombatStop(true);
         me->GetThreatMgr().ClearAllThreat();
         EngagementOver();
-        me->GetMotionMaster()->Clear();
-        me->GetMotionMaster()->MoveJump(_balcony, LeapSpeed, LeapHeight);
     }
 
     void Rejoin()
@@ -1411,7 +1445,8 @@ protected:
         });
         for (Player* player : hit)
         {
-            StrikeSparing(me, player, SPELL_SHIELD_OF_LIGHT, 30, 1.0f / hit.size());
+            int32 const share = ValueOf(me, SPELL_SHIELD_OF_LIGHT, EFFECT_1) / int32(hit.size());
+            StrikeFor(me, player, SPELL_SHIELD_OF_LIGHT, SpareBot(player, share, 30));
             PushFrom(me->GetPosition(), player, 15.0f, 10.0f);
         }
     }

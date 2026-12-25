@@ -107,7 +107,11 @@ struct boss_illysanna_ravencrest_dc : public BossAI
 
     void DoAction(int32 action) override
     {
-        if (action != ACTION_GUARDS_DEAD || me->IsEngaged())
+        if (action != ACTION_GUARDS_DEAD)
+            return;
+
+        // Out of reach and in combat: a bot struck before the guards were dead. The way to her must open all the same.
+        if (me->IsEngaged() && !me->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE))
             return;
 
         SetOutOfReach(me, false);

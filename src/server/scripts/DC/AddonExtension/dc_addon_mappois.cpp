@@ -421,6 +421,28 @@ namespace MapPOIs
     // that names both (Seat of the Triumvirate and Antorus in Dalaran).
     constexpr float SHARED_DOOR_RANGE = 15.0f;
 
+    // Doors that belong on another map page than the terrain under them says.
+    struct DoorZone
+    {
+        uint32 trigger;
+        uint32 zone;
+    };
+
+    static constexpr DoorZone kDoorZones[] =
+    {
+        { 7726, 5840 }, // Gate of the Setting Sun: Dread Wastes ground, reached from the Vale of Eternal Blossoms
+    };
+
+    // 0 = the terrain decides.
+    static uint32 GetDoorZone(uint32 triggerId)
+    {
+        for (DoorZone const& door : kDoorZones)
+            if (door.trigger == triggerId)
+                return door.zone;
+
+        return 0;
+    }
+
     // Dungeon and raid pins from the walk-in doors in `areatrigger_teleport`. Doors that
     // lead from a stock map into a stock instance are left out: the client's own world
     // map has those. Returns how many kPOIExclusions suppressed.
@@ -484,6 +506,7 @@ namespace MapPOIs
             door.x = trigger->x;
             door.y = trigger->y;
             door.z = trigger->z;
+            door.zone = GetDoorZone(triggerId);
             doors.push_back(std::move(door));
         }
 
@@ -549,6 +572,19 @@ namespace MapPOIs
         }
     }
 
+    // Zones without a map page, and the zone whose page draws them. Without a line here a
+    // pin goes to the smallest page that reaches it, be it with the very edge.
+    struct ZonePage
+    {
+        uint32 zone;
+        uint32 pageZone;
+    };
+
+    static constexpr ZonePage kZonePages[] =
+    {
+        { 10920, 5805 }, // The Veiled Stair -> Valley of the Four Winds
+    };
+
     // Whether a point lies on the map page of a capital of its map.
     static bool IsOnCapitalPage(std::vector<AreaTableEntry const*> const& capitals, MapPOI const& poi)
     {
@@ -575,6 +611,14 @@ namespace MapPOIs
         FillZonesFromDatabase(pois, false);
         FillZonesFromDatabase(pois, true);
         FillZonesFromTerrain(pois);
+
+        for (MapPOI& poi : pois)
+            for (ZonePage const& page : kZonePages)
+                if (poi.zone == page.zone)
+                {
+                    poi.zone = page.pageZone;
+                    break;
+                }
 
         std::vector<AreaTableEntry const*> capitals;
         for (AreaTableEntry const* area : sAreaTableStore)

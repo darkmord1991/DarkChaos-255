@@ -520,17 +520,33 @@ private:
         if (!chimney)
             return;
 
+        std::vector<Position> places;
         for (Player* player : PickVictims(me, RoomRadius, OnePer(me->GetMap(), 8, 1, 3)))
         {
             Position const place = player->GetPosition();
+            places.push_back(place);
             chimney->CastSpell(place.GetPositionX(), place.GetPositionY(), place.GetPositionZ(),
                 SpellFor(me, SPELL_APOCALYPSE_BLAST), true);
-            scheduler.Schedule(3s, [this, place](TaskContext /*context*/)
-            {
-                for (Player* victim : GetFighters(me->GetMap(), place, 8.0f))
-                    StrikeSparing(me, victim, SPELL_APOCALYPSE_BLAST_HIT, 12);
-            });
+            PlaceWarning(me, place, 3s, 8.0f);
         }
+
+        scheduler.Schedule(3s, [this, places](TaskContext /*context*/)
+        {
+            std::vector<ObjectGuid> bots;
+            for (Position const& place : places)
+                for (Player* victim : GetFighters(me->GetMap(), place, 8.0f))
+                {
+                    // Of several that come down on a group a bot takes one: it does not step aside.
+                    if (IsBot(victim))
+                    {
+                        if (std::find(bots.begin(), bots.end(), victim->GetGUID()) != bots.end())
+                            continue;
+
+                        bots.push_back(victim->GetGUID());
+                    }
+                    StrikeSparing(me, victim, SPELL_APOCALYPSE_BLAST_HIT, 12);
+                }
+        });
     }
 
     std::vector<ObjectGuid> _charges;

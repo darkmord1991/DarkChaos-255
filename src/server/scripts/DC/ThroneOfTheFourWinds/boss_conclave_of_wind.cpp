@@ -37,6 +37,8 @@
 //     the credits to the players directly (BE_SPELL_TARGET criteria of 4851 / 5122 / 5304)
 //   * TC Register() syntax -> AC "+= ...Fn(...)" hook macros; RAID_MODE over std::array (the AC template returns a
 //     reference)
+//   * A raid of bots alone fights one councillor after the other (LeadBots in the instance script): the others wait
+//     without Winds or spells, and one at 1 % stays there instead of gathering strength
 
 #include "Containers.h"
 #include "InstanceScript.h"
@@ -139,11 +141,6 @@ enum Texts
 
     // Rohash
     SAY_ANNOUNCE_WIND_BLAST         = 6
-};
-
-enum Data
-{
-    DATA_IS_GATHERING_STRENGTH = 1
 };
 
 uint32 const PlatformCheckIntervalMs = 500;
@@ -279,6 +276,13 @@ struct boss_conclave_councillor : public BossAI
             SpellGatherStrength[3]);
     }
 
+    // A raid of bots alone is busy with another councillor: this one waits, fresh or already down to 1 %.
+    bool WaitsForBots() const
+    {
+        uint32 const turn = instance->GetData(DATA_CONCLAVE_BOT_TARGET);
+        return turn && turn != me->GetEntry();
+    }
+
     void Reset() override
     {
         _Reset();
@@ -358,7 +362,9 @@ struct boss_conclave_councillor : public BossAI
             events.Reset();
             _isGatheringStrength = true;
             _inUltimate = false;
-            DoCastSelf(GatherStrengthSpell());
+            // Without the cast he does not heal up; the event only counts on if a person joins the bots.
+            if (!instance->GetData(DATA_CONCLAVE_BOT_TARGET))
+                DoCastSelf(GatherStrengthSpell());
             events.ScheduleEvent(EVENT_GATHER_STRENGTH_END, 61s);
         }
 
@@ -368,7 +374,7 @@ struct boss_conclave_councillor : public BossAI
 
     void DoAction(int32 action) override
     {
-        if (action != ACTION_CONCLAVE_AT_FULL_STRENGTH || _isGatheringStrength)
+        if (action != ACTION_CONCLAVE_AT_FULL_STRENGTH || _isGatheringStrength || WaitsForBots())
             return;
 
         me->InterruptNonMeleeSpells(true);
@@ -412,7 +418,7 @@ struct boss_conclave_councillor : public BossAI
         }
 
         UpdateVictim();
-        if (!me->IsEngaged())
+        if (!me->IsEngaged() || WaitsForBots())
             return;
 
         events.Update(diff);

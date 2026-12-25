@@ -16,14 +16,14 @@
  */
 
 /*
- * World quests of the Broken Isles (map 1220, level 255). The rotation itself is data: fifteen game events, one per day
- * of the round, each two days long. A quest is offered on the first day of its event, and its enemies stay for both, so
- * whoever takes it in the evening can still finish it.
+ * World quests of the Broken Isles (map 1220, level 255) and of Pandaria (map 870, level 230). The rotation itself is
+ * data: fifteen game events, one per day of the round, each two days long. A quest is offered on the first day of its
+ * event, and its enemies stay for both, so whoever takes it in the evening can still finish it.
  *
  * What data cannot do is here:
  *   - when an event ends, its unfinished quests leave the quest logs, because their enemies are gone. A finished one
  *     stays and can still be handed in. Players who were away are checked at their login.
- *   - every world quest that is handed in counts for the weekly quest "The World Awaits".
+ *   - every world quest of the Broken Isles that is handed in counts for the weekly quest "The World Awaits".
  *
  * The quests of a Legion Assault are known here too: the condition that offers them names one of the events 247-250.
  * They are ordinary quests, not dailies; their own scripts open them again for the next assault.
@@ -173,8 +173,8 @@ void RemoveEndedWorldQuests(Player* player, uint16 endedEvent)
             ChatHandler(player->GetSession()).PSendSysMessage("The Legion Assault is over, and with it the quest "
                 "\"{}\".", quest->GetTitle());
         else
-            ChatHandler(player->GetSession()).PSendSysMessage("The world quest \"{}\" is over. The scouts of the Kirin "
-                "Tor have new ones.", quest->GetTitle());
+            ChatHandler(player->GetSession()).PSendSysMessage("The world quest \"{}\" is over. "
+                "The scouts have new ones.", quest->GetTitle());
     }
 }
 
@@ -199,7 +199,7 @@ public:
     {
         LoadWorldQuests();
         LoadFields();
-        LOG_INFO("server.loading", ">> Loaded {} world quests of the Broken Isles", Quests.size());
+        LOG_INFO("server.loading", ">> Loaded {} world quests", Quests.size());
     }
 };
 
@@ -243,7 +243,7 @@ public:
     void OnPlayerCompleteQuest(Player* player, Quest const* quest) override
     {
         WorldQuest const* worldQuest = Find(quest->GetQuestId());
-        if (worldQuest && worldQuest->kind != KIND_ASSAULT)
+        if (worldQuest && CountsForWeekly(*worldQuest))
             player->KilledMonsterCredit(NPC_WORLD_QUEST_FINISHED);
     }
 };
@@ -273,6 +273,11 @@ bool IsWeekly(uint32 questId)
 bool IsAssault(WorldQuest const& worldQuest)
 {
     return IsAssaultEvent(worldQuest.eventId);
+}
+
+bool CountsForWeekly(WorldQuest const& worldQuest)
+{
+    return worldQuest.kind != KIND_ASSAULT && worldQuest.mapId != MAP_PANDARIA;
 }
 
 bool IsInLog(Player const* player, uint32 questId)

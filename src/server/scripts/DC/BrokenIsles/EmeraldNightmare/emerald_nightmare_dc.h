@@ -203,6 +203,24 @@ inline int32 FromLegion(float amount)
     return int32(amount * LegionScale);
 }
 
+// The amount of a hit on the running difficulty. The data has direct damage on the scale of this server already; the
+// amount of a dummy effect is still Legion's.
+inline int32 HitValueOf(Unit const* caster, uint32 spellId, SpellEffIndex effect = EFFECT_0)
+{
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SpellFor(caster, spellId));
+    if (!spellInfo)
+        return 0;
+
+    int32 const amount = spellInfo->Effects[effect].CalcValue(caster);
+    return spellInfo->Effects[effect].Effect == SPELL_EFFECT_DUMMY ? FromLegion(float(amount)) : amount;
+}
+
+// StrikeSparing with that amount.
+inline void HitSparing(Unit* caster, Unit* victim, uint32 spellId, int32 botHealthPct = 30, float factor = 1.0f)
+{
+    StrikeFor(caster, victim, spellId, SpareBot(victim, int32(HitValueOf(caster, spellId) * factor), botHealthPct));
+}
+
 inline float RandomAngle()
 {
     return frand(0.0f, 2.0f * float(M_PI));
@@ -572,7 +590,7 @@ protected:
     {
         for (Player* player : GetFighters(me->GetMap(), place, radius))
             if (player->InSamePhase(caster))
-                StrikeSparing(caster, player, spellId, botHealthPct, factor);
+                HitSparing(caster, player, spellId, botHealthPct, factor);
     }
 
     void ForEachSummon(uint32 entry, std::function<void(Creature*)> const& function)

@@ -288,6 +288,9 @@ inline void YieldFight(Creature* creature)
     creature->RemoveAllAuras();
     creature->SetReactState(REACT_PASSIVE);
     creature->AttackStop();
+    // The hit that made it give up counts as an attack once more after this, and so does what is still in the air. That
+    // would hold the group in a fight that nobody ends.
+    creature->SetIsCombatDisallowed(true);
     creature->CombatStop(true);
     creature->GetThreatMgr().ClearAllThreat();
     creature->GetThreatMgr().RemoveMeFromThreatLists();

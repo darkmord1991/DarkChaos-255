@@ -3,13 +3,14 @@
  *
  * Ranks 7-10 (Illustrious Grand Master, Zen Master, Exalted Master, Chaos Master) raise the profession cap to
  * 525 / 600 / 675 / 750 at levels 100 / 120 / 140 / 160; ranks 11-13 (Draenor, Legion and Azerothian Master) to
- * 825 / 900 / 975 at 180 / 200 / 220 for the 160-220 band. The ranks themselves are data: spells,
- * SkillLineAbility, SkillTiers, spell_ranks and trainer rows written by tools/professions/gen_professions.py.
+ * 825 / 900 / 975 at 180 / 200 / 220 for the 160-220 band; rank 14 (Broken Isles Master) to 1050 at 230.
+ * The ranks themselves are data: spells, SkillLineAbility, SkillTiers, spell_ranks and trainer rows written by
+ * tools/professions/gen_professions.py.
  * This script covers the places where the core stops at 450, and the parts of gathering that are not data:
  *
  * - Skill-reward spells. Player::UpdateSkillPro learns what a profession grants at a skill value
  *   (SkillLineAbility AcquireMethod 1) only when the skill crosses 75, 150, ... 450 (bonusSkillLevels in
- *   PlayerUpdates.cpp). Crossing a rank cap above 450 (525 ... 975) does the same here. Login already learns
+ *   PlayerUpdates.cpp). Crossing a rank cap above 450 (525 ... 1050) does the same here. Login already learns
  *   all of them.
  * - Fishing. Player::UpdateFishingSkill gives a point on every catch above 450, where its table ends
  *   (getProbabilityOfLevelUp). Above 450 a point takes DC.Professions.Fishing.CatchesPerPoint catches on
@@ -161,7 +162,7 @@ namespace
     constexpr uint32 NewTierYellowSkill = 470;
 
     // Where the core's own reward thresholds stop, the ranks above Grand Master continue.
-    constexpr std::array<uint32, 7> RankRewardSkillValues{ 525, 600, 675, 750, 825, 900, 975 };
+    constexpr std::array<uint32, 8> RankRewardSkillValues{ 525, 600, 675, 750, 825, 900, 975, 1050 };
 
     // Chaos Master's cap: the skill that earns a profession's title.
     constexpr uint32 TitleSkill = 750;

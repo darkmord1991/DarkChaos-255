@@ -89,6 +89,11 @@ enum BWDDataTypes
     DATA_RESET_ELEVATOR
 };
 
+enum BWDActions
+{
+    ACTION_ATRAMEDES_STRIKE_SHIELD = 100    // a raid of bots: the instance script asks every second
+};
+
 enum BWDCreatureIds
 {
     // Bosses
@@ -184,7 +189,8 @@ enum BWDGameObjectIds
     GO_DOODAD_BLACKROCKV2_LABROOM_CAULDRON_01   = 203306,
     GO_GROWTH_CHAMBER                           = 206704,
     GO_LARGE_GROWTH_CHAMBER                     = 206705,
-    GO_DOODAD_BLACKWINGV2_ELEVATOR_ONYXIA       = 207834
+    GO_DOODAD_BLACKWINGV2_ELEVATOR_ONYXIA       = 207834,
+    GO_ORB_OF_CULMINATION                       = 203254
 };
 
 enum BWDMisc
@@ -240,6 +246,9 @@ enum BWDWorldStates
     // Nefarian's End
     WORLD_STATE_ID_KEEPING_IT_IN_THE_FAMILY = 5652
 };
+
+// Defined in instance_blackwing_descent.cpp.
+bool IsRaidOfBots(Map* map); // true if no player on the map sits at a keyboard, alive or dead
 
 template <class AI, class T>
 inline AI* GetBlackwingDescentAI(T* obj)

@@ -219,6 +219,7 @@ struct boss_lady_hatecoil_dc : public EOABossAI
     void JustDied(Unit* killer) override
     {
         EOABossAI::JustDied(killer);
+        RestoreDunes(me);
         RemoveAurasFromPlayers(instance, { SPELL_CURSE_OF_THE_WITCH, SPELL_CRACKLING_THUNDER });
         Talk(SAY_DEATH);
     }

@@ -38,6 +38,7 @@
 #include "CreatureGroups.h"
 #include "DBCStores.h"
 #include "DCGtLevelIndex.h"
+#include "DCLooseUnitOwners.h"
 #include "../../../scripts/DC/AddonExtension/dc_addon_death_markers.h"
 #include "DisableMgr.h"
 #include "DynamicVisibility.h"
@@ -7907,6 +7908,11 @@ void Unit::SetOwnerGUID(ObjectGuid owner)
 
     // Update owner dependent fields
     Player* player = ObjectAccessor::GetPlayer(*this, owner);
+
+    // DarkChaos: UnitAura::FillTargetMap must know the units that are not in the list of their owner
+    if (owner.IsPlayer() && (!player || !player->m_Controlled.count(this)))
+        DarkChaos::LooseUnitOwners::Add(owner);
+
     if (!player || !player->HaveAtClient(this)) // if player cannot see this unit yet, he will receive needed data with create object
         return;
 
@@ -8039,9 +8045,9 @@ void Unit::SetMinion(Minion* minion, bool apply)
             return;
         }
 
-        minion->SetOwnerGUID(GetGUID());
+        m_Controlled.insert(minion); // before SetOwnerGUID, which looks for the minion in this list
 
-        m_Controlled.insert(minion);
+        minion->SetOwnerGUID(GetGUID());
 
         if (IsPlayer() || (IsTotem() && IsControlledByPlayer()))
         {

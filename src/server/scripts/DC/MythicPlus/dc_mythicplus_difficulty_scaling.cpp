@@ -64,6 +64,18 @@ void MythicDifficultyScaling::LoadDungeonProfiles()
                 heroicHealth[fields[0].Get<uint32>()] = fields[1].Get<float>();
             } while (extra->NextRow());
 
+    // Optional column: seconds a key's timer gets for longer boss fights (2026_12_24_15_boss_health.sql).
+    std::unordered_map<uint32, uint32> bossExtraSeconds;
+    if (WorldDatabase.Query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+                            "AND TABLE_NAME = 'dc_dungeon_mythic_profile' AND COLUMN_NAME = 'boss_extra_seconds'"))
+        if (QueryResult extra = WorldDatabase.Query("SELECT map_id, boss_extra_seconds FROM dc_dungeon_mythic_profile "
+                                                    "WHERE boss_extra_seconds > 0"))
+            do
+            {
+                Field* fields = extra->Fetch();
+                bossExtraSeconds[fields[0].Get<uint32>()] = fields[1].Get<uint32>();
+            } while (extra->NextRow());
+
     uint32 count = 0;
     do
     {
@@ -123,6 +135,9 @@ void MythicDifficultyScaling::LoadDungeonProfiles()
 
         if (auto itr = heroicHealth.find(profile.mapId); itr != heroicHealth.end())
             profile.heroicHealthMult = itr->second;
+
+        if (auto itr = bossExtraSeconds.find(profile.mapId); itr != bossExtraSeconds.end())
+            profile.bossExtraSeconds = itr->second;
 
         data->dungeonProfiles[profile.mapId] = profile;
         ++count;

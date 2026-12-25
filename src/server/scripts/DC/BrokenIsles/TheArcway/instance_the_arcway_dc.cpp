@@ -29,11 +29,14 @@
  *     ever shut out, in whatever order the four bosses die (checked on the walking map for all 32 cases). LegionCore
  *     opened its doors with bosses who stand behind them.
  *   * Nothing shuts when a boss is dead, and a restart gives the same doors again.
+ *   * A group of bots alone finds every door open: its leader takes the shortest way and stops at a shut door.
  *   * Vandros' two lines are said once per instance.
  */
 
 #include "GameObject.h"
+#include "Group.h"
 #include "InstanceMapScript.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "TaskScheduler.h"
@@ -110,6 +113,25 @@ public:
             LoadObjectData(creatureData, gameObjectData);
         }
 
+        void OnPlayerEnter(Player* player) override
+        {
+            InstanceScript::OnPlayerEnter(player);
+            if (_allOpen || !IsBot(player))
+                return;
+
+            bool hasPerson = false;
+            if (Group* group = player->GetGroup())
+                group->DoForAllMembers([&hasPerson](Player* member) { hasPerson |= !IsBot(member); });
+
+            if (hasPerson)
+                return;
+
+            _allOpen = true;
+            for (ObjectGuid const& door : _doors)
+                if (door)
+                    HandleGameObject(door, true);
+        }
+
         void OnGameObjectCreate(GameObject* go) override
         {
             InstanceScript::OnGameObjectCreate(go);
@@ -167,7 +189,7 @@ public:
 
         bool IsOpen(LayoutDoor const& door)
         {
-            if (!(door.ShutIn & GetLayout()) || AreFourDead())
+            if (_allOpen || !(door.ShutIn & GetLayout()) || AreFourDead())
                 return true;
 
             for (uint32 encounter = 0; encounter < EncounterCount; ++encounter)
@@ -203,6 +225,7 @@ public:
         }
 
         std::array<ObjectGuid, 8> _doors;
+        bool _allOpen = false;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override

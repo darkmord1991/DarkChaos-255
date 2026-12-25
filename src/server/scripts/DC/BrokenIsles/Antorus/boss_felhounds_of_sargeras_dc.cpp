@@ -229,7 +229,8 @@ private:
     {
         Creature* other = Other();
         float const reach = IsMostlyBots(me->GetMap()) ? 20.0f : 40.0f;
-        bool const isNear = other && other->IsAlive() && me->IsWithinDist(other, reach);
+        // From middle to middle: the two are 20 yards wide together.
+        bool const isNear = other && other->IsAlive() && me->GetExactDist2d(other) < reach;
         if (isNear != _isBlessed)
         {
             _isBlessed = isNear;
@@ -351,7 +352,9 @@ private:
         for (Player* player : Fighters())
             if (DistanceToRay(start, angle, player->GetPosition()) <= PathHalfWidth && player != me->GetVictim())
             {
-                StrikeSparing(me, player, SPELL_DESOLATE_PATH, 25);
+                // The data has lost its damage.
+                StrikeFor(me, player, SPELL_DESOLATE_PATH, SpareBot(player,
+                    FromLegion(IsHeroic() ? 2500000.0f : 1785000.0f), 25));
                 PushFrom(start, player, 15.0f, 10.0f);
             }
     }

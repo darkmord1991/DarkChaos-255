@@ -415,13 +415,32 @@ private:
             TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * MINUTE * IN_MILLISECONDS))
         {
             _gerenth = gerenth->GetGUID();
-            std::vector<Player*> const players = GetFighters(me->GetMap(), me->GetPosition(), 40.0f, 8.0f);
-            if (!players.empty() && gerenth->IsAIEnabled)
-                gerenth->AI()->AttackStart(players.front());
+            SendGerenth(gerenth);
         }
 
         // The guest is only unseen: after a restart the search starts again.
         me->SetVisible(false);
+    }
+
+    // Bots alone wait in the hall, but its other end is 41 yd away and half of the guests stand a floor above it.
+    // Gerenth goes to them then, and does so again when they are back after a lost fight.
+    void SendGerenth(Creature* gerenth)
+    {
+        std::vector<Player*> players = GetFighters(me->GetMap(), gerenth->GetPosition(), 40.0f, 8.0f);
+        if (players.empty() && !HasHuman(me->GetMap()))
+        {
+            players = GetFighters(me->GetMap(), HallCenter, 75.0f);
+            if (!players.empty())
+            {
+                Position const place = players.front()->GetPosition();
+                gerenth->SetHomePosition(place);
+                gerenth->NearTeleportTo(place.GetPositionX(), place.GetPositionY(), place.GetPositionZ(),
+                    place.GetOrientation());
+            }
+        }
+
+        if (!players.empty() && gerenth->IsAIEnabled)
+            gerenth->AI()->AttackStart(players.front());
     }
 
     // Should Gerenth be gone without having been beaten, the guest is back.
@@ -432,7 +451,11 @@ private:
 
         Creature* gerenth = ObjectAccessor::GetCreature(*me, _gerenth);
         if (gerenth && gerenth->IsAlive())
+        {
+            if (!gerenth->IsInCombat() && !gerenth->IsInEvadeMode() && !HasHuman(me->GetMap()))
+                SendGerenth(gerenth);
             return;
+        }
 
         _step = SPY_HIDDEN;
         me->StopMoving();

@@ -1,0 +1,30 @@
+-- Undo of 05_hyjal_quests.sql (2026-12-25). For the database acore_world.
+
+DELETE FROM `creature` WHERE `guid` BETWEEN 15351000 AND 15351029 AND `id` IN (3652662, 3652823, 3652884, 3652885, 3652886, 3652887, 3652888, 3652889, 3652890, 3653275, 3653886, 3653887);
+DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` IN (3652884, 3652885, 3652886, 3652887, 3652888, 3652889, 3652890, 3653887, 3653275)) OR (`source_type` = 1 AND `entryorguid` = 3808474) OR (`source_type` = 0 AND `entryorguid` = 3638896 AND `id` BETWEEN 2 AND 8);
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 18 AND ((`SourceGroup` IN (3652884, 3652885, 3652886, 3652887, 3652888, 3652889, 3652890, 3653887) AND `SourceEntry` = 97773) OR (`SourceGroup` = 3653275 AND `SourceEntry` = 56685));
+DELETE FROM `npc_spellclick_spells` WHERE `npc_entry` = 3653275;
+DELETE FROM `creature_template_model` WHERE `CreatureID` IN (3652662, 3653275);
+DELETE FROM `creature_template` WHERE `entry` IN (3652662, 3653275);
+UPDATE `creature_template` SET `AIName` = '', `ScriptName` = 'npc_flame_protection_rune' WHERE `entry` = 3652884;
+UPDATE `creature_template` SET `AIName` = '', `ScriptName` = 'npc_flame_protection_rune' WHERE `entry` = 3652885;
+UPDATE `creature_template` SET `AIName` = '', `ScriptName` = 'npc_flame_protection_rune' WHERE `entry` = 3652886;
+UPDATE `creature_template` SET `AIName` = '', `ScriptName` = 'npc_flame_protection_rune' WHERE `entry` = 3652887;
+UPDATE `creature_template` SET `AIName` = '', `ScriptName` = 'npc_flame_protection_rune' WHERE `entry` = 3652888;
+UPDATE `creature_template` SET `AIName` = '', `ScriptName` = 'npc_flame_protection_rune' WHERE `entry` = 3652889;
+UPDATE `creature_template` SET `AIName` = '', `ScriptName` = 'npc_flame_protection_rune' WHERE `entry` = 3652890;
+UPDATE `creature_template` SET `AIName` = '', `ScriptName` = 'npc_flame_protection_rune' WHERE `entry` = 3653887;
+UPDATE `creature_template` SET `flags_extra` = 0 WHERE `entry` = 3653886;
+UPDATE `creature_template` SET `minlevel` = 85, `maxlevel` = 85 WHERE `entry` = 3652823;
+UPDATE `creature_template` SET `minlevel` = 85, `maxlevel` = 85, `HealthModifier` = 15, `DamageModifier` = 4.73754, `BaseAttackTime` = 0 WHERE `entry` = 3653112;
+UPDATE `smart_scripts` SET `event_flags` = 0, `event_param3` = 6000, `event_param4` = 9000, `action_type` = 11, `action_param1` = 97306, `action_param2` = 0, `action_param3` = 0, `action_param4` = 0, `target_type` = 2 WHERE `entryorguid` = 3653112 AND `source_type` = 0 AND `id` = 3;
+UPDATE `smart_scripts` SET `event_flags` = 0, `event_param3` = 14000, `event_param4` = 14000, `action_type` = 11, `action_param1` = 98268, `action_param2` = 1, `action_param3` = 0, `action_param4` = 0, `target_type` = 1 WHERE `entryorguid` = 3653112 AND `source_type` = 0 AND `id` = 4;
+UPDATE `smart_scripts` SET `event_flags` = 0, `event_param3` = 0, `event_param4` = 0, `action_type` = 80, `action_param1` = 5311200, `action_param2` = 2, `action_param3` = 0, `action_param4` = 0, `target_type` = 1 WHERE `entryorguid` = 3653112 AND `source_type` = 0 AND `id` = 7;
+UPDATE `smart_scripts` SET `event_flags` = 0, `event_param3` = 0, `event_param4` = 0, `action_type` = 86, `action_param1` = 98294, `action_param2` = 0, `action_param3` = 7, `action_param4` = 0, `target_type` = 7 WHERE `entryorguid` = 5313100 AND `source_type` = 9 AND `id` = 2;
+UPDATE `item_template` SET `spellid_1` = 0, `spelltrigger_1` = 0, `spellcharges_1` = 0, `spellcooldown_1` = -1, `Flags` = 0 WHERE `entry` = 53107;
+UPDATE `item_template` SET `spellid_1` = 75192, `spelltrigger_1` = 0, `spellcharges_1` = 0, `spellcooldown_1` = -1, `Flags` = 0 WHERE `entry` = 54463;
+UPDATE `item_template` SET `spellid_1` = 0, `spelltrigger_1` = 0, `spellcharges_1` = 0, `spellcooldown_1` = -1, `Flags` = 0 WHERE `entry` = 69759;
+UPDATE `creature_template` SET `minlevel` = 80, `maxlevel` = 80, `rank` = 5, `HealthModifier` = 2.60595, `DamageModifier` = 2.86692 WHERE `entry` = 3640080;
+UPDATE `gameobject_template` SET `Data10` = 97945, `AIName` = '' WHERE `entry` = 3808474;
+UPDATE `quest_template` SET `RequiredNpcOrGoCount2` = 1, `ObjectiveText2` = 'All Flame Runes Destroyed' WHERE `ID` = 29210;
+UPDATE `version` SET `cache_id` = `cache_id` + 1;

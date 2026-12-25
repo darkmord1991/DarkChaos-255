@@ -24,6 +24,7 @@
  * DC deltas vs LegionCore:
  *   * The two lifts run all the time. Bots do not wait at a lift: they are set down on the floor where the people of
  *     their group are. A group of bots alone goes on when one floor is done and a bot stands at the shaft.
+ *     The others follow it from wherever they stand: they keep some distance to their leader.
  *   * Whoever falls off Ash'golm's or Glazer's platform is set back on it (the live game has a wind and a net there).
  *   * Bots that are outside when a platform's bridge is drawn in or a door shuts are taken in.
  *   * The three pairs of pictures over Tirathon's pool take turns until he jumps down.
@@ -197,6 +198,10 @@ public:
 
             scheduler.Schedule(1s, [this](TaskContext context)
             {
+                // The spirit is no boss: while its state is "to be decided", its death would open no door.
+                if (!context.GetRepeatCounter() && GetBossState(DATA_CORDANA_SPIRIT) == TO_BE_DECIDED)
+                    InstanceScript::SetBossState(DATA_CORDANA_SPIRIT, NOT_STARTED);
+
                 CheckLifts();
                 CheckFalls();
                 DarkenCorridor();
@@ -303,6 +308,7 @@ public:
         {
             std::vector<Player*> const players = DCLegionFight::LivingPlayers(instance);
             std::array<bool, FLOOR_NONE + 1> peopleOn = { };
+            std::array<bool, FLOOR_NONE + 1> botsOn = { };
             bool people = false;
             for (Player* player : players)
                 if (!DCLegionFight::IsBot(player))
@@ -310,6 +316,8 @@ public:
                     people = true;
                     peopleOn[FloorOf(player)] = true;
                 }
+                else
+                    botsOn[FloorOf(player)] = true;
 
             for (Player* player : players)
             {
@@ -327,7 +335,7 @@ public:
                                 wanted = other;
                     }
                     else if (!people && floor != FLOOR_LOWEST && IsFloorDone(floor) &&
-                        player->GetExactDist2d(&lifts[floor].shaft) < ShaftRadius + 4.0f)
+                        (player->GetExactDist2d(&lifts[floor].shaft) < ShaftRadius + 4.0f || botsOn[floor + 1]))
                         wanted = Floors(floor + 1);
                 }
 

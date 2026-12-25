@@ -29,7 +29,7 @@
  *   * The Force Bomb leaves a ring that grows through the hall and hurts who it passes once.
  *   * Banish in Time: the first who comes back to him ends it for all. Bots without a living human at their side are
  *     brought back after twenty-five seconds, and when it ends every bot who is still under way stands in the hall
- *     again. Who is not back after two minutes is lost in time.
+ *     again. A person who is not back after two minutes is lost in time; the bots left over are brought back then.
  *   * Unstable Mana strikes where its target was a second ago.
  *   * His chrono shards come every twelve seconds instead of every six: there would be more than a group can clear.
  */
@@ -339,9 +339,10 @@ private:
         std::vector<Player*> const players = GetFighters(me->GetMap());
         if (_banishTime >= BanishTime)
         {
+            // The bots do not find the way; without people they are brought back at the next look.
             for (Player* player : players)
-                Unit::Kill(me, player);
-            return;
+                if (!IsBot(player))
+                    Unit::Kill(me, player);
         }
 
         if (_banishTime >= BanishTimeOfBots && !players.empty() && std::all_of(players.begin(), players.end(), IsBot))

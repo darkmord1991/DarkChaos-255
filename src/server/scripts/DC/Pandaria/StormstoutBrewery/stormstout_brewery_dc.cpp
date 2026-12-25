@@ -44,6 +44,7 @@
  *     after that (LoA: the dancers once, in InitializeAI, when the hozen may not be loaded yet). Both kinds skip a
  *     hozen another caster already holds (LoA: the tricksters only). Splash is cast as the killing blow lands
  *     (LoA cast it from JustDied, and a dead unit cannot cast it). The half-health hit on the hozen has no attacker.
+ *   * The casters leave combat again within 2 seconds when a hit without damage pulled them (LoA: never).
  *   * The controlled hozen evade as AC does, which takes the illusion away (LoA kept proc auras through the
  *     evade). The caster puts it back once the hozen is home.
  *   * Party animals: a pulled hozen pulls its neighbours again after an evade (LoA: once per spawn). One that is
@@ -363,6 +364,7 @@ struct IllusionCasterAI : public ScriptedAI
             switch (eventId)
             {
                 case EVENT_ILLUSION:
+                    LeaveCombat();
                     HoldHozen();
                     events.Repeat(IllusionCheckInterval);
                     break;
@@ -377,6 +379,14 @@ struct IllusionCasterAI : public ScriptedAI
     }
 
 private:
+    // Any damage kills a caster, but a hit without damage (a roar, a taunt) only puts it in combat. It never fights back
+    // and never evades, so it held the whole group in combat for as long as it lived.
+    void LeaveCombat()
+    {
+        if (me->IsInCombat())
+            me->GetCombatManager().EndAllPvECombat();
+    }
+
     // Casts the illusion on the hozen this caster holds, or on the nearest free one. A hozen that is fighting or on
     // its way home is left alone: the evade took the illusion away, and it comes back once the hozen is home.
     void HoldHozen()

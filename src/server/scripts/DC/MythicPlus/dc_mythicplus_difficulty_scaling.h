@@ -96,6 +96,10 @@ struct DungeonProfile
     uint32 lootItemLevel;
     uint32 tokenReward;
 
+    // Seconds a key's timer gets for boss fights that were made longer, at keystone level 2. Grows with
+    // the health multiplier of the keystone level, as the fights do (MythicPlusRunManager::GetHudTimerDuration).
+    uint32 bossExtraSeconds = 0;
+
     // dc_mplus_reward_band this dungeon pays; 0 = the WotLK item levels in dc_mythicplus_constants.h.
     uint8 rewardBand = 0;
 

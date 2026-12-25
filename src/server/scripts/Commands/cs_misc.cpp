@@ -57,6 +57,8 @@
 #include "Transport.h"
 #include "WeatherMgr.h"
 #include "WorldSessionMgr.h"
+#include <algorithm>
+#include <array>
 #include <unordered_set>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
@@ -183,6 +185,17 @@ public:
 
         auto tokensItr = tokens.begin();
 
+        // DarkChaos: the arenas of src/server/scripts/DC/Arenas. They exist only with their battleground_template rows.
+        static constexpr std::array<std::pair<std::string_view, uint8>, 6> laterArenas =
+        {{
+            { "TV",  41 },  // Tol'viron Arena
+            { "TP",  42 },  // The Tiger's Peak
+            { "BRH", 43 },  // Black Rook Hold Arena
+            { "AF",  44 },  // Ashamane's Fall
+            { "NA2", 45 },  // Nagrand Arena, Legion's remake
+            { "BE2", 46 }   // Blade's Edge Arena, Legion's remake
+        }};
+
         std::vector<BattlegroundTypeId> allowedArenas;
         std::string_view arenasStr = *(tokensItr++);
 
@@ -202,6 +215,12 @@ public:
                 allowedArenas.emplace_back(BATTLEGROUND_RL);
                 allowedArenas.emplace_back(BATTLEGROUND_DS);
                 allowedArenas.emplace_back(BATTLEGROUND_RV);
+
+                // Weight 0: not in the rotation, because not every client has the map yet. By name it still works.
+                for (auto const& [name, id] : laterArenas)
+                    if (auto const* bg = sBattlegroundMgr->GetBattlegroundTemplateByTypeId(BattlegroundTypeId(id)))
+                        if (bg->Weight)
+                            allowedArenas.emplace_back(BattlegroundTypeId(id));
             }
             else if (arenaName == "NA")
             {
@@ -222,6 +241,11 @@ public:
             else if (arenaName == "RV")
             {
                 allowedArenas.emplace_back(BATTLEGROUND_RV);
+            }
+            else if (auto itr = std::ranges::find(laterArenas, arenaName, &std::pair<std::string_view, uint8>::first);
+                itr != laterArenas.end() && sBattlegroundMgr->GetBattlegroundTemplate(BattlegroundTypeId(itr->second)))
+            {
+                allowedArenas.emplace_back(BattlegroundTypeId(itr->second));
             }
             else
             {

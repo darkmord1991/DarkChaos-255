@@ -412,7 +412,8 @@ private:
         }
 
         ShowBlast(me, aim->GetPosition(), SPELL_HYDRA_ACID);
-        int32 const share = ValueOf(me, SPELL_HYDRA_SHOT) / int32(hit.size());
+        // The data has lost its only effect.
+        int32 const share = Scaled(ByMode(me, 2825550.0f, 2902331.0f)) / int32(hit.size());
         for (Player* player : hit)
         {
             StrikeFor(me, player, SPELL_HYDRA_SHOT, SpareBot(player, share, _botHitPct));
@@ -425,7 +426,8 @@ private:
         }
     }
 
-    // A row of twelve right across the room, from behind one player to the other side.
+    // A row of twelve right across the room, from behind one player to the other side. Between two of them two yards
+    // are free: each reaches three yards, a player's own size included.
     void SendTornadoes()
     {
         std::vector<Player*> const targets = PickVictims(me, ArenaRadius, 1);
@@ -438,7 +440,7 @@ private:
         {
             Position const from = PointFrom(middle, 8.0f * float(i) + 5.0f, way + float(M_PI) / 2.0f);
             Position const to = PointFrom(from, 75.0f, way);
-            SendWave(me, from, to, 5.5f, 4.3f, LOOK_SLICING_TORNADO, [](Creature* mistress, Player* player)
+            SendWave(me, from, to, 5.5f, 1.5f, LOOK_SLICING_TORNADO, [](Creature* mistress, Player* player)
             {
                 Aura* cut = mistress->AddAura(SpellFor(mistress, SPELL_SLICING_TORNADO), player);
                 if (!cut)

@@ -556,7 +556,8 @@ private:
 
         TitanSays(NPC_ARGUS_AMANTHUL, SAY_AMANTHUL_PHASE_2);
         me->TextEmote("Golganneth's storm sweeps over the platform. Stay in the middle!", nullptr, true);
-        PlaceMark(me, RoomCenter, 15s, SPELL_GOLGANNETHS_WRATH_LOOK);
+        if (Creature* storm = PlaceMark(me, RoomCenter, 15s, SPELL_GOLGANNETHS_WRATH_LOOK))
+            KeepLook(storm, SPELL_GOLGANNETHS_WRATH_LOOK, 15s);
         // Later than the blow that has brought this about: it may come from a zone that is being looked at now.
         scheduler.Schedule(5s, [this](TaskContext context)
         {
@@ -625,11 +626,12 @@ private:
         SendWave(start, { length, 35.0f, 6s, 3.0f, 0.0f, SPELL_EDGE_LOOK },
             [this](Player* player, Position const& place)
         {
+            int32 const damage = FromLegion(IsHeroic() ? 1875000.0f : 1339500.0f);
             if (IsBot(player))
-                StrikeFor(me, player, SPELL_EDGE_OF_OBLITERATION,
-                    SpareBot(player, ValueOf(me, SPELL_EDGE_OF_OBLITERATION, EFFECT_1), 20));
-            else
-                HoldAura(me, player, SPELL_EDGE_OF_OBLITERATION, 12s);
+                StrikeFor(me, player, SPELL_EDGE_OF_OBLITERATION, SpareBot(player, damage, 20));
+            else if (Aura* cut = HoldAura(me, player, SPELL_EDGE_OF_OBLITERATION, 12s))
+                if (AuraEffect* effect = cut->GetEffect(EFFECT_1))
+                    effect->ChangeAmount(damage);
             if (player->IsAlive())
                 PushFrom(place, player, 15.0f, 8.0f);
         });

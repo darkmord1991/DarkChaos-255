@@ -598,12 +598,16 @@ bool Player::CanRewardQuest(Quest const* quest, uint32 reward, bool msg)
 
 void Player::AddQuest(Quest const* quest, Object* questGiver)
 {
-    uint16 log_slot = FindFreeQuestSlot();
+    uint32 quest_id = quest->GetQuestId();
+
+    // DarkChaos: a quest that is in the log already keeps its slot. In a second one it would stay behind without a
+    // status when the quest is rewarded or removed, since only the first slot is emptied then.
+    uint16 log_slot = FindQuestSlot(quest_id);
+    if (log_slot >= MAX_QUEST_LOG_SIZE)
+        log_slot = FindFreeQuestSlot();
 
     if (log_slot >= MAX_QUEST_LOG_SIZE) // Player does not have any free slot in the quest log
         return;
-
-    uint32 quest_id = quest->GetQuestId();
 
     // if not exist then created with set uState == NEW and rewarded=false
     QuestStatusData& questStatusData = m_QuestStatus[quest_id];

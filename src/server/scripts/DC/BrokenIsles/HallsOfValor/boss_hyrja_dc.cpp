@@ -501,6 +501,7 @@ private:
     {
         _isSpirit = true;
         me->SetReactState(REACT_PASSIVE);
+        me->SetIsCombatDisallowed(true);
         me->SetImmuneToAll(true);
         me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
         me->SetFullHealth();

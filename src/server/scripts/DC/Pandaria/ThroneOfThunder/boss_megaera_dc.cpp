@@ -826,7 +826,13 @@ struct npc_megaera_head : public ScriptedAI
         }
 
         if (_state == STATE_FALLEN)
+        {
+            // What it has left on somebody still strikes in its name and would hold the raid in combat for good.
+            if (me->IsInCombat())
+                me->CombatStop(true);
+
             return;
+        }
 
         if (_state == STATE_WAITS)
         {

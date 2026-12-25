@@ -329,7 +329,7 @@ private:
     {
         ForEachPlayer(me->GetMap(), [this](Player* player)
         {
-            if (!me->IsWithinDist(player, 15.0f) || !me->isInBack(player, float(M_PI) / 2.0f))
+            if (!me->IsWithinDist(player, 15.0f) || !me->isInBack(player, float(M_PI) * 50.0f / 180.0f))
                 return;
 
             HitWithSpell(me, player, SPELL_TAIL_SWIPE);

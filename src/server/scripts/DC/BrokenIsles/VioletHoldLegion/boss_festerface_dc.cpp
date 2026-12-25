@@ -25,7 +25,8 @@
  *   npc_vhl_black_bile                 creature 102169
  *
  * DC deltas vs Reforged:
- *   * The goos of a vomit are summoned by the script in the same cone in front of him, three (heroic five).
+ *   * The goos of a vomit are summoned by the script in the same cone in front of him, three (heroic five). He holds
+ *     his direction until it is out; the core would turn him back to the tank at once.
  *   * A goo that is beaten lies still for twelve seconds. When he comes within some yards he eats it; when nobody
  *     brings him there it stands up again, once. For a group of bots it stays down: they would never lead him to it,
  *     and in Reforged a goo could not die at all.
@@ -86,6 +87,11 @@ struct boss_festerface : public VHLBossAI
 {
     boss_festerface(Creature* creature) : VHLBossAI(creature, DATA_FESTERFACE) { }
 
+    void ResetFight() override
+    {
+        StopAiming();
+    }
+
     void StartFight(Unit* /*who*/) override
     {
         SayToMap(me, SAY_AGGRO);
@@ -121,7 +127,12 @@ struct boss_festerface : public VHLBossAI
             case EVENT_CONGEALING_VOMIT:
                 SayToMap(me, EMOTE_VOMIT);
                 if (Unit* target = RandomTarget(60.0f))
+                {
                     FaceNow(me, me->GetAngle(target));
+                    me->SetTarget();
+                    me->AddUnitState(UNIT_STATE_ROTATING);
+                    _isAiming = true;
+                }
                 DoCastSelf(SPELL_CONGEALING_VOMIT);
                 events.ScheduleEvent(EVENT_CONGEALING_VOMIT, 45s);
                 break;
@@ -138,7 +149,26 @@ struct boss_festerface : public VHLBossAI
         }
     }
 
+    void UpdateAI(uint32 diff) override
+    {
+        if (!me->HasUnitState(UNIT_STATE_CASTING))
+            StopAiming();
+
+        VHLBossAI::UpdateAI(diff);
+    }
+
 private:
+    void StopAiming()
+    {
+        if (!_isAiming)
+            return;
+
+        _isAiming = false;
+        me->ClearUnitState(UNIT_STATE_ROTATING);
+        if (Unit* victim = me->GetVictim())
+            me->SetTarget(victim->GetGUID());
+    }
+
     void EatGoo()
     {
         for (ObjectGuid const& guid : summons)
@@ -157,6 +187,7 @@ private:
     }
 
     bool _hasEaten = false;
+    bool _isAiming = false;
 };
 
 struct npc_vhl_congealed_goo : public ScriptedAI

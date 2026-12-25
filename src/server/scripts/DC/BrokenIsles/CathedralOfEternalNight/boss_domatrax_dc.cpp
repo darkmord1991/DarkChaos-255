@@ -125,8 +125,16 @@ struct boss_domatrax : public BossAI
 
     void DoAction(int32 action) override
     {
-        if (action != ACTION_APPEAR || me->IsInCombat())
+        if (action != ACTION_APPEAR)
             return;
+
+        // Bots walk up to his place and strike before he is there. Then he only has to come out: hidden and passive he
+        // would stay out of reach for everybody but the one who struck.
+        if (me->IsInCombat())
+        {
+            DCCathedral::Reveal(me);
+            return;
+        }
 
         me->SetVisible(true);
         DoCastSelf(SPELL_ARRIVES, true);

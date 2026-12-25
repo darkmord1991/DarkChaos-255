@@ -548,7 +548,7 @@ private:
                 helper = player;
 
         float const share = helper ? 0.5f : 1.0f;
-        Strike(me, victim, SPELL_ANNIHILATE_HIT, 7, share);
+        Strike(me, victim, SPELL_ANNIHILATE_HIT, helper ? 4 : 7, share);
         if (helper)
             Strike(me, helper, SPELL_ANNIHILATE_HIT, 5, share);
     }

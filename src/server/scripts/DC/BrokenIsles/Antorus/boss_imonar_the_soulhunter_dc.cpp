@@ -675,6 +675,12 @@ private:
         {
             for (Player* player : GetFighters(me->GetMap(), place, 3.0f))
             {
+                // A salvo comes down all at once, one bomb for each player. A bot, which does not step aside, is hit by
+                // one of them, however many stand around it.
+                Aura const* last = IsBot(player) ? GetAuraFor(player, SPELL_EMPOWERED_SHRAPNEL) : nullptr;
+                if (last && last->GetDuration() > 5000)
+                    continue;
+
                 StrikeSparing(me, player, SPELL_EMPOWERED_SHRAPNEL, 10);
                 Burden(player, SPELL_EMPOWERED_SHRAPNEL, 6000);
                 // Legion's lasts until the end of the fight.

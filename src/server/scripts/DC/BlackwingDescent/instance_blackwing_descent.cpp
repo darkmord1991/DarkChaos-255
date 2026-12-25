@@ -22,14 +22,20 @@
 //   * TC Unit::IsAIEnabled()       -> AC bool member Unit::IsAIEnabled
 //   * TC RemoveFlag(GAMEOBJECT_FLAGS, ...) -> AC typed RemoveGameObjectFlag(...)
 //   * TC GO_STATE_TRANSPORT_ACTIVE  has no 3.3.5 equivalent (see EVENT_RAISE_ELEVATOR TODO)
+//   * A raid of bots alone (LeadBots) cannot use the lift, talk to Finkle, ring the bell, touch the orb or walk on
+//     Nefarian's platform (no path mesh): the script does these things for them. boss_magmaw.cpp throws the hooks and
+//     boss_atramedes.cpp strikes the shields. With a person in the raid nothing changes.
 
 #include "Creature.h"
 #include "EventMap.h"
 #include "GameObject.h"
+#include "GameObjectAI.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 #include "TemporarySummon.h"
+#include "WorldSession.h"
 #include "blackwing_descent.h"
 
 namespace BlackwingDescent
@@ -88,6 +94,37 @@ Position const AtramedesRespawnPosition         = { 220.0347f, -224.3125f, 74.88
 Position const LordVictorNefariusIntroPosition  = { -290.4809f, -224.5955f, 191.6532f, 3.124139f };
 Position const NefarianRespawnPosition          = { -184.12674f, -224.5573f, 97.70717f, 5.217541f };
 
+// A raid of bots alone (LeadBots). The seconds count while everybody is out of combat.
+uint32 const BotRestSeconds         = 20;
+uint32 const BotRestWithDeadSeconds = 120;  // somebody is dead: time to raise them or to run back
+uint32 const BotLootSeconds         = 60;   // on the platform after the last fight
+uint32 const OnyxiaAttackSeconds    = 8;    // the raid stands on the platform
+uint32 const FinkleGossipMenu       = 11812; // GOSSIP_MENU_ID_RESTRICTIONS in boss_chimaeron.cpp
+float const UpperFloorMinZ          = 150.0f;
+uint32 const FinkleSeconds          = 2;    // before the leader reaches Chimaeron
+uint32 const FinklesMixture         = 82705; // SPELL_FINKLES_MIXTURE in boss_chimaeron.cpp
+float const ChimaeronWakeRange      = 90.0f;
+float const BellRange               = 60.0f;
+float const BotLandingSpread        = 5.0f;
+float const NefarianPlatformRadius  = 45.0f; // the three pillars stand 40 yd from the middle
+float const NefarianPlatformMinZ    = 2.0f;
+float const NefarianPlatformMaxZ    = 25.0f;
+Position const LowerFloorLanding        = { -222.0f, -224.6f, 77.5f, 0.0f };        // at the foot of the lift
+Position const AthenaeumMiddle          = { 130.0f, -224.4f, 75.6f };               // Atramedes' hall
+Position const NefarianPlatformMiddle   = { -107.2f, -224.6f, 6.6f };
+Position const NefarianPlatformLanding  = { -79.0f, -224.6f, 7.2f, 3.141593f };
+Position const NefarianBalconyLanding   = { -30.5f, -224.5f, 64.0f, 3.141593f };    // beside the orb, on the path mesh
+
+bool IsRaidOfBots(Map* map)
+{
+    for (auto const& ref : map->GetPlayers())
+        if (Player* player = ref.GetSource())
+            if (!player->IsGameMaster() && !(player->GetSession() && player->GetSession()->IsBot()))
+                return false;
+
+    return true;
+}
+
 enum InstanceEvents
 {
     EVENT_MAKE_ANCIENT_BELL_SELECTABLE = 1,
@@ -95,7 +132,8 @@ enum InstanceEvents
     EVENT_RESPAWN_NEFARIAN,
     EVENT_RAISE_ELEVATOR,
     EVENT_RESPAWN_LEFT_DWARVEN_GROUP,
-    EVENT_RESPAWN_RIGHT_DWARVEN_GROUP
+    EVENT_RESPAWN_RIGHT_DWARVEN_GROUP,
+    EVENT_LEAD_BOTS
 };
 
 enum InstanceActions
@@ -145,6 +183,7 @@ public:
         // below despawns these baseline groups first to avoid double-spawn.
         void Initialize() override
         {
+            _events.ScheduleEvent(EVENT_LEAD_BOTS, 1s);
             instance->SpawnGroupSpawn(SPAWN_GROUP_ANCIENT_DWARVEN_SHIELDS, true);
             instance->SpawnGroupSpawn(SPAWN_GROUP_DWARVEN_SPIRITS_LEFT, true);
             instance->SpawnGroupSpawn(SPAWN_GROUP_DWARVEN_SPIRITS_RIGHT, true);
@@ -482,6 +521,10 @@ public:
                     case EVENT_RESPAWN_RIGHT_DWARVEN_GROUP:
                         instance->SpawnGroupSpawn(SPAWN_GROUP_DWARVEN_SPIRITS_RIGHT, true);
                         break;
+                    case EVENT_LEAD_BOTS:
+                        LeadBots();
+                        _events.Repeat(1s);
+                        break;
                     default:
                         break;
                 }
@@ -532,6 +575,9 @@ public:
         uint8 _deadDwarfSpiritsRight;
         uint8 _atramedesIntroState;
         bool _nefariansEndIntroDone;
+        uint32 _botSeconds = 0;     // how long the raid of bots waits for its next step
+        uint8 _botStep = 0;         // the step that is waited for (BotStep)
+        bool _botsFly = false;
 
         bool IsNefarianAvailable() const
         {
@@ -543,6 +589,254 @@ public:
                     return false;
 
             return true;
+        }
+
+        enum BotStep : uint8
+        {
+            BOT_STEP_NONE,
+            BOT_STEP_LOWER_FLOOR,
+            BOT_STEP_FINKLE,
+            BOT_STEP_BELL,
+            BOT_STEP_ORB,
+            BOT_STEP_PLATFORM,
+            BOT_STEP_ONYXIA,
+            BOT_STEP_BALCONY
+        };
+
+        // Every second: what a person would click, and the ways bots have no path for.
+        void LeadBots()
+        {
+            if (instance->GetPlayers().IsEmpty())
+                return;
+
+            if (!IsRaidOfBots(instance))
+            {
+                if (_botsFly)
+                    LetBotsFly(false);
+                _botStep = BOT_STEP_NONE;
+                return;
+            }
+
+            if (GetBossState(DATA_NEFARIANS_END) == IN_PROGRESS)
+            {
+                KeepBotsOnPlatform();
+                return;
+            }
+
+            if (GetBossState(DATA_ATRAMEDES) == IN_PROGRESS)
+                if (Creature* atramedes = GetCreature(DATA_ATRAMEDES))
+                    if (atramedes->IsAIEnabled)
+                        atramedes->AI()->DoAction(ACTION_ATRAMEDES_STRIKE_SHIELD);
+
+            BotStep const step = GetBotStep();
+            if (step != _botStep)
+            {
+                _botStep = step;
+                _botSeconds = 0;
+            }
+
+            if (step == BOT_STEP_NONE)
+                return;
+
+            bool hasDead = false;
+            Player* leader = nullptr;
+            for (auto const& ref : instance->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player || player->IsGameMaster())
+                    continue;
+
+                // Without Finkle's mixture the first Massacre kills everybody, so he is asked in the fight as well.
+                if (player->IsBeingTeleported() || (player->IsInCombat() && step != BOT_STEP_FINKLE))
+                {
+                    _botSeconds = 0;
+                    return;
+                }
+
+                if (!player->IsAlive())
+                    hasDead = true;
+                else if (!leader)
+                    leader = player;
+            }
+
+            if (_botsFly)
+                LetBotsFly(true);
+
+            uint32 seconds = hasDead ? BotRestWithDeadSeconds : BotRestSeconds;
+            if (step == BOT_STEP_FINKLE)
+                seconds = FinkleSeconds;
+            else if (step == BOT_STEP_ONYXIA)
+                seconds = OnyxiaAttackSeconds;
+            else if (step == BOT_STEP_BALCONY)
+                seconds = BotLootSeconds;
+
+            if (!leader || ++_botSeconds < seconds)
+                return;
+
+            _botSeconds = 0;
+            TakeBotStep(step, leader);
+        }
+
+        BotStep GetBotStep()
+        {
+            if (GetBossState(DATA_NEFARIANS_END) == DONE)
+                return IsBotNear(NefarianPlatformMiddle, NefarianPlatformRadius, NefarianPlatformMaxZ) ?
+                    BOT_STEP_BALCONY : BOT_STEP_NONE;
+
+            if (IsNefarianAvailable())
+            {
+                Creature* onyxia = GetCreature(DATA_ONYXIA);
+                if (onyxia && onyxia->IsAlive() && !onyxia->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC))
+                    return IsBotAwayFromPlatform() ? BOT_STEP_PLATFORM : BOT_STEP_ONYXIA;
+
+                // The orb stands there until the first try, afterwards Nefarian comes back by himself.
+                if (!onyxia && GetCreature(DATA_LORD_VICTOR_NEFARIUS_NEFARIANS_END))
+                    return BOT_STEP_ORB;
+
+                return BOT_STEP_NONE;
+            }
+
+            if (GetBossState(DATA_MAGMAW) != DONE || GetBossState(DATA_OMNOTRON_DEFENSE_SYSTEM) != DONE)
+                return BOT_STEP_NONE;
+
+            for (auto const& ref : instance->GetPlayers())
+                if (Player* player = ref.GetSource())
+                    if (player->IsAlive() && !player->IsGameMaster() && player->GetPositionZ() > UpperFloorMinZ)
+                        return BOT_STEP_LOWER_FLOOR;
+
+            if (GetBossState(DATA_CHIMAERON) != DONE)
+            {
+                Creature* finkle = GetCreature(DATA_FINKLE_EINHORN);
+                Creature* bileOTron = GetCreature(DATA_BILE_O_TRON_800);
+                Creature* chimaeron = GetCreature(DATA_CHIMAERON);
+                if (finkle && finkle->IsAlive() && bileOTron && bileOTron->IsAlive() &&
+                    !bileOTron->HasAura(FinklesMixture) && chimaeron && chimaeron->IsAlive() &&
+                    IsBotNear(chimaeron->GetPosition(), ChimaeronWakeRange, chimaeron->GetPositionZ() + 20.0f))
+                    return BOT_STEP_FINKLE;
+            }
+
+            // After a wipe he comes back by himself (EVENT_RESPAWN_ATRAMEDES).
+            if (GetBossState(DATA_ATRAMEDES) != DONE && GetBossState(DATA_ATRAMEDES) != FAIL &&
+                _atramedesIntroState == DONE && !GetCreature(DATA_ATRAMEDES) && GetGameObject(DATA_ANCIENT_BELL) &&
+                IsBotNear(AthenaeumMiddle, BellRange, 100.0f))
+                return BOT_STEP_BELL;
+
+            return BOT_STEP_NONE;
+        }
+
+        void TakeBotStep(BotStep step, Player* leader)
+        {
+            switch (step)
+            {
+                case BOT_STEP_LOWER_FLOOR:
+                    for (auto const& ref : instance->GetPlayers())
+                        if (Player* player = ref.GetSource())
+                            if (player->IsAlive() && !player->IsGameMaster() && player->GetPositionZ() > UpperFloorMinZ)
+                                PutBotAt(player, LowerFloorLanding);
+                    break;
+                case BOT_STEP_FINKLE:
+                    if (Creature* finkle = GetCreature(DATA_FINKLE_EINHORN))
+                        if (finkle->IsAIEnabled)
+                            finkle->AI()->sGossipSelect(leader, FinkleGossipMenu, 0);
+                    break;
+                case BOT_STEP_BELL:
+                    if (GameObject* bell = GetGameObject(DATA_ANCIENT_BELL))
+                        if (bell->AI())
+                            bell->AI()->GossipHello(leader, false);
+                    break;
+                case BOT_STEP_ORB:
+                    if (Creature* nefarius = GetCreature(DATA_LORD_VICTOR_NEFARIUS_NEFARIANS_END))
+                        if (GameObject* orb = nefarius->FindNearestGameObject(GO_ORB_OF_CULMINATION, 200.0f))
+                            if (orb->AI())
+                                orb->AI()->GossipSelect(leader, 0, 0);
+                    break;
+                case BOT_STEP_PLATFORM:
+                    for (auto const& ref : instance->GetPlayers())
+                        if (Player* player = ref.GetSource())
+                            if (player->IsAlive() && !player->IsGameMaster() && !IsOnNefarianPlatform(player))
+                                PutBotAt(player, NefarianPlatformLanding);
+                    LetBotsFly(true);
+                    break;
+                case BOT_STEP_ONYXIA:
+                    if (Creature* onyxia = GetCreature(DATA_ONYXIA))
+                        if (onyxia->IsAIEnabled)
+                            onyxia->AI()->AttackStart(leader);
+                    break;
+                case BOT_STEP_BALCONY:
+                    LetBotsFly(false);
+                    for (auto const& ref : instance->GetPlayers())
+                        if (Player* player = ref.GetSource())
+                            if (player->IsAlive() && !player->IsGameMaster() && IsOnNefarianPlatform(player))
+                                PutBotAt(player, NefarianBalconyLanding);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        bool IsBotNear(Position const& place, float range, float maxZ) const
+        {
+            for (auto const& ref : instance->GetPlayers())
+                if (Player* player = ref.GetSource())
+                    if (player->IsAlive() && !player->IsGameMaster() && player->GetPositionZ() < maxZ &&
+                        player->GetExactDist2d(&place) < range)
+                        return true;
+
+            return false;
+        }
+
+        bool IsOnNefarianPlatform(Player const* player) const
+        {
+            return player->GetExactDist2d(&NefarianPlatformMiddle) < NefarianPlatformRadius &&
+                player->GetPositionZ() > NefarianPlatformMinZ && player->GetPositionZ() < NefarianPlatformMaxZ;
+        }
+
+        bool IsBotAwayFromPlatform() const
+        {
+            for (auto const& ref : instance->GetPlayers())
+                if (Player* player = ref.GetSource())
+                    if (player->IsAlive() && !player->IsGameMaster() && !IsOnNefarianPlatform(player))
+                        return true;
+
+            return false;
+        }
+
+        void PutBotAt(Player* player, Position const& place)
+        {
+            float const angle = frand(0.0f, 2.0f * float(M_PI));
+            float const distance = frand(0.0f, BotLandingSpread);
+            player->NearTeleportTo(place.GetPositionX() + distance * std::cos(angle),
+                place.GetPositionY() + distance * std::sin(angle), place.GetPositionZ(), place.GetOrientation());
+        }
+
+        // The platform is a lift without a path mesh: bots that count as flying move in straight lines there. Their own
+        // code takes the flags off again, so this runs every second.
+        void LetBotsFly(bool apply)
+        {
+            _botsFly = apply;
+            for (auto const& ref : instance->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player || player->IsGameMaster() || !(player->GetSession() && player->GetSession()->IsBot()))
+                    continue;
+
+                if (apply && player->IsAlive() && IsOnNefarianPlatform(player))
+                    player->AddUnitMovementFlag(MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_FLYING);
+                else
+                    player->RemoveUnitMovementFlag(MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_FLYING);
+            }
+        }
+
+        void KeepBotsOnPlatform()
+        {
+            _botStep = BOT_STEP_NONE;
+            for (auto const& ref : instance->GetPlayers())
+                if (Player* player = ref.GetSource())
+                    if (player->IsAlive() && !player->IsGameMaster() && !player->IsBeingTeleported() &&
+                        !IsOnNefarianPlatform(player))
+                        PutBotAt(player, NefarianPlatformLanding);
+
+            LetBotsFly(true);
         }
     };
 

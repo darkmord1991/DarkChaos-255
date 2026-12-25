@@ -366,10 +366,12 @@ public:
                         SendAction(noble, ACTION_REVEAL);
         }
 
+        // A bot that was revived in there has lost its mask and does not go back for another.
         bool IsSomebodyInHall() const
         {
             for (Player const* player : GetFighters(instance))
-                if (player->HasAura(SPELL_MASQUERADE) && player->IsWithinDist2d(&HallCenter, 75.0f))
+                if ((IsBot(player) || player->HasAura(SPELL_MASQUERADE))
+                    && player->IsWithinDist2d(&HallCenter, 75.0f))
                     return true;
 
             return false;

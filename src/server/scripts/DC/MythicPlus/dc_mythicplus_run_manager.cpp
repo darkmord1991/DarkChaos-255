@@ -3744,6 +3744,16 @@ uint32 MythicPlusRunManager::GetHudTimerDuration(uint32 mapId, uint8 keystoneLev
         base = std::max(base, minSeconds);
     }
 
+    // Longer boss fights: the seconds they cost at keystone level 2, times the health of this level.
+    DungeonProfile const* profile = sMythicScaling->GetDungeonProfile(mapId);
+    if (profile && profile->bossExtraSeconds)
+    {
+        float hpMult = 1.0f;
+        float damageMult = 1.0f;
+        sMythicScaling->CalculateMythicPlusMultipliers(keystoneLevel, hpMult, damageMult);
+        base += static_cast<uint32>(profile->bossExtraSeconds * std::max(1.0f, hpMult));
+    }
+
     return base;
 }
 

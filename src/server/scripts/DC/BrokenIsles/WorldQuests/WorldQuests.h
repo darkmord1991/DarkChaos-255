@@ -23,7 +23,7 @@
 
 class Player;
 
-// World quests of the Broken Isles, in two parts:
+// World quests of the Broken Isles and Pandaria, in two parts:
 //   world_quests_broken_isles_dc.cpp   which quests there are, what happens when their time is over (all players)
 //   dc_addon_world_quests.cpp          the world quest window: list, fields, reward on the spot (module WQST)
 // The quests of a Legion Assault (events 247-250) take part in both; what an assault is lies in its own scripts.
@@ -34,6 +34,7 @@ namespace DarkChaos::WorldQuests
     constexpr uint16 LAST_EVENT = 246;
     constexpr uint16 FIRST_ASSAULT_EVENT = 247;             // Legion Assaults, one zone each, outside the daily round
     constexpr uint16 LAST_ASSAULT_EVENT = 250;
+    constexpr uint16 MAP_PANDARIA = 870;                    // its world quests are no part of the weekly quest
 
     enum WorldQuestKind : uint8
     {
@@ -66,6 +67,7 @@ namespace DarkChaos::WorldQuests
     std::vector<uint32> const& Weekly();                    // "The World Awaits", one of them is offered at a time
     bool IsWeekly(uint32 questId);
     bool IsAssault(WorldQuest const& worldQuest);
+    bool CountsForWeekly(WorldQuest const& worldQuest);
 
     bool IsInLog(Player const* player, uint32 questId);
     bool IsOffered(Player* player, uint32 questId);         // by its conditions: the day of the round

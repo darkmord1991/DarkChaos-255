@@ -27,19 +27,23 @@
 
 #include <cmath>
 
+// Stock spells with fitting amounts for level 80; the name behind each number is the name in Spell.dbc.
 enum ThokSpells
 {
     // Main abilities
-    SPELL_DEAFENING_SCREECH     = 55942,  // Silence effect
-    SPELL_TAIL_LASH             = 56910,  // Rear cone damage
-    SPELL_ACCELERATION          = 61890,  // Haste buff
-    SPELL_BLOOD_FRENZY          = 28131,  // Frenzy visual (soft enrage)
-    SPELL_FIXATE                = 40415,  // Fixate on target
-    SPELL_BLOODTHIRSTY          = 59867,  // Attack speed buff (stacks)
+    SPELL_DEAFENING_SCREECH     = 42398,  // Deafening Roar: 1,300 damage and 2 s silence within 50 yards
+    SPELL_TAIL_LASH             = 56910,  // Tail Lash: 3,500 damage and 2 s stun in a cone
+    SPELL_ACCELERATION          = 42705,  // Enrage: 5% attack speed and size, 60 s, stacks
+    SPELL_BLOOD_FRENZY          = 28131,  // Frenzy: 25% damage, 40% attack speed (soft enrage)
+    SPELL_FIXATE                = 40415,  // Fixated: mark on the target
+    SPELL_BLOODTHIRSTY          = 40601,  // Fury: 8% attack speed, 10 s, stacks
 
     // Damage spells
-    SPELL_SAVAGE_BITE           = 52585,  // Heavy melee damage
-    SPELL_CARNAGE               = 28414,  // Bleed DoT
+    SPELL_SAVAGE_BITE           = 59021,  // Vicious Bite: 7,000 damage
+    SPELL_CARNAGE               = 29578,  // Rend: bleed, 600 every 3 s for 15 s
+
+    // Pack raptor
+    SPELL_RAPTOR_RAKE           = 53499,  // Rake: 1,100 damage and a bleed, 335 every 3 s for 9 s
 
     // Visual effects
     SPELL_BERSERK               = 26662,  // Hard enrage
@@ -263,9 +267,8 @@ public:
                         "|cFFFF0000Thok is FIXATING on you! RUN!|r");
                 }
 
-                // Clear threat and attack fixate target
-                me->GetThreatMgr().ClearAllThreat();
-                me->GetThreatMgr().AddThreat(target, 1000000.0f);
+                // Chase only this target; the others keep their threat
+                me->GetThreatMgr().FixateTarget(target);
 
                 // Increase speed during fixate
                 me->SetSpeedRate(MOVE_RUN, 1.5f);
@@ -280,9 +283,8 @@ public:
             fixateTarget = ObjectGuid::Empty;
             me->SetSpeedRate(MOVE_RUN, 1.0f + (accelerationStacks * 0.1f));
 
-            // Return to normal threat
-            me->GetThreatMgr().ClearAllThreat();
-            DoZoneInCombat();
+            // Return to normal threat. The list must not be emptied here: without a target he would go home.
+            me->GetThreatMgr().ClearFixate();
         }
 
         void UpdateAI(uint32 diff) override
@@ -449,7 +451,7 @@ public:
 
             if (rakeTimer <= diff)
             {
-                DoCastVictim(SPELL_CARNAGE); // Bleed
+                DoCastVictim(SPELL_RAPTOR_RAKE);
                 rakeTimer = 8000;
             }
             else

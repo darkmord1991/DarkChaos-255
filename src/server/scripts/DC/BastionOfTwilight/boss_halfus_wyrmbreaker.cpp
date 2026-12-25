@@ -36,6 +36,8 @@
 //     despawn is its SmartAI (12_trash_smartai.sql).
 //   * Dancing Flames (84106 target filter for the stalkers' cosmetic) dropped; 84106 / 83956 stay as the markers.
 //   * The Only Escape achievement world state (Dragon's Vengeance twice in 10 s) dropped (no Cata achievements).
+//   * Nobody clicks a dragon in a raid of bots alone: there Halfus' script frees the active ones, one after the other
+//     (FreeNextDragon). With a person in the raid nothing changes.
 //   * TC Register() syntax -> AC "+= ...Fn(...)" hook macros; Trinity:: -> Acore::.
 
 #include "Containers.h"
@@ -94,6 +96,7 @@ enum Events
     EVENT_SHADOW_NOVA = 1,
     EVENT_FURIOUS_ROAR,
     EVENT_BERSERK,
+    EVENT_FREE_NEXT_DRAGON,
 
     // Proto-Behemoth
     EVENT_FIREBALL,
@@ -138,6 +141,10 @@ uint8 const FireballBarrageMissiles = 10;
 float const EncounterSearchRange = 150.0f;
 Seconds const SetupRespawnAfterWipe = 15s;
 Seconds const SetupRespawnAfterKill = 604800s;
+
+// A raid of bots alone: the first dragon is freed so long after the pull, and so often is asked whether it is dead.
+Seconds const FirstDragonForBots = 8s;
+Seconds const NextDragonForBots = 3s;
 
 uint8 GetActiveDragonFlags(InstanceScript* instance)
 {
@@ -220,6 +227,9 @@ struct boss_halfus_wyrmbreaker : public BossAI
 
         if (me->HasAura(SPELL_SHADOW_WRAPPED))
             events.ScheduleEvent(EVENT_SHADOW_NOVA, 7s);
+
+        if (IsRaidOfBots(me->GetMap()))
+            events.ScheduleEvent(EVENT_FREE_NEXT_DRAGON, FirstDragonForBots);
     }
 
     void KilledUnit(Unit* victim) override
@@ -313,6 +323,10 @@ struct boss_halfus_wyrmbreaker : public BossAI
                 case EVENT_BERSERK:
                     DoCastSelf(SPELL_BERSERK, true);
                     break;
+                case EVENT_FREE_NEXT_DRAGON:
+                    if (FreeNextDragon())
+                        events.Repeat(NextDragonForBots);
+                    break;
                 default:
                     break;
             }
@@ -325,6 +339,31 @@ struct boss_halfus_wyrmbreaker : public BossAI
     }
 
 private:
+    // Frees the next active dragon once the one before is dead, the whelps last. False: nothing is left to free.
+    bool FreeNextDragon()
+    {
+        uint8 const activeDragonFlags = GetActiveDragonFlags(instance);
+        for (EncounterDragonData const& dragonData : DragonData)
+        {
+            if (!(activeDragonFlags & dragonData.Flag))
+                continue;
+
+            Creature* dragon = instance->GetCreature(dragonData.DataType);
+            if (!dragon || !dragon->IsAlive() || !dragon->IsAIEnabled)
+                continue;
+
+            if (dragon->HasNpcFlag(UNIT_NPC_FLAG_SPELLCLICK))
+                dragon->AI()->DoAction(ACTION_DRAGON_FREED);
+            return true;
+        }
+
+        if (activeDragonFlags & DRAGON_FLAG_EMERALD_WHELPS)
+            if (GameObject* cage = instance->GetGameObject(DATA_WHELP_CAGE))
+                if (cage->AI())
+                    cage->AI()->GossipHello(nullptr, false);
+        return false;
+    }
+
     bool _announcedOrphanedEmeraldWhelpBinding;
     bool _furiousRoarEnabled;
     uint8 _furiousRoarCount;

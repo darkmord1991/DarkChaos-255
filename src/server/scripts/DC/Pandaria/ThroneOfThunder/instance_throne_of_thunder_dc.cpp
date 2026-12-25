@@ -204,6 +204,9 @@ Position const MegaeraIsland = { 6400.00f, 4535.00f, -209.18f, 5.60f };
 // On Ji-Kun's platform, below the ledge one jumps from
 Position const JiKunLanding = { 6121.00f, 4294.50f, -31.60f, 0.77f };
 
+// At the foot of the last ramp before Ji-Kun
+Position const SewerRamp = { 5992.00f, 4238.00f, -36.20f, 5.20f };
+
 // In Durumu's room, behind the grate one comes over
 Position const DurumuRoom = { 5945.00f, 4512.60f, -6.276f, 3.142f };
 
@@ -300,6 +303,9 @@ Passage const Passages[] =
     // The stump of the bridge, for those who come after it has fallen (area trigger 8937).
     { DATA_TORTOS_EVENT, { 6028.0f, 6064.0f, 5100.0f, 5180.0f, 140.0f, 170.0f }, &Entrances[DATA_TORTOS + 1],
         { 5995.0f, 6095.0f, 5100.0f, 5235.0f, 140.0f, 170.0f } },
+    // The basin under the ramp before Ji-Kun: a player jumps out of it, a bot finds no way. For bots only.
+    { 0,                 { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },                 &SewerRamp,
+        { 5971.0f, 6016.0f, 4183.0f, 4225.5f, -37.0f, -31.9f } },
     // The ledge over Ji-Kun's platform (creature 69885), after her death straight on to the way out.
     { DATA_JI_KUN_EVENT, { 6089.0f, 6101.0f, 4222.0f, 4235.0f, -14.0f, 0.0f },   &Entrances[DATA_JI_KUN + 1],
         { 6055.0f, 6115.0f, 4185.0f, 4240.0f, -18.0f, 0.0f } },

@@ -8,11 +8,17 @@
  *   - the quest by walking into its field, without a giver, and its removal when the player leaves again without
  *     having done anything;
  *   - the reward on the spot, or a window when there are items to choose from;
- *   - "The World Awaits" (weekly) with the first world quest of the week;
+ *   - "The World Awaits" (weekly) with the first world quest of the week on the Broken Isles;
  *   - a Legion Assault while one runs: its quests in the list; its progress and the next one in the block `as`.
  *
  * Only players whose client asked for the list count. Bots never do, and neither does a client without the addon: both
  * take the quests from the scouts and hand them in as before (dc_addon_questflow.cpp has the popup for that).
+ *
+ * The list has the quests of every continent, the addon picks those of the shown map. Each quest has its own level: the
+ * list names it in `lv` as long as the player is below it, and `lvl` is there when the player is below all of them.
+ *
+ * A quest with a required skill (quest_template_addon) belongs to a profession: the list names the skill in `sk`, and
+ * only who has it gets the quest, by condition 7 of the quest.
  *
  * Threads: sessions are made and dropped on the world thread (addon messages, OnUpdate, logout), never while maps are
  * updated. Map threads only ask HasWindow() and note a quest that was given up, each for its own player.
@@ -54,7 +60,6 @@ using DCAddon::JsonValue;
 using DCAddon::ParsedMessage;
 namespace Opcode = DCAddon::Opcode::WorldQuests;
 
-constexpr uint8 WORLD_QUEST_LEVEL = 255;
 constexpr float FIELD_HEIGHT = 80.0f;               // yards above or below the middle that still count as inside
 constexpr float LEFT_FACTOR = 1.3f;                 // farther than radius * 1.3 + 40 yards: left
 constexpr float LEFT_MARGIN = 40.0f;
@@ -234,6 +239,12 @@ std::string GoalLine(Quest const* quest, uint8 goal)
     return quest->GetTitle();
 }
 
+std::string ItemGoalLine(Quest const* quest, uint8 goal)
+{
+    ItemTemplate const* item = sObjectMgr->GetItemTemplate(quest->RequiredItemId[goal]);
+    return item ? item->Name1 : quest->GetTitle();
+}
+
 // The world quests of the round are dailies on the list without a limit (SpecialFlags 8), which IsDailyQuestDone() does
 // not know. Those of an assault are ordinary quests.
 bool IsDone(Player* player, uint32 questId)
@@ -256,6 +267,11 @@ QuestState GetState(Player* player, uint32 questId)
     return IsDone(player, questId) ? STATE_DONE : STATE_OPEN;
 }
 
+bool IsTooLow(Player const* player, Quest const* quest)
+{
+    return player->GetLevel() < quest->GetMinLevel();
+}
+
 JsonValue DescribeQuest(Player* player, WorldQuest const& worldQuest, Quest const* quest, QuestState state)
 {
     JsonValue goals = EmptyList();
@@ -267,6 +283,15 @@ JsonValue DescribeQuest(Player* player, WorldQuest const& worldQuest, Quest cons
 
         goals.Push(JsonValue(GoalLine(quest, i)));
         counts.Push(JsonValue(quest->RequiredNpcOrGoCount[i]));
+    }
+
+    for (uint8 i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
+    {
+        if (!quest->RequiredItemId[i])
+            continue;
+
+        goals.Push(JsonValue(ItemGoalLine(quest, i)));
+        counts.Push(JsonValue(quest->RequiredItemCount[i]));
     }
 
     JsonValue result;
@@ -289,6 +314,11 @@ JsonValue DescribeQuest(Player* player, WorldQuest const& worldQuest, Quest cons
     result.Set("it", CertainItems(quest));
     result.Set("ch", ChoiceItems(quest));
     result.Set("st", JsonValue(uint32(state)));
+    if (quest->GetRequiredSkill())
+        result.Set("sk", JsonValue(quest->GetRequiredSkill()));
+    if (IsTooLow(player, quest))
+        result.Set("lv", JsonValue(quest->GetMinLevel()));
+
     return result;
 }
 
@@ -471,17 +501,34 @@ std::vector<ListedQuest> CollectList(Player* player)
     return list;
 }
 
-// The same quests in the same order give the same number (FNV-1a), never 0.
+// The same quests in the same order, each open to the player's level or not, give the same number (FNV-1a), never 0.
 uint32 ListVersion(Player* player, std::vector<ListedQuest> const& list)
 {
     uint32 version = 2166136261u;
     auto const add = [&version](uint32 value) { version = (version ^ value) * 16777619u; };
-    add(player->GetLevel() < WORLD_QUEST_LEVEL ? 1 : 2);
     add(FindWeekly(player).first);
     for (ListedQuest const& listed : list)
+    {
         add(listed.worldQuest->questId);
+        add(IsTooLow(player, listed.quest) ? 1 : 2);
+    }
 
     return version ? version : 1;
+}
+
+// The level of the first world quests, 0 when the player has reached it.
+uint32 MissingLevel(Player* player, std::vector<ListedQuest> const& list)
+{
+    uint32 lowest = 0;
+    for (ListedQuest const& listed : list)
+    {
+        if (!IsTooLow(player, listed.quest))
+            return 0;
+
+        lowest = lowest ? std::min(lowest, listed.quest->GetMinLevel()) : listed.quest->GetMinLevel();
+    }
+
+    return lowest;
 }
 
 void SendList(Player* player, uint32 clientVersion, uint32 offset)
@@ -497,8 +544,8 @@ void SendList(Player* player, uint32 clientVersion, uint32 offset)
     message.Set("off", offset);
     message.Set("total", uint32(list.size()));
     message.Set("next", SecondsUntilNextRound());
-    if (player->GetLevel() < WORLD_QUEST_LEVEL)
-        message.Set("lvl", uint32(WORLD_QUEST_LEVEL));
+    if (uint32 const level = MissingLevel(player, list))
+        message.Set("lvl", level);
 
     bool last = true;
     if (current)
@@ -640,11 +687,25 @@ bool IsFarFromField(Player const* player, WorldQuest const& worldQuest)
         player->GetExactDist2d(worldQuest.x, worldQuest.y) > worldQuest.radius * LEFT_FACTOR + LEFT_MARGIN;
 }
 
+// Items count when they exist for the quest alone. The goods of a work order are the player's own: with some of them in
+// the bags the quest may still go away, the player keeps them, and the field gives it again.
 bool HasProgress(Player* player, uint32 questId)
 {
     auto const itr = player->getQuestStatusMap().find(questId);
-    return itr != player->getQuestStatusMap().end() &&
-        std::ranges::any_of(itr->second.CreatureOrGOCount, [](uint16 count) { return count > 0; });
+    if (itr == player->getQuestStatusMap().end())
+        return false;
+
+    if (std::ranges::any_of(itr->second.CreatureOrGOCount, [](uint16 count) { return count > 0; }))
+        return true;
+
+    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+    for (uint8 i = 0; quest && i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
+        if (itr->second.ItemCount[i])
+            if (ItemTemplate const* item = sObjectMgr->GetItemTemplate(quest->RequiredItemId[i]))
+                if (item->Bonding == BIND_QUEST_ITEM)
+                    return true;
+
+    return false;
 }
 
 // The weekly quest comes with the first world quest of the week.
@@ -659,7 +720,7 @@ void TakeWeekly(Player* player, Session const& session)
 
 void EnterFields(Player* player, Session& session)
 {
-    if (!player->IsAlive() || player->IsInFlight() || player->GetLevel() < WORLD_QUEST_LEVEL)
+    if (!player->IsAlive() || player->IsInFlight())
         return;
 
     for (WorldQuest const& worldQuest : All())
@@ -695,7 +756,8 @@ void EnterFields(Player* player, Session& session)
         session.taken[questId] = 0s;
         session.toldFull.erase(questId);
         SendEnter(player, questId, false, SecondsLeft(worldQuest, STATE_IN_LOG));
-        TakeWeekly(player, session);
+        if (CountsForWeekly(worldQuest))
+            TakeWeekly(player, session);
     }
 }
 

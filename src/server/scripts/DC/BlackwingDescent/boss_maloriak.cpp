@@ -254,6 +254,8 @@ VialData const* GetVialData(uint8 vial)
     return itr != vialData.end() ? &itr->second : nullptr;
 }
 
+Seconds constexpr RespawnAfterWipe = 30s;
+
 struct boss_maloriak : public BossAI
 {
     boss_maloriak(Creature* creature) : BossAI(creature, DATA_MALORIAK)
@@ -301,6 +303,7 @@ struct boss_maloriak : public BossAI
             nefarius->DespawnOrUnsummon();
         CleanupEncounter();
         summons.DespawnAll();
+        me->DespawnOnEvade(RespawnAfterWipe); // JustRespawned() sets up the chambers and the experiments again
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -648,6 +651,12 @@ struct npc_maloriak_flash_freeze : public NullCreatureAI
         me->m_Events.AddEventAtOffset([creature]() { creature->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE); }, 1s);
     }
 
+    // The core calls JustRespawned() for spawned creatures only, never for summoned ones.
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        JustRespawned();
+    }
+
     void JustDied(Unit* /*killer*/) override
     {
         if (TempSummon* summon = me->ToTempSummon())
@@ -795,6 +804,12 @@ struct npc_maloriak_lord_victor_nefarius : public NullCreatureAI
         _events.ScheduleEvent(EVENT_MOCK_MALORIAK, 7s + 200ms);
     }
 
+    // The core calls JustRespawned() for spawned creatures only, never for summoned ones.
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        JustRespawned();
+    }
+
     void MovementInform(uint32 motionType, uint32 pointId) override
     {
         if (motionType != POINT_MOTION_TYPE && motionType != EFFECT_MOTION_TYPE)
@@ -879,6 +894,12 @@ struct npc_maloriak_vile_swill : public ScriptedAI
         DoZoneInCombat();
         me->ApplySpellImmune(0, IMMUNITY_ID, sSpellMgr->GetSpellIdForDifficulty(SPELL_GROWTH_CATALYST, me), true);
         _events.ScheduleEvent(EVENT_DARK_SLUDGE, 6s);
+    }
+
+    // The core calls JustRespawned() for spawned creatures only, never for summoned ones.
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        JustRespawned();
     }
 
     void JustDied(Unit* /*killer*/) override

@@ -262,6 +262,8 @@ struct npc_karazhan_chess_king_rtk : public ScriptedAI
         _wipeTimer = 0;
         if (IsWipe(me->GetMap(), BoardCenter, GameRadius))
             SetUpBoard();
+        else
+            KeepFighting();
     }
 
 private:
@@ -303,6 +305,23 @@ private:
         {
             _royaltyOver = true;
             me->RemoveAurasDueToSpell(SPELL_ROYALTY);
+        });
+    }
+
+    // The pieces attack nobody themselves, so a fight with them can run out in the middle of the game. A group of bots
+    // then finds no enemy any more.
+    void KeepFighting()
+    {
+        std::vector<Creature*> pieces = LivingPieces();
+        pieces.push_back(me);
+        ForEachPlayer(me->GetMap(), [&](Player* player)
+        {
+            if (!player->IsWithinDist3d(&BoardCenter, GameRadius))
+                return;
+
+            for (Creature* piece : pieces)
+                if (!piece->IsInCombatWith(player))
+                    piece->EngageWithTarget(player);
         });
     }
 

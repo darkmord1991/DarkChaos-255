@@ -22,6 +22,7 @@
 
 // Zones and open world (map 1220)
 void AddSC_suramar_disguise_dc();                              // suramar_disguise_dc.cpp
+void AddSC_broken_isles_quest_spells_dc();                     // broken_isles_quest_spells_dc.cpp
 void AddSC_world_quests_broken_isles_dc();                     // WorldQuests/
 void AddSC_dc_broken_isles_world_bosses();                     // WorldBosses/
 void AddSC_dc_broken_isles_assaults();                         // LegionAssaults/
@@ -51,6 +52,7 @@ void AddSC_dc_brokenisles_antorus();                           // map 1712
 void AddDCBrokenIslesScripts()
 {
     AddSC_suramar_disguise_dc();
+    AddSC_broken_isles_quest_spells_dc();
     AddSC_world_quests_broken_isles_dc();
     AddSC_dc_broken_isles_world_bosses();
     AddSC_dc_broken_isles_assaults();

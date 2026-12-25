@@ -45,6 +45,7 @@ DC.Module = {
     COLLECTION = "COLL",
     QOS = "QOS",
     QUEST_POPUPS = "QPOP",
+    WORLD_QUESTS = "WQST",
 }
 
 -- Opcode definitions for each module (must match server-side DCAddonNamespace.h)
@@ -300,6 +301,19 @@ DC.Opcode = {
         SMSG_STATE = 0x12,           -- { enabled, points, earned, t }
         SMSG_TASK_UPDATE = 0x13,     -- { points, u }
         SMSG_CLAIM_RESULT = 0x14,    -- { ok, msg, points, ids, paid }
+    },
+    -- World quests (DC-WorldQuests, AddonExtension/dc_addon_world_quests.cpp). The list comes in pages, one per
+    -- request; times are seconds from the moment of sending.
+    WorldQuests = {
+        CMSG_REQUEST_LIST = 0x01,    -- { v, off } the version held (0 none) and the offset
+        CMSG_COMPLETE = 0x02,        -- { q, c } the reward chosen, counted from 0
+        SMSG_LIST = 0x10,            -- { v, up, off, total, done, next, q, lvl, wk }; up = 1: { st, wk } only
+        SMSG_ENTER = 0x11,           -- { q, s, full }
+        SMSG_LEAVE = 0x12,           -- { q, why } "left" or "over"
+        SMSG_DONE = 0x13,            -- { q, t, g, rep, it, wk }
+        SMSG_CHOOSE = 0x14,          -- { q, t, ch }
+        SMSG_CHANGED = 0x15,         -- {} the round changed
+        SMSG_ERROR = 0x1F,           -- { q, e }
     },
     -- Professions 80-160 (Professions/dc_professions.cpp) and the crafting orders board
     -- (Professions/dc_professions_orders.cpp).

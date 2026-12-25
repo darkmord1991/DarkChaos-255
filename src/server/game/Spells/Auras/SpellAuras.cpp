@@ -18,6 +18,7 @@
 #include "ArenaSpectator.h"
 #include "CellImpl.h"
 #include "Common.h"
+#include "DCLooseUnitOwners.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Log.h"
@@ -2997,6 +2998,33 @@ void UnitAura::Remove(AuraRemoveMode removeMode)
     GetUnitOwner()->RemoveOwnedAura(this, removeMode);
 }
 
+// DarkChaos: true if the search for a party or raid aura can find nobody except the owner of the aura: a player who has
+// no group and no unit of their own. Almost all bots are alone, and their searches walked over every unit nearby.
+static bool IsAloneForGroupAura(Unit const* auraOwner, bool raid)
+{
+    Player const* player = auraOwner->ToPlayer();
+    if (!player || player->GetGroup() || !player->m_Controlled.empty() || player->GetCharmerOrOwnerGUID())
+        return false;
+
+    // Some encounter creatures count as a raid member of every player (CREATURE_TYPE_FLAG_TREAT_AS_RAID_UNIT)
+    if (raid && player->GetMap()->IsDungeon())
+        return false;
+
+    return !DarkChaos::LooseUnitOwners::MayContain(player->GetGUID());
+}
+
+// One of so many searches of a player who is alone runs all the same and checks the rule above
+static constexpr uint32 ALONE_CHECK_INTERVAL = 256;
+
+static void LogIfNotAlone(Unit const* auraOwner, uint32 spellId, UnitList const& found)
+{
+    static std::atomic<uint32> logs{0};
+    for (Unit const* target : found)
+        if (target != auraOwner && logs.fetch_add(1, std::memory_order_relaxed) < 20)
+            LOG_ERROR("spells.aura", "UnitAura::FillTargetMap: spell {} of {} found {}, but its owner should be alone",
+                spellId, auraOwner->GetGUID().ToString(), target->GetGUID().ToString());
+}
+
 void UnitAura::FillTargetMap(std::map<Unit*, uint8>& targets, Unit* caster)
 {
     for (uint8 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
@@ -3021,9 +3049,21 @@ void UnitAura::FillTargetMap(std::map<Unit*, uint8>& targets, Unit* caster)
                     case SPELL_EFFECT_APPLY_AREA_AURA_RAID:
                         {
                             targetList.push_back(GetUnitOwner());
-                            Acore::AnyGroupedUnitInObjectRangeCheck u_check(GetUnitOwner(), GetUnitOwner(), radius, GetSpellInfo()->Effects[effIndex].Effect == SPELL_EFFECT_APPLY_AREA_AURA_RAID);
+                            bool const raid =
+                                GetSpellInfo()->Effects[effIndex].Effect == SPELL_EFFECT_APPLY_AREA_AURA_RAID;
+
+                            static thread_local uint32 aloneCount = 0;
+                            bool const alone = IsAloneForGroupAura(GetUnitOwner(), raid);
+                            if (alone && ++aloneCount % ALONE_CHECK_INTERVAL)
+                                break;
+
+                            Acore::AnyGroupedUnitInObjectRangeCheck u_check(GetUnitOwner(), GetUnitOwner(), radius,
+                                raid);
                             Acore::UnitListSearcher<Acore::AnyGroupedUnitInObjectRangeCheck> searcher(GetUnitOwner(), targetList, u_check);
                             Cell::VisitObjects(GetUnitOwner(), searcher, radius);
+
+                            if (alone)
+                                LogIfNotAlone(GetUnitOwner(), GetId(), targetList);
                             break;
                         }
                     case SPELL_EFFECT_APPLY_AREA_AURA_FRIEND:

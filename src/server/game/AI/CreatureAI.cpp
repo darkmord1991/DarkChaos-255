@@ -385,6 +385,11 @@ bool CreatureAI::UpdateVictim()
 
 bool CreatureAI::_EnterEvadeMode(EvadeReason /*why*/)
 {
+    // DarkChaos: clearing a map ends the movement of every creature, and some movements answer that with an evade.
+    // The creature has left the world by then, and loading its auras again ran into an assertion at the shutdown.
+    if (!me->IsInWorld())
+        return false;
+
     if (me->IsInEvadeMode())
         return false;
 

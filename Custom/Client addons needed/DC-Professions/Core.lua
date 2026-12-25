@@ -6,7 +6,7 @@
 
     - Ranks go on past Grand Master (450): Illustrious Grand Master 525 at level 100, Zen Master
       600 at 120, Exalted Master 675 at 140, Chaos Master 750 at 160, Draenor Master 825 at 180,
-      Legion Master 900 at 200 and Azerothian Master 975 at 220.
+      Legion Master 900 at 200, Azerothian Master 975 at 220 and Broken Isles Master 1050 at 230.
     - A third primary profession opens at level 80.
     - Mining, Herbalism, Skinning, Alchemy, Enchanting, Jewelcrafting and Inscription have a kit
       that works from the bags: a tool and two accessories, uncommon (5 Artisan's Tokens) or rare
@@ -40,14 +40,14 @@
 DCProfessions = DCProfessions or {}
 local P = DCProfessions
 
-P.VERSION = "1.4.6"
+P.VERSION = "1.4.7"
 P.ADDON_NAME = "DC-Professions"
 
 -- ============================================================================
 -- Data
 -- ============================================================================
 
-P.MAX_SKILL = 975
+P.MAX_SKILL = 1050
 -- Chaos Master's cap earns the profession's title.
 P.TITLE_SKILL = 750
 P.TOKEN_ITEM = 380000
@@ -70,6 +70,7 @@ P.RANKS = {
     { cap = 825, name = "Draenor Master", level = 180, skill = 725 },
     { cap = 900, name = "Legion Master", level = 200, skill = 800 },
     { cap = 975, name = "Azerothian Master", level = 220, skill = 875 },
+    { cap = 1050, name = "Broken Isles Master", level = 230, skill = 950 },
 }
 
 -- The kit: what each piece does while it is in the bags (dc_profession_kit). A gathering kit's tool works on

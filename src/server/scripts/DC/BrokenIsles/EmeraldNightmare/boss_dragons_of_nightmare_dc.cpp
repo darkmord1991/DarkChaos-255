@@ -235,7 +235,7 @@ public:
             _hitTime = 0;
             for (Player* player : GetFighters(dragon->GetMap(), dragon->GetPosition(), BreathRange))
                 if (IsInCone(dragon->GetPosition(), _angle, BreathWidth, BreathRange, player->GetPosition()))
-                    StrikeSparing(dragon, player, _spellId, player == dragon->GetVictim() ? 45 : 20);
+                    HitSparing(dragon, player, _spellId, player == dragon->GetVictim() ? 45 : 20);
         }
 
         return _aimed.IsRunning(dragon) || _hitTime;

@@ -562,11 +562,20 @@ private:
         summons.DespawnEntry(NPC_LIGHTNING_STRIKE_TRIGGER_HEROIC_CHAIN_CASTER);
         events.CancelEvent(EVENT_SQUALL_LINE);
         events.SetPhase(PHASE_THREE);
-        events.ScheduleEvent(EVENT_RELENTLESS_STORM_LIFT, 1ms, 0, PHASE_THREE);
-        events.ScheduleEvent(EVENT_EYE_OF_THE_STORM, 2500ms, 0, PHASE_THREE);
+
+        // Bots do not fight in the air: alone they stay on the platform, below the clouds and their storm.
+        bool const isRaidOfBots = IsRaidOfBots(me->GetMap());
+        if (isRaidOfBots)
+            instance->SetData(DATA_ALAKIR_PHASE, ALAKIR_PHASE_THREE);
+        else
+        {
+            events.ScheduleEvent(EVENT_RELENTLESS_STORM_LIFT, 1ms, 0, PHASE_THREE);
+            events.ScheduleEvent(EVENT_EYE_OF_THE_STORM, 2500ms, 0, PHASE_THREE);
+            events.ScheduleEvent(EVENT_LIGHTNING_CLOUDS, 26s, 0, PHASE_THREE);
+        }
+
         events.ScheduleEvent(EVENT_WIND_BURST_PERIODIC, 6s, 0, PHASE_THREE);
         events.ScheduleEvent(EVENT_LIGHTNING_ROD_PERIODIC, 6s, 0, PHASE_THREE);
-        events.ScheduleEvent(EVENT_LIGHTNING_CLOUDS, 26s, 0, PHASE_THREE);
 
         if (IsHeroic())
             events.ScheduleEvent(EVENT_LIGHTNING_PERIODIC, 6s, 0, PHASE_THREE);

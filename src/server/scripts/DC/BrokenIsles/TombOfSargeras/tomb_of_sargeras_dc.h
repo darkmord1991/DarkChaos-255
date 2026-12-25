@@ -184,6 +184,8 @@ enum ToSGameObjects : uint32
     GO_GOROTH_FIRE_SOUTH            = 269973,
     GO_GOROTH_FIRE_WEST             = 269974,
     GO_GOROTH_FIRE_EAST             = 269975,
+    GO_DOOR_TO_SISTERS              = 268750,
+    GO_DOOR_TO_HOST                 = 268752,
     GO_ALTAR                        = 269164,
     GO_INQUISITION_DOOR             = 268579,
     GO_HAMMER_PLUG                  = 269780,
@@ -926,6 +928,19 @@ inline Creature* PlacePool(Creature* owner, Position const& place, float radius,
     Creature* pool = PlaceMark(owner, place, time, look);
     if (!pool)
         return nullptr;
+
+    // The picture lies there for as long as it hurts, whatever time its spell has.
+    int32 const duration = int32(time.count());
+    if (Aura* aura = pool->GetAura(SpellFor(pool, look)))
+    {
+        if (!aura->IsPermanent())
+        {
+            aura->SetMaxDuration(duration);
+            aura->SetDuration(duration);
+        }
+    }
+    else if (DynamicObject* area = pool->GetDynObject(SpellFor(pool, look)))
+        area->SetDuration(duration);
 
     Pulse(pool, 1s, [radius, damageSpell, botHealthPct](Unit* unit)
     {

@@ -709,6 +709,10 @@ void BattlegroundMgr::SendAreaSpiritHealerQueryOpcode(Player* player, Battlegrou
 
 bool BattlegroundMgr::IsArenaType(BattlegroundTypeId bgTypeId)
 {
+    // DarkChaos: the arenas a script registers are known by their BattlemasterList row.
+    if (BattlemasterListEntry const* entry = sBattlemasterListStore.LookupEntry(bgTypeId); entry && entry->type == MAP_ARENA)
+        return true;
+
     return bgTypeId == BATTLEGROUND_AA
            || bgTypeId == BATTLEGROUND_BE
            || bgTypeId == BATTLEGROUND_NA
@@ -970,9 +974,16 @@ BattlegroundTypeId BattlegroundMgr::GetRandomBG(BattlegroundTypeId bgTypeId, PvP
         std::vector<BattlegroundTemplate const*> candidates;
         candidates.reserve(16);
 
+        // DarkChaos: a BattlemasterList row names eight maps at most, which is too few for all arenas. So "All Arenas"
+        // picks from every arena that has a battleground_template row. Weight 0 takes an arena out.
+        if (bgTypeId == BATTLEGROUND_AA)
+            for (auto const& [id, bg] : _battlegroundTemplates)
+                if (id != BATTLEGROUND_AA && bg.IsArena() && bg.Weight && bg.MinLevel <= bracketEntry->minLevel)
+                    candidates.push_back(&bg);
+
         for (int32 mapId : bgTemplate->BattlemasterEntry->mapid)
         {
-            if (mapId == -1)
+            if (mapId == -1 || bgTypeId == BATTLEGROUND_AA)
                 break;
 
             if (BattlegroundTemplate const* bg = GetBattlegroundTemplateByMapId(mapId))

@@ -604,8 +604,10 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                                 }
                             }
                         }
-                        else
+                        else if (player->GetQuestStatus(q->GetQuestId()) == QUEST_STATUS_NONE)
                         {
+                            // DarkChaos: only to a player who neither has the quest nor has done it. A creature that
+                            // gives it on death would else start it anew with every kill.
                             player->AddQuestAndCheckCompletion(q, nullptr);
                             LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_OFFER_QUEST: Player guidLow {} - quest {} added",
                                       player->GetGUID().ToString(), e.action.questOffer.questID);

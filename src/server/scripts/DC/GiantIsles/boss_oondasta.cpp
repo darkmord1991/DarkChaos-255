@@ -26,23 +26,29 @@
 
 #include <cmath>
 
+// Stock spells with fitting amounts for level 80; the name behind each number is the name in Spell.dbc.
 enum OondastaSpells
 {
     // Main abilities
-    SPELL_CRUSHING_CHARGE       = 70988,  // Charge effect (from ICC bosses)
-    SPELL_CRUSHING_CHARGE_DMG   = 70292,  // Damage on charge impact
-    SPELL_FRILL_BLAST           = 69164,  // Shadow damage cone (like shadow breath)
-    SPELL_PIERCING_ROAR         = 36629,  // AoE fear
-    SPELL_GROWING_FURY          = 37540,  // Stacking damage buff (frenzy)
-    SPELL_ALPHA_PREDATOR        = 42705,  // Visual for summoning
+    SPELL_CRUSHING_CHARGE       = 55220,  // Stampede: charge, 5,000 damage and knockback
+    SPELL_FRILL_BLAST           = 57570,  // Shadow Breath: 7,500 shadow damage in a cone
+    SPELL_PIERCING_ROAR         = 36629,  // Terrifying Roar: 5 s fear around him
+    SPELL_GROWING_FURY          = 63391,  // Increased Physical Damage: 10%, 60 s, stacks
 
     // Visual effects
     SPELL_BERSERK               = 26662,  // Hard enrage
     SPELL_CHAOS_AURA            = 28126,  // Chaos visual effect
 
     // Add spells
-    SPELL_YOUNG_BITE            = 49892,  // Young Oondasta basic attack
+    SPELL_YOUNG_BITE            = 55602,  // Vicious Bite: 3,500 damage
 };
+
+// SPELL_CRUSHING_CHARGE has no range limit of its own; without one he would run across the whole island
+constexpr float CRUSHING_CHARGE_RANGE = 45.0f;
+
+// Radius of the two spells in Spell.dbc
+constexpr float FRILL_BLAST_RADIUS = 15.0f;
+constexpr float PIERCING_ROAR_RADIUS = 20.0f;
 
 enum OondastaEvents
 {
@@ -196,13 +202,14 @@ public:
             {
                 if (Unit* target = ref->GetVictim())
                 {
-                    if (target->IsPlayer() && me->GetDistance(target) > 15.0f)
+                    float const distance = me->GetDistance(target);
+                    if (target->IsPlayer() && distance > 15.0f && distance < CRUSHING_CHARGE_RANGE)
                         targets.push_back(target);
                 }
             }
 
             if (targets.empty())
-                return SelectTarget(SelectTargetMethod::Random, 0, 100.0f, true);
+                return SelectTarget(SelectTargetMethod::Random, 0, CRUSHING_CHARGE_RANGE, true);
 
             return targets[urand(0, targets.size() - 1)];
         }
@@ -213,13 +220,18 @@ public:
             {
                 Talk(SAY_CHARGE);
 
-                // Face target and charge
+                // Face target and charge; the spell also does the damage
                 me->SetFacingToObject(target);
                 DoCast(target, SPELL_CRUSHING_CHARGE);
-
-                // Do AoE damage immediately after charge cast
-                DoCastAOE(SPELL_CRUSHING_CHARGE_DMG);
             }
+        }
+
+        // The core measures areas and cones from the middle of the caster. His body alone reaches 72 yards, so
+        // hardly anybody would stand within 15 or 20 yards of it. Count the radius from the edge of his body.
+        void CastFromBodyEdge(uint32 spellId, float radius, Unit* target = nullptr)
+        {
+            float const radiusFactor = (radius + me->GetCombatReach()) / radius;
+            me->CastCustomSpell(spellId, SPELLVALUE_RADIUS_MOD, static_cast<int32>(radiusFactor * 10000.0f), target);
         }
 
         void UpdateAI(uint32 diff) override
@@ -243,12 +255,12 @@ public:
 
                     case EVENT_FRILL_BLAST:
                         Talk(SAY_FRILL_BLAST);
-                        DoCastVictim(SPELL_FRILL_BLAST);
+                        CastFromBodyEdge(SPELL_FRILL_BLAST, FRILL_BLAST_RADIUS, me->GetVictim());
                         events.ScheduleEvent(EVENT_FRILL_BLAST, 15s);
                         break;
 
                     case EVENT_PIERCING_ROAR:
-                        DoCastAOE(SPELL_PIERCING_ROAR);
+                        CastFromBodyEdge(SPELL_PIERCING_ROAR, PIERCING_ROAR_RADIUS);
                         events.ScheduleEvent(EVENT_PIERCING_ROAR, 45s);
                         break;
 

@@ -194,11 +194,13 @@ enum BoTHalfusDragonFlags : uint8
 uint32 const PHASEMASK_TWILIGHT_REALM = 32;
 uint32 const PHASEMASK_BOTH_REALMS = 1 | PHASEMASK_TWILIGHT_REALM;
 uint32 const TwilightRealmSeconds = 30; // the instance sends a player back after this long (no Collapsing Portals)
+uint32 const TwilightRealmSecondsBots = 10; // the same for a raid of bots alone: they do not look for a way out
 
 // Defined in instance_bastion_of_twilight.cpp.
 bool IsInTwilightRealm(Unit const* unit);
 void LeaveTwilightRealm(Unit* unit);     // the unit and its pets / guardians
 void LeaveTwilightRealm(Map* map);       // every player on the map
+bool IsRaidOfBots(Map* map);             // true if no player on the map sits at a keyboard, alive or dead
 
 // Where the Cho'gall portals (205950 / 205951) put heroic raids once Cho'gall is dead: Sinestra's ledge.
 Position const SinestraLedgePos = { -984.27f, -776.49f, 438.68f, 1.0f };

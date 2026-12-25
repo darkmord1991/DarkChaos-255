@@ -638,7 +638,7 @@ private:
                 mark->CastSpell(mark, SPELL_CRUSHING_SHADOWS, true);
             for (Player* player : GetFighters(me->GetMap(), place, CrushingRadius))
                 if (GetCorruption(player) >= Insanity1)
-                    StrikeSparing(me, player, SPELL_CRUSHING_SHADOWS, 10,
+                    HitSparing(me, player, SPELL_CRUSHING_SHADOWS, 10,
                         1.0f - player->GetExactDist2d(&place) / CrushingRadius);
         });
     }
@@ -657,7 +657,7 @@ private:
             for (Player* victim : GetFighters(me->GetMap(), place, 6.0f))
                 if (GetCorruption(victim) >= Insanity2)
                 {
-                    StrikeSparing(me, victim, SPELL_UNFATHOMABLE_REALITY, 10);
+                    HitSparing(me, victim, SPELL_UNFATHOMABLE_REALITY, 10);
                     Corrupt(victim, 5);
                 }
         });
@@ -779,7 +779,7 @@ private:
             {
                 if (Creature* mark = PlaceMark(me, place, 2s, 0))
                     mark->CastSpell(mark, SPELL_LURKING_ERUPTION, true);
-                int32 const amount = ValueOf(me, SPELL_LURKING_ERUPTION, EFFECT_1);
+                int32 const amount = HitValueOf(me, SPELL_LURKING_ERUPTION, EFFECT_1);
                 for (Player* victim : GetFighters(me->GetMap(), place, 6.0f))
                     StrikeFor(me, victim, SPELL_LURKING_ERUPTION, SpareBot(victim, amount, 8));
                 me->SummonCreature(NPC_LURKING_TERROR, place, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000);
@@ -790,7 +790,7 @@ private:
     {
         Talk(EMOTE_MANIFEST_CORRUPTION);
         DoCastSelf(SPELL_MANIFEST_CORRUPTION, true);
-        int32 const amount = ValueOf(me, SPELL_MANIFEST_CORRUPTION, EFFECT_1);
+        int32 const amount = HitValueOf(me, SPELL_MANIFEST_CORRUPTION, EFFECT_1);
         for (Player* player : Fighters())
             StrikeFor(me, player, SPELL_MANIFEST_CORRUPTION, SpareBot(player, amount, 14));
         SummonFighter(NPC_CORRUPTION_HORROR, PointFrom(_center, 18.0f, RandomAngle()));
@@ -864,7 +864,7 @@ private:
                 for (Player* player : GetFighters(me->GetMap(), place, 5.0f))
                     if (hurt->insert(player->GetGUID()).second)
                     {
-                        StrikeSparing(me, player, SPELL_NIGHTMARE_BLADES, 10);
+                        HitSparing(me, player, SPELL_NIGHTMARE_BLADES, 10);
                         if (player->IsAlive() && !IsBot(player))
                             PushFrom(place, player, 5.0f, 10.0f);
                     }
@@ -895,7 +895,7 @@ private:
                     if (players.empty())
                         return;
 
-                    int32 const amount = ValueOf(me, SPELL_CORRUPTION_METEOR) / int32(players.size());
+                    int32 const amount = HitValueOf(me, SPELL_CORRUPTION_METEOR) / int32(players.size());
                     for (Player* victim : players)
                     {
                         StrikeFor(me, victim, SPELL_CORRUPTION_METEOR, SpareBot(victim, amount, 35));

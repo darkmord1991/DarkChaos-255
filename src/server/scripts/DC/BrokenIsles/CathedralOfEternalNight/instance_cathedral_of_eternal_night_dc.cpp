@@ -279,10 +279,11 @@ public:
             // The object is not in the map's store yet, so it is handed over instead of looked up.
             switch (go->GetEntry())
             {
-                case GO_NALASHA_BARRIER_WEST:
+                // The group comes up from the library on the east side; the stairs to the summit are in the west.
+                case GO_NALASHA_BARRIER_EAST:
                     HandleGameObject(ObjectGuid::Empty, true, go);
                     break;
-                case GO_NALASHA_BARRIER_EAST:
+                case GO_NALASHA_BARRIER_WEST:
                     HandleGameObject(ObjectGuid::Empty, GetPersistentData(PERSISTENT_NALASHA) != 0, go);
                     break;
                 case GO_LAST_AEGIS:
@@ -345,10 +346,10 @@ public:
             switch (type)
             {
                 case DATA_NALASHA:
-                    HandleGameObject(DATA_BARRIER_WEST, data != IN_PROGRESS);
+                    HandleGameObject(DATA_BARRIER_EAST, data != IN_PROGRESS);
                     if (data == DONE)
                     {
-                        HandleGameObject(DATA_BARRIER_EAST, true);
+                        HandleGameObject(DATA_BARRIER_WEST, true);
                         StorePersistentData(PERSISTENT_NALASHA, 1);
                     }
                     break;

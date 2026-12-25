@@ -1,0 +1,22 @@
+## Interface: 30300
+## Title: |cffFFCC00DC|r World Quests
+## Notes: Retail's world quests for the Broken Isles: pins on the world map, tracker, banner, toast, reward choice, the weekly emissary board and the Legion Assaults.
+## Author: DarkChaos-255
+## Version: 1.1.0
+## Dependencies: DC-AddonProtocol
+## OptionalDeps: DC-QOS, DC-Journal, DC-Mapupgrades
+## SavedVariables: DCWorldQuestsDB
+
+Core.lua
+Atlas.lua
+MapData.lua
+Data.lua
+Tooltip.lua
+MapPins.lua
+Board.lua
+MapBanner.lua
+Tracker.lua
+Banner.lua
+Toast.lua
+Choice.lua
+Demo.lua

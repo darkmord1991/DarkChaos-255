@@ -684,7 +684,7 @@ private:
     void PlantSpear(Player* target)
     {
         Position const place = target->GetPosition();
-        StrikeSparing(me, target, SPELL_SPEAR_OF_NIGHTMARES, BotTankHitPct,
+        HitSparing(me, target, SPELL_SPEAR_OF_NIGHTMARES, BotTankHitPct,
             std::max<uint8>(1, StacksOf(target, SPELL_SPEAR_OF_NIGHTMARES)));
         if (Creature* pool = AddZone(place, NightmaresRadius, 90s, VISUAL_DARK_ZONE, SPELL_NIGHTMARES, 4))
             pool->SetObjectScale(1.8f);
@@ -738,7 +738,9 @@ private:
             RemoveAuraFor(target, SPELL_SCORNED_TOUCH);
             for (Player* victim : GetFighters(me->GetMap(), target->GetPosition(), 8.0f))
             {
-                StrikeSparing(me, victim, SPELL_SCORNED_TOUCH_HIT, 10);
+                // Its damage is the second effect of the spell.
+                StrikeFor(me, victim, SPELL_SCORNED_TOUCH_HIT,
+                    SpareBot(victim, ValueOf(me, SPELL_SCORNED_TOUCH_HIT, EFFECT_1), 10));
                 if (isSpreading && victim != target && victim->IsAlive() && !IsBot(victim)
                     && !HasAuraFor(victim, SPELL_SCORNED_TOUCH))
                     TouchPlayer(victim, false);
@@ -1019,7 +1021,7 @@ private:
             return;
         }
 
-        int32 const amount = ValueOf(me, SPELL_DESICCATING_STOMP, EFFECT_1) / int32(players.size());
+        int32 const amount = HitValueOf(me, SPELL_DESICCATING_STOMP, EFFECT_1) / int32(players.size());
         for (Player* player : players)
             StrikeFor(me, player, SPELL_DESICCATING_STOMP, SpareBot(player, amount, 35));
     }

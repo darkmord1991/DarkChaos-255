@@ -29,29 +29,34 @@
 
 #include <cmath>
 
+// Stock spells with fitting amounts for level 80; the name behind each number is the name in Spell.dbc.
 enum NalakSpells
 {
     // Main abilities
-    SPELL_STATIC_SHIELD         = 39067,  // Lightning shield absorb
-    SPELL_ARC_NOVA              = 56397,  // Large AoE nature damage (like spell from Malygos)
-    SPELL_LIGHTNING_TETHER      = 53475,  // Chain lightning link between players
-    SPELL_STORM_CLOUD           = 57986,  // Summon storm cloud (damaging void zone)
-    SPELL_TEMPEST_WING          = 56867,  // Knockback
-    SPELL_STORMSTRIKE           = 48617,  // Heavy nature damage to tank
+    SPELL_STATIC_SHIELD         = 39067,  // Lightning Shield: 1,800 damage to whoever hits him
+    SPELL_ARC_NOVA              = 52960,  // Lightning Nova: 5 s cast, 6,500 damage within 20 yards
+    SPELL_LIGHTNING_TETHER      = 53043,  // Electro Shock: 3,000 damage and 750 every 3 s for 12 s
+    SPELL_TEMPEST_WING          = 38593,  // Wing Buffet: 2,500 damage and knockback within 15 yards
+    SPELL_STORMSTRIKE           = 64363,  // Shock: 5,500 nature damage
 
     // Lightning effects
-    SPELL_LIGHTNING_BOLT        = 59024,  // Ranged attack
-    SPELL_CHAIN_LIGHTNING       = 64213,  // Chain lightning
-    SPELL_LIGHTNING_NOVA        = 56326,  // Pulsing damage
+    SPELL_LIGHTNING_BOLT        = 59024,  // Lightning Bolt: 4,500 damage
+    SPELL_CHAIN_LIGHTNING       = 64213,  // Chain Lightning: 5,000 damage, 5 targets
+    SPELL_STATIC_FIELD          = 18147,  // Static Field: 5 yards around the caster, damage set below
 
     // Visual effects
     SPELL_BERSERK               = 26662,
     SPELL_CHAOS_AURA            = 28126,
-    SPELL_LIGHTNING_VISUAL      = 45111,  // Storm visual on boss
-
-    // Cloud spells
-    SPELL_STORM_CLOUD_DAMAGE    = 58965,  // Damage from standing in cloud
+    SPELL_LIGHTNING_VISUAL      = 55708,  // Storm Cloud Visual: lightning on the boss
+    SPELL_STORM_CLOUD_VISUAL    = 45213,  // Lightning Stormcloud Visual: the look of a static cloud
 };
+
+// Damage of SPELL_STATIC_FIELD
+constexpr int32 STORM_SPARK_NOVA_DAMAGE = 1500;
+constexpr int32 STATIC_CLOUD_DAMAGE = 1500;
+
+// Range of SPELL_LIGHTNING_TETHER in Spell.dbc
+constexpr float LIGHTNING_TETHER_RANGE = 20.0f;
 
 enum NalakEvents
 {
@@ -229,13 +234,13 @@ public:
         {
             Talk(SAY_TETHER);
 
-            // Get 2-3 random players and chain them
+            // Get 2-3 random players within reach and chain them
             std::vector<Unit*> targets;
             for (ThreatReference const* ref : me->GetThreatMgr().GetUnsortedThreatList())
             {
                 if (Unit* target = ref->GetVictim())
                 {
-                    if (target->IsPlayer())
+                    if (target->IsPlayer() && me->IsWithinCombatRange(target, LIGHTNING_TETHER_RANGE))
                         targets.push_back(target);
                 }
             }
@@ -253,7 +258,7 @@ public:
                     if (Player* player = targets[i]->ToPlayer())
                     {
                         ChatHandler(player->GetSession()).PSendSysMessage(
-                            "|cFF00FFFF[Nalak]|r You are tethered! Stay close to other tethered players!");
+                            "|cFF00FFFF[Nalak]|r You are tethered by lightning!");
                     }
                 }
             }
@@ -279,9 +284,6 @@ public:
                     cloud->SetSpeedRate(MOVE_RUN, 0.3f);
                     cloud->SetReactState(REACT_PASSIVE);
                     cloud->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-
-                    // Cloud pulses damage
-                    cloud->CastSpell(cloud, SPELL_STORM_CLOUD_DAMAGE, true);
                 }
             }
         }
@@ -387,6 +389,10 @@ public:
                         DoCastSelf(SPELL_BERSERK);
                         break;
                 }
+
+                // The next spell would fail while he casts, so its event has to wait
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
             }
 
             DoMeleeAttackIfReady();
@@ -436,7 +442,7 @@ public:
 
             if (novaTimer <= diff)
             {
-                DoCastAOE(SPELL_LIGHTNING_NOVA);
+                me->CastCustomSpell(SPELL_STATIC_FIELD, SPELLVALUE_BASE_POINT0, STORM_SPARK_NOVA_DAMAGE);
                 novaTimer = 10000;
             }
             else
@@ -473,8 +479,7 @@ public:
             moveTimer = 3000;
             damageTimer = 1000;
 
-            // Apply storm cloud visual
-            DoCastSelf(SPELL_STORM_CLOUD_DAMAGE);
+            DoCastSelf(SPELL_STORM_CLOUD_VISUAL, true);
         }
 
         void UpdateAI(uint32 diff) override
@@ -493,20 +498,11 @@ public:
             else
                 moveTimer -= diff;
 
-            // Damage nearby players
+            // Damage everybody who stands in the cloud
             if (damageTimer <= diff)
             {
-                Map::PlayerList const& players = me->GetMap()->GetPlayers();
-                for (auto itr = players.begin(); itr != players.end(); ++itr)
-                {
-                    if (Player* player = itr->GetSource())
-                    {
-                        if (player->IsAlive() && me->GetDistance(player) < 6.0f)
-                        {
-                            me->CastSpell(player, SPELL_STORM_CLOUD_DAMAGE, true);
-                        }
-                    }
-                }
+                me->CastCustomSpell(SPELL_STATIC_FIELD, SPELLVALUE_BASE_POINT0, STATIC_CLOUD_DAMAGE, nullptr,
+                    TRIGGERED_FULL_MASK);
                 damageTimer = 2000;
             }
             else

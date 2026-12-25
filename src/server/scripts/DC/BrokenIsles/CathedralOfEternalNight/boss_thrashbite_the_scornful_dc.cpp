@@ -143,7 +143,9 @@ struct boss_thrashbite_the_scornful : public BossAI
 
     void DoAction(int32 action) override
     {
-        if (action == ACTION_APPEAR && !me->IsInCombat())
+        // Also when somebody fights him already: bots walk up to his place and strike before he is there. Hidden and
+        // passive he would stay out of reach for everybody but the one who struck.
+        if (action == ACTION_APPEAR)
             DCCathedral::Reveal(me);
     }
 

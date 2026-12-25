@@ -326,6 +326,14 @@ inline void KeepLook(Creature* mark, uint32 look, Milliseconds time)
         }
 }
 
+// The ground where something is about to come down, for blows of which the client shows nothing but the missile.
+inline void PlaceWarning(Creature* owner, Position const& place, Milliseconds time, float radius)
+{
+    // The picture is five yards wide.
+    if (Creature* mark = PlaceMark(owner, place, time, VISUAL_DARK_ZONE))
+        mark->SetObjectScale(radius / 5.0f);
+}
+
 // Something comes down on a place after a warning, for creatures that are no AntorusBossAI: the mark for the time, then
 // the blow on everybody within the radius. The picture of the blow is the spell itself (see spell_antorus_look).
 inline void StrikeAt(Creature* caster, Position const& place, Milliseconds delay, float radius, uint32 look,
@@ -766,6 +774,8 @@ protected:
         scheduler.CancelAll();
         ForEachMember([this](Creature* member) { instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, member); });
         EndFight();
+        // The spells it cast itself have brought it into the fight, and it does not end with the members.
+        me->CombatStop(true);
         me->setActive(false);
     }
 

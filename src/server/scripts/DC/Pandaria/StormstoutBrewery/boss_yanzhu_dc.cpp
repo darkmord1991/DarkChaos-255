@@ -52,8 +52,9 @@
  *   * Yan-Zhu's Brew Bolt is 115652 (one target, 50 yards): LoA's 114548 hits every player in the map (radius
  *     index 28). He does not move; with his victim out of reach he bolts a random player in range instead (LoA
  *     turned to another unit, which the threat list took back at the next update). He gets no spellclick flag.
- *   * Bubble Shields float around their owner as in LoA; the shield auras' vehicles (2067, 2420) do not exist in
- *     3.3.5 and are not needed.
+ *   * Bubble Shields float around their owner; the shield auras' vehicles (2067, 2420) do not exist in 3.3.5 and are
+ *     not needed. LoA put Yan-Zhu's eight 8 yards up, out of everybody's melee reach; the seats of vehicle 2067 are a
+ *     low ring just outside his body, and so are they here.
  *   * Bloat (106546): its vehicle (2066) does not exist, so the two Bloated Stalkers cannot ride the player. They are
  *     kept in front of and behind the player (every 250 ms), facing away from it, and spray Gushing Brew until Bloat
  *     ends. Gushing Brew (106560) hits every unit in its cone (the dump has no conditions); spell_ssb_gushing_brew,
@@ -243,8 +244,8 @@ uint32 const AddCorpseMaxMs         = 24000;
 uint32 const YanZhuCorpseMs         = 300000;   // 5 minutes
 float const BrewBoltRange           = 50.0f;    // SpellRange 37
 uint8 const BubbleShieldCount       = 8;
-float const BubbleShieldDistance    = 3.0f;
-float const BubbleShieldHeight      = 8.0f;
+float const BubbleShieldDistance    = 5.0f;     // outside Yan-Zhu's body
+float const BubbleShieldHeight      = 3.0f;     // in melee reach (a shield's combat reach is 4.5 yards)
 uint8 const AlementalShieldCount    = 2;
 uint8 const YeastyAddCount          = 8;
 uint8 const FizzyBubbleCount        = 6;
@@ -945,7 +946,7 @@ private:
         me->resetAttackTimer();
     }
 
-    // LoA: eight shields in a ring 3 yards out and 8 up, starting due east; one stack of Bubble Shield each.
+    // Eight shields in a ring, starting due east; one stack of Bubble Shield each.
     void SummonBubbleShields()
     {
         for (uint8 i = 0; i < BubbleShieldCount; ++i)

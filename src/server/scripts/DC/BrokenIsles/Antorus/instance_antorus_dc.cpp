@@ -22,6 +22,7 @@
  */
 
 #include "GameObject.h"
+#include "GameTime.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Map.h"
@@ -116,6 +117,7 @@ Position const LiftTopPos       = { -2853.80f, 10820.30f, 139.50f, 0.95f };
 Position const HubPos           = { -3703.09f, -1587.67f, 634.63f, 1.57f };
 Position const BeforeEonarPos   = { -4299.96f, -11165.00f, 770.48f, 0.20f };
 Position const EonarGardenPos   = { -3909.02f, -10842.39f, 706.56f, 2.50f };
+Position const CellDoorPos      = { -12634.00f, -2888.00f, 2440.60f, 1.57f };
 Position const CovenDoorPos     = { -12580.00f, -2819.80f, 2476.00f, 3.14f };
 Position const BehindCovenPos   = { -12634.00f, -2588.50f, 2498.62f, 1.57f };
 
@@ -150,6 +152,8 @@ Box const Elunaria              = { -4600.0f, -3400.0f, -11400.0f, -10100.0f,  5
 Box const SoulhuntersBridge     = { -10900.0f, -10250.0f, 8300.0f,   9200.0f, 1700.0f, 2100.0f };
 Box const Forge                 = { -10900.0f, -10250.0f, 7700.0f,   8230.0f, 1700.0f, 2100.0f };
 Box const Throne                = { -12900.0f, -12400.0f, -3700.0f, -2100.0f, 2350.0f, 2700.0f };
+Box const UpperFloor            = { -12900.0f, -12400.0f, -3700.0f, -2885.0f, 2470.0f, 2700.0f };
+Box const BeforeCell            = { -12700.0f, -12560.0f, -2930.0f, -2760.0f, 2400.0f, 2460.0f };
 Box const Cell                  = { -12700.0f, -12560.0f, -2880.0f, -2760.0f, 2400.0f, 2460.0f };
 Box const CovenRoom             = { -12700.0f, -12560.0f, -2880.0f, -2760.0f, 2470.0f, 2530.0f };
 Box const SeatOfThePantheon     = { 2600.0f,    3150.0f, -4850.0f,  -4300.0f,  200.0f,  400.0f };
@@ -176,9 +180,14 @@ Crossing const Crossings[] =
     { FirstFive,                                          Nexus,             SoulhuntersBridge, &ImonarPos      },
     { Bosses(DATA_GAROTHI_WORLDBREAKER, DATA_IMONAR),     SoulhuntersBridge, Forge,             &KingarothPos   },
     { Bosses(DATA_GAROTHI_WORLDBREAKER, DATA_KINGAROTH),  Forge,             Throne,            &ThronePos      },
+    // Down to Varimathras players jump; the leader of a raid of bots has a way of his own.
+    { Bosses(DATA_GAROTHI_WORLDBREAKER, DATA_ARGUS),      UpperFloor,        BeforeCell,        &CellDoorPos    },
     { Bosses(DATA_GAROTHI_WORLDBREAKER, DATA_VARIMATHRAS), Cell,             CovenRoom,         &CovenDoorPos   },
     { Bosses(DATA_GAROTHI_WORLDBREAKER, DATA_AGGRAMAR),   Throne,            SeatOfThePantheon, &ArgusPos       }
 };
+
+// From the end of the upper floor down to the cell of Varimathras, 55 yd. Whoever jumps there lands softly.
+Box const CellJump              = { -12700.0f, -12560.0f, -2960.0f, -2860.0f, 2435.0f, 2500.0f };
 
 // Whoever is in one of these has lost the ground under the feet.
 struct Fall
@@ -276,6 +285,16 @@ public:
                 WatchPlayers();
                 context.Repeat(1s);
             });
+        }
+
+        void Update(uint32 diff) override
+        {
+            InstanceScript::Update(diff);
+
+            for (auto const& ref : instance->GetPlayers())
+                if (Player* player = ref.GetSource())
+                    if (player->IsInWorld() && player->IsFalling() && CellJump.Contains(player->GetPosition()))
+                        player->SetFallInformation(uint32(GameTime::GetGameTime().count()), player->GetPositionZ());
         }
 
         void OnPlayerEnter(Player* player) override

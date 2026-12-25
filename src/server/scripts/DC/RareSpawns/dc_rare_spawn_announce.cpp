@@ -16,8 +16,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-// Rare respawn announcer for the DC custom continents (map 750 Cata Kalimdor,
-// map 37 Azshara Crater).
+// Rare respawn announcer and map markers for the DC custom continents
+// (RareSpawn.Announce.Maps).
 //
 // The core has no OnCreatureRespawn hook, and OnCreatureAddWorld alone is not a
 // respawn signal: it also fires on initial map load and every time a grid is
@@ -44,7 +44,8 @@
 // rare and whether it is currently up. Kill/respawn pushes alone tell a client
 // nothing about a rare that has been standing there since before it logged in,
 // so DCAddon::RareSpawns::SendSnapshot() dumps that registry on the world-content
-// request (see dc_addon_world.cpp).
+// request (see dc_addon_world.cpp) and again when the player changes the map: the
+// dump holds one map only, and the client asks for world content just once per login.
 
 #include "Chat.h"
 #include "Config.h"
@@ -62,6 +63,7 @@
 #include "StringFormat.h"
 #include "Tokenize.h"
 #include "World.h"
+#include "WorldSession.h"
 #include "WorldSessionMgr.h"
 #include "MapMgr.h"
 #include "DC/CrossSystem/CrossSystemMapCoords.h"
@@ -70,6 +72,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -95,9 +98,14 @@ namespace
         uint32 cooldownSecs{600};
         uint32 scope{RARE_ANNOUNCE_SCOPE_ZONE};
         std::unordered_set<uint32> maps;
+        std::unordered_set<uint32> quietMaps;
+        std::unordered_map<uint32, uint32> mapMinRespawnSecs;
     };
 
     RareAnnounceConfig sConfig;
+
+    // Records per snapshot message. The Broken Isles alone track about 190 rares, near 50 KB in one message.
+    constexpr uint32 SNAPSHOT_BATCH_SIZE = 40;
 
     // Live registry: one record per tracked rare, keyed by creature_template
     // entry (not spawn id, for the same pooling reason as sPendingRespawn).
@@ -107,6 +115,7 @@ namespace
         std::string name;
         uint32 mapId{0};
         uint32 zoneId{0};
+        uint32 pageZoneId{0};       // zone whose map page shows the pin; nx/ny belong to that page
         std::string zoneName;
         float nx{0.0f};
         float ny{0.0f};
@@ -145,6 +154,25 @@ namespace
         return ids;
     }
 
+    // "map:seconds" pairs, for example "870:1800,1064:2700".
+    std::unordered_map<uint32, uint32> ParseIdValueList(std::string const& csv)
+    {
+        std::unordered_map<uint32, uint32> values;
+        for (std::string_view token : Acore::Tokenize(csv, ',', false))
+        {
+            std::vector<std::string_view> const pair = Acore::Tokenize(token, ':', false);
+            if (pair.size() != 2)
+                continue;
+
+            Optional<uint32> const id = Acore::StringTo<uint32>(pair[0]);
+            Optional<uint32> const value = Acore::StringTo<uint32>(pair[1]);
+            if (id && value)
+                values[*id] = *value;
+        }
+
+        return values;
+    }
+
     void LoadConfig()
     {
         sConfig.enabled = sConfigMgr->GetOption<bool>("RareSpawn.Announce.Enable", true);
@@ -162,8 +190,17 @@ namespace
         }
 
         sConfig.maps.clear();
-        for (uint32 mapId : ParseIdList(sConfigMgr->GetOption<std::string>("RareSpawn.Announce.Maps", "750,37")))
+        for (uint32 mapId : ParseIdList(sConfigMgr->GetOption<std::string>("RareSpawn.Announce.Maps",
+            "750,751,37,646,752,753,870,1064,1220")))
             sConfig.maps.insert(mapId);
+
+        sConfig.quietMaps.clear();
+        for (uint32 mapId : ParseIdList(sConfigMgr->GetOption<std::string>("RareSpawn.Announce.QuietMaps",
+            "646,752,753,870,1064,1220")))
+            sConfig.quietMaps.insert(mapId);
+
+        sConfig.mapMinRespawnSecs = ParseIdValueList(sConfigMgr->GetOption<std::string>(
+            "RareSpawn.Announce.MapMinRespawnSecs", "646:300,752:300,753:300,870:1800,1064:2700"));
 
         LOG_INFO("scripts.dc", "RareSpawnAnnounce: {}, {} map(s), min respawn {}s, scope {}",
             sConfig.enabled ? "enabled" : "disabled", sConfig.maps.size(), sConfig.minRespawnSecs, sConfig.scope);
@@ -175,6 +212,13 @@ namespace
             return true;
 
         return rank == CREATURE_ELITE_RAREELITE && sConfig.includeRareElite;
+    }
+
+    // Some continents have rares on shorter timers; their own limit replaces the general one.
+    uint32 GetMinRespawnSecs(uint32 mapId)
+    {
+        auto itr = sConfig.mapMinRespawnSecs.find(mapId);
+        return itr != sConfig.mapMinRespawnSecs.end() ? itr->second : sConfig.minRespawnSecs;
     }
 
     // A creature qualifies only if it is a DB spawn (GetSpawnId() != 0) on a
@@ -193,7 +237,11 @@ namespace
         if (!tmpl || !IsTrackedRank(tmpl->rank))
             return false;
 
-        return creature->GetRespawnDelay() >= sConfig.minRespawnSecs;
+        // A rare in a quest phase is not there for most players, so it gets no pin.
+        if (!(creature->GetPhaseMask() & PHASEMASK_NORMAL))
+            return false;
+
+        return creature->GetRespawnDelay() >= GetMinRespawnSecs(creature->GetMapId());
     }
 
     std::string GetZoneName(uint32 zoneId)
@@ -205,16 +253,62 @@ namespace
         return "an unknown region";
     }
 
+    // Size of a zone's map page in square yards, 0 for a zone without a page.
+    float GetMapPageSize(uint32 zoneId)
+    {
+        float left = 0.0f;
+        float top = 0.0f;
+        float right = 100.0f;
+        float bottom = 100.0f;
+        Zone2MapCoordinates(left, top, zoneId);
+        Zone2MapCoordinates(right, bottom, zoneId);
+
+        // Without a page the coordinates come back as they were.
+        if (left == 0.0f && top == 0.0f && right == 100.0f && bottom == 100.0f)
+            return 0.0f;
+
+        return std::fabs((right - left) * (bottom - top));
+    }
+
     // Map pins need zone-normalized 0..1 coordinates, not world coordinates.
     // All six map-750 zones have WorldMapArea rows keyed by area id, so
     // Map2ZoneCoordinates resolves them; Azshara Crater (area 268) is covered by
     // the CustomBounds fallback inside the helper. When neither works the fields
     // are omitted and the client keeps whatever position it had, the same
     // contract the world-boss push uses.
+    //
+    // Some zones have no map page (Blackrock Mountain on map 753). Such a rare goes
+    // on the smallest page of its map that shows the place.
     void FillNormalized(RareState& state, float x, float y)
     {
-        state.hasNormalized = DarkChaos::CrossSystem::MapCoords::TryComputeNormalized(
-            state.zoneId, x, y, state.nx, state.ny);
+        using DarkChaos::CrossSystem::MapCoords::TryComputeNormalized;
+
+        state.pageZoneId = state.zoneId;
+        state.hasNormalized = TryComputeNormalized(state.zoneId, x, y, state.nx, state.ny);
+        if (state.hasNormalized)
+            return;
+
+        float smallest = 0.0f;
+        for (AreaTableEntry const* area : sAreaTableStore)
+        {
+            if (area->mapid != state.mapId || area->zone)
+                continue;
+
+            float const size = GetMapPageSize(area->ID);
+            if (size <= 0.0f || (state.hasNormalized && size >= smallest))
+                continue;
+
+            float nx = 0.0f;
+            float ny = 0.0f;
+            if (!TryComputeNormalized(area->ID, x, y, nx, ny))
+                continue;
+
+            smallest = size;
+            state.pageZoneId = area->ID;
+            state.nx = nx;
+            state.ny = ny;
+            state.hasNormalized = true;
+        }
     }
 
     void Enqueue(Creature const* creature, char const* action, bool alive, bool chat)
@@ -236,6 +330,7 @@ namespace
             auto stored = sRares.find(state.entry);
             if (!state.hasNormalized && stored != sRares.end() && stored->second.hasNormalized)
             {
+                state.pageZoneId = stored->second.pageZoneId;
                 state.nx = stored->second.nx;
                 state.ny = stored->second.ny;
                 state.hasNormalized = true;
@@ -256,7 +351,7 @@ namespace
     // One JSON shape for the kill push, the respawn push and the login snapshot,
     // so the three can never disagree about a rare.
     //
-    // "mapId" carries the ZONE id, not the server map id: DC-Mapupgrades matches
+    // "mapId" carries the ZONE id of the map page, not the server map id: DC-Mapupgrades matches
     // server-provided entities by resolving the map the player has open to a zone
     // id (MAP_TO_ZONE / CUSTOM_ZONE_MAPPING) and comparing against this field
     // (Pins.lua EntityMatchesMap). serverMapId rides along for anything that
@@ -267,7 +362,7 @@ namespace
         record.SetObject();
         record.Set("entry", DCAddon::JsonValue((int32)state.entry));
         record.Set("name", DCAddon::JsonValue(state.name));
-        record.Set("mapId", DCAddon::JsonValue((int32)state.zoneId));
+        record.Set("mapId", DCAddon::JsonValue((int32)state.pageZoneId));
         record.Set("serverMapId", DCAddon::JsonValue((int32)state.mapId));
         record.Set("zoneId", DCAddon::JsonValue((int32)state.zoneId));
         record.Set("zone", DCAddon::JsonValue(state.zoneName));
@@ -380,7 +475,7 @@ namespace
         QueryResult result = WorldDatabase.Query(
             "SELECT c.id, c.map, c.zoneId, c.position_x, c.position_y, c.position_z, c.spawntimesecs, "
             "ct.rank, ct.name FROM creature c JOIN creature_template ct ON ct.entry = c.id "
-            "WHERE c.map IN ({})", BuildMapList());
+            "WHERE c.map IN ({}) AND (c.phaseMask & {}) <> 0", BuildMapList(), uint32(PHASEMASK_NORMAL));
 
         if (!result)
             return;
@@ -402,17 +497,22 @@ namespace
             uint32 const spawnTime = fields[6].Get<uint32>();
             uint32 const rank = fields[7].Get<uint8>();
 
-            if (!IsTrackedRank(rank) || spawnTime < sConfig.minRespawnSecs)
+            if (!IsTrackedRank(rank) || spawnTime < GetMinRespawnSecs(mapId))
                 continue;
 
             std::lock_guard<std::mutex> guard(sStateMutex);
             if (sRares.find(entry) != sRares.end())
                 continue;
 
-            // creature.zoneId is a cached helper column and is 0 on some imports
-            // (all of map 37). Resolve it from terrain in that case, but never on
-            // a map missing from Map.dbc - CreateBaseMap ASSERTs on those.
-            if (!zoneId && sMapStore.LookupEntry(mapId))
+            // creature.zoneId is a cached helper column: 0 on some imports (all of
+            // map 37), out of date on others (Julak-Doom: Arathi instead of Highland
+            // Rim). Resolve it from terrain when it is empty or its map page does not
+            // show the place, but never on a map missing from Map.dbc - CreateBaseMap
+            // ASSERTs on those.
+            float nx = 0.0f;
+            float ny = 0.0f;
+            if (!DarkChaos::CrossSystem::MapCoords::TryComputeNormalized(zoneId, x, y, nx, ny)
+                && sMapStore.LookupEntry(mapId))
                 zoneId = sMapMgr->GetZoneId(PHASEMASK_NORMAL, mapId, x, y, z);
 
             RareState state;
@@ -460,7 +560,7 @@ namespace
             time_t const respawnAt = static_cast<time_t>(fields[1].Get<uint32>());
 
             CreatureData const* data = sObjectMgr->GetCreatureData(spawnId);
-            if (!data || data->spawntimesecs < sConfig.minRespawnSecs)
+            if (!data || data->spawntimesecs < GetMinRespawnSecs(data->mapid))
                 continue;
 
             CreatureTemplate const* tmpl = sObjectMgr->GetCreatureTemplate(data->id);
@@ -542,7 +642,21 @@ namespace
                     sLastAnnounce[entry] = now;
             }
 
-            Enqueue(creature, "respawn", true, announce);
+            Enqueue(creature, "respawn", true, announce && !sConfig.quietMaps.count(creature->GetMapId()));
+        }
+    };
+
+    class RareSpawnAnnouncePlayerScript : public PlayerScript
+    {
+    public:
+        RareSpawnAnnouncePlayerScript() : PlayerScript("RareSpawnAnnouncePlayerScript",
+            { PLAYERHOOK_ON_MAP_CHANGED }) { }
+
+        void OnPlayerMapChanged(Player* player) override
+        {
+            // At login the world content that follows the handshake carries the list.
+            if (player && player->GetSession() && !player->GetSession()->PlayerLoading())
+                DCAddon::RareSpawns::SendSnapshot(player);
         }
     };
 
@@ -592,13 +706,15 @@ void DCAddon::RareSpawns::SendSnapshot(Player* player)
     if (!sConfig.enabled || !sConfig.addonPush || !player || !player->GetSession())
         return;
 
+    if (DCAddon::IsBotRecipient(player))
+        return;
+
     uint32 const mapId = player->GetMapId();
     if (sConfig.maps.find(mapId) == sConfig.maps.end())
         return;
 
-    DCAddon::JsonValue raresJson;
-    raresJson.SetArray();
-
+    // The client adds up partial lists, so a long one goes out in several messages.
+    std::vector<DCAddon::JsonValue> batches;
     uint32 count = 0;
     {
         std::lock_guard<std::mutex> guard(sStateMutex);
@@ -607,17 +723,20 @@ void DCAddon::RareSpawns::SendSnapshot(Player* player)
             if (itr.second.mapId != mapId)
                 continue;
 
-            raresJson.Push(BuildRecordJson(itr.second, "snapshot"));
+            if (count % SNAPSHOT_BATCH_SIZE == 0)
+                batches.emplace_back().SetArray();
+
+            batches.back().Push(BuildRecordJson(itr.second, "snapshot"));
             ++count;
         }
     }
 
-    if (!count)
-        return;
-
-    DCAddon::JsonMessage message(DCAddon::Module::WORLD, DCAddon::Opcode::World::SMSG_UPDATE);
-    message.Set("rares", raresJson);
-    message.Send(player);
+    for (DCAddon::JsonValue& raresJson : batches)
+    {
+        DCAddon::JsonMessage message(DCAddon::Module::WORLD, DCAddon::Opcode::World::SMSG_UPDATE);
+        message.Set("rares", std::move(raresJson));
+        message.Send(player);
+    }
 
     LOG_DEBUG("scripts.dc", "RareSpawnAnnounce: sent {} rare(s) on map {} to {}",
         count, mapId, player->GetName());
@@ -627,5 +746,6 @@ void AddSC_dc_rare_spawn_announce()
 {
     new RareSpawnAnnounceUnitScript();
     new RareSpawnAnnounceCreatureScript();
+    new RareSpawnAnnouncePlayerScript();
     new RareSpawnAnnounceWorldScript();
 }

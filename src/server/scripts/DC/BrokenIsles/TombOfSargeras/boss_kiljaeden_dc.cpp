@@ -715,7 +715,7 @@ private:
             {
                 StrikeSparing(me, player, hit, 30);
                 if (player->IsAlive())
-                    BurnOn(me, player, hit, 10s);
+                    BurnOn(me, player, hit, isHail ? 6s : 10s);
             }
         });
     }

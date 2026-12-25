@@ -33,7 +33,8 @@
  *   * The spikes hold the line of sight in the script (IsBehindSpike), not as an object with a wall. The star is worked
  *     out when it lands: the spikes on the straight line from Goroth to his aim are the ones it goes through.
  *   * Bots neither run behind a spike nor lead the star: while a spike stands, they count as behind it, and a star
- *     aimed at a bot goes through one spike. Comets, spikes and the armor take at most a part of a bot's health.
+ *     aimed at a bot goes through one spike. Comets, spikes and the armor take at most a part of a bot's health. If no
+ *     spike stands, Infernal Burning hurts them badly, but it burns on them for a shorter time.
  */
 
 #include "tomb_of_sargeras_dc.h"
@@ -153,6 +154,9 @@ struct boss_goroth_dc : public ToSBossAI
             return;
 
         Uncover();
+        for (Player* player : Fighters())
+            if (Aura* burn = IsBot(player) ? GetAuraFor(player, SPELL_INFERNAL_BURNING, me->GetGUID()) : nullptr)
+                burn->SetDuration(4 * IN_MILLISECONDS);
         for (Creature* spike : GetSpikes())
             Shatter(spike);
     }

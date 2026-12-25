@@ -31,6 +31,8 @@
 #include "ObjectAccessor.h"
 #include "TemporarySummon.h"
 #include "blackwing_descent.h"
+#include <algorithm>
+#include <map>
 
 namespace BlackwingDescent::Atramedes
 {
@@ -192,6 +194,14 @@ Position const LiftoffPosition                  = { 130.655f, -226.637f, 113.21f
 Position const LandPosition                     = { 124.575f, -224.797f, 75.4534f };
 Position const LordVictorNefariusSummonPosition = { 92.91319f, -223.9931f, 96.8985f, 0.0f };
 
+uint32 const MaxSound           = 100;
+uint32 const LoudSound          = 80;   // a raid of bots strikes a shield before somebody is noisy
+uint32 const SonarPulseSound    = 6;    // per second: 77675 gives 3 every half second
+float const SonarPulseRadius    = 5.0f;
+int32 const SoundPower          = 10;   // the power type of the sound bar in the spell data
+
+std::vector<uint32> const AncientDwarvenShields = { 41445, 42947, 42949, 42951, 42954, 42956, 42958, 42960 };
+
 struct boss_atramedes : public BossAI
 {
     boss_atramedes(Creature* creature) : BossAI(creature, DATA_ATRAMEDES) { }
@@ -205,6 +215,7 @@ struct boss_atramedes : public BossAI
     void JustEngagedWith(Unit* who) override
     {
         BossAI::JustEngagedWith(who);
+        _sounds.clear();
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         instance->DoUpdateWorldState(WORLD_STATE_ID_SILENCE_IS_GOLDEN, 0);
         Talk(SAY_AGGRO);
@@ -294,6 +305,75 @@ struct boss_atramedes : public BossAI
                 break;
             default:
                 break;
+        }
+    }
+
+    // Cataclysm keeps the sound of a player in a power bar that 3.3.5 does not have, and the core drops
+    // the spell effects that fill it. Class energy cannot stand in for it: it is full by itself, so every
+    // player was noisy one second after the pull and Devastation hit the raid without end.
+    void SpellHitTarget(Unit* target, SpellInfo const* spell) override
+    {
+        if (!target->IsPlayer())
+            return;
+
+        for (SpellEffectInfo const& effect : spell->Effects)
+            if (effect.Effect == SPELL_EFFECT_ENERGIZE && effect.MiscValue == SoundPower)
+                AddSound(target->GetGUID(), effect.BasePoints);
+    }
+
+    void AddSound(ObjectGuid const& guid, uint32 amount)
+    {
+        uint32& sound = _sounds[guid];
+        sound = std::min(sound + amount, MaxSound);
+    }
+
+    void ClearSound(ObjectGuid const& guid)
+    {
+        _sounds.erase(guid);
+    }
+
+    uint32 GetSound(ObjectGuid const& guid) const
+    {
+        auto const itr = _sounds.find(guid);
+        return itr != _sounds.end() ? itr->second : 0;
+    }
+
+    bool IsInSonarPulse(Unit const* target)
+    {
+        for (ObjectGuid const& guid : summons)
+            if (guid.GetEntry() == NPC_SONAR_PULSE)
+                if (Creature* pulse = ObjectAccessor::GetCreature(*me, guid))
+                    if (pulse->GetExactDist(target) <= SonarPulseRadius)
+                        return true;
+
+        return false;
+    }
+
+    // Bots do not click. A shield stops Searing Flame and takes the sound from everybody.
+    void StrikeShieldForBots()
+    {
+        Unit* victim = me->GetVictim();
+        if (!victim || !events.IsInPhase(PHASE_GROUND) || me->HasUnitState(UNIT_STATE_STUNNED))
+            return;
+
+        bool const isLoud = std::any_of(_sounds.begin(), _sounds.end(), [](auto const& sound)
+        {
+            return sound.second >= LoudSound;
+        });
+        if (!isLoud && !me->FindCurrentSpellBySpellId(SPELL_SEARING_FLAME))
+            return;
+
+        std::list<Creature*> shields;
+        me->GetCreatureListWithEntryInGrid(shields, AncientDwarvenShields, 150.0f);
+        for (Creature* shield : shields)
+        {
+            if (!shield->IsAlive() || !shield->IsAIEnabled || shield->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE))
+                continue;
+
+            bool result = true;
+            shield->CastSpell(shield, SPELL_RESONATING_CLASH_RESET_ENERGY, true);
+            shield->AI()->OnSpellClick(victim, result);
+            return;
         }
     }
 
@@ -401,6 +481,9 @@ struct boss_atramedes : public BossAI
             case ACTION_START_INTRO:
                 me->GetMotionMaster()->MovePoint(POINT_CAST_ROARING_BREATH, IntroFlightPosition1);
                 break;
+            case ACTION_ATRAMEDES_STRIKE_SHIELD:
+                StrikeShieldForBots();
+                break;
             default:
                 break;
         }
@@ -484,7 +567,17 @@ private:
     ObjectGuid _lastShieldUserGUID;
     ObjectGuid _lastUsedAncientDwarvenShieldGUID;
     ObjectGuid _reverberatingFlameGUID;
+    std::map<ObjectGuid, uint32> _sounds;
 };
+
+boss_atramedes* GetAtramedesAI(Unit* unit)
+{
+    if (InstanceScript* instance = unit->GetInstanceScript())
+        if (Creature* atramedes = instance->GetCreature(DATA_ATRAMEDES))
+            return CAST_AI(boss_atramedes, atramedes->AI());
+
+    return nullptr;
+}
 
 struct npc_atramedes_ancient_dwarven_shield : public NullCreatureAI
 {
@@ -596,6 +689,12 @@ struct npc_atramedes_obnoxious_fiend : public ScriptedAI
         DoZoneInCombat();
         DoCastSelf(SPELL_PHASE_SHIFT, true);
         _events.ScheduleEvent(EVENT_FOCUS_PLAYER, 1s);
+    }
+
+    // The core calls JustRespawned() for spawned creatures only, never for summoned ones.
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        JustRespawned();
     }
 
     void DoAction(int32 action) override
@@ -771,8 +870,12 @@ class spell_atramedes_modulation : public SpellScript
         if (!target)
             return;
 
+        boss_atramedes* atramedes = GetAtramedesAI(target);
+        if (!atramedes)
+            return;
+
         int32 damage = GetHitDamage();
-        AddPct(damage, target->GetPower(POWER_ENERGY));
+        AddPct(damage, atramedes->GetSound(target->GetGUID()));
         SetHitDamage(damage);
     }
 
@@ -889,6 +992,8 @@ class spell_atramedes_resonating_clash: public SpellScript
     void HandleScriptEffect(SpellEffIndex effIndex)
     {
         GetHitUnit()->RemoveAurasDueToSpell(GetSpellInfo()->Effects[effIndex].BasePoints);
+        if (boss_atramedes* atramedes = GetAtramedesAI(GetHitUnit()))
+            atramedes->ClearSound(GetHitUnit()->GetGUID());
     }
 
     void Register() override
@@ -909,20 +1014,23 @@ class spell_atramedes_sound_bar : public AuraScript
     {
         Unit* target = GetTarget();
         InstanceScript* instance = target->GetInstanceScript();
-        if (!instance)
+        boss_atramedes* atramedes = GetAtramedesAI(target);
+        if (!instance || !atramedes || !target->IsPlayer())
             return;
 
-        if (target->GetPower(POWER_ENERGY) == target->GetMaxPower(POWER_ENERGY))
+        if (atramedes->IsInSonarPulse(target))
+            atramedes->AddSound(target->GetGUID(), SonarPulseSound);
+
+        uint32 const sound = atramedes->GetSound(target->GetGUID());
+        if (sound >= MaxSound)
         {
             if (!target->HasAura(SPELL_NOISY))
-                if (Creature* atramedes = instance->GetCreature(DATA_ATRAMEDES))
-                    atramedes->AI()->SetGUID(target->GetGUID(), DATA_ADD_NOISY_PLAYER);
+                atramedes->SetGUID(target->GetGUID(), DATA_ADD_NOISY_PLAYER);
 
             target->CastSpell(target, SPELL_NOISY, aurEff);
         }
-        else if (target->GetPower(POWER_ENERGY) >= 50)
-            if (!0)
-                instance->DoUpdateWorldState(WORLD_STATE_ID_SILENCE_IS_GOLDEN, 1);
+        else if (sound >= 50)
+            instance->DoUpdateWorldState(WORLD_STATE_ID_SILENCE_IS_GOLDEN, 1);
     }
 
     void Register() override

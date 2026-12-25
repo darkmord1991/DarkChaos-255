@@ -879,7 +879,8 @@ private:
                     && DistanceToRay(me->GetPosition(), angle, player->GetPosition()) <= 2.5f))
                     hit.push_back(player);
 
-            int32 const share = ValueOf(me, SPELL_INCORPOREAL_SHOT) / int32(hit.size());
+            // The data has lost its only effect.
+            int32 const share = Scaled(ByMode(me, 12500000.0f, 13750000.0f)) / int32(hit.size());
             bool const isTooFew = hit.size() < 6;
             for (Player* player : hit)
                 StrikeFor(me, player, SPELL_INCORPOREAL_SHOT, SpareBot(player, share, _botHitPct));

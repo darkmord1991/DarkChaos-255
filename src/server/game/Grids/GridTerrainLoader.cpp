@@ -309,6 +309,9 @@ void GridTerrainLoader::LoadTerrain()
     // triggers the grid load — flags cold-grid loads stalling a map update.
     DarkChaos::ScopedUpdateProfiler _prof("Grid.TerrainLoad", _map->GetId());
 
+    // DarkChaos: all instances of a map read its collision and path data, each on its own thread. The first one loads
+    // every grid that has files (Map::LoadAllGrids). A grid that is created later must not add to that data, not even
+    // when its files were copied in meanwhile, so there the tile cache decides. Other maps still look on the disk.
     LoadMap();
 
     if (_map->GetInstanceId() == 0)
@@ -328,7 +331,7 @@ void GridTerrainLoader::LoadMap()
         return;
     }
 
-    if (HasMapTile(_map->GetId(), _grid.GetX(), _grid.GetY()))
+    if (!_map->Instanceable() || HasMapTile(_map->GetId(), _grid.GetX(), _grid.GetY()))
     {
         // map file name
         std::string const mapFileName = Acore::StringFormat("{}maps/{:03}{:02}{:02}.map", sWorld->GetDataPath(), _map->GetId(), _grid.GetX(), _grid.GetY());
@@ -353,7 +356,7 @@ void GridTerrainLoader::LoadMap()
 
 void GridTerrainLoader::LoadVMap()
 {
-    if (!HasVMapTile(_map->GetId(), _grid.GetX(), _grid.GetY()))
+    if (_map->Instanceable() && !HasVMapTile(_map->GetId(), _grid.GetX(), _grid.GetY()))
         return;
 
     int const vmapLoadResult = _map->GetMapCollisionData().LoadVMapTile(_grid.GetX(), _grid.GetY());
@@ -378,7 +381,7 @@ void GridTerrainLoader::LoadVMap()
 
 void GridTerrainLoader::LoadMMap()
 {
-    if (!HasMMapTile(_map->GetId(), _grid.GetX(), _grid.GetY()))
+    if (_map->Instanceable() && !HasMMapTile(_map->GetId(), _grid.GetX(), _grid.GetY()))
         return;
 
     int const mmapLoadResult = _map->GetMapCollisionData().LoadMMapTile(_grid.GetX(), _grid.GetY());

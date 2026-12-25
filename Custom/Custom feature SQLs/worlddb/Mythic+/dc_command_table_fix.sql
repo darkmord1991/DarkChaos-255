@@ -165,7 +165,7 @@ INSERT INTO `command` (`name`, `security`, `help`) VALUES
 ('upgradeprog weekcap', 0, 'Syntax: .upgradeprog weekcap\nShows weekly spending caps.'),
 
 -- Other Commands
-('checkachievements', 1, 'Syntax: .checkachievements\nChecks achievement completion.'),
+('checkachievements', 3, 'Syntax: .checkachievements\nChecks achievement completion.'),
 
 ('aio ping', 0, 'Syntax: .aio ping\nShows your latency.'),
 

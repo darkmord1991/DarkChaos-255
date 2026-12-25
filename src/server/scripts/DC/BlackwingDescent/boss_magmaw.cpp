@@ -105,6 +105,7 @@ enum Events
     EVENT_IMPALE_SELF,
     EVENT_SHOW_HEAD,
     EVENT_FINISH_IMPALE_SELF,
+    EVENT_BOTS_THROW_HOOKS,
 
     // Nefarian
     EVENT_TALK_HEROIC_INTRO_1,
@@ -210,6 +211,8 @@ Position const NefarianIntroSummonPos   = { -390.1042f, 40.88411f,  207.8586f, 0
 #define SPELL_PARASITIC_INFECTION_PERIODIC_DAMAGE RAID_MODE<uint32>(78941, 91913, 94678, 94679)
 #define SPELL_MANGLE_DAMAGE RAID_MODE<uint32>(89773, 91912, 94616, 94617)
 
+Seconds constexpr RespawnAfterWipe = 30s;
+
 struct boss_magmaw : public BossAI
 {
     boss_magmaw(Creature* creature) : BossAI(creature, DATA_MAGMAW),
@@ -220,6 +223,10 @@ struct boss_magmaw : public BossAI
 
     void JustRespawned() override
     {
+        me->SetReactState(REACT_PASSIVE);
+        _magmaProjectileCount = 0;
+        _headEngaged = false;
+        _heroicPhaseTwoActive = !IsHeroic();
         SetupBody();
         events.SetPhase(PHASE_OUT_OF_COMBAT);
     }
@@ -232,7 +239,7 @@ struct boss_magmaw : public BossAI
             if (!GetBodyPart(BodyParts(i)))
             {
                 EnterEvadeMode(EVADE_REASON_OTHER);
-                break;
+                return;
             }
         }
 
@@ -294,6 +301,7 @@ struct boss_magmaw : public BossAI
         if (Creature* nefarian = instance->GetCreature(DATA_NEFARIAN_MAGMAW))
             nefarian->DespawnOrUnsummon();
         summons.DespawnAll();
+        me->DespawnOnEvade(RespawnAfterWipe); // JustRespawned() builds his body parts again
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -475,8 +483,20 @@ struct boss_magmaw : public BossAI
 
                     events.CancelEvent(EVENT_MAGMA_PROJECTILE);
                     events.CancelEvent(EVENT_LAVA_SPEW);
-                    events.ScheduleEvent(EVENT_PREPARE_MASSIVE_CRASH, 3s + 500ms, 0, PHASE_COMBAT);
+                    // Bots cannot ride the pincers and throw the hooks, and no tank lives through a whole Mangle.
+                    if (IsRaidOfBots(me->GetMap()))
+                        events.ScheduleEvent(EVENT_BOTS_THROW_HOOKS, 1s, 0, PHASE_COMBAT);
+                    else
+                        events.ScheduleEvent(EVENT_PREPARE_MASSIVE_CRASH, 3s + 500ms, 0, PHASE_COMBAT);
                     events.Repeat(1min + 35s);
+                    break;
+                case EVENT_BOTS_THROW_HOOKS:
+                    if (Creature* spikeStalker = me->FindNearestCreature(NPC_MAGMAW_SPIKE_STALKER, 60.0f))
+                    {
+                        spikeStalker->CastSpell(spikeStalker, SPELL_CHAIN_VISUAL_1);
+                        spikeStalker->CastSpell(spikeStalker, SPELL_CHAIN_VISUAL_2);
+                    }
+                    DoAction(ACTION_IMPALE_MAGMAW);
                     break;
                 case EVENT_PREPARE_MASSIVE_CRASH:
                     if (ObjectGuid guid = instance->GetGuidData(DATA_PREPARE_MASSIVE_CRASH_AND_GET_TARGET_GUID))
@@ -687,6 +707,7 @@ struct npc_magmaw_lava_parasite : public ScriptedAI
 
     void IsSummonedBy(WorldObject* /*summoner*/) override
     {
+        JustRespawned(); // the core calls it for spawned creatures only
         // I have no idea why Blizzard is delaying it but they do so we comply here as well
         _events.ScheduleEvent(EVENT_PREPARE_PARASITE, 1s + 700ms);
     }

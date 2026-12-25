@@ -87,6 +87,8 @@ enum Points
 Position const RoomCenter = { 3534.61f, 529.10f, 616.71f, 0.0f };
 Position const BehindTheDoor = { 3560.0f, 529.10f, 617.0f, 3.14f };
 float const RoomRange = 36.0f;
+// From door to door: he stands 32 yards west of the middle.
+float const LeashRange = 46.0f;
 int32 const YieldHealth = 10;
 
 // The drakes cross the room in one of three lanes, from either side.
@@ -153,6 +155,13 @@ struct boss_hymdall_dc : public BossAI
 
     void JustSummoned(Creature* summon) override
     {
+        // A blade thrown before he gave up can land after it.
+        if (_yielded || !me->IsInCombat())
+        {
+            summon->DespawnOrUnsummon(1ms);
+            return;
+        }
+
         summons.Summon(summon);
     }
 
@@ -189,7 +198,7 @@ struct boss_hymdall_dc : public BossAI
         switch (eventId)
         {
             case EVENT_CHECK_ROOM:
-                if (me->GetExactDist2d(&RoomCenter) > RoomRange)
+                if (me->GetExactDist2d(&RoomCenter) > LeashRange)
                 {
                     EnterEvadeMode(EVADE_REASON_BOUNDARY);
                     return;

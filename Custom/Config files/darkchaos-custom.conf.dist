@@ -1464,14 +1464,27 @@ RareSpawn.Announce.Enable = 1
 #        Description: Comma-separated map ids to watch. Rares on any other map
 #                     are ignored entirely.
 #                     750 = The Sundered Wilds (Cata Kalimdor downport),
-#                     751 = The Fallen Kingdom (Lordaeron), 37 = Azshara Crater
-#        Default:     "750,751,37"
+#                     751 = The Fallen Kingdom (Lordaeron), 37 = Azshara Crater,
+#                     646 = Deepholm, 752 = Uldum and Tanaris,
+#                     753 = Twilight Highlands and its neighbours,
+#                     870 = Pandaria, 1064 = Isle of Thunder,
+#                     1220 = Broken Isles
+#        Default:     "750,751,37,646,752,753,870,1064,1220"
 #
 #        Map 751 carries 65 rares. It was missing from this list until 2026-08-20,
 #        which made the whole continent invisible to the announcer -- the boot log
 #        said "tracking 82 rare(s) across 2 map(s)" and nobody noticed the third.
 #
-RareSpawn.Announce.Maps = "750,751,37"
+RareSpawn.Announce.Maps = "750,751,37,646,752,753,870,1064,1220"
+
+#
+#    RareSpawn.Announce.QuietMaps
+#        Description: Maps of the list above that get the map markers only, without
+#                     the chat line when a rare comes back. Meant for continents with
+#                     many rares or short timers, where the line would come all the time.
+#        Default:     "646,752,753,870,1064,1220"
+#
+RareSpawn.Announce.QuietMaps = "646,752,753,870,1064,1220"
 
 #
 #    RareSpawn.Announce.MinRespawnSecs
@@ -1483,6 +1496,17 @@ RareSpawn.Announce.Maps = "750,751,37"
 #        Default:     3600 (1 hour)
 #
 RareSpawn.Announce.MinRespawnSecs = 3600
+
+#
+#    RareSpawn.Announce.MapMinRespawnSecs
+#        Description: Own limit for single maps, as "map:seconds" pairs. Pandaria's
+#                     rares come back after 30 to 45 minutes, most rares of Deepholm,
+#                     Uldum and the Twilight Highlands after five. Keep the Broken
+#                     Isles (1220) at the general hour: the bosses of their world
+#                     quests and assaults have the same rank and return within minutes.
+#        Default:     "646:300,752:300,753:300,870:1800,1064:2700"
+#
+RareSpawn.Announce.MapMinRespawnSecs = "646:300,752:300,753:300,870:1800,1064:2700"
 
 #
 #    RareSpawn.Announce.IncludeRareElite
@@ -3203,6 +3227,8 @@ MythicPlus.Hud.UpdateInterval = 1
 #
 #    MythicPlus.Hud.Timer.DefaultSeconds
 #        Description: Base timer length (seconds)
+#                     Dungeons with longer boss fights get more on top: dc_dungeon_mythic_profile.boss_extra_seconds
+#                     (at keystone level 2), times the health multiplier of the keystone level.
 #        Default:     2400 (40 minutes)
 #
 MythicPlus.Hud.Timer.DefaultSeconds = 2400

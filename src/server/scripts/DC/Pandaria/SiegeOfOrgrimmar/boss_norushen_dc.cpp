@@ -1007,7 +1007,7 @@ private:
 
     void WatchBots()
     {
-        bool const isAlone = IsRaidOfBots(me->GetMap()) && !IsWipe(me->GetMap(), me->GetPosition(), 60.0f);
+        bool const isAlone = IsRaidOfBots(me->GetMap()) && !IsWipe(me->GetMap(), me->GetPosition(), 75.0f);
         _aloneSeconds = isAlone ? _aloneSeconds + 1 : 0;
         if (_aloneSeconds >= 20)
             Begin();

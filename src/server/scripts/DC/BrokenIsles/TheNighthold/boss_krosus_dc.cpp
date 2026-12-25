@@ -33,8 +33,8 @@
  *
  * DC deltas vs LegionCore:
  *   * Fists, beam, orb and pitch are worked out by the boss, not by area triggers and scripts of the spells.
- *   * A broken section has no floor on the server but bots stand in the air: the script takes everybody down who stands
- *     there. The instance script catches them in the sea: a player is dead, a bot comes back with half its health.
+ *   * A broken section has no floor on the server but bots stand in the air: the script takes the players down who
+ *     stand there, and the sea kills them. Bots do not leave a section by themselves: they are set on the next one.
  *   * The beams come from helpers the script sets beside him; LegionCore's two stay where he stood at the beginning.
  *   * Raids that are mostly bots have 45 instead of 30 seconds from Slam to Slam. One of them near by counts as
  *     standing under a fist or a lump of pitch that no player is at.
@@ -43,6 +43,7 @@
  */
 
 #include "the_nighthold_dc.h"
+#include "DBCStores.h"
 #include "MoveSplineInit.h"
 
 using namespace Nighthold;
@@ -437,9 +438,7 @@ private:
                 return;
             }
 
-            for (Player* player : Fighters())
-                if (IsOverSea(player))
-                    DropIntoSea(player);
+            KeepOffTheGap();
             ForEachSummon(NPC_BURNING_EMBER, [this](Creature* ember)
             {
                 if (IsOverSea(ember))

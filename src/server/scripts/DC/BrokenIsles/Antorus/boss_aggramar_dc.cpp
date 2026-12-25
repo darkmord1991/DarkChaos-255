@@ -362,6 +362,7 @@ private:
                 Position const place = target->GetPosition();
                 me->CastSpell(place.GetPositionX(), place.GetPositionY(), place.GetPositionZ(),
                     FlareMissiles[isEmpowered][i], true);
+                PlaceWarning(me, place, 4s, FlareRadius[i]);
                 scheduler.Schedule(4s, [this, place, i, isEmpowered](TaskContext /*context*/)
                 {
                     if (_isShielded)
@@ -604,6 +605,7 @@ private:
             Position const place = player->GetPosition();
             me->CastSpell(place.GetPositionX(), place.GetPositionY(), place.GetPositionZ(),
                 isBig ? SPELL_METEOR_BIG : SPELL_METEOR_SMALL, true);
+            PlaceWarning(me, place, isBig ? 3s : 2500ms, isBig ? 12.0f : 6.0f);
             scheduler.Schedule(isBig ? 3s : 2500ms, [this, place, isBig](TaskContext /*context*/)
             {
                 for (Player* victim : GetFighters(me->GetMap(), place, isBig ? 12.0f : 6.0f))

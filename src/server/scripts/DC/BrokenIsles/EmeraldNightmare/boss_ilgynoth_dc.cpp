@@ -307,8 +307,16 @@ struct boss_ilgynoth_dc : public NightmareBossAI
 
     void UpdateAI(uint32 diff) override
     {
-        if (RunFight(diff))
-            CheckBerserk(14 * MINUTE * IN_MILLISECONDS);
+        if (!RunFight(diff))
+            return;
+
+        uint32 const limit = 14 * MINUTE * IN_MILLISECONDS;
+        CheckBerserk(limit);
+
+        // A shut heart strikes nobody: the fight would go on for good.
+        if (!_isHeartOpen && IsTimeUp(limit))
+            for (Player* player : Fighters())
+                Unit::Kill(me, player);
     }
 
     // Everything of the heart runs in `always`: its long cast must not hold up anything.
@@ -539,7 +547,7 @@ private:
                 player->CastSpell(player, SPELL_CURSED_BLOOD_EXPLOSION, true);
                 for (Player* other : GetFighters(me->GetMap(), player->GetPosition(), 11.0f))
                     if (other != player)
-                        StrikeSparing(me, other, SPELL_CURSED_BLOOD_EXPLOSION, 6);
+                        HitSparing(me, other, SPELL_CURSED_BLOOD_EXPLOSION, 6);
             });
     }
 
@@ -743,7 +751,7 @@ private:
         for (Player* player : GetFighters(me->GetMap(), me->GetPosition(), 40.0f))
             if (DistanceToRay(me->GetPosition(), _angle, player->GetPosition()) < 3.5f)
             {
-                StrikeFor(me, player, SPELL_GROUND_SLAM, ValueOf(me, SPELL_GROUND_SLAM, EFFECT_1));
+                StrikeFor(me, player, SPELL_GROUND_SLAM, HitValueOf(me, SPELL_GROUND_SLAM, EFFECT_1));
                 if (player->IsAlive() && player != me->GetVictim())
                     PushFrom(me->GetPosition(), player, 8.0f, 10.0f);
             }
@@ -856,7 +864,7 @@ private:
         float const perStack = float(ValueOf(me, SPELL_EYE_OF_FATE, EFFECT_1)) / 100.0f;
         for (Player* player : GetFighters(me->GetMap(), me->GetPosition(), 100.0f))
             if (player == victim || DistanceToRay(me->GetPosition(), angle, player->GetPosition()) < 2.5f)
-                StrikeSparing(me, player, SPELL_EYE_OF_FATE, player == victim ? 45 : 25,
+                HitSparing(me, player, SPELL_EYE_OF_FATE, player == victim ? 45 : 25,
                     1.0f + perStack * StacksOf(player, SPELL_EYE_OF_FATE));
         if (victim->IsAlive())
         {
@@ -916,6 +924,10 @@ struct npc_ilgynoth_ichor_dc : public ScriptedAI
 
         if (_isBeaten)
         {
+            // A raid of bots beats it within a second, before it has picked anybody.
+            if (_target.IsEmpty() && IsMostlyBots(me->GetMap()))
+                _isBotsIchor = true;
+
             ReleaseTarget();
             me->AttackStop();
             me->GetMotionMaster()->Clear();

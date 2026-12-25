@@ -130,6 +130,8 @@ enum GossipMenuMisc
 
 Position const LordVictorNefariusSummonPosition = { -113.8229f, 45.86111f, 80.36481f, 4.817109f };
 
+Seconds constexpr RespawnAfterWipe = 30s;
+
 struct boss_chimaeron : public BossAI
 {
     boss_chimaeron(Creature* creature) : BossAI(creature, DATA_CHIMAERON),  _isInFeud(false)
@@ -142,12 +144,18 @@ struct boss_chimaeron : public BossAI
         me->SetReactState(REACT_PASSIVE);
         _knockOutChance = 40;
         _killedPlayerCount = 0;
+        _isInFeud = false;
     }
 
     void Reset() override
     {
         _Reset();
         events.SetPhase(PHASE_ASLEEP);
+    }
+
+    void JustRespawned() override
+    {
+        Initialize();
     }
 
     void JustEngagedWith(Unit* who) override
@@ -187,6 +195,7 @@ struct boss_chimaeron : public BossAI
                 nefarius->DespawnOrUnsummon();
 
         summons.DespawnAll();
+        me->DespawnOnEvade(RespawnAfterWipe); // back asleep, together with Finkle and the Bile-O-Tron
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -393,6 +402,7 @@ struct npc_chimaeron_finkle_einhorn : public ScriptedAI
 
     void Reset() override
     {
+        _bileOTronActivated = false;
         if (_instance->GetBossState(DATA_CHIMAERON) == DONE)
             me->RemoveNpcFlag(UNIT_NPC_FLAG_GOSSIP);
         else

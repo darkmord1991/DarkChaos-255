@@ -627,7 +627,9 @@ private:
                     return player->GetExactDist2d(&line) < 42.5f
                         && DistanceToRay(line, line.GetOrientation(), player->GetPosition()) < 4.0f;
                 }))
-                StrikeSparing(me, player, SPELL_FLAMES_OF_KHAZGOROTH, 4);
+                // The data has lost its damage.
+                StrikeFor(me, player, SPELL_FLAMES_OF_KHAZGOROTH, SpareBot(player,
+                    FromLegion(IsHeroic() ? 3005000.0f : 2145000.0f), 4));
     }
 
     void March()

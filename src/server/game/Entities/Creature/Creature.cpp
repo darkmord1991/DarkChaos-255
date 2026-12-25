@@ -1785,6 +1785,12 @@ bool Creature::LoadCreatureFromDB(ObjectGuid::LowType spawnId, Map* map, bool ad
     m_wanderDistance = data->wander_distance;
 
     m_respawnDelay = data->spawntimesecs;
+
+    // DarkChaos: the respawn time starts when the body is gone, and that of an elite or a rare stays for five minutes.
+    // A quest enemy of the new lands that is set to come back in less than two minutes leaves its body only that long.
+    if (!map->Instanceable() && GetCreatureTemplate()->minlevel > 80 && m_respawnDelay < 2 * MINUTE)
+        m_corpseDelay = std::min<uint32>(m_corpseDelay, 2 * MINUTE);
+
     m_deathState = DeathState::Alive;
 
     m_respawnTime  = GetMap()->GetCreatureRespawnTime(m_spawnId);

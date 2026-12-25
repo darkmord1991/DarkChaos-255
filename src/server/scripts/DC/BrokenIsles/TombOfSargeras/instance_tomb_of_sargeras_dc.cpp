@@ -60,6 +60,8 @@ DoorData const doorData[] =
     { GO_GOROTH_FIRE_EAST,   DATA_GOROTH,              DOOR_TYPE_ROOM    },
     { GO_GOROTH_SOUTH,       DATA_GOROTH,              DOOR_TYPE_PASSAGE },
     { GO_GOROTH_STAIRS,      DATA_GOROTH,              DOOR_TYPE_PASSAGE },
+    { GO_DOOR_TO_SISTERS,    DATA_GOROTH,              DOOR_TYPE_PASSAGE },
+    { GO_DOOR_TO_HOST,       DATA_GOROTH,              DOOR_TYPE_PASSAGE },
     { GO_INQUISITION_DOOR,   DATA_DEMONIC_INQUISITION, DOOR_TYPE_ROOM    },
     { GO_HARJATAN_DOOR,      DATA_HARJATAN,            DOOR_TYPE_ROOM    },
     { GO_MISTRESS_DOOR,      DATA_HARJATAN,            DOOR_TYPE_PASSAGE },

@@ -36,6 +36,8 @@
  * DC deltas vs LegionCore:
  *   * She shows herself when somebody comes down to the bow, and the fight begins with the first blow at a tentacle or
  *     the first step past the foremost hatches. A wipe hides her again, with all tentacles and pools.
+ *   * A group of bots alone finds nobody to attack: when all of them have stood on the bow for a quarter of a minute,
+ *     the fight begins by itself.
  *   * The tentacles stand on the rail themselves; in Legion they ride invisible helpers.
  *   * The pools are helpers with the look of Legion's area; the script asks for the distance.
  *   * The ship does not break when she comes up: 3.3.5 has no second state for a ship that is part of the map.
@@ -152,6 +154,7 @@ float const BellowAngles[]      = { 4.26f, 4.71f, 5.16f };
 float const HatchFloor          = 510.40f;      // two yards below the deck
 float const DeckLowestFloor     = 511.40f;
 float const FightLine           = 935.0f;       // y: who passes it starts the fight
+uint8 const BotsWait            = 15;           // seconds on the bow until the fight of bots alone begins
 float const DeckMiddle          = 2933.30f;     // x
 uint8 const TentaclesToKill     = 6;
 uint8 const FirstPiercingHatch  = 4;            // hatches 0 to 3 are the Destructors'
@@ -230,6 +233,7 @@ struct boss_helya_mos_dc : public BossAI
         _phase = PHASE_WAITING;
         _isShown = false;
         _hasTentacles = false;
+        _secondsOfBots = 0;
         _isBellowing = false;
         _barrageSide = 0.0f;
         _tentaclesKilled = 0;
@@ -513,13 +517,30 @@ private:
             return;
 
         bool isSomebodyThere = false;
+        bool areBotsReady = _hasTentacles;
         for (Player* player : LivingPlayers(me->GetMap()))
-            if (GetRegion(player) == REGION_BOW && !player->IsBeingTeleported())
+        {
+            bool const isOnBow = GetRegion(player) == REGION_BOW && !player->IsBeingTeleported();
+            if (isOnBow)
             {
                 isSomebodyThere = true;
                 if (_hasTentacles && player->GetPositionY() > FightLine)
                     _isPulled = true;
             }
+
+            if (!isOnBow)
+                areBotsReady = false;
+        }
+
+        // For a person the bots wait, also for a dead one.
+        for (auto const& ref : me->GetMap()->GetPlayers())
+            if (Player* player = ref.GetSource())
+                if (!IsBot(player) && !player->IsGameMaster())
+                    areBotsReady = false;
+
+        _secondsOfBots = areBotsReady ? _secondsOfBots + 1 : 0;
+        if (_secondsOfBots >= BotsWait)
+            _isPulled = true;
 
         if (!isSomebodyThere)
             return;
@@ -543,6 +564,7 @@ private:
         else if (_isPulled)
         {
             _isPulled = false;
+            _secondsOfBots = 0;
             DoZoneInCombat();
         }
     }
@@ -791,6 +813,7 @@ private:
     float _barrageSide = 0.0f;                                  // -1 or 1 while a barrage is on its way
     float _bellowAngle = 0.0f;
     uint8 _tentaclesKilled = 0;
+    uint8 _secondsOfBots = 0;
     bool _isShown = false;
     bool _hasTentacles = false;
     bool _isPulled = false;

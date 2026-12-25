@@ -249,7 +249,7 @@ private:
     void Swallow()
     {
         Unit* target = ObjectAccessor::GetUnit(*me, _eaten);
-        if (!target || !target->IsAlive() || !me->IsWithinDist3d(target, TongueReach + me->GetCombatReach()))
+        if (!target || !target->IsAlive() || !me->IsWithinDist3d(target, TongueReach))
         {
             _eaten.Clear();
             return;

@@ -25,6 +25,7 @@
 //   * Theralion and Valiona's Twilight Realm uses phase mask 32: when the encounter ends (any state but
 //     IN_PROGRESS) every player loses the realm auras; while it runs, a player is sent back after 30 s in the realm
 //     (the Collapsing Twilight Portals are not ported).
+//     A raid of bots alone is sent back after 10 s: nothing in the realm has to be done.
 //   * Sinestra's loot is on her corpse (the Cache of the Broodmother 208045 is not spawned).
 //   * Achievements: Valiona and Theralion and Cho'gall are credited here when their encounter ends (BE_SPELL_TARGET
 //     criteria of 4850 / 5117 / 5120), once per kill whichever dragon falls first and however the heroic Cho'gall
@@ -38,6 +39,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SpellAuraDefines.h"
+#include "WorldSession.h"
 #include "bastion_of_twilight.h"
 #include <unordered_map>
 #include <vector>
@@ -139,6 +141,16 @@ void LeaveTwilightRealm(Map* map)
     for (auto const& ref : map->GetPlayers())
         if (Player* player = ref.GetSource())
             LeaveTwilightRealm(player);
+}
+
+bool IsRaidOfBots(Map* map)
+{
+    for (auto const& ref : map->GetPlayers())
+        if (Player* player = ref.GetSource())
+            if (!player->IsGameMaster() && !(player->GetSession() && player->GetSession()->IsBot()))
+                return false;
+
+    return true;
 }
 
 enum InstanceEvents
@@ -249,6 +261,7 @@ public:
         // Sends a player back to the normal realm after TwilightRealmSeconds in the Twilight Realm.
         void UpdateTwilightRealm()
         {
+            uint32 const realmSeconds = IsRaidOfBots(instance) ? TwilightRealmSecondsBots : TwilightRealmSeconds;
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
@@ -261,7 +274,7 @@ public:
                     continue;
                 }
 
-                if (++_realmSeconds[player->GetGUID()] >= TwilightRealmSeconds)
+                if (++_realmSeconds[player->GetGUID()] >= realmSeconds)
                 {
                     LeaveTwilightRealm(player);
                     _realmSeconds.erase(player->GetGUID());

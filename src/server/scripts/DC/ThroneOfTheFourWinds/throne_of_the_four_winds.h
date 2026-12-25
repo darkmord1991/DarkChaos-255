@@ -26,8 +26,11 @@
 #define DEF_THRONE_OF_THE_FOUR_WINDS_H
 
 #include "CreatureAIImpl.h"
+#include "Map.h"
+#include "Player.h"
 #include "Position.h"
 #include "Random.h"
+#include "WorldSession.h"
 #include <cmath>
 
 namespace ThroneOfTheFourWinds
@@ -57,8 +60,13 @@ enum TFWDataTypes
 
     // DarkChaos additions (no CataTC counterpart)
     DATA_ALAKIR_PHASE                   = 20,   // SetData / GetData: Al'Akir's phase (0 when not engaged)
-    DATA_LIGHTNING_STRIKE_TRIGGER       = 21    // GetGuidData: the Lightning Strike Trigger (48977)
+    DATA_LIGHTNING_STRIKE_TRIGGER       = 21,   // GetGuidData: the Lightning Strike Trigger (48977)
+    // GetData: entry of the councillor whose turn it is while a raid of bots alone fights the Conclave, else 0
+    DATA_CONCLAVE_BOT_TARGET            = 22
 };
+
+// GetData of a Conclave councillor: 1 while he is down to 1 % and out of the fight
+uint32 const DATA_IS_GATHERING_STRENGTH = 1;
 
 enum TFWCreatureIds
 {
@@ -180,6 +188,17 @@ inline Position GetSlipstreamLanding(Position const& alakirHome, float alakirCom
 float const ConclavePlatformRadius = 65.0f;
 // Al'Akir's platform (CataTC boss_alakir.cpp MAX_HOME_POSITION_DISTANCE).
 float const AlakirPlatformRadius = 70.0f;
+
+// True if no player on the map sits at a keyboard, alive or dead.
+inline bool IsRaidOfBots(Map* map)
+{
+    for (auto const& ref : map->GetPlayers())
+        if (Player* player = ref.GetSource())
+            if (!player->IsGameMaster() && !(player->GetSession() && player->GetSession()->IsBot()))
+                return false;
+
+    return true;
+}
 
 template <class AI, class T>
 inline AI* GetThroneOfTheFourWindsAI(T* obj)
