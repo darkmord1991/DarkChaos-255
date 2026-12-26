@@ -32,7 +32,7 @@ icon.key:SetPoint("TOP", icon, "BOTTOM", 0, 2)
 -- Each frame, as the thing moves in the picture with every step. The client answers with nothing at once while no key
 -- is set, dcInteractIcon is 0 or there is nothing to use
 local watcher = CreateFrame("Frame", nil, UIParent)
-watcher:SetScript("OnUpdate", function()
+local function Watch()
     local name, picture, inReach, x, y, key = DCGetInteractInfo()
     if not name then
         if icon.shownKey then
@@ -55,7 +55,16 @@ watcher:SetScript("OnUpdate", function()
 
     local scale = UIParent:GetEffectiveScale()
     icon:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / scale, y / scale)
-end)
+end
+
+-- Without a key there is nothing to show: no watching until one is set
+local function WatchWithKey()
+    watcher:SetScript("OnUpdate", GetBindingKey(COMMAND) and Watch or nil)
+    Watch()
+end
+watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
+watcher:RegisterEvent("UPDATE_BINDINGS")
+watcher:SetScript("OnEvent", WatchWithKey)
 
 -- ============================================================
 -- The controls on the Interface page (Interface.lua)

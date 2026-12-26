@@ -41,7 +41,11 @@ local function HookAnchorFrameSetPoint(frame)
     end
     frame._dcqosActionBarsPointHooked = true
     hooksecurefunc(frame, "SetPoint", function()
-        QueueLayoutRefresh(0.05)
+        -- The layout pass ends in the stock UIParent_ManageFramePositions, which anchors these frames again. A pass
+        -- that answers its own anchoring queues the next one, 20 times a second for as long as the game runs.
+        if ActionBars._applyingAt ~= GetTime() then
+            QueueLayoutRefresh(0.05)
+        end
     end)
 end
 
@@ -406,11 +410,14 @@ ApplyActionBars = function()
         return
     end
     ActionBars._layoutPending = nil
+    -- The frame's time, not a plain flag: one an error left behind is out of date a frame later.
+    ActionBars._applyingAt = GetTime()
     if s.mode == "custom" then
         ApplyCustomMode()
     else
         ApplyBlizzardMode()
     end
+    ActionBars._applyingAt = nil
 end
 
 -- The (full-screen) world map otherwise renders on top of / behind the custom bars inconsistently. Push the

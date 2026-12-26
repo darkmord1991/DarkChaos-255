@@ -916,6 +916,23 @@ local function RelayoutAllAuras()
     end
 end
 
+-- Without a weapon enchant stock hides the two enchant buttons and re-anchors
+-- BuffFrame on every frame, and the hook above pins BuffFrame again: two
+-- layout passes a frame for nothing. So their parent rests, hidden like the
+-- buttons in it, until there is an enchant; the driver below looks for one.
+-- Stock tidies up after the last enchant itself before the frame may rest.
+local function RestTemporaryEnchants()
+    local frame = TemporaryEnchantFrame
+    if not frame then return end
+
+    local mainHand, _, _, offHand = GetWeaponEnchantInfo()
+    if mainHand or offHand or (BuffFrame.numEnchants or 0) > 0 or VisibleEnchantCount() > 0 then
+        frame:Show()
+    else
+        frame:Hide()
+    end
+end
+
 local function StartAuraLayoutDriver()
     local driver = GetManagedEventFrame("buffLayoutDriver")
     if driver._dcqosDriving then return end
@@ -937,6 +954,7 @@ local function StartAuraLayoutDriver()
             PinAuraFrames(CurrentAuraOffsets())
         end
 
+        RestTemporaryEnchants()
         RelayoutAllAuras()
     end)
 end
@@ -1406,6 +1424,9 @@ function Interface.OnDisable()
 
     if buffFrameState.active then
         buffFrameState.active = false
+        if TemporaryEnchantFrame then
+            TemporaryEnchantFrame:Show()
+        end
         RestoreBuffFramePosition()
     end
 

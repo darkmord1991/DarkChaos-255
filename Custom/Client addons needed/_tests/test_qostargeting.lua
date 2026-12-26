@@ -83,9 +83,17 @@ check(type(DCQOS.CreateTargetingOptions) == "function", "the DarkChaos client ge
 local icon, watcher
 for _, o in ipairs(made) do
   if rawget(o, "picture") then icon = o end
-  if o.scripts.OnUpdate then watcher = o end
+  if o.scripts.OnEvent then watcher = o end
 end
 check(icon and watcher and icon.shown == false, "the picture starts hidden")
+local function rebind(key, command)
+  bindings[key] = command
+  watcher.scripts.OnEvent(watcher, "UPDATE_BINDINGS")
+end
+watcher.scripts.OnEvent(watcher, "PLAYER_ENTERING_WORLD")
+check(not watcher.scripts.OnUpdate, "without a key nothing is watched")
+rebind("G", "DCINTERACT")
+check(watcher.scripts.OnUpdate, "with a key it is")
 local function frame() watcher.scripts.OnUpdate(watcher, 0.01) end
 frame()
 check(icon.shown == false, "nothing to use, no picture")
@@ -104,6 +112,9 @@ check(icon.shown == false, "gone with the thing")
 thing = { "Mailbox", "Interface\\Cursor\\UnableMail.blp", nil, 410, 300, "F" }
 frame()
 check(icon.shown, "and back")
+thing = nil
+rebind("G", nil)
+check(icon.shown == false and not watcher.scripts.OnUpdate, "the key taken away: no picture, no watching")
 
 made = {}
 local bottom = DCQOS:CreateTargetingOptions(widget("frame"), -100)

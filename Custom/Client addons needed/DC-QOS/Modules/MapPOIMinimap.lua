@@ -40,6 +40,9 @@ if not addon then
     return
 end
 
+local type, tonumber, math, Minimap = type, tonumber, math, Minimap
+local GetTime, GetPlayerFacing = GetTime, GetPlayerFacing
+
 local MapPOIMinimap = {
     displayName = "MapPOIMinimap",
     settingKey = "mapPoiMinimap",
@@ -70,6 +73,12 @@ local MapPOIMinimap = {
 -- keeps them still. Placing at the scan rate instead made pins step while the
 -- player moved, and with a rotating minimap they lurched around the ring.
 local RESCAN_INTERVAL_SECONDS = 10
+
+-- A pass that finds the player where the last one did has nothing to do. The
+-- driver sees that from the position and the zoom step alone (and the facing
+-- while the minimap rotates); the settings and the minimap's size are read again
+-- this often, and going indoors or a new POI list calls for a pass at once.
+local SETTLED_PASS_SECONDS = 0.25
 local EDGE_PADDING_PIXELS = 10
 local MIN_PIN_SIZE = 10
 local MAX_PIN_SIZE = 28
@@ -105,6 +114,8 @@ local state = {
     scanY = nil,
     scanRadiusYards = 0,
     rescanElapsed = 0,
+    -- The game map the player is on (see GetPinAnchor)
+    worldMapId = nil,
     driver = nil,
     eventFrame = nil,
     lastPlayerX = nil,
@@ -124,6 +135,13 @@ local state = {
     placedHalfYards = nil,
     placedPinSize = nil,
     placedMouse = nil,
+    -- Where the last complete pass found the player; nil calls for the next
+    -- one (see SETTLED_PASS_SECONDS).
+    settledX = nil,
+    settledY = nil,
+    settledZoom = nil,
+    settledFacing = nil,
+    settledElapsed = 0,
 }
 
 local function GetSettings()
@@ -216,7 +234,20 @@ end
 -- last good answer holds a fixed offset from the minimap centre, which is the
 -- player, so it rides along until a fresh read arrives.
 local function GetPinAnchor(mapUtils)
-    local normX, normY, uiMapId, worldX, worldY, gameMapId = mapUtils.GetPlayerPosition()
+    -- The world position alone, which is one read of the client. GetPlayerPosition
+    -- adds the zone page the player is on, and no pin needs that in world mode.
+    -- The client cannot name map 0, so the map found there is kept: it stays the
+    -- same until the next loading screen.
+    local worldX, worldY, _, gameMapId = mapUtils.GetPlayerWorldPosition()
+    gameMapId = gameMapId or state.worldMapId
+    if worldX and worldY and gameMapId then
+        state.worldMapId = gameMapId
+        return "world", worldX, worldY, gameMapId
+    end
+
+    local normX, normY, uiMapId
+    normX, normY, uiMapId, worldX, worldY, gameMapId = mapUtils.GetPlayerPosition()
+    state.worldMapId = gameMapId
 
     if worldX and worldY and gameMapId then
         return "world", worldX, worldY, gameMapId
@@ -432,6 +463,9 @@ end
 -- Place the cached candidates. Cheap enough to run every frame, which is what
 -- keeps pins gliding with the player and the minimap's rotation.
 local function Reposition()
+    state.settledX = nil
+    state.settledElapsed = 0
+
     local settings = GetSettings()
     if not settings.enabled then
         HidePinsFrom(1)
@@ -448,6 +482,7 @@ local function Reposition()
     if not poiData or not mapUtils
         or type(poiData.GetTypeKeys) ~= "function"
         or type(poiData.GetPOIsByType) ~= "function"
+        or type(mapUtils.GetPlayerWorldPosition) ~= "function"
         or type(mapUtils.GetPlayerPosition) ~= "function"
         or type(mapUtils.ProjectWorldToMinimap) ~= "function"
         or type(mapUtils.ProjectToMinimap) ~= "function"
@@ -505,6 +540,28 @@ local function Reposition()
         RebuildCandidates(poiData, mapUtils, mode, anchorA, anchorB, mapId, scanRadiusYards)
     end
 
+    local facing = 0
+    local rotating = type(mapUtils.IsMinimapRotating) == "function" and mapUtils.IsMinimapRotating()
+    if rotating then
+        facing = (type(GetPlayerFacing) == "function" and GetPlayerFacing()) or 0
+    end
+
+    -- The legacy position can go stale without moving, so it is read every frame.
+    if mode == "world" then
+        state.settledX, state.settledY, state.settledZoom = anchorA, anchorB, Minimap:GetZoom()
+        state.settledFacing = rotating and facing or nil
+    end
+
+    -- Nothing within reach, which is most of the world: no pin to place, however
+    -- the player and the minimap move.
+    if state.candidateCount == 0 then
+        if state.candidatesChanged then
+            state.candidatesChanged = false
+            HidePinsFrom(1)
+        end
+        return
+    end
+
     local pinSize = GetPinSize()
     local mouseEnabled = settings.showTooltips ~= false
 
@@ -513,10 +570,6 @@ local function Reposition()
     -- set and the pin settings. While none of them changed -- standing still
     -- with the minimap untouched, which is most frames -- every pin already
     -- sits where this pass would put it, so there is nothing to do.
-    local facing = 0
-    if type(mapUtils.IsMinimapRotating) == "function" and mapUtils.IsMinimapRotating() then
-        facing = (type(GetPlayerFacing) == "function" and GetPlayerFacing()) or 0
-    end
     if state.placementValid and not state.candidatesChanged
         and state.placedMode == mode and state.placedA == anchorA
         and state.placedB == anchorB and state.placedMapId == mapId
@@ -596,6 +649,17 @@ function MapPOIMinimap:Refresh()
     Reposition()
 end
 
+-- True while the player stands where the last pass found them.
+local function IsSettled()
+    if not state.settledX or state.candidatesStale or state.settledElapsed >= SETTLED_PASS_SECONDS then
+        return false
+    end
+
+    local x, y = GetMapUtils().GetPlayerWorldPosition()
+    return x == state.settledX and y == state.settledY and Minimap:GetZoom() == state.settledZoom
+        and (not state.settledFacing or GetPlayerFacing() == state.settledFacing)
+end
+
 local function EnsureDriver()
     if state.driver then
         return state.driver
@@ -603,12 +667,15 @@ local function EnsureDriver()
 
     local driver = CreateFrame("Frame")
     driver:SetScript("OnUpdate", function(_, elapsed)
+        state.settledElapsed = state.settledElapsed + (elapsed or 0)
         state.rescanElapsed = state.rescanElapsed + (elapsed or 0)
         if state.rescanElapsed >= RESCAN_INTERVAL_SECONDS then
             state.rescanElapsed = 0
             state.candidatesStale = true
         end
-        Reposition()
+        if not IsSettled() then
+            Reposition()
+        end
     end)
 
     state.driver = driver
@@ -636,6 +703,14 @@ function MapPOIMinimap.OnEnable()
     if not state.eventFrame then
         state.eventFrame = CreateFrame("Frame")
         state.eventFrame:SetScript("OnEvent", function(_, event)
+            if event == "MINIMAP_UPDATE_ZOOM" then
+                state.settledX = nil
+                return
+            end
+            if event == "PLAYER_ENTERING_WORLD" then
+                state.worldMapId = nil
+            end
+
             local poiData = addon.MapPOIData
             if poiData and type(poiData.EnsureRequested) == "function" then
                 poiData:EnsureRequested()
@@ -655,6 +730,7 @@ function MapPOIMinimap.OnEnable()
     end
 
     state.eventFrame:UnregisterAllEvents()
+    state.eventFrame:RegisterEvent("MINIMAP_UPDATE_ZOOM")
     state.eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
     state.eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
     state.eventFrame:RegisterEvent("TAXIMAP_CLOSED")
