@@ -22,6 +22,7 @@
 #include "EnumFlag.h"
 #include "EventProcessor.h"
 #include "ItemTemplate.h"
+#include "ModAuraStorage.h"
 #include "MotionMaster.h"
 #include "Object.h"
 #include "PetDefines.h"
@@ -506,6 +507,7 @@ struct CalcDamageInfo
     uint32 procVictim;
     uint32 cleanDamage;          // Used only for rage calculation
     uint32 rageGained = 0;       // Rage the attacker gains, in tenths of a point
+    uint32 meleeSpellId = 0;     // Next melee spell that the swing carries
     MeleeHitOutcome hitOutCome;  /// @todo: remove this field (need use TargetState)
 };
 
@@ -1136,6 +1138,8 @@ public:
     // Unit level methods
     [[nodiscard]] uint8 GetLevel() const { return uint8(GetUInt32Value(UNIT_FIELD_LEVEL)); }
     uint16 getLevelForTarget(WorldObject const* /*target*/) const override { return GetLevel(); }
+    // A buff takes its rank from the level of the owner, the client chooses the rank it sends the same way
+    [[nodiscard]] uint8 GetLevelForAuraRank() const;
     void SetLevel(uint8 lvl, bool showLevelChange = true);
 
     // Health methods
@@ -1206,6 +1210,9 @@ public:
     MeleeHitOutcome RollMeleeOutcomeAgainst (Unit const* victim, WeaponAttackType attType) const;
     MeleeHitOutcome RollMeleeOutcomeAgainst (Unit const* victim, WeaponAttackType attType, int32 crit_chance, int32 miss_chance, int32 dodge_chance, int32 parry_chance, int32 block_chance) const;
 
+    // The outcome of a swing that carries a next melee spell, which has already rolled its own hit
+    MeleeHitOutcome RollMeleeOutcomeWithSpell(Unit const* victim, Spell* meleeSpell) const;
+
     // Resilience
     static void ApplyResilience(Unit const* victim, float* crit, int32* damage, bool isCrit, CombatRating type);
     [[nodiscard]] bool CanApplyResilience() const { return m_applyResilience; }
@@ -1238,7 +1245,8 @@ public:
     static float GetEffectiveResistChance(Unit const* owner, SpellSchoolMask schoolMask, Unit const* victim, SpellInfo const* spellInfo = nullptr, uint8 casterLevel = 0);
 
     void SetResistance(SpellSchools school, int32 val) { SetStatInt32Value(static_cast<uint16>(UNIT_FIELD_RESISTANCES) + school, val); }
-    void UpdateResistanceBuffModsMod(SpellSchools school);
+    void UpdateResistanceBuffModsMod(SpellSchools school) { UpdateResistances(school); }
+    void UpdateResistanceBuffModsMod(SpellSchools school, float valueBeforePct);
 
     ////////////    Need triage   ////////////////
     uint16 GetMaxSkillValueForLevel(Unit const* target = nullptr) const { return (target ? getLevelForTarget(target) : GetLevel()) * 5; }
@@ -1283,7 +1291,8 @@ public:
     // Calculate methods
     uint32 CalculateDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, uint8 itemDamagesMask = 0);
     virtual void CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, float& minDamage, float& maxDamage, uint8 damageIndex = 0) = 0;
-    void CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType = BASE_ATTACK, const bool sittingVictim = false);
+    void CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType = BASE_ATTACK,
+        const bool sittingVictim = false, Spell* meleeSpell = nullptr);
     void CalculateSpellDamageTaken(SpellNonMeleeDamage* damageInfo, int32 damage, SpellInfo const* spellInfo, WeaponAttackType attackType = BASE_ATTACK, bool crit = false);
     float CalculateDefaultCoefficient(SpellInfo const* spellInfo, DamageEffectType damagetype) const;
 
@@ -1482,7 +1491,7 @@ public:
     void _RemoveAllAuraStatMods();
     void _ApplyAllAuraStatMods();
 
-    [[nodiscard]] AuraEffectList const& GetAuraEffectsByType(AuraType type) const { return m_modAuras[type]; }
+    [[nodiscard]] AuraEffectList const& GetAuraEffectsByType(AuraType type) const { return _modAuras.Get(type); }
     AuraList&       GetSingleCastAuras()       { return m_scAuras; }
     [[nodiscard]] AuraList const& GetSingleCastAuras() const { return m_scAuras; }
 
@@ -1548,12 +1557,13 @@ public:
     }
 
     [[nodiscard]] bool HasAura(uint32 spellId, ObjectGuid casterGUID = ObjectGuid::Empty, ObjectGuid itemCasterGUID = ObjectGuid::Empty, uint8 reqEffMask = 0) const;
-    [[nodiscard]] bool HasAuraType(AuraType auraType) const;
+    [[nodiscard]] bool HasAuraType(AuraType auraType) const { return _modAuras.Has(auraType); }
     [[nodiscard]] bool HasAuraTypeWithCaster(AuraType auratype, ObjectGuid caster) const;
     [[nodiscard]] bool HasAuraTypeWithMiscvalue(AuraType auratype, int32 miscvalue) const;
     bool HasAuraTypeWithAffectMask(AuraType auratype, SpellInfo const* affectedSpell) const;
     [[nodiscard]] bool HasAuraTypeWithValue(AuraType auratype, int32 value) const;
     [[nodiscard]] bool HasAuraTypeWithTriggerSpell(AuraType auratype, uint32 triggerSpell) const;
+    [[nodiscard]] bool TryConsumeClientPeriodicTrigger(uint32 triggerSpell);
     bool HasNegativeAuraWithInterruptFlag(uint32 flag, ObjectGuid guid = ObjectGuid::Empty);
     [[nodiscard]] bool HasVisibleAuraType(AuraType auraType) const;
     bool HasNegativeAuraWithAttribute(uint32 flag, ObjectGuid guid = ObjectGuid::Empty);
@@ -2094,6 +2104,8 @@ public:
 
     // Senders methods
     void SendAttackStateUpdate(CalcDamageInfo* damageInfo);
+    void SendReplacedMeleeSwing(Unit* victim, Spell* meleeSpell);
+    void SendAutoRepeatCancel(Unit* target);
     void SendAttackStateUpdate(uint32 HitInfo, Unit* target, uint8 SwingType, SpellSchoolMask damageSchoolMask, uint32 Damage, uint32 AbsorbDamage, uint32 Resist, VictimState TargetState, uint32 BlockedAmount);
 
     void SendComboPoints();
@@ -2102,7 +2114,7 @@ public:
     void SendPlaySpellVisual(ObjectGuid guid, uint32 id);
     void SendPlaySpellImpact(ObjectGuid guid, uint32 id);
 
-    void SendPetActionFeedback(uint8 msg) const;
+    void SendPetActionFeedback(uint8 msg, uint32 spellId = 0) const;
     void SendPetActionSound(PetAction action) const;
     void SendPetDismissSound() const;
     void SendPetAIReaction(ObjectGuid guid) const;
@@ -2247,7 +2259,10 @@ protected:
     bool m_visibleAurasNeedClientUpdate = false; // a visible aura has its client update flag set
     uint32 m_removedAurasCount;
 
-    AuraEffectList m_modAuras[TOTAL_AURAS];
+private:
+    ModAuraStorage _modAuras;
+
+protected:
     AuraList m_scAuras;                        // casted singlecast auras
     AuraApplicationList m_interruptableAuras;  // auras which have interrupt mask applied on unit
     AuraStateAurasMap m_auraStateAuras;        // Used for improve performance of aura state checks on aura apply/remove
@@ -2300,7 +2315,8 @@ private:
     [[nodiscard]] float GetCombatRatingReduction(CombatRating cr) const;
     [[nodiscard]] uint32 GetCombatRatingDamageReduction(CombatRating cr, float rate, float cap, uint32 damage) const;
 
-    void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target);
+    void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target,
+        uint32 visibleFlag);
     void InvalidateValuesUpdateCache() { _valuesUpdateCache.clear(); }
 
     [[nodiscard]] float processDummyAuras(float TakenTotalMod) const;

@@ -43,6 +43,7 @@
 #include "Unit.h"
 #include "WorldSession.h"
 #include <array>
+#include <atomic>
 #include <bitset>
 #include <set>
 #include <string>
@@ -1409,11 +1410,11 @@ public:
     void AutoUnequipOffhandIfNeed(bool force = false);
     bool StoreNewItemInBestSlots(uint32 item_id, uint32 item_count);
     void AutoStoreLoot(uint8 bag, uint8 slot, uint32 loot_id, LootStore const& store, bool broadcast = false,
-        WorldObject* lootSource = nullptr);
+        WorldObject* lootSource = nullptr, std::vector<uint32>* storedItems = nullptr);
     void AutoStoreLoot(uint32 loot_id, LootStore const& store, bool broadcast = false,
-        WorldObject* lootSource = nullptr)
+        WorldObject* lootSource = nullptr, std::vector<uint32>* storedItems = nullptr)
     {
-        AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast, lootSource);
+        AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast, lootSource, storedItems);
     }
     LootItem* StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg, CharacterDatabaseTransaction trans = nullptr);
     void UpdateLootAchievements(LootItem* item, Loot* loot);
@@ -1699,7 +1700,7 @@ public:
 
     void SendQuestComplete(uint32 quest_id);
     void SendQuestReward(Quest const* quest, uint32 XP, int32 money);
-    void SendQuestFailed(uint32 questId, InventoryResult reason = EQUIP_ERR_OK);
+    void SendQuestFailed(uint32 questId);
     void SendQuestTimerFailed(uint32 quest_id);
     void SendCanTakeQuestResponse(QuestFailedReason msg) const;
     void SendQuestConfirmAccept(Quest const* quest, Player* pReceiver);
@@ -1710,6 +1711,14 @@ public:
 
     ObjectGuid GetDivider() { return m_divider; }
     void SetDivider(ObjectGuid guid = ObjectGuid::Empty) { m_divider = guid; }
+
+    // Quest offered without a quest giver: by a party member who started it, or by a spell (the player is the offerer)
+    void SetQuestOffer(ObjectGuid offerer, uint32 questId) { m_questOfferer = offerer; m_offeredQuestId = questId; }
+    void ClearQuestOffer() { SetQuestOffer(ObjectGuid::Empty, 0); }
+    [[nodiscard]] ObjectGuid GetQuestOfferer(uint32 questId) const
+    {
+        return questId == m_offeredQuestId ? m_questOfferer : ObjectGuid::Empty;
+    }
 
     uint32 GetInGameTime() { return m_ingametime; }
 
@@ -1853,6 +1862,8 @@ public:
     void PossessSpellInitialize();
     void VehicleSpellInitialize();
     void SendRemoveControlBar();
+    void SendPetGUIDs();
+    void SendPetMode(Unit* pet);
     [[nodiscard]] bool HasSpell(uint32 spell) const override;
     [[nodiscard]] bool HasActiveSpell(uint32 spell) const;            // show in spellbook
     [[nodiscard]] bool IsSpellFitByClassAndRace(uint32 spell_id) const;
@@ -2108,6 +2119,7 @@ public:
     void ApplySpellHealingBonus(int32 amount, bool apply);
     void UpdateSpellDamageAndHealingBonus();
     void ApplyRatingMod(CombatRating cr, int32 value, bool apply);
+    void ApplyHasteRatingMods(bool apply);
     void UpdateRating(CombatRating cr);
     void UpdateAllRatings();
 
@@ -2170,7 +2182,6 @@ public:
     void SendAttackSwingNotInRange();
     void SendAttackSwingBadFacingAttack();
     void ResetSwingErrorMsg() { m_swingErrorMsg = 0; } ///< A new attack reports its first failed swing again
-    void SendAutoRepeatCancel(Unit* target);
     void SendExplorationExperience(uint32 Area, uint32 Experience);
 
     void SendDungeonDifficulty(bool IsInGroup);
@@ -2257,6 +2268,8 @@ public:
     [[nodiscard]] uint16 GetMaxSkillValue(uint32 skill) const;        // max + perm. bonus + temp bonus
     [[nodiscard]] uint16 GetPureMaxSkillValue(uint32 skill) const;    // max
     [[nodiscard]] uint16 GetSkillValue(uint32 skill) const;           // skill value + perm. bonus + temp bonus
+    // GetSkillValue(SKILL_ENCHANTING) that is safe to read from the update thread of another map
+    [[nodiscard]] uint16 GetEnchantingSkillValue() const { return m_enchantingSkillValue; }
     [[nodiscard]] uint16 GetBaseSkillValue(uint32 skill) const;       // skill value + perm. bonus
     [[nodiscard]] uint16 GetPureSkillValue(uint32 skill) const;       // skill value
     [[nodiscard]] int16 GetSkillPermBonusValue(uint32 skill) const;
@@ -2953,6 +2966,8 @@ protected:
     SeasonalEventQuestMap m_seasonalquests;
 
     ObjectGuid m_divider;
+    ObjectGuid m_questOfferer;
+    uint32 m_offeredQuestId = 0;
     uint32 m_ingametime;
 
     /*********************************************************/
@@ -3078,7 +3093,11 @@ protected:
     QuestStatusSaveMap m_RewardedQuestsSave;
     void SendQuestGiverStatusMultiple();
 
+    void ApplyHasteRatingMod(CombatRating cr, float val, bool apply);
+    void UpdateEnchantingSkillValue();
+
     SkillStatusMap mSkillStatus;
+    std::atomic<uint16> m_enchantingSkillValue{0};
 
     uint32 m_GuildIdInvited;
     uint32 m_ArenaTeamIdInvited;
@@ -3210,6 +3229,9 @@ protected:
 
 private:
     PartyMemberAuraList _sentPartyAuras;
+
+    /// Leaves only the highest known rank active, returns false if the client needs no learn packet
+    bool UpdateActiveSpellRanks(uint32 spellId);
 
     // internal common parts for CanStore/StoreItem functions
     InventoryResult CanStoreItem_InSpecificSlot(uint8 bag, uint8 slot, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool swap, Item* pSrcItem) const;

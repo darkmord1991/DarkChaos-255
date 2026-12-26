@@ -73,6 +73,7 @@
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "PetitionMgr.h"
+#include "PetPackets.h"
 #include "PlayerAppearanceOverride.h"
 #include "QuestDef.h"
 #include "RBAC.h"
@@ -3431,9 +3432,26 @@ bool Player::addSpell(uint32 spellId, uint8 addSpecMask, bool updateActive, bool
     if (!_addSpell(spellId, addSpecMask, temporary, learnFromSkill))
         return false;
 
-    if (!updateActive)
-        return true;
+    bool const sendLearnPacket = !updateActive || UpdateActiveSpellRanks(spellId);
 
+    // the lower ranks are inactive now and don't count
+    if (!GetSession()->PlayerLoading())
+    {
+        SkillLineAbilityMapBounds bounds = sSpellMgr->GetSkillLineAbilityMapBounds(spellId);
+        for (auto itr = bounds.first; itr != bounds.second; ++itr)
+        {
+            UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LEARN_SKILL_LINE, itr->second->SkillLine);
+            UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LEARN_SKILLLINE_SPELLS, itr->second->SkillLine);
+        }
+
+        UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LEARN_SPELL, spellId);
+    }
+
+    return sendLearnPacket;
+}
+
+bool Player::UpdateActiveSpellRanks(uint32 spellId)
+{
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId); // must exist, checked in _addSpell
 
     // pussywizard: now update active state for all ranks of this spell! and send packet to swap on action bar
@@ -3669,17 +3687,6 @@ bool Player::_addSpell(uint32 spellId, uint8 addSpecMask, bool temporary, bool l
                     if (spellInfo->Effects[i].ApplyAuraName == SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED && spellInfo->Effects[i].CalcValue() == 310)
                         SetHas310Flyer(true);
         }
-    }
-
-    // xinef: update achievement criteria
-    if (!GetSession()->PlayerLoading())
-    {
-        for (SkillLineAbilityMap::const_iterator _spell_idx = skill_bounds.first; _spell_idx != skill_bounds.second; ++_spell_idx)
-        {
-            UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LEARN_SKILL_LINE, _spell_idx->second->SkillLine);
-            UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LEARN_SKILLLINE_SPELLS, _spell_idx->second->SkillLine);
-        }
-        UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LEARN_SPELL, spellId);
     }
 
     return true;
@@ -4940,7 +4947,11 @@ Corpse* Player::CreateCorpse()
     corpse->SetUInt32Value(CORPSE_FIELD_BYTES_1, _cfb1);
     corpse->SetUInt32Value(CORPSE_FIELD_BYTES_2, _cfb2);
 
-    uint32 flags = CORPSE_FLAG_UNK2;
+    uint32 flags = CORPSE_FLAG_NONE;
+    if (IsPvP())
+        flags |= CORPSE_FLAG_PVP;
+    if (IsFFAPvP())
+        flags |= CORPSE_FLAG_FFA_PVP;
     if (HasPlayerFlag(PLAYER_FLAGS_HIDE_HELM))
         flags |= CORPSE_FLAG_HIDE_HELM;
     if (HasPlayerFlag(PLAYER_FLAGS_HIDE_CLOAK))
@@ -5741,6 +5752,33 @@ float Player::OCTRegenMPPerSpirit()
     return regen;
 }
 
+void Player::ApplyHasteRatingMod(CombatRating cr, float val, bool apply)
+{
+    switch (cr)
+    {
+        case CR_HASTE_MELEE:
+            ApplyAttackTimePercentMod(BASE_ATTACK, val, apply);
+            ApplyAttackTimePercentMod(OFF_ATTACK, val, apply);
+            break;
+        case CR_HASTE_RANGED:
+            ApplyAttackTimePercentMod(RANGED_ATTACK, val, apply);
+            break;
+        case CR_HASTE_SPELL:
+            ApplyCastTimePercentMod(val, apply);
+            break;
+        default:
+            break;
+    }
+}
+
+void Player::ApplyHasteRatingMods(bool apply)
+{
+    static constexpr CombatRating hasteRatings[] = { CR_HASTE_MELEE, CR_HASTE_RANGED, CR_HASTE_SPELL };
+    for (CombatRating cr : hasteRatings)
+        if (m_baseRatingValue[cr])
+            ApplyHasteRatingMod(cr, float(m_baseRatingValue[cr]) * GetRatingMultiplier(cr), apply);
+}
+
 void Player::ApplyRatingMod(CombatRating cr, int32 value, bool apply)
 {
     float oldRating = m_baseRatingValue[cr];
@@ -5749,27 +5787,8 @@ void Player::ApplyRatingMod(CombatRating cr, int32 value, bool apply)
     if (cr == CR_HASTE_MELEE || cr == CR_HASTE_RANGED || cr == CR_HASTE_SPELL)
     {
         float const mult = GetRatingMultiplier(cr);
-        float const oldVal = oldRating * mult;
-        float const newVal = m_baseRatingValue[cr] * mult;
-        switch (cr)
-        {
-            case CR_HASTE_MELEE:
-                ApplyAttackTimePercentMod(BASE_ATTACK, oldVal, false);
-                ApplyAttackTimePercentMod(OFF_ATTACK, oldVal, false);
-                ApplyAttackTimePercentMod(BASE_ATTACK, newVal, true);
-                ApplyAttackTimePercentMod(OFF_ATTACK, newVal, true);
-                break;
-            case CR_HASTE_RANGED:
-                ApplyAttackTimePercentMod(RANGED_ATTACK, oldVal, false);
-                ApplyAttackTimePercentMod(RANGED_ATTACK, newVal, true);
-                break;
-            case CR_HASTE_SPELL:
-                ApplyCastTimePercentMod(oldVal, false);
-                ApplyCastTimePercentMod(newVal, true);
-                break;
-            default:
-                break;
-        }
+        ApplyHasteRatingMod(cr, oldRating * mult, false);
+        ApplyHasteRatingMod(cr, m_baseRatingValue[cr] * mult, true);
     }
 
     UpdateRating(cr);
@@ -5807,6 +5826,8 @@ void Player::ModifySkillBonus(uint32 skillid, int32 val, bool talent)
         SetUInt32Value(bonusIndex, MAKE_SKILL_BONUS(temp_bonus, perm_bonus + val));
     else                                                // temporary/item bonus stored in low part
         SetUInt32Value(bonusIndex, MAKE_SKILL_BONUS(temp_bonus + val, perm_bonus));
+
+    UpdateEnchantingSkillValue();
 }
 
 // This functions sets a skill line value (and adds if doesn't exist yet)
@@ -5832,6 +5853,7 @@ void Player::SetSkill(uint16 id, uint16 step, uint16 newVal, uint16 maxVal)
             SetUInt32Value(PLAYER_SKILL_INDEX(itr->second.pos), MAKE_PAIR32(id, step));
             // update value
             SetUInt32Value(PLAYER_SKILL_VALUE_INDEX(itr->second.pos), MAKE_SKILL_VALUE(newVal, maxVal));
+            UpdateEnchantingSkillValue();
             if (itr->second.uState != SKILL_NEW)
                 itr->second.uState = SKILL_CHANGED;
             learnSkillRewardedSpells(id, newVal);
@@ -5855,6 +5877,7 @@ void Player::SetSkill(uint16 id, uint16 step, uint16 newVal, uint16 maxVal)
                 itr->second.uState = SKILL_DELETED;
             else
                 mSkillStatus.erase(itr);
+            UpdateEnchantingSkillValue();
 
             // remove all spells that related to this skill
             for (SkillLineAbilityEntry const* pAbility : GetSkillLineAbilitiesBySkillLine(id))
@@ -5893,6 +5916,7 @@ void Player::SetSkill(uint16 id, uint16 step, uint16 newVal, uint16 maxVal)
 
                 // apply skill bonuses
                 SetUInt32Value(PLAYER_SKILL_BONUS_INDEX(i), 0);
+                UpdateEnchantingSkillValue();
 
                 // temporary bonuses
                 AuraEffectList const& mModSkill = GetAuraEffectsByType(SPELL_AURA_MOD_SKILL);
@@ -5935,6 +5959,11 @@ uint16 Player::GetSkillStep(uint16 skill) const
         return 0;
 
     return PAIR32_HIPART(GetUInt32Value(PLAYER_SKILL_INDEX(itr->second.pos)));
+}
+
+void Player::UpdateEnchantingSkillValue()
+{
+    m_enchantingSkillValue = GetSkillValue(SKILL_ENCHANTING);
 }
 
 uint16 Player::GetSkillValue(uint32 skill) const
@@ -7491,23 +7520,18 @@ void Player::_ApplyItemBonuses(ItemTemplate const* proto, uint8 slot, bool apply
                 break;
             case ITEM_MOD_AGILITY:                          // modify agility
                 HandleStatFlatModifier(UNIT_MOD_STAT_AGILITY, BASE_VALUE, float(val), apply);
-                UpdateStatBuffMod(STAT_AGILITY);
                 break;
             case ITEM_MOD_STRENGTH:                         //modify strength
                 HandleStatFlatModifier(UNIT_MOD_STAT_STRENGTH, BASE_VALUE, float(val), apply);
-                UpdateStatBuffMod(STAT_STRENGTH);
                 break;
             case ITEM_MOD_INTELLECT:                        //modify intellect
                 HandleStatFlatModifier(UNIT_MOD_STAT_INTELLECT, BASE_VALUE, float(val), apply);
-                UpdateStatBuffMod(STAT_INTELLECT);
                 break;
             case ITEM_MOD_SPIRIT:                           //modify spirit
                 HandleStatFlatModifier(UNIT_MOD_STAT_SPIRIT, BASE_VALUE, float(val), apply);
-                UpdateStatBuffMod(STAT_SPIRIT);
                 break;
             case ITEM_MOD_STAMINA:                          //modify stamina
                 HandleStatFlatModifier(UNIT_MOD_STAT_STAMINA, BASE_VALUE, float(val), apply);
-                UpdateStatBuffMod(STAT_STAMINA);
                 break;
             case ITEM_MOD_DEFENSE_SKILL_RATING:
                 ApplyRatingMod(CR_DEFENSE_SKILL, int32(val), apply);
@@ -9211,6 +9235,17 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
     }
     else
     {
+        // The AI of the battle's leader keeps the states. The spawn ids should NEVER change
+        auto const addBattleStates = [&](ObjectGuid::LowType leaderSpawnId, std::initializer_list<uint32> states)
+        {
+            auto const leader = GetMap()->GetCreatureBySpawnIdStore().find(leaderSpawnId);
+            if (leader == GetMap()->GetCreatureBySpawnIdStore().end() || !leader->second->AI())
+                return;
+
+            for (uint32 state : states)
+                packet.Worldstates.emplace_back(state, leader->second->AI()->GetData(state));
+        };
+
         // insert <field> <value>
         switch (zoneId)
         {
@@ -9791,20 +9826,40 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
                 }
                 break;
             case AREA_PLAGUELANDS_THE_SCARLET_ENCLAVE: // (DK starting zone)
-                // Get Mograine, GUID and ENTRY should NEVER change
-                if (Creature* mograine = ObjectAccessor::GetCreature(*this, ObjectGuid::Create<HighGuid::Unit>(29173, 130956)))
+                addBattleStates(130956, // Highlord Darion Mograine
                 {
-                    if (CreatureAI* mograineAI = mograine->AI())
-                    {
-                        packet.Worldstates.reserve(6);
-                        packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_DEFENDERS_COUNT, mograineAI->GetData(3590));
-                        packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_SCOURGE_COUNT, mograineAI->GetData(3591));
-                        packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_SOLDIERS_ENABLE, mograineAI->GetData(3592));
-                        packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_ENABLE, mograineAI->GetData(3603));
-                        packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, mograineAI->GetData(3604));
-                        packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_EVENT_BEGIN_ENABLE, mograineAI->GetData(3605));
-                    }
-                }
+                    WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_DEFENDERS_COUNT,
+                    WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_SCOURGE_COUNT,
+                    WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_SOLDIERS_ENABLE,
+                    WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_ENABLE,
+                    WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME,
+                    WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_EVENT_BEGIN_ENABLE
+                });
+                break;
+            case AREA_TIRISFAL_GLADES:
+            case AREA_UNDERCITY:
+                addBattleStates(3109764, // King Varian Wrynn
+                {
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_COUNTDOWN_A,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_MINUTES_A,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_STARTS_A,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_SEWERS_FIGHT_A,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_SEWERS_DONE_A,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_APOTHECARIUM_FIGHT_A,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_APOTHECARIUM_DONE_A
+                });
+                addBattleStates(3109785, // Thrall
+                {
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_MINUTES_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_START_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_COURTYARD_FIGHT_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_COURTYARD_DONE_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_INNER_SANCTUM_FIGHT_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_INNER_SANCTUM_DONE_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_ROYAL_QUARTER_FIGHT_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_ROYAL_QUARTER_DONE_H
+                });
                 break;
             case AREA_WINTERGRASP:
                 if (battlefield && battlefield->GetTypeId() == BATTLEFIELD_WG)
@@ -10555,6 +10610,9 @@ void Player::PetSpellInitialize()
 
     pet->GetSpellHistory()->WritePacket<Pet>(data);
 
+    if (!GetCharmGUID())
+        SendPetGUIDs();
+
     SendDirectMessage(&data);
 }
 
@@ -10706,6 +10764,9 @@ void Player::CharmSpellInitialize()
 
     AppendCharmCooldowns(data, charm);
 
+    if (!GetCharmGUID() && charm->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+        SendPetGUIDs();
+
     SendDirectMessage(&data);
 }
 
@@ -10714,6 +10775,59 @@ void Player::SendRemoveControlBar()
     WorldPacket data(SMSG_PET_SPELLS, 8);
     data << uint64(0);
     SendDirectMessage(&data);
+}
+
+void Player::SendPetGUIDs()
+{
+    Unit* first = GetFirstControlled();
+    if (!first)
+        return;
+
+    WorldPackets::Pet::PetGUIDs packet;
+    packet.GUIDs.push_back(first->GetGUID());
+
+    if (!GetCharmGUID() && first->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+    {
+        for (Unit* controlled : m_Controlled)
+        {
+            if (controlled == first || !controlled->IsInWorld() || controlled->GetMap() != GetMap())
+                continue;
+
+            if (!controlled->IsAlive() || controlled->GetEntry() != first->GetEntry())
+                continue;
+
+            if (!controlled->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+                continue;
+
+            packet.GUIDs.push_back(controlled->GetGUID());
+        }
+    }
+
+    SendDirectMessage(packet.Write());
+}
+
+void Player::SendPetMode(Unit* pet)
+{
+    if (!pet)
+        return;
+
+    Unit const* controlled = GetFirstControlled();
+    if (pet != controlled && (controlled || pet != GetPet()))
+        return;
+
+    CharmInfo const* charmInfo = pet->GetCharmInfo();
+    if (!charmInfo)
+        return;
+
+    Creature const* creature = pet->ToCreature();
+    Pet const* asPet = pet->ToPet();
+
+    WorldPackets::Pet::PetMode packet;
+    packet.PetGUID = pet->GetGUID();
+    packet.ReactState = creature ? creature->GetReactState() : charmInfo->GetPlayerReactState();
+    packet.CommandState = charmInfo->GetCommandState();
+    packet.Flags = (asPet && asPet->HasActionsDisabled()) ? PET_MODE_FLAG_DISABLE_ACTIONS : 0;
+    SendDirectMessage(packet.Write());
 }
 
 bool Player::HasSpellMod(SpellModifier* mod, Spell* spell)
@@ -10816,7 +10930,7 @@ void Player::ApplySpellMod(uint32 spellId, SpellModOp op, T& basevalue, Spell* s
         calculateSpellMod(mod);
     }
 
-    if (op == SPELLMOD_CASTING_TIME || op == SPELLMOD_DURATION || op == SPELLMOD_COST)
+    if (op == SPELLMOD_CASTING_TIME || op == SPELLMOD_DURATION || op == SPELLMOD_COST || op == SPELLMOD_COOLDOWN)
         basevalue = (basevalue + totalflat) > 0 ? (basevalue + totalflat) * totalmul : 0;
     else
         basevalue = (basevalue * totalmul) + totalflat;
@@ -14600,7 +14714,7 @@ bool Player::IsBaseRuneSlotsOnCooldown(RuneType runeType) const
 }
 
 void Player::AutoStoreLoot(uint8 bag, uint8 slot, uint32 loot_id, LootStore const& store, bool broadcast,
-    WorldObject* lootSource)
+    WorldObject* lootSource, std::vector<uint32>* storedItems)
 {
     Loot loot;
     loot.FillLoot (loot_id, store, this, true, false, LOOT_MODE_DEFAULT, lootSource);
@@ -14624,6 +14738,8 @@ void Player::AutoStoreLoot(uint8 bag, uint8 slot, uint32 loot_id, LootStore cons
 
         Item* pItem = StoreNewItem(dest, lootItem->itemid, true, lootItem->randomPropertyId);
         SendNewItem(pItem, lootItem->count, false, false, broadcast);
+        if (storedItems && pItem)
+            storedItems->push_back(lootItem->itemid);
     }
 }
 
@@ -14653,6 +14769,38 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
             SendLootRelease(GetLootGUID());
             return nullptr;
         }
+
+    // The loot window hides the items reserved for the member whose turn it is, see operator<< for LootView
+    // The winner of a roll is checked below
+    if (!qitem && !ffaitem && !conditem && !item->rollWinnerGUID && loot->roundRobinPlayer &&
+        loot->roundRobinPlayer != GetGUID())
+    {
+        // the loot of a creature follows the group it belongs to, and so does a chest the player can't open anymore
+        Group const* group = GetGroup();
+        bool canOpen = true;
+        if (Creature const* creature = ObjectAccessor::GetCreature(*this, GetLootGUID()))
+        {
+            group = creature->GetLootRecipientGroup();
+            canOpen = creature->GetLootRecipient() == this;
+        }
+        else if (GameObject const* go = ObjectAccessor::GetGameObject(*this, GetLootGUID()))
+        {
+            canOpen = go->IsLootAllowedFor(this);
+            if (!canOpen)
+                group = go->GetLootRecipientGroup();
+        }
+
+        // without that group, the items are only for the players who can still open the loot
+        LootMethod lootMethod = canOpen ? FREE_FOR_ALL : ROUND_ROBIN;
+        if (group)
+            lootMethod = group->GetLootMethod();
+
+        if (lootMethod == ROUND_ROBIN || (lootMethod != FREE_FOR_ALL && item->is_underthreshold))
+        {
+            SendLootRelease(GetLootGUID());
+            return nullptr;
+        }
+    }
 
     if (!item->AllowedForPlayer(this, loot->sourceWorldObjectGUID))
     {
@@ -14899,6 +15047,8 @@ void Player::_LoadSkills(PreparedQueryResult result)
         SetUInt32Value(PLAYER_SKILL_VALUE_INDEX(count), 0);
         SetUInt32Value(PLAYER_SKILL_BONUS_INDEX(count), 0);
     }
+
+    UpdateEnchantingSkillValue();
 }
 
 uint32 Player::GetPhaseMaskForSpawn() const
@@ -15482,6 +15632,7 @@ void Player::TeleportControllableGuardiansToSelf()
         unit->NearTeleportTo(GetPositionX(), GetPositionY(), GetPositionZ(), unit->GetOrientation());
         unit->GetMotionMaster()->MoveFollow(this, PET_FOLLOW_DIST, unit->GetFollowAngle());
 
+        bool const commandChanged = !charmInfo->HasCommandState(COMMAND_FOLLOW);
         charmInfo->SetCommandState(COMMAND_FOLLOW);
         charmInfo->SetIsCommandAttack(false);
         charmInfo->SetIsAtStay(false);
@@ -15491,6 +15642,9 @@ void Player::TeleportControllableGuardiansToSelf()
         charmInfo->RemoveStayPosition();
         charmInfo->SetForcedSpell(0);
         charmInfo->SetForcedTargetGUID();
+
+        if (commandChanged)
+            SendPetMode(unit);
     }
 }
 
@@ -16984,6 +17138,8 @@ void Player::RefundItem(Item* item)
         return;
     }
 
+    // There has to be enough bag space for all returned items
+    ItemPosCountVec allDest;
     bool store_error = false;
     for (uint8 i = 0; i < MAX_ITEM_EXTENDED_COST_REQUIREMENTS; ++i)
     {
@@ -16992,8 +17148,7 @@ void Player::RefundItem(Item* item)
 
         if (count && itemid)
         {
-            ItemPosCountVec dest;
-            InventoryResult msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemid, count);
+            InventoryResult msg = CanStoreItem(NULL_BAG, NULL_SLOT, allDest, itemid, count, item);
             if (msg != EQUIP_ERR_OK)
             {
                 store_error = true;

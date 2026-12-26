@@ -31,6 +31,7 @@
 #include "TC9Sidecar.h"
 #include "Tokenize.h"
 #include "WorldPacket.h"
+#include <algorithm>
 #include <cstdlib>
 
 #if __has_include(<execinfo.h>)
@@ -982,6 +983,28 @@ bool Item::IsBoundByTempEnchant() const
             if (enchantEntry->slot & ENCHANTMENT_CAN_SOULBOUND)
                 return true;
     return false;
+}
+
+uint32 Item::GetSellPrice() const
+{
+    ItemTemplate const* proto = GetTemplate();
+    if (!proto->SellPrice)
+        return 0;
+
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    {
+        _Spell const& spell = proto->Spells[i];
+        if (!spell.SpellId || spell.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
+            continue;
+
+        // An item that is gone after its last charge is worth the charges it has left
+        if (spell.SpellCharges < -1)
+            return uint32(std::max<int64>(int64(proto->SellPrice) * GetSpellCharges(i) / spell.SpellCharges, 1));
+
+        break;
+    }
+
+    return proto->SellPrice;
 }
 
 InventoryResult Item::CanBeMergedPartlyWith(ItemTemplate const* proto) const

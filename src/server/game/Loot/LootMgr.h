@@ -124,6 +124,7 @@ class LootStore;
 class ConditionMgr;
 class GameObject;
 class Group;
+class Roll;
 struct Loot;
 
 struct LootStoreItem
@@ -236,6 +237,7 @@ public:
 
     friend class LootTemplateCollectItemIdsTest;
     friend class LootItemStorageTest;
+    friend class SpellExecuteLogTest;
 protected:
     uint32 LoadLootTable();
     void Clear();
@@ -422,6 +424,8 @@ struct Loot
     void AddLooter(ObjectGuid GUID) { PlayersLooting.insert(GUID); }
     void RemoveLooter(ObjectGuid GUID) { PlayersLooting.erase(GUID); }
     [[nodiscard]] bool HasLooters() const { return !PlayersLooting.empty(); }
+    // clear() empties the list too, so a player has to open the loot again after it
+    [[nodiscard]] bool HasLooter(ObjectGuid guid) const { return PlayersLooting.contains(guid); }
 
     void generateMoneyLoot(uint32 minAmount, uint32 maxAmount);
     bool FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bool personal, bool noEmptyError = false, uint16 lootMode = LOOT_MODE_DEFAULT, WorldObject* lootSource = nullptr);
@@ -434,7 +438,8 @@ struct Loot
     void LowerUnlootedCount(LootItem const& item);
 
     // Counts the items left that nobody online could loot when the loot was generated, but that a group member
-    // near lootSource can get now or is still rolling for. Call it before isLooted() clears the loot.
+    // near lootSource can get now, or that players of any group are still rolling for. Without a group, only the
+    // items being rolled for are counted. Call it before isLooted() clears the loot.
     void CountItemsForGroup(Group const* group, WorldObject const* lootSource);
 
     // Takes back the count of a quest or conditional item that a roll left behind and that no player has listed,
@@ -466,6 +471,9 @@ private:
     QuestItemList* FillFFALoot(Player* player);
     QuestItemList* FillQuestLoot(Player* player, WorldObject const* lootSource);
     QuestItemList* FillNonQuestNonFFAConditionalLoot(Player* player);
+
+    // Running roll of any group for the item, null if there is none (slot is Roll::itemSlot)
+    [[nodiscard]] Roll const* GetRollFor(uint32 slot) const;
 
     typedef GuidSet PlayersLootingSet;
     PlayersLootingSet PlayersLooting;

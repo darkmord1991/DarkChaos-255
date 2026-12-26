@@ -42,6 +42,7 @@ class WorldPacket;
 class WorldSession;
 class ToCloud9GroupHooks;
 
+struct ItemTemplate;
 struct MapEntry;
 
 #define MAXGROUPSIZE 5
@@ -350,9 +351,6 @@ public:
 
     [[nodiscard]] std::vector<Roll const*> GetRolls() const { return { RollId.begin(), RollId.end() }; }
 
-    // related to disenchant rolls
-    void ResetMaxEnchantingLevel();
-
     void LinkMember(GroupReference* pRef);
 
     void StartLeaderOfflineTimer();
@@ -396,6 +394,8 @@ protected:
     Rolls::iterator GetRoll(ObjectGuid Guid, ObjectGuid playerGUID, Optional<uint32> itemSlot);
     void FinishRollOnTimeout(Rolls::iterator itr);
     void UpdateLootRolls(uint32 diff);
+    // Whether a member's Enchanting skill is high enough to offer Disenchant in the roll for the item
+    [[nodiscard]] bool CanDisenchant(ItemTemplate const* item) const;
 
     MemberSlotList      m_memberSlots;
     GroupRefMgr     m_memberMgr;
@@ -416,7 +416,6 @@ protected:
     uint8*              m_subGroupsCounts;
     ObjectGuid          m_guid;
     uint32              m_counter;                      // used only in SMSG_GROUP_LIST
-    uint32              m_maxEnchantingLevel;
     uint8               m_lfgGroupFlags;
     bool                LeaderOffline;
     TimeTrackerSmall    LeaderOfflineTimer;
