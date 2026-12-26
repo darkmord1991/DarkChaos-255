@@ -8,7 +8,7 @@
 
 local addon = DCQOS
 
-local PAGES = { "GraphicsPlus", "PostProcessing", "Lights", "FogAndWater", "RaidGraphics" }
+local PAGES = { "Display", "GraphicsPlus", "PostProcessing", "Lights", "FogAndWater", "RaidGraphics" }
 addon.videoOptionsModules = PAGES
 
 -- What VideoOptionsFramePanelContainer's 413 leaves beside the insets and the scroll bar

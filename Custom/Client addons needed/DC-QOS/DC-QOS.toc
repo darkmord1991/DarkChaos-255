@@ -208,6 +208,7 @@ Modules\Targeting.lua
 Modules\ReadAloud.lua
 Modules\PortraitRings.lua
 Modules\WorldMapWindow.lua
+Modules\Display.lua
 Modules\GraphicsPlus.lua
 Modules\PostProcessing.lua
 Modules\Lights.lua

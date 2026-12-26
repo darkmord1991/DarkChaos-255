@@ -112,7 +112,8 @@ end
 --------------------------------------------------------------------------------
 
 local flash = CreateFrame("Frame", "DCDangerZoneFlash", UIParent)
-flash:SetAllPoints(UIParent)
+-- The world's frame: UIParent can be only the middle of a wide screen (dcInterfaceWidth)
+flash:SetAllPoints(WorldFrame)
 flash:SetFrameStrata("BACKGROUND")
 flash:SetFrameLevel(20)
 local flashTex = flash:CreateTexture(nil, "ARTWORK")

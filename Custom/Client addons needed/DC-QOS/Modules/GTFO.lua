@@ -200,7 +200,8 @@ local function CreateFlashFrame()
     if alertFrame then return end
     
     alertFrame = CreateFrame("Frame", "DCQoSGTFOFlash", UIParent)
-    alertFrame:SetAllPoints(UIParent)
+    -- The world's frame: UIParent can be only the middle of a wide screen (dcInterfaceWidth)
+    alertFrame:SetAllPoints(WorldFrame)
     alertFrame:SetFrameStrata("FULLSCREEN_DIALOG")
     alertFrame:SetFrameLevel(100)
     alertFrame:Hide()

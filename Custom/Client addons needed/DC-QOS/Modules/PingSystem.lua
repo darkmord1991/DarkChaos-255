@@ -2456,7 +2456,8 @@ local function EnsureRadialMenuFrame()
     end
 
     local frame = CreateFrame("Frame", "DCQOSPingRadialMenu", UIParent)
-    frame:SetAllPoints(UIParent)
+    -- The world's frame: UIParent can be only the middle of a wide screen (dcInterfaceWidth)
+    frame:SetAllPoints(WorldFrame)
     frame:SetFrameStrata("FULLSCREEN_DIALOG")
     frame:SetFrameLevel(40)
     frame:EnableMouse(true)

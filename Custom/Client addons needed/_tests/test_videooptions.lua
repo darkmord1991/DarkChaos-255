@@ -142,6 +142,9 @@ local POST_DEFAULTS = {
     dcHdrHighlights = "1",
     dcHdrPeak = "0",
     dcHdrPaperWhite = "0",
+    -- the wide screens (DarkChaos_WideScreen.cpp, 2026-12-26), on the Display page
+    dcInterfaceWidth = "100",
+    dcWideFill = "1",
 }
 
 -- test_videooptions_olderexe.lua: a native exe older than the addon, which lacks these CVars
@@ -152,6 +155,8 @@ local hasFog = not MISSING.dcVolumetricFog and not MISSING.dcWater
 local hasLater = not MISSING.dcLampGlow
 -- the picture for HDR screens (2026-12-24)
 local hasHdr = not MISSING.dcHdr
+-- screens wider than 16:9 (2026-12-26)
+local hasWide = not MISSING.dcInterfaceWidth
 
 -- The raid graphics profile (2026-11-21): raidGraphics, and a <setting>Raid CVar for each setting the client swaps
 -- in raids and battlegrounds, in GetRaidGraphicsSettings' order. The old client and an exe without it
@@ -185,6 +190,9 @@ local STOCK_DEFAULTS = {
     spellEffectLevel = "9",
     extShadowQuality = "3",
     projectedTextures = "0",
+    -- the frame rate limits, which both clients have
+    maxFPS = "200",
+    maxFPSBk = "30",
 }
 
 for name, value in pairs(STOCK_DEFAULTS) do
@@ -512,7 +520,7 @@ local function Boot()
     -- The TOC also holds all of WeakAuras; the pages need these
     local ns = {}
     for _, file in ipairs({ "Core.lua", "UI/SharedShell.lua", "UI/SettingsPanel.lua", "UI/VideoOptions.lua",
-        "Modules/GraphicsPlus.lua", "Modules/PostProcessing.lua", "Modules/Lights.lua", "Modules/FogAndWater.lua",
+        "Modules/Display.lua", "Modules/GraphicsPlus.lua", "Modules/PostProcessing.lua", "Modules/Lights.lua", "Modules/FogAndWater.lua",
         "Modules/RaidGraphics.lua" }) do
         SIM.LoadFile(SIM.ADDONS_DIR .. "DC-QOS/" .. file, "DC-QOS", ns)
     end
@@ -533,6 +541,15 @@ end
 
 local function Page(moduleName)
     return DCQOS.videoOptionsPages[moduleName]
+end
+
+local function PageText(moduleName, needle)
+    for _, region in ipairs({ Page(moduleName).content:GetRegions() }) do
+        local text = region.GetText and region:GetText() or nil
+        if text and text:find(needle, 1, true) then
+            return text
+        end
+    end
 end
 
 local function Open(moduleName)
@@ -581,6 +598,48 @@ local function FarclipDrops()
     return drops
 end
 
+-- The Display page's frame rate limits, on either client
+local function CheckFrameRateLimits()
+    section("frame rate limits")
+    SetCVar("maxFPSBk", "0")
+    Open("Display")
+    ok(Page("Display"):IsVisible(), "Display opens")
+    ok(Control("maxFPSLimit"):GetChecked() and Label("maxFPS") == "In the game: 200 fps", Label("maxFPS"))
+    ok(not Control("maxFPSBkLimit"):GetChecked() and Control("maxFPSBk"):GetAlpha() == 0.5
+        and not Control("maxFPSBk"):IsMouseEnabled(), "0 is no limit, and its slider waits")
+    ok(Label("maxFPSBk") == "Tabbed out: 30 fps", "the slider shows what switching it on gives: " .. Label("maxFPSBk"))
+    ok(CLIENT.cvars.maxFPSBk == "0" and CLIENT.cvars.maxFPS == "200", "opening the page wrote nothing")
+    Tick(Control("maxFPSBkLimit"))
+    ok(CLIENT.cvars.maxFPSBk == "30" and Control("maxFPSBk"):GetAlpha() == 1, "switching it on limits at once: "
+        .. tostring(CLIENT.cvars.maxFPSBk))
+    Control("maxFPSBk"):SetValue(60)
+    Control("maxFPS"):SetValue(144)
+    ok(CLIENT.cvars.maxFPSBk == "60" and CLIENT.cvars.maxFPS == "145", "both follow their sliders, in steps of 5: "
+        .. CLIENT.cvars.maxFPSBk .. ", " .. CLIENT.cvars.maxFPS)
+    Tick(Control("maxFPSLimit"))
+    ok(CLIENT.cvars.maxFPS == "0" and CLIENT.cvars.maxFPSBk == "60", "switching one off leaves the other")
+    Tick(Control("maxFPSLimit"))
+    ok(CLIENT.cvars.maxFPS == "145", "and it comes back with its number: " .. CLIENT.cvars.maxFPS)
+    ok(VideoOptionsFrameApply:IsEnabled(), "Apply wakes up")
+    VideoOptionsFrameCancel:Click()
+    ok(CLIENT.cvars.maxFPS == "200" and CLIENT.cvars.maxFPSBk == "0", "Cancel puts both back")
+    Open("Display")
+    ok(Label("maxFPSBk") == "Tabbed out: 30 fps", "with the number it had: " .. Label("maxFPSBk"))
+    Tick(Control("maxFPSLimit"))
+    VideoOptionsFrameOkay:Click()
+    ok(CLIENT.cvars.maxFPS == "0", "Okay keeps it")
+    Open("Display")
+    ok(not Control("maxFPSLimit"):GetChecked() and Label("maxFPS") == "In the game: 200 fps",
+        "the number it had is remembered: " .. Label("maxFPS"))
+    Close()
+    SetCVar("maxFPS", "75")
+    Open("Display")
+    ok(Control("maxFPSLimit"):GetChecked() and Label("maxFPS") == "In the game: 75 fps", "a console change shows")
+    VideoOptionsFrame_SetAllToDefaults()
+    ok(CLIENT.cvars.maxFPS == "200" and CLIENT.cvars.maxFPSBk == "30", "Defaults are the client's own")
+    Close()
+end
+
 section("load")
 Boot()
 noNewErrors("DC-QOS loads and builds its pages")
@@ -612,7 +671,7 @@ if OLD_CLIENT then
     Control("cameraDistance"):SetValue(200)
     VideoOptionsFrameOkay:Click()
     ok(CLIENT.cvars.groundEffectDist == "70", "Okay leaves it alone")
-    ok(Categories() == "Effects, Graphics+", "the window has: " .. Categories())
+    ok(Categories() == "Effects, Display, Graphics+", "the window has: " .. Categories())
     ok(Page("PostProcessing") == nil, "no Post-Processing page")
     ok(Page("Lights") == nil, "no Lights page")
     ok(Control("dcCacheCores") == nil, "and no processor box on Graphics+")
@@ -624,12 +683,14 @@ if OLD_CLIENT then
     for name in pairs(RAID_DEFAULTS) do
         ok(CLIENT.cvars[name] == nil, name .. " was not created")
     end
+    CheckFrameRateLimits()
+    ok(Control("dcInterfaceWidth") == nil and Control("dcWideFill") == nil, "nothing for wide screens")
     noNewErrors("the old client's page ran")
     T.Finish()
 end
 
 section("the window")
-ok(Categories() == "Effects, Graphics+, Post-Processing, Lights" .. (hasFog and ", Fog & Water" or "")
+ok(Categories() == "Effects, Display, Graphics+, Post-Processing, Lights" .. (hasFog and ", Fog & Water" or "")
     .. (hasRaid and ", Raid Profile" or ""),
     "the window has: " .. Categories())
 Open("GraphicsPlus")
@@ -642,6 +703,34 @@ ok(Control("doodadHuge").Low:GetText() == "1250", "Huge's scale starts at its st
 ok(Control("enabled"):GetChecked(), "auto-apply is ticked")
 ok(not Control("showChatFeedback"):GetChecked(), "chat feedback is not")
 Close()
+
+CheckFrameRateLimits()
+if hasWide then
+    section("wide screens")
+    Open("Display")
+    ok(Label("dcInterfaceWidth") == "Interface width: Whole screen", Label("dcInterfaceWidth"))
+    ok(Control("dcInterfaceWidth"):GetAlpha() == 0.5 and not Control("dcInterfaceWidth"):IsMouseEnabled(),
+        "the width waits for a screen wider than 16:9")
+    ok(PageText("Display", "not wider than 16:9") ~= nil, "and the page says so")
+    ok(Control("dcWideFill"):GetChecked(), "the sides are filled")
+    Close()
+    local screenWidth = SIM.SCREEN_W
+    SIM.SCREEN_W = SIM.SCREEN_H * 3440 / 1440
+    Open("Display")
+    ok(Control("dcInterfaceWidth"):GetAlpha() == 1 and Control("dcInterfaceWidth"):IsMouseEnabled(), "on 21:9 it is live")
+    ok(PageText("Display", "towards the middle") ~= nil, "with what it does")
+    Control("dcInterfaceWidth"):SetValue(51)
+    ok(CLIENT.cvars.dcInterfaceWidth == "50" and Label("dcInterfaceWidth") == "Interface width: 50%", Label("dcInterfaceWidth"))
+    Control("dcInterfaceWidth"):SetValue(0)
+    ok(CLIENT.cvars.dcInterfaceWidth == "0" and Label("dcInterfaceWidth") == "Interface width: 16:9", Label("dcInterfaceWidth"))
+    Tick(Control("dcWideFill"))
+    ok(CLIENT.cvars.dcWideFill == "0", "the sides can be black")
+    VideoOptionsFrameCancel:Click()
+    ok(CLIENT.cvars.dcInterfaceWidth == "100" and CLIENT.cvars.dcWideFill == "1", "Cancel puts both back")
+    SIM.SCREEN_W = screenWidth
+else
+    ok(Control("dcInterfaceWidth") == nil and Control("dcWideFill") == nil, "an older exe has nothing for wide screens")
+end
 
 section("Graphics+ waits for Okay")
 farclipWrites = {}
@@ -969,15 +1058,6 @@ ok(CLIENT.cvars.dcShadowSunCache == "0" and Control("dcShadowSunRefresh"):GetAlp
 VideoOptionsFrameCancel:Click()
 ok(CLIENT.cvars.dcSky == "1" and CLIENT.cvars.dcShadowSunHeight == "1" and CLIENT.cvars.dcShadowSunCache == "1",
     "Cancel puts them all back")
-
-local function PageText(moduleName, needle)
-    for _, region in ipairs({ Page(moduleName).content:GetRegions() }) do
-        local text = region.GetText and region:GetText() or nil
-        if text and text:find(needle, 1, true) then
-            return text
-        end
-    end
-end
 
 section("the picture for HDR screens")
 if hasHdr then
