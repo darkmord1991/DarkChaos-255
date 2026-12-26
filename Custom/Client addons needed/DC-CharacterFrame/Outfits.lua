@@ -178,10 +178,8 @@ local function CurrentSlots()
         local invSlot = GetInventorySlotInfo(def.key)
         if invSlot and (GetInventoryItemID("player", invSlot) or GetInventoryItemTexture("player", invSlot)) then
             local eqSlot = invSlot - 1
-            local value = tonumber(state[tostring(eqSlot)] or state[eqSlot]) or 0
-            if value > 0 then
-                current[def.key] = value
-            end
+            -- 0 is a hidden slot and part of the look; no entry is no transmog.
+            current[def.key] = tonumber(state[tostring(eqSlot)] or state[eqSlot])
         end
     end
     return current
@@ -190,12 +188,9 @@ end
 local function SameLook(outfitSlots, current)
     local n = 0
     for key, value in pairs(outfitSlots) do
-        value = tonumber(value) or 0
-        if value > 0 then
-            n = n + 1
-            if current[key] ~= value then
-                return false
-            end
+        n = n + 1
+        if current[key] ~= tonumber(value) then
+            return false
         end
     end
     local m = 0

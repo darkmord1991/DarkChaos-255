@@ -533,6 +533,13 @@ ok(DCCF.outfitSaveButton._enabled == true, "modified look enables Save")
 DCCF.outfitSaveButton._scripts.OnClick(DCCF.outfitSaveButton)
 ok(savedOutfits[#savedOutfits].name == "Zeta" and savedOutfits[#savedOutfits].id == 7, "Save overwrites the selected outfit through the wardrobe")
 
+DC.transmogState = { ["0"] = 111, ["4"] = 222, ["15"] = 0 }   -- Zeta, but the main hand is hidden
+ok(O:FindMatching() == nil, "a hidden slot the outfit does not have makes it another look")
+O.byId[7].slots.MainHandSlot = 0
+ok(O:FindMatching() == O.byId[7], "an outfit saved with the hidden slot matches")
+O.byId[7].slots.MainHandSlot = nil
+DC.transmogState = { ["0"] = 111, ["4"] = 999 }
+
 menuButtons = {}
 DCCF.outfitDropDown._init(DCCF.outfitDropDown, 1)
 ok(#menuButtons == 4 and menuButtons[1].info.text == "Alpha" and menuButtons[2].info.text == "Zeta"

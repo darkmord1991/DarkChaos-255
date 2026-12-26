@@ -344,7 +344,7 @@ function DC:SaveOutfit(name)
     local snapshot = {}
     for slot, appearanceId in pairs(self.transmogState or {}) do
         local v = tonumber(appearanceId)
-        if v and v ~= 0 then
+        if v then  -- 0 is a hidden slot
             -- transmogState is keyed by 0-based equipment slots; store 1-based inventory slots.
             local slotNum = tonumber(slot)
             local invSlotId = slotNum and (slotNum + 1) or slot
@@ -396,7 +396,7 @@ function DC:ApplyOutfit(name)
     for slotStr, appearanceId in pairs(outfit.state) do
         local slot = tonumber(slotStr)
         local app = tonumber(appearanceId)
-        if slot ~= nil and app and app ~= 0 then
+        if slot ~= nil and app then
             -- outfit.state uses 1-based inventory slot (preferred). Server expects 0-based equipment slot.
             local equipmentSlot
             if slot >= 1 and slot <= 19 then

@@ -832,7 +832,9 @@ function Wardrobe:CreateLeftPanel(parent)
                 local eqSlot = invSlotId - 1
                 local state = DC.transmogState or {}
                 local applied = state[tostring(eqSlot)] and tonumber(state[tostring(eqSlot)]) ~= 0
-                if applied then
+                if Wardrobe:IsSlotHidden(eqSlot) then
+                    GameTooltip:AddLine("Slot hidden", 1, 0.4, 0)
+                elseif applied then
                     GameTooltip:AddLine("Appearance applied", 1, 0.82, 0)
                 end
             else
@@ -2061,7 +2063,19 @@ function Wardrobe:ShowSlotContextMenu(slotDef)
     local menu = {
         { text = slotDef.label, isTitle = true, notCheckable = true },
     }
-    
+
+    -- The server hides a slot only while an item is worn in it.
+    local _, occupied = Wardrobe:GetSlotOccupancy(slotDef.key)
+    if occupied and Wardrobe:CanHideSlot(eqSlot) and not Wardrobe:IsSlotHidden(eqSlot) then
+        table.insert(menu, {
+            text = "Hide This Slot",
+            notCheckable = true,
+            func = function()
+                Wardrobe:StageHide(eqSlot)
+            end,
+        })
+    end
+
     if hasTransmog then
         table.insert(menu, {
             text = "Reset Appearance",

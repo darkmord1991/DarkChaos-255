@@ -115,6 +115,7 @@ Wardrobe.CAMERA_ZOOM_MAX = 3.0
 Wardrobe.CAMERA_ZOOM_STEP = 0.1
 Wardrobe.CAMERA_ROTATION_SPEED = 0.01
 Wardrobe.PREVIEW_IDLE_SEQUENCE = 0
+Wardrobe.HIDDEN_SLOT_ICON = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
 
 Wardrobe.EQUIPMENT_SLOTS = {
     -- Left column (top to bottom)
@@ -150,9 +151,9 @@ Wardrobe.SLOT_FILTERS = {
     { label = "Legs",      icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Legs",     invTypes = { [DC.InventoryTypes.LEGS] = true } },
     { label = "Feet",      icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Feet",     invTypes = { [DC.InventoryTypes.FEET] = true } },
     { label = "Back",      icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Chest",    invTypes = { [DC.InventoryTypes.CLOAK] = true } }, -- Back uses chest icon
-    { label = "Main Hand", icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-MainHand", invTypes = { [DC.InventoryTypes.WEAPON] = true, [DC.InventoryTypes.TWOHWEAPON] = true, [DC.InventoryTypes.WEAPONMAINHAND] = true } }, -- Weapon, 2H, MainHand
-    { label = "Off Hand",  icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-SecondaryHand", invTypes = { [DC.InventoryTypes.WEAPON] = true, [DC.InventoryTypes.SHIELD] = true, [DC.InventoryTypes.TWOHWEAPON] = true, [DC.InventoryTypes.WEAPONOFFHAND] = true, [DC.InventoryTypes.HOLDABLE] = true } }, -- Weapon, Shield, 2H, OffHand, Holdable
-    { label = "Ranged",    icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Ranged",   invTypes = { [DC.InventoryTypes.RANGED] = true, [DC.InventoryTypes.THROWN] = true, [DC.InventoryTypes.RANGEDRIGHT] = true, [DC.InventoryTypes.RELIC] = true } }, -- Ranged, Thrown, RangedRight, Relic
+    { weapon = true, label = "Main Hand", icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-MainHand", invTypes = { [DC.InventoryTypes.WEAPON] = true, [DC.InventoryTypes.TWOHWEAPON] = true, [DC.InventoryTypes.WEAPONMAINHAND] = true } }, -- Weapon, 2H, MainHand
+    { weapon = true, label = "Off Hand",  icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-SecondaryHand", invTypes = { [DC.InventoryTypes.WEAPON] = true, [DC.InventoryTypes.SHIELD] = true, [DC.InventoryTypes.TWOHWEAPON] = true, [DC.InventoryTypes.WEAPONOFFHAND] = true, [DC.InventoryTypes.HOLDABLE] = true } }, -- Weapon, Shield, 2H, OffHand, Holdable
+    { weapon = true, label = "Ranged",    icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Ranged",   invTypes = { [DC.InventoryTypes.RANGED] = true, [DC.InventoryTypes.THROWN] = true, [DC.InventoryTypes.RANGEDRIGHT] = true, [DC.InventoryTypes.RELIC] = true } }, -- Ranged, Thrown, RangedRight, Relic
 }
 
 Wardrobe.VISUAL_SLOTS = {
@@ -315,6 +316,24 @@ function Wardrobe:IsSlotStaged(equipmentSlot)
     return self:GetPending()[equipmentSlot] ~= nil
 end
 
+-- Weapons always show: a character fighting with empty hands looks wrong (owner, 2026-12-26).
+-- 15 to 17 are main hand, off hand and ranged.
+function Wardrobe:CanHideSlot(equipmentSlot)
+    return equipmentSlot ~= nil and (equipmentSlot < 15 or equipmentSlot > 17)
+end
+
+-- True when the slot shows nothing although an item may be worn in it: staged as
+-- hidden, or hidden on the server (state 0) with no other change staged.
+function Wardrobe:IsSlotHidden(equipmentSlot)
+    if not equipmentSlot then return false end
+    local staged = self:GetPending()[equipmentSlot]
+    if staged then
+        return staged.mode == "hide"
+    end
+    local state = DC.transmogState or {}
+    return tonumber(state[tostring(equipmentSlot)] or state[equipmentSlot]) == 0
+end
+
 function Wardrobe:StageAppearance(equipmentSlot, displayId, itemId)
     if not equipmentSlot then return end
     self:GetPending()[equipmentSlot] = {
@@ -326,7 +345,7 @@ function Wardrobe:StageAppearance(equipmentSlot, displayId, itemId)
 end
 
 function Wardrobe:StageHide(equipmentSlot)
-    if not equipmentSlot then return end
+    if not self:CanHideSlot(equipmentSlot) then return end
     self:GetPending()[equipmentSlot] = { mode = "hide" }
     self:OnPendingChanged()
 end

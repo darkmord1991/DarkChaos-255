@@ -3975,7 +3975,8 @@ function DC:OnItemRightClick(item)
             for _, slotName in ipairs(slots) do
                 local invSlotId = GetInventorySlotInfo(slotName)
                 local equipmentSlot = (invSlotId == 1 and 0) or (invSlotId and (invSlotId - 1))
-                if state[tostring(equipmentSlot)] and tonumber(state[tostring(equipmentSlot)]) and tonumber(state[tostring(equipmentSlot)]) ~= 0 then
+                -- 0 is a hidden slot: that can be cleared as well.
+                if tonumber(state[tostring(equipmentSlot)]) then
                     anyClear = true
                 end
             end
@@ -3987,7 +3988,7 @@ function DC:OnItemRightClick(item)
                 local invSlotId = GetInventorySlotInfo(slotName)
                 local equipmentSlot = (invSlotId == 1 and 0) or (invSlotId and (invSlotId - 1))
                 local v = state[tostring(equipmentSlot)]
-                if v and tonumber(v) and tonumber(v) ~= 0 then
+                if tonumber(v) then
                     table.insert(menu, {
                         text = "Clear " .. (slotLabels[slotName] or slotName),
                         notCheckable = true,

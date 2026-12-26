@@ -374,6 +374,14 @@ function Wardrobe:RefreshGrid()
         btn:SetScript("OnClick", function(selfBtn, button)
             if not selfBtn.itemData then return end
 
+            -- No item to preview, link or wish for: any click stages the hidden slot.
+            if selfBtn.itemData.isHideOption then
+                selfBtn.keepPreviewOnClick = false
+                Wardrobe:HideTooltipPreview()
+                Wardrobe:ApplyAppearance(selfBtn.itemData)
+                return
+            end
+
             if IsShiftKeyDown and IsShiftKeyDown() then
                 local itemId = selfBtn.itemData.itemId
                 if not itemId then return end
@@ -403,6 +411,16 @@ function Wardrobe:RefreshGrid()
         btn:SetScript("OnEnter", function(selfBtn)
             if not selfBtn.itemData then return end
 
+            if selfBtn.itemData.isHideOption then
+                GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+                GameTooltip:SetText("Hide Slot", 1, 0.82, 0)
+                GameTooltip:AddLine("The slot will look empty. The item stays equipped", 1, 1, 1)
+                GameTooltip:AddLine("and keeps its stats.", 1, 1, 1)
+                GameTooltip:AddLine("Click to stage, then press Apply.", 0.7, 0.7, 0.7)
+                GameTooltip:Show()
+                return
+            end
+
             if selfBtn.itemData.itemId then
                 Wardrobe:ShowTooltipPreview(selfBtn.itemData.itemId)
             end
@@ -410,10 +428,7 @@ function Wardrobe:RefreshGrid()
             Wardrobe:ShowFixedItemTooltip(selfBtn, selfBtn.itemData.itemId, function(tip)
                 tip:AddLine(" ")
 
-                if selfBtn.itemData.isHideOption then
-                    tip:AddLine("|cffff6600Hide this equipment slot|r", 1, 1, 1)
-                    tip:AddLine("The slot will appear empty", 0.7, 0.7, 0.7)
-                elseif selfBtn.itemData.displayId then
+                if selfBtn.itemData.displayId then
                     tip:AddLine("DisplayId: " .. tostring(selfBtn.itemData.displayId), 0.85, 0.85, 0.85)
                 end
 
@@ -479,35 +494,18 @@ function Wardrobe:RefreshGrid()
         end)
     end
 
-    -- "Hide Slot" pseudo-entry for the slots a character may show empty.
-    -- It occupies the first cell of page 1.
-    --
-    -- Named constants, not literals: this table previously carried a bare 4
-    -- commented "Chest", but 4 is SHIRT and chest is 5 (plus 20 for robes), so
-    -- Chest never offered Hide Slot and Shirt got it by accident. Head,
-    -- shoulder, shirt, cloak and tabard are the slots that may be hidden.
-    local hideableSlots = {
-        [DC.InventoryTypes.HEAD] = true,
-        [DC.InventoryTypes.SHOULDER] = true,
-        [DC.InventoryTypes.SHIRT] = true,
-        [DC.InventoryTypes.CLOAK] = true,
-        [DC.InventoryTypes.TABARD] = true,
-    }
+    -- "Hide Slot" pseudo-entry, the first cell of page 1, for every slot but the weapons.
     local hideOption = nil
-    if self.selectedSlotFilter and type(self.selectedSlotFilter.invTypes) == "table" then
-        for invType in pairs(self.selectedSlotFilter.invTypes) do
-            if hideableSlots[invType] then
-                hideOption = {
-                    id = "hide",
-                    itemId = 0,
-                    name = "Hide Slot",
-                    displayId = 0,
-                    collected = true,
-                    isHideOption = true,
-                }
-                break
-            end
-        end
+    if self.selectedSlotFilter and not self.selectedSlotFilter.weapon then
+        hideOption = {
+            id = "hide",
+            itemId = 0,
+            name = "Hide Slot",
+            icon = self.HIDDEN_SLOT_ICON,
+            displayId = 0,
+            collected = true,
+            isHideOption = true,
+        }
     end
     local hideCount = hideOption and 1 or 0
 
@@ -2028,6 +2026,24 @@ function Wardrobe:UpdateSlotButtons()
         end
 
         btn.icon:SetTexture(iconTexture or self:GetSlotIcon(slotDef.key))
+
+        -- A hidden slot still holds its item: the icon stays, dimmed and crossed out.
+        if occupied and self:IsSlotHidden(eqSlot) then
+            btn.icon:SetVertexColor(0.35, 0.35, 0.35)
+            if not btn.hiddenMark then
+                btn.hiddenMark = btn:CreateTexture(nil, "OVERLAY")
+                btn.hiddenMark:SetPoint("CENTER")
+                btn.hiddenMark:SetWidth(22)
+                btn.hiddenMark:SetHeight(22)
+                btn.hiddenMark:SetTexture(self.HIDDEN_SLOT_ICON)
+            end
+            btn.hiddenMark:Show()
+        else
+            btn.icon:SetVertexColor(1, 1, 1)
+            if btn.hiddenMark then
+                btn.hiddenMark:Hide()
+            end
+        end
 
         if applied or staged then
             btn.transmogApplied:Show()

@@ -1166,6 +1166,12 @@ function Wardrobe:LoadOutfit(outfit)
                 end
             end
 
+            -- Shared outfits come from other players: none of them may hide a weapon.
+            if n <= 0 and not self:CanHideSlot(equipmentSlot) then
+                skipAppearance = true
+                skipReason = "weapon"
+            end
+
             if not skipAppearance and n and n > 0 and
                 not IsOutfitAppearanceCompatibleWithEquipped(invSlotId, equipmentSlot, n) then
                 skipAppearance = true
