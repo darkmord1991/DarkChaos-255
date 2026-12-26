@@ -979,6 +979,51 @@ local function MixLocalSignatureString(hash, value)
     return hash
 end
 
+-- The sync version of a list that comes from the client's own files, until somebody asks for it (GetSyncVersion).
+-- It is a sum over every letter of every row, half a million steps, and nothing asks while the local list is used:
+-- worked out at each login and /reload it was half of what the addon took to start.
+local LOCAL_SIGNATURE = "local"
+
+local function LocalSourceSignature(typeName)
+    local ok, rows = false, nil
+    if type(GetDCCollectionSources) == "function" then
+        ok, rows = pcall(GetDCCollectionSources)
+    end
+    if not ok or type(rows) ~= "table" then
+        return 0
+    end
+
+    local hash = 5381
+    for _, row in ipairs(rows) do
+        local entryId = tonumber(row.entryId or row.EntryID or row.entry_id)
+        if entryId and entryId > 0 and typeName == LOCAL_COLLECTION_TYPE_TO_NAME[tonumber(
+            row.collectionType or row.CollectionType or row.collection_type)] then
+            hash = MixLocalSignature(hash, entryId)
+            hash = MixLocalSignature(hash, row.rarity or row.Rarity)
+            hash = MixLocalSignature(hash, row.itemId or row.itemID or row.ItemID or row.item_id)
+            hash = MixLocalSignature(hash, row.spellId or row.spellID or row.SpellID or row.spell_id)
+            hash = MixLocalSignature(hash,
+                row.previewDisplayId or row.previewDisplayID or
+                row.PreviewDisplayID or row.preview_display_id or
+                row.creatureDisplayId or row.creatureDisplayID or
+                row.CreatureDisplayID or row.creature_display_id or
+                row.displayId or row.displayID or row.DisplayID or
+                row.display_id)
+            hash = MixLocalSignature(hash,
+                row.previewCreatureId or row.previewCreatureID or
+                row.PreviewCreatureID or row.preview_creature_id or
+                row.creatureId or row.creatureID or row.CreatureID or
+                row.creature_id or row.creatureEntry or row.creature_entry)
+            hash = MixLocalSignatureString(hash, row.name)
+            hash = MixLocalSignatureString(hash, row.icon)
+            hash = MixLocalSignatureString(hash, row.sourceType)
+            hash = MixLocalSignatureString(hash, row.sourceName)
+            hash = MixLocalSignatureString(hash, row.sourceText)
+        end
+    end
+    return hash
+end
+
 local function ResolveLocalCategoryKey(row)
     local key = row and row.key
     if type(key) == "string" and key ~= "" then
@@ -1621,12 +1666,6 @@ function DC:BootstrapLocalCollectionCDBC(force)
                 heirlooms = {},
                 titles = {},
             }
-            local signatures = {
-                mounts = 5381,
-                pets = 5381,
-                heirlooms = 5381,
-                titles = 5381,
-            }
 
             for _, row in ipairs(rows) do
                 local typeName =
@@ -1711,29 +1750,6 @@ function DC:BootstrapLocalCollectionCDBC(force)
                     end
 
                     perType[typeName][entryId] = def
-
-                    signatures[typeName] =
-                        MixLocalSignature(signatures[typeName], entryId)
-                    signatures[typeName] =
-                        MixLocalSignature(signatures[typeName], rarity or 0)
-                    signatures[typeName] =
-                        MixLocalSignature(signatures[typeName], itemId or 0)
-                    signatures[typeName] =
-                        MixLocalSignature(signatures[typeName], spellId or 0)
-                    signatures[typeName] =
-                        MixLocalSignature(signatures[typeName], displayId or 0)
-                    signatures[typeName] =
-                        MixLocalSignature(signatures[typeName], creatureId or 0)
-                    signatures[typeName] =
-                        MixLocalSignatureString(signatures[typeName], row.name)
-                    signatures[typeName] =
-                        MixLocalSignatureString(signatures[typeName], row.icon)
-                    signatures[typeName] =
-                        MixLocalSignatureString(signatures[typeName], row.sourceType)
-                    signatures[typeName] =
-                        MixLocalSignatureString(signatures[typeName], row.sourceName)
-                    signatures[typeName] =
-                        MixLocalSignatureString(signatures[typeName], row.sourceText)
                 end
             end
 
@@ -1753,7 +1769,7 @@ function DC:BootstrapLocalCollectionCDBC(force)
                     if self.stats[typeName] then
                         self.stats[typeName].total = self:CountDefinitions(typeName)
                     end
-                    self:SetSyncVersion(typeName, signatures[typeName])
+                    self:SetSyncVersion(typeName, LOCAL_SIGNATURE)
                     state.definitionTypes[typeName] = true
                     if type(manifestEntry) == "table" and
                        manifestEntry.requestSkip == true then
@@ -1772,7 +1788,6 @@ function DC:BootstrapLocalCollectionCDBC(force)
                     state.nativeEligibleDefinitionTypes[typeName] =
                         state.authoritativeDefinitionTypes[typeName] == true
                     state.definitionSources[typeName] = "local-cdbc"
-                    state.signatures[typeName] = signatures[typeName]
                 end
             end
 
@@ -1946,7 +1961,11 @@ function DC:BootstrapLocalCollectionCDBC(force)
         local ok, rows = pcall(GetDCCollectionSets)
         if ok and type(rows) == "table" and next(rows) ~= nil then
             local sets = {}
-            local signature = 5381
+            local existingItemSetSyncVersion =
+                type(self.GetSyncVersion) == "function" and
+                tonumber(self:GetSyncVersion("itemsets")) or 0
+            -- Kept only when the list has no version yet, so it is worked out only then
+            local signature = existingItemSetSyncVersion == 0 and 5381 or nil
 
             for _, row in ipairs(rows) do
                 local setId = tonumber(row.id)
@@ -1957,7 +1976,7 @@ function DC:BootstrapLocalCollectionCDBC(force)
                             itemId = tonumber(itemId)
                             if itemId and itemId > 0 then
                                 items[#items + 1] = itemId
-                                signature = MixLocalSignature(signature, itemId)
+                                signature = signature and MixLocalSignature(signature, itemId)
                             end
                         end
                     end
@@ -1973,17 +1992,15 @@ function DC:BootstrapLocalCollectionCDBC(force)
                         pieceCount = tonumber(row.pieceCount) or #items,
                     }
 
-                    signature = MixLocalSignature(signature, setId)
-                    signature = MixLocalSignatureString(signature, row.name)
-                    signature = MixLocalSignatureString(signature, row.icon)
+                    if signature then
+                        signature = MixLocalSignature(signature, setId)
+                        signature = MixLocalSignatureString(signature, row.name)
+                        signature = MixLocalSignatureString(signature, row.icon)
+                    end
                 end
             end
 
             if next(sets) ~= nil then
-                local existingItemSetSyncVersion =
-                    type(self.GetSyncVersion) == "function" and
-                    tonumber(self:GetSyncVersion("itemsets")) or 0
-
                 self.definitions.itemsets = sets
                 self.definitions.itemSets = sets
                 self.definitions.sets = sets
@@ -1994,7 +2011,6 @@ function DC:BootstrapLocalCollectionCDBC(force)
                 state.nativeEligibleItemSets = true
                 state.authoritativeItemSets = false
                 state.itemSetsSource = "local-cdbc"
-                state.signatures.itemsets = signature
                 state.available = true
 
                 if type(self._BumpDefinitionsRevision) == "function" then
@@ -2315,7 +2331,13 @@ end
 function DC:GetSyncVersion(collectionType)
     DCCollectionDB.syncVersions = DCCollectionDB.syncVersions or {}
     local typeName = NormalizeType(self, collectionType)
-    return DCCollectionDB.syncVersions[typeName or collectionType] or 0
+    local key = typeName or collectionType
+    local version = DCCollectionDB.syncVersions[key]
+    if version == LOCAL_SIGNATURE then
+        version = LocalSourceSignature(key)
+        DCCollectionDB.syncVersions[key] = version
+    end
+    return version or 0
 end
 
 -- Set sync version after successful sync

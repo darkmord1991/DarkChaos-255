@@ -3,7 +3,7 @@
 ## Notes: Comprehensive Quality of Life improvements for DarkChaos-255 (with WeakAuras built-in)
 ## Author: DarkChaos Team
 ## Version: 1.3.1-blizzardmounts
-## SavedVariables: DCQoSDB, WeakAurasSaved, WeakAurasOptionsSaved, WeakAurasArchive
+## SavedVariables: DCQoSDB, WeakAurasSaved, WeakAurasArchive
 ## Dependencies: DC-AddonProtocol
 ## OptionalDeps: DC-AOESettings, DC-ItemUpgrade, NotPlater-3.3.5, Skada, Masque, GTFO, LibButtonGlow-1.0
 

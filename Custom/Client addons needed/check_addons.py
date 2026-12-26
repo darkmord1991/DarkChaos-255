@@ -9,6 +9,8 @@ fail a build instead of accumulating silently:
   DUPKEY      a .toc declares the same directive twice      -> the second silently wins
   NOOP        a .toc uses a directive 3.3.5 does not honour -> ordering that never happens
   TOCNAME     the .toc basename does not match its folder   -> the addon never loads
+  LODDEP      an addon that loads at login names a LoadOnDemand addon as a
+              dependency (also an optional one)             -> it loads at every login
   POLYFILL    an all-or-nothing shim guard (the C-1 pattern)
   FRAMEXML    an addon replaces a stock 3.3.5 Blizzard global UI-wide
               (not in files that switch to a private environment with a file-scope
@@ -160,6 +162,19 @@ def parse_toc(text):
     return directives, files, allowed, allow_missing
 
 
+def load_on_demand_deps(tocs):
+    """(addon, dependency) pairs where an addon that loads at login names a load-on-demand one: the client loads
+    dependencies first, optional ones too, whatever their LoadOnDemand line says."""
+    lod = {name.lower() for name, d in tocs.items() if d.get('loadondemand', '0') == '1'}
+    for name, d in sorted(tocs.items()):
+        if name.lower() in lod:
+            continue
+        for key in ('dependencies', 'requireddeps', 'optionaldeps'):
+            for dep in re.split(r'[,\s]+', d.get(key, '')):
+                if dep.lower() in lod:
+                    yield name, dep
+
+
 def main():
     strict = '--strict' in sys.argv
     quiet = '--quiet' in sys.argv
@@ -167,6 +182,7 @@ def main():
     errors, warnings = [], []
     polyfills = {}
     framexml_hits = []
+    tocs = {}
     stock_globals = load_name_list(STOCK_GLOBALS_FILE)
     reviewed_overrides = load_name_list(OVERRIDES_FILE)
     if not stock_globals:
@@ -193,6 +209,7 @@ def main():
                                   'the second silently wins'
                                   % (name, key, seen[key], value))
                 seen[key] = value
+        tocs[name] = dict(directives)
 
         referenced = set()
         for entry in entries:
@@ -274,6 +291,10 @@ def main():
                                 % (name, rel))
 
     errors.extend(framexml_hits)
+
+    for name, dep in load_on_demand_deps(tocs):
+        errors.append('LODDEP   %s names the load-on-demand addon %s as a dependency: the client then loads it at '
+                      'every login. Leave it out and call LoadAddOn where it is needed.' % (name, dep))
 
     for global_name, owners in polyfills.items():
         for owner in sorted(owners):

@@ -1089,6 +1089,15 @@ loadedFrame:SetScript("OnEvent", function(self, event, addon)
       WeakAurasSaved = WeakAurasSaved or {};
       db = WeakAurasSaved;
 
+      -- DarkChaos: the options window's data is WeakAurasOptions' own, which loads with the window. It used to be kept
+      -- in DC-QOS' file: 5 MB of spell names, read at every login for a window that is hardly ever open. What an older
+      -- file still brings waits here for the window, without the spell names: it collects those again by itself.
+      if type(WeakAurasOptionsSaved) == "table" then
+        WeakAurasOptionsSaved.spellCache = nil;
+        db.optionsFromDCQoS = WeakAurasOptionsSaved;
+      end
+      WeakAurasOptionsSaved = nil;
+
       -- Defines the action squelch period after login
       -- Stored in SavedVariables so it can be changed by the user if they find it necessary
       db.login_squelch_time = db.login_squelch_time or 10;

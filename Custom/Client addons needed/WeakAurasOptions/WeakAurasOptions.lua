@@ -206,7 +206,9 @@ loadedFrame:SetScript("OnEvent", function(self, event, addon)
     if(addon == ADDON_NAME or addon == "WeakAurasOptions" or addon == "DC-QOS") then
       WeakAurasSaved = WeakAurasSaved or {};
       db = WeakAurasSaved;
-      WeakAurasOptionsSaved = WeakAurasOptionsSaved or {};
+      -- DarkChaos: optionsFromDCQoS: see DC-QOS/WeakAuras/WeakAuras.lua
+      WeakAurasOptionsSaved = WeakAurasOptionsSaved or db.optionsFromDCQoS or {};
+      db.optionsFromDCQoS = nil;
 
       odb = WeakAurasOptionsSaved;
 

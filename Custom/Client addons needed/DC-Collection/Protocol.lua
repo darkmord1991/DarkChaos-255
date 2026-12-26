@@ -5405,19 +5405,12 @@ function DC:HandleHandshakeAck(data)
         for k, v in pairs(data.syncVersions) do
             local num = tonumber(v)
             if num then
+                -- Kept beside our own version, not over it: nothing here says that the
+                -- local cache matches. RequestDefinitions sends the version it has and
+                -- the server answers with a fresh payload or an upToDate ack. Do not ask
+                -- GetSyncVersion here: for a list from the client's own files it has to
+                -- work the version out first (26 ms for all of them).
                 self._serverSyncVersions[k] = num
-                -- If our local syncVersion already matches the server's, we can
-                -- safely bump/confirm the locally stored version too. If it
-                -- differs, RequestDefinitions will send the old value and the
-                -- server will respond with either a fresh payload or an
-                -- upToDate ack.
-                if type(self.GetSyncVersion) == "function" and type(self.SetSyncVersion) == "function" then
-                    local local_v = tonumber(self:GetSyncVersion(k)) or 0
-                    if local_v == 0 and num > 0 then
-                        -- Intentionally don't set here: we haven't validated local cache
-                        -- matches that version. Let the normal request roundtrip confirm.
-                    end
-                end
             end
         end
     end

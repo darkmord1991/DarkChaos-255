@@ -40,7 +40,7 @@ local state = {
     hooksInstalled = false,
     refreshQueued = {},
     eventFrame = nil,
-    availableByMap = nil,
+    startsByMap = {},
     worldMapRefreshListener = nil,
     completedQuests = {},     -- quest id -> true, as the server last answered
     completedStale = true,    -- a quest was handed in since that answer
@@ -189,37 +189,39 @@ local function IsTrivialQuest(level)
     return level < (playerLevel - greenRange)
 end
 
-local function EnsureAvailableIndex()
-    if state.availableByMap then
-        return state.availableByMap
+-- The quests that start on a map, worked out when the map is first shown. QuestMapData makes a quest's table when it is
+-- asked for, so only the quests of this map are read, not all nine thousand.
+local function GetStartsOnMap(mapId)
+    local bucket = state.startsByMap[mapId]
+    if bucket then
+        return bucket
     end
 
-    local availableByMap = {}
-    local data = addon and addon.QuestMapData and addon.QuestMapData.quests or nil
-    if type(data) ~= "table" then
-        state.availableByMap = availableByMap
-        return availableByMap
+    bucket = {}
+    state.startsByMap[mapId] = bucket
+
+    -- QuestMapData uses raw WorldMapArea ids; the world map (GetCurrentMapAreaID)
+    -- uses UI map ids (WorldMapArea.ID + 1). Convert so the keys line up.
+    local data = addon and addon.QuestMapData
+    local worldMapAreaId = addon and addon:WorldMapAreaIdFromUiMapId(mapId)
+    local questIds = data and data.quests and data.startsByMap and data.startsByMap[worldMapAreaId or 0]
+    if type(questIds) ~= "string" then
+        return bucket
     end
 
-    for questId, quest in pairs(data) do
-        local starts = quest.s
+    for id in string.gmatch(questIds, "%d+") do
+        local questId = tonumber(id)
+        local quest = data.quests[questId]
+        local starts = quest and quest.s
         if type(starts) == "table" then
             for i = 1, #starts do
                 local marker = starts[i]
-                -- QuestMapData uses raw WorldMapArea ids; the world map (GetCurrentMapAreaID)
-                -- uses UI map ids (WorldMapArea.ID + 1). Convert so the keys line up.
-                local mapId = addon:UiMapIdFromWorldMapAreaId(marker and marker.m)
-                local x = marker and tonumber(marker.x) or nil
-                local y = marker and tonumber(marker.y) or nil
-                if mapId and mapId > 0 and x and y then
-                    local bucket = availableByMap[mapId]
-                    if not bucket then
-                        bucket = {}
-                        availableByMap[mapId] = bucket
-                    end
+                local x = tonumber(marker.x)
+                local y = tonumber(marker.y)
+                if marker.m == worldMapAreaId and x and y then
                     bucket[#bucket + 1] = {
                         category = "start",
-                        questId = tonumber(questId),
+                        questId = questId,
                         mapId = mapId,
                         x = x,
                         y = y,
@@ -232,21 +234,17 @@ local function EnsureAvailableIndex()
         end
     end
 
-    for mapId, bucket in pairs(availableByMap) do
-        table.sort(bucket, function(left, right)
-            if left.y ~= right.y then
-                return left.y < right.y
-            end
-            if left.x ~= right.x then
-                return left.x < right.x
-            end
-            return tostring(left.title or "") < tostring(right.title or "")
-        end)
-        availableByMap[mapId] = bucket
-    end
+    table.sort(bucket, function(left, right)
+        if left.y ~= right.y then
+            return left.y < right.y
+        end
+        if left.x ~= right.x then
+            return left.x < right.x
+        end
+        return tostring(left.title or "") < tostring(right.title or "")
+    end)
 
-    state.availableByMap = availableByMap
-    return availableByMap
+    return bucket
 end
 
 -- The native client QuestPOI system already draws objective/turn-in circles for
@@ -406,19 +404,16 @@ local function GetVisibleMarkers(currentMapId)
 
     if settings.showAvailable then
         QueryCompletedQuests()
-        local availableByMap = EnsureAvailableIndex()
-        local starts = availableByMap[currentMapId] or nil
-        if starts then
-            for i = 1, #starts do
-                local marker = starts[i]
-                local questId = marker.questId
-                if questId and not activeQuestLookup[questId] and not IsQuestCompleted(questId) then
-                    if not settings.hideTrivialStarts or not IsTrivialQuest(marker.level) then
-                        marker.isTracked = trackedQuestId and trackedQuestId == questId or false
-                        marker.isAutoTracked = marker.isTracked and trackedIsAuto or false
-                        marker.recurrenceType = GetRecurringQuestType(questId)
-                        markers[#markers + 1] = marker
-                    end
+        local starts = GetStartsOnMap(currentMapId)
+        for i = 1, #starts do
+            local marker = starts[i]
+            local questId = marker.questId
+            if questId and not activeQuestLookup[questId] and not IsQuestCompleted(questId) then
+                if not settings.hideTrivialStarts or not IsTrivialQuest(marker.level) then
+                    marker.isTracked = trackedQuestId and trackedQuestId == questId or false
+                    marker.isAutoTracked = marker.isTracked and trackedIsAuto or false
+                    marker.recurrenceType = GetRecurringQuestType(questId)
+                    markers[#markers + 1] = marker
                 end
             end
         end

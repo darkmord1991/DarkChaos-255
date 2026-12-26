@@ -6,6 +6,7 @@
 ## X-Category: Interface Enhancements
 ## DefaultState: Enabled
 ## LoadOnDemand: 1
+## SavedVariables: WeakAurasOptionsSaved
 ## Dependencies: DC-QOS
 
 Locales\enUS.lua
