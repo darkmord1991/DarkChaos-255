@@ -212,7 +212,7 @@ struct boss_jandice_barov_mop_dc : public BossAI
         events.Update(diff);
 
         // Rapidity ends by the clock, whether it is still going on or was broken
-        if (me->HasUnitState(UNIT_STATE_CASTING) && !me->HasUnitFlag(UNIT_FLAG_POSSESSED))
+        if (me->HasUnitState(UNIT_STATE_CASTING) && !me->HasUnitFlag2(UNIT_FLAG2_CANNOT_TURN))
             return;
 
         while (uint32 const eventId = events.ExecuteEvent())
@@ -235,7 +235,7 @@ struct boss_jandice_barov_mop_dc : public BossAI
                     break;
                 case EVENT_GRAVITY_FLUX:
                     // Not while Rapidity is going on
-                    if (me->HasUnitFlag(UNIT_FLAG_POSSESSED))
+                    if (me->HasUnitFlag2(UNIT_FLAG2_CANNOT_TURN))
                     {
                         events.Repeat(2s);
                         break;
@@ -267,7 +267,7 @@ struct boss_jandice_barov_mop_dc : public BossAI
                 return;
         }
 
-        if (_stage == Stage::Fighting && !me->HasUnitFlag(UNIT_FLAG_POSSESSED))
+        if (_stage == Stage::Fighting && !me->HasUnitFlag2(UNIT_FLAG2_CANNOT_TURN))
             DoMeleeAttackIfReady();
     }
 

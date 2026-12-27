@@ -66,6 +66,9 @@ public:
     void DistanceYourself(T* owner, float distance);
     bool DispatchSplineToPosition(T* owner, float x, float y, float z, bool walk, bool cutPath, float maxTarget, bool forceDest, bool target = false);
 private:
+    bool PositionOkay(T* owner, Unit* target, Optional<float> maxDistance, Optional<ChaseAngle> angle,
+        Optional<bool>& withinLOS);
+
     TimeTrackerSmall i_leashExtensionTimer;
     std::unique_ptr<PathGenerator> i_path;
     TimeTrackerSmall i_recheckDistance;
@@ -112,7 +115,9 @@ class FollowMovementGenerator : public MovementGeneratorMedium<T, FollowMovement
 {
 public:
     FollowMovementGenerator(Unit* target, float range, ChaseAngle angle, bool inheritWalkState, bool inheritSpeed)
-        : AbstractFollower(target), i_path(nullptr), i_recheckPredictedDistanceTimer(0), i_recheckPredictedDistance(false), _range(range), _angle(angle), _inheritWalkState(inheritWalkState), _inheritSpeed(inheritSpeed) {}
+        : AbstractFollower(target), i_path(nullptr), i_recheckPredictedDistanceTimer(0),
+          i_recheckPredictedDistance(false), _repathCooldown(0), _range(range), _angle(angle),
+          _inheritWalkState(inheritWalkState), _inheritSpeed(inheritSpeed) {}
     ~FollowMovementGenerator() { }
 
     MovementGeneratorType GetMovementGeneratorType() { return FOLLOW_MOTION_TYPE; }
@@ -143,6 +148,7 @@ private:
     std::unique_ptr<PathGenerator> i_path;
     TimeTrackerSmall i_recheckPredictedDistanceTimer;
     bool i_recheckPredictedDistance;
+    TimeTrackerSmall _repathCooldown;
     TimeTrackerSmall _botFollowerRepathTimer;  // a bot's pet or companion keeps its follow path until this runs out
 
     // DarkChaos: a pet far behind its owner, and since when it has not come closer

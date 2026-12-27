@@ -19,6 +19,7 @@
 #include "Map.h"
 #include "Object.h"
 #include "Player.h"
+#include <iterator>
 
 /*
 * Some implementation notes:
@@ -55,10 +56,12 @@ void ObjectVisibilityContainer::CleanVisibilityReferences()
         for (auto const& kvPair : *_visibleWorldObjectsMap)
             kvPair.second->GetObjectVisibilityContainer().DirectRemoveVisiblePlayerReference(_selfObject->GetGUID());
 
-        (*_visibleWorldObjectsMap).clear();
+        _visibleWorldObjectsMap->clear();
+        _visibleWorldObjectsMap->rehash(0);
     }
 
     _visiblePlayersMap.clear();
+    _visiblePlayersMap.rehash(0);
 }
 
 void ObjectVisibilityContainer::LinkWorldObjectVisibility(WorldObject* worldObject)
@@ -75,7 +78,7 @@ void ObjectVisibilityContainer::LinkWorldObjectVisibility(WorldObject* worldObje
     if (!_visibleWorldObjectsMap)
         return;
 
-    (*_visibleWorldObjectsMap).insert(std::make_pair(worldObject->GetGUID(), worldObject));
+    _visibleWorldObjectsMap->emplace(worldObject->GetGUID(), worldObject);
     worldObject->GetObjectVisibilityContainer().DirectInsertVisiblePlayerReference(_selfObject->ToPlayer());
 }
 
@@ -86,32 +89,42 @@ void ObjectVisibilityContainer::UnlinkWorldObjectVisibility(WorldObject* worldOb
         return;
 
     worldObject->GetObjectVisibilityContainer().DirectRemoveVisiblePlayerReference(_selfObject->GetGUID());
-    (*_visibleWorldObjectsMap).erase(worldObject->GetGUID());
+    _visibleWorldObjectsMap->erase(worldObject->GetGUID());
+    if (_visibleWorldObjectsMap->empty() && _visibleWorldObjectsMap->bucket_count() > 0)
+        _visibleWorldObjectsMap->rehash(0);
 }
 
 VisibleWorldObjectsMap::iterator ObjectVisibilityContainer::UnlinkVisibilityFromPlayer(WorldObject* worldObject, VisibleWorldObjectsMap::iterator itr)
 {
     ASSERT(_visibleWorldObjectsMap); // Ensure we aren't for some reason calling this as a non-player object
     worldObject->GetObjectVisibilityContainer().DirectRemoveVisiblePlayerReference(_selfObject->GetGUID());
-    return (*_visibleWorldObjectsMap).erase(itr);
+    // boost::unordered_flat_map::erase(itr) returns void and keeps std::next(itr) valid.
+    VisibleWorldObjectsMap::iterator next = std::next(itr);
+    _visibleWorldObjectsMap->erase(itr);
+    return next;
 }
 
 VisiblePlayersMap::iterator ObjectVisibilityContainer::UnlinkVisibilityFromWorldObject(Player* player, VisiblePlayersMap::iterator itr)
 {
     player->GetObjectVisibilityContainer().DirectRemoveVisibilityReference(_selfObject->GetGUID());
-    return _visiblePlayersMap.erase(itr);
+    // boost::unordered_flat_map::erase(itr) returns void and keeps std::next(itr) valid.
+    VisiblePlayersMap::iterator next = std::next(itr);
+    _visiblePlayersMap.erase(itr);
+    return next;
 }
 
 void ObjectVisibilityContainer::DirectRemoveVisibilityReference(ObjectGuid guid)
 {
     ASSERT(_visibleWorldObjectsMap);
-    (*_visibleWorldObjectsMap).erase(guid);
+    _visibleWorldObjectsMap->erase(guid);
+    if (_visibleWorldObjectsMap->empty() && _visibleWorldObjectsMap->bucket_count() > 0)
+        _visibleWorldObjectsMap->rehash(0);
 }
 
 void ObjectVisibilityContainer::DirectInsertVisiblePlayerReference(Player* player)
 {
     bool const isFirstViewer = _visiblePlayersMap.empty();
-    _visiblePlayersMap.insert(std::make_pair(player->GetGUID(), player));
+    _visiblePlayersMap.emplace(player->GetGUID(), player);
 
     // DarkChaos: what a real player sees does not wait for its next update, and a creature that nobody sees waits
     // longer than one that bots see
@@ -123,4 +136,6 @@ void ObjectVisibilityContainer::DirectInsertVisiblePlayerReference(Player* playe
 void ObjectVisibilityContainer::DirectRemoveVisiblePlayerReference(ObjectGuid guid)
 {
     _visiblePlayersMap.erase(guid);
+    if (_visiblePlayersMap.empty() && _visiblePlayersMap.bucket_count() > 0)
+        _visiblePlayersMap.rehash(0);
 }

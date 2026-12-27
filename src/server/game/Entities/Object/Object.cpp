@@ -3085,6 +3085,9 @@ void WorldObject::DestroyForVisiblePlayers()
         // Clean up visibility references now
         itr = GetObjectVisibilityContainer().UnlinkVisibilityFromWorldObject(player, itr);
     }
+
+    if (visiblePlayerMap.empty() && visiblePlayerMap.bucket_count() > 0)
+        visiblePlayerMap.rehash(0);
 }
 
 void WorldObject::UpdateObjectVisibility(bool /*forced*/, bool /*fromUpdate*/)
@@ -4112,14 +4115,9 @@ Unit* WorldObject::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spel
                 if (magnet->IsTotem())
                 {
                     uint64 queueTime = magnet->m_Events.CalculateQueueTime(100);
-                    if (spellInfo->Speed > 0.0f)
-                    {
-                        float dist = GetDistance(magnet->GetPositionX(), magnet->GetPositionY(), magnet->GetPositionZ());
-                        if (dist < 5.0f)
-                            dist = 5.0f;
+                    if (spellInfo->Speed > 0.0f) // a bit later than the hit, the missile doesn't hit a dead totem
                         queueTime = magnet->m_Events.CalculateTime(
-                            (uint64)std::floor(dist / spellInfo->Speed * 1000.0f));
-                    }
+                            Spell::CalculateMissileFlightTime(GetExactDist(magnet), spellInfo->Speed) + 100);
 
                     magnet->m_Events.AddEvent(new KillMagnetEvent(*magnet), queueTime);
                 }

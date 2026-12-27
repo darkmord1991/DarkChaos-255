@@ -54,6 +54,7 @@
 #include "Weather.h"
 #include "WeatherMgr.h"
 #include "WorldSessionMgr.h"
+#include <vector>
 
 #define MAP_INVALID_ZONE        0xFFFFFFFF
 
@@ -1275,15 +1276,60 @@ void Map::HandleDelayedVisibility()
 {
     if (i_objectsForDelayedVisibility.empty())
         return;
+
+    Acore::VisibilityUpdateBatch batch;
+    std::vector<Creature*> relocatedCreatures;
+    std::vector<Player*> relocatedPlayers;
+    std::vector<Creature*> wanderingCreatures; // DarkChaos: check only the players after this step
+
+    // DarkChaos: the batch saves packets of real clients and costs a second visit for each creature. A map without a
+    // real player does each creature in one visit.
+    Acore::VisibilityUpdateBatch* const clientBatch = HasRealPlayers() ? &batch : nullptr;
+
     for (Unit* unit : i_objectsForDelayedVisibility)
     {
         // DarkChaos: CanLookLater needs the real players that UpdateObjectPart collected on this tick
         if (_spreadObjectUpdates && CanLookLater(unit))
             unit->RemoveFromNotify(NOTIFY_VISIBILITY_CHANGED);
         else
-            unit->ExecuteDelayedUnitRelocationEvent();
+            unit->ExecuteDelayedUnitRelocationEvent(clientBatch, &relocatedCreatures, &relocatedPlayers,
+                &wanderingCreatures);
     }
+
     i_objectsForDelayedVisibility.clear();
+
+    batch.FlushAll();
+
+    for (Creature* creature : relocatedCreatures)
+    {
+        if (!creature->IsInWorld() || creature->IsDuringRemoveFromWorld())
+            continue;
+
+        if (!creature->IsMoveInLineOfSightStrictlyDisabled())
+        {
+            Acore::CreatureAIRelocationNotifier notifier(*creature);
+            Cell::VisitObjects(creature, notifier, creature->GetVisibilityRange());
+        }
+
+        creature->AddToNotify(NOTIFY_AI_RELOCATION);
+    }
+
+    for (Creature* creature : wanderingCreatures)
+    {
+        if (!creature->IsInWorld() || creature->IsDuringRemoveFromWorld())
+            continue;
+
+        Acore::CreatureAIRelocationNotifier notifier(*creature); // asks IsMoveInLineOfSightStrictlyDisabled itself
+        Cell::VisitObjects(creature, notifier, creature->GetVisibilityRange());
+    }
+
+    // Arm player AI relocation after creature AI relocation so co-relocating pairs
+    // are not skipped by CreatureAIRelocationNotifier and then skipped again later.
+    for (Player* player : relocatedPlayers)
+    {
+        if (player->IsInWorld() && !player->IsDuringRemoveFromWorld())
+            player->AddToNotify(NOTIFY_AI_RELOCATION);
+    }
 }
 
 struct ResetNotifier
@@ -4406,17 +4452,17 @@ bool Map::CheckCollisionAndGetValidCoords(WorldObject const* source, float start
         return false;
     }
 
-    bool isWaterNext = IsInWater(source->GetPhaseMask(), destX, destY, destZ, source->GetCollisionHeight());
-
     PathGenerator path(source);
 
     // Use a detour raycast to get our first collision point
     path.SetUseRaycast(true);
+    path.SetSkipStartNormalization(true);
     bool result = path.CalculatePath(startX, startY, startZ, destX, destY, destZ, false);
 
     Unit const* unit = source->ToUnit();
-    bool notOnGround = path.GetPathType() & PATHFIND_NOT_USING_PATH
-        || isWaterNext || (unit && unit->IsFlying());
+    bool notOnGround = (path.GetPathType() & PATHFIND_NOT_USING_PATH)
+        || (unit && unit->IsFlying())
+        || IsInWater(source->GetPhaseMask(), destX, destY, destZ, source->GetCollisionHeight());
 
     // Check for valid path types before we proceed
     if (!result || (!notOnGround && path.GetPathType() & ~(PATHFIND_NORMAL | PATHFIND_SHORTCUT | PATHFIND_INCOMPLETE | PATHFIND_FARFROMPOLY_END)))
@@ -4438,35 +4484,38 @@ bool Map::CheckCollisionAndGetValidCoords(WorldObject const* source, float start
     // Unit is not on the ground, check for potential collision via vmaps
     if (notOnGround)
     {
-        bool col = _mapCollisionData.GetStaticTree().GetObjectHitPos(startX, startY, startZ + halfHeight,
+        float hitX, hitY, hitZ;
+        if (_mapCollisionData.GetStaticTree().GetObjectHitPos(startX, startY, startZ + halfHeight,
             destX, destY, destZ + halfHeight,
-            destX, destY, destZ, -CONTACT_DISTANCE);
-
-        destZ -= halfHeight;
-
-        // Collided with static LOS object, move back to collision point
-        if (col)
+            hitX, hitY, hitZ, -CONTACT_DISTANCE))
         {
+            destX = hitX;
+            destY = hitY;
+            destZ = hitZ - halfHeight;
             collided = true;
         }
     }
 
     // check dynamic collision
-    bool col = _mapCollisionData.GetDynamicTree().GetObjectHitPos(source->GetPhaseMask(),
-        startX, startY, startZ + halfHeight,
-        destX, destY, destZ + halfHeight,
-        destX, destY, destZ, -CONTACT_DISTANCE);
-
-    destZ -= halfHeight;
-
-    // Collided with a gameobject, move back to collision point
-    if (col)
     {
-        collided = true;
+        float hitX, hitY, hitZ;
+        if (_mapCollisionData.GetDynamicTree().GetObjectHitPos(source->GetPhaseMask(),
+            startX, startY, startZ + halfHeight,
+            destX, destY, destZ + halfHeight,
+            hitX, hitY, hitZ, -CONTACT_DISTANCE))
+        {
+            destX = hitX;
+            destY = hitY;
+            destZ = hitZ - halfHeight;
+            collided = true;
+        }
     }
 
     float groundZ = VMAP_INVALID_HEIGHT_VALUE;
-    source->UpdateAllowedPositionZ(destX, destY, destZ, &groundZ);
+    if (!collided && path.GetEndGroundZ())
+        groundZ = *path.GetEndGroundZ();
+    else
+        source->UpdateAllowedPositionZ(destX, destY, destZ, &groundZ);
 
     // position has no ground under it (or is too far away)
     if (groundZ <= INVALID_HEIGHT && unit && !unit->CanFly())

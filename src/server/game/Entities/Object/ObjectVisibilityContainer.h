@@ -20,18 +20,25 @@
 
 #include "Common.h"
 #include "ObjectGuid.h"
+#include <boost/version.hpp>
+#if BOOST_VERSION >= 108100
 #include <boost/unordered/unordered_flat_map.hpp>
-#include <memory>
+#else
 #include <unordered_map>
+#endif
+#include <functional>
+#include <memory>
 
 class Player;
 class WorldObject;
 
-// DarkChaos: open addressing for the player's map of what its client has. Player::HaveAtClient looks it up for every
-// visibility check, and a lookup in std::unordered_map walks a bucket and a chain of nodes (2.4% of the map threads
-// with 4,000 bots). Same contents and operations; its order of iteration was unspecified before and still is.
+#if BOOST_VERSION >= 108100
 typedef boost::unordered_flat_map<ObjectGuid, WorldObject*, std::hash<ObjectGuid>> VisibleWorldObjectsMap;
+typedef boost::unordered_flat_map<ObjectGuid, Player*, std::hash<ObjectGuid>> VisiblePlayersMap;
+#else
+typedef std::unordered_map<ObjectGuid, WorldObject*> VisibleWorldObjectsMap;
 typedef std::unordered_map<ObjectGuid, Player*> VisiblePlayersMap;
+#endif
 
 // Class that manages the visibility containers of a worldobject
 class ObjectVisibilityContainer
