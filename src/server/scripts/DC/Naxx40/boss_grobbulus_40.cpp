@@ -23,15 +23,16 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "naxx40_instance.h"
+#include "naxx40_raid_size.h"
 
 enum Spells
 {
-    SPELL_POISON_CLOUD                      = 28240,
-    SPELL_MUTATING_INJECTION                = 28169,
-    SPELL_MUTATING_EXPLOSION                = 28206,
-    SPELL_SLIME_SPRAY_40                    = 90008, // 28157, can't be used. it triggers a wotlk SpellScript
-    SPELL_POISON_CLOUD_DAMAGE_AURA          = 28158,
-    SPELL_BERSERK                           = 26662,
+    SPELL_POISON_CLOUD                      = 947129, // copy of 28240: summons creature 351089
+    SPELL_MUTATING_INJECTION                = 947128, // copy of 28169
+    SPELL_MUTATING_EXPLOSION                = 947038,
+    SPELL_SLIME_SPRAY_40                    = 947118,
+    SPELL_POISON_CLOUD_DAMAGE_AURA          = 947036,
+    SPELL_BERSERK                           = 26662
 };
 
 enum Emotes
@@ -106,6 +107,7 @@ public:
         {
             if (cr->GetEntry() == NPC_FALLOUT_SLIME_40)
             {
+                Naxx40::ScaleHelperHealth(cr);
                 cr->SetInCombatWithZone();
             }
             summons.Summon(cr);
@@ -121,12 +123,6 @@ public:
             BossAI::JustDied(killer);
             summons.DespawnAll();
         }
-
-        /* void KilledUnit(Unit* who) override
-        {
-            if (who->IsPlayer())
-                instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
-        } */
 
         void UpdateAI(uint32 diff) override
         {
@@ -158,18 +154,13 @@ public:
                     break;
                 case EVENT_SLIME_SPRAY:
                     Talk(EMOTE_SLIME);
-                    if (Unit* target = me->GetVictim())
-                    {
-                        int32 bp0 = urand(3200, 4800);
-                        me->CastCustomSpell(target, SPELL_SLIME_SPRAY_40, &bp0, nullptr, nullptr, false);
-                    }
+                    DoCastVictim(SPELL_SLIME_SPRAY_40);
                     events.Repeat(20s);
                     break;
                 case EVENT_MUTATING_INJECTION:
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 1, 100.0f, true, true, -SPELL_MUTATING_INJECTION))
-                    {
-                        me->CastSpell(target, SPELL_MUTATING_INJECTION, false);
-                    }
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 1, 100.0f, true, true,
+                        -int32(SPELL_MUTATING_INJECTION)))
+                        DoCast(target, SPELL_MUTATING_INJECTION);
                     events.Repeat(Milliseconds(6000 + uint32(120 * me->GetHealthPct())));
                     break;
             }
@@ -220,68 +211,32 @@ public:
     };
 };
 
-class spell_grobbulus_poison : public SpellScript
+// 947128 - Mutating Injection
+class spell_naxx40_mutating_injection_aura : public AuraScript
 {
-    PrepareSpellScript(spell_grobbulus_poison);
-
-    void FilterTargets(std::list<WorldObject*>& targets)
-    {
-        std::list<WorldObject*> tmplist;
-        for (auto& target : targets)
-        {
-            if (GetCaster()->IsWithinDist3d(target, 0.0f))
-            {
-                tmplist.push_back(target);
-            }
-        }
-        targets.clear();
-        for (auto& itr : tmplist)
-        {
-            targets.push_back(itr);
-        }
-    }
-
-    void Register() override
-    {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_grobbulus_poison::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
-    }
-};
-
-// This will overwrite the declared 10 and 25 man mutating injection to handle all versions of the spell script
-class spell_grobbulus_mutating_injection_aura : public AuraScript
-{
-    PrepareAuraScript(spell_grobbulus_mutating_injection_aura);
+    PrepareAuraScript(spell_naxx40_mutating_injection_aura);
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_MUTATING_EXPLOSION });
+        return ValidateSpellInfo({ SPELL_MUTATING_EXPLOSION, SPELL_POISON_CLOUD });
     }
 
+    // Whether it runs out or somebody cleanses it: the player bursts and leaves a poison cloud behind.
     void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
-        switch (GetTargetApplication()->GetRemoveMode())
-        {
-            case AURA_REMOVE_BY_ENEMY_SPELL:
-            case AURA_REMOVE_BY_EXPIRE:
-                if (auto caster = GetCaster())
-                {
-                    if (caster->GetMap()->GetDifficulty() == RAID_DIFFICULTY_10MAN_HEROIC)
-                    {
-                        int32 modifiedMutatingExplosionDamage = 2379;
-                        caster->CastCustomSpell(GetTarget(), SPELL_MUTATING_EXPLOSION, &modifiedMutatingExplosionDamage, 0, 0, true);
-                    }
-                    else
-                        caster->CastSpell(GetTarget(), SPELL_MUTATING_EXPLOSION, true);
-                }
-                break;
-            default:
-                return;
-        }
+        AuraRemoveMode const mode = GetTargetApplication()->GetRemoveMode();
+        if (mode != AURA_REMOVE_BY_ENEMY_SPELL && mode != AURA_REMOVE_BY_EXPIRE)
+            return;
+
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetTarget(), SPELL_MUTATING_EXPLOSION, true);
+        GetTarget()->CastSpell(GetTarget(), SPELL_POISON_CLOUD, true);
     }
 
     void Register() override
     {
-        AfterEffectRemove += AuraEffectRemoveFn(spell_grobbulus_mutating_injection_aura::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_naxx40_mutating_injection_aura::HandleRemove, EFFECT_0,
+            SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -289,6 +244,5 @@ void AddSC_boss_grobbulus_40()
 {
     new boss_grobbulus_40();
     new boss_grobbulus_poison_cloud_40();
-    // RegisterSpellScript(spell_grobbulus_poison);
-    RegisterSpellScript(spell_grobbulus_mutating_injection_aura);
+    RegisterSpellScript(spell_naxx40_mutating_injection_aura);
 }

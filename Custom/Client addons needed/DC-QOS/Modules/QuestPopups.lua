@@ -383,6 +383,12 @@ function QuestPopups.OnEnable()
     state.eventFrame:UnregisterAllEvents()
     state.eventFrame:RegisterEvent("QUEST_LOG_UPDATE")
     state.eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+
+    -- DC-QoS starts half a second after it was loaded: at a login the first PLAYER_ENTERING_WORLD is over by then,
+    -- and a character that logs in inside such a zone was never offered anything. A second offer changes nothing.
+    if type(addon.DelayedCall) == "function" then
+        addon:DelayedCall(1.5, RequestZoneOffers)
+    end
 end
 
 function QuestPopups.OnDisable()

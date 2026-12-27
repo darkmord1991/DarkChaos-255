@@ -34,6 +34,7 @@
 #include "Map.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "SpellAuras.h"
 #include "TemporarySummon.h"
 #include "WorldSession.h"
 #include "blackwing_descent.h"
@@ -102,12 +103,15 @@ uint32 const OnyxiaAttackSeconds    = 8;    // the raid stands on the platform
 uint32 const FinkleGossipMenu       = 11812; // GOSSIP_MENU_ID_RESTRICTIONS in boss_chimaeron.cpp
 float const UpperFloorMinZ          = 150.0f;
 uint32 const FinkleSeconds          = 2;    // before the leader reaches Chimaeron
+uint32 const BellSeconds            = 3;    // the leader finds no Atramedes and walks off to the next pack
 uint32 const FinklesMixture         = 82705; // SPELL_FINKLES_MIXTURE in boss_chimaeron.cpp
 float const ChimaeronWakeRange      = 90.0f;
 float const BellRange               = 60.0f;
 float const BotLandingSpread        = 5.0f;
+uint32 const BotFlightAura          = 39432; // Gravity Lapse of Tempest Keep: flight and nothing else
+int32 const BotFlightAuraMs         = 5000;  // renewed every second, so it ends by itself when a bot leaves
 float const NefarianPlatformRadius  = 45.0f; // the three pillars stand 40 yd from the middle
-float const NefarianPlatformMinZ    = 2.0f;
+float const NefarianPlatformMinZ    = -1.0f; // it lies at 6.5, and who fights Onyxia stands as deep as 3
 float const NefarianPlatformMaxZ    = 25.0f;
 Position const LowerFloorLanding        = { -222.0f, -224.6f, 77.5f, 0.0f };        // at the foot of the lift
 Position const AthenaeumMiddle          = { 130.0f, -224.4f, 75.6f };               // Atramedes' hall
@@ -597,6 +601,7 @@ public:
             BOT_STEP_LOWER_FLOOR,
             BOT_STEP_FINKLE,
             BOT_STEP_BELL,
+            BOT_STEP_ATRAMEDES,
             BOT_STEP_ORB,
             BOT_STEP_PLATFORM,
             BOT_STEP_ONYXIA,
@@ -665,6 +670,8 @@ public:
             uint32 seconds = hasDead ? BotRestWithDeadSeconds : BotRestSeconds;
             if (step == BOT_STEP_FINKLE)
                 seconds = FinkleSeconds;
+            else if (step == BOT_STEP_BELL && !hasDead)
+                seconds = BellSeconds;
             else if (step == BOT_STEP_ONYXIA)
                 seconds = OnyxiaAttackSeconds;
             else if (step == BOT_STEP_BALCONY)
@@ -716,10 +723,17 @@ public:
             }
 
             // After a wipe he comes back by himself (EVENT_RESPAWN_ATRAMEDES).
+            GameObject* bell = GetGameObject(DATA_ANCIENT_BELL);
             if (GetBossState(DATA_ATRAMEDES) != DONE && GetBossState(DATA_ATRAMEDES) != FAIL &&
-                _atramedesIntroState == DONE && !GetCreature(DATA_ATRAMEDES) && GetGameObject(DATA_ANCIENT_BELL) &&
+                _atramedesIntroState == DONE && !GetCreature(DATA_ATRAMEDES) &&
+                bell && !bell->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE) &&
                 IsBotNear(AthenaeumMiddle, BellRange, 100.0f))
                 return BOT_STEP_BELL;
+
+            // The raid left before he had landed, and its leader has crossed him off: only he is left, back to him.
+            if (GetBossState(DATA_CHIMAERON) == DONE && GetBossState(DATA_MALORIAK) == DONE &&
+                GetBossState(DATA_ATRAMEDES) != DONE && _atramedesIntroState == DONE)
+                return BOT_STEP_ATRAMEDES;
 
             return BOT_STEP_NONE;
         }
@@ -743,6 +757,18 @@ public:
                     if (GameObject* bell = GetGameObject(DATA_ANCIENT_BELL))
                         if (bell->AI())
                             bell->AI()->GossipHello(leader, false);
+                    break;
+                case BOT_STEP_ATRAMEDES:
+                    if (!IsBotNear(AthenaeumMiddle, BellRange, 100.0f))
+                    {
+                        for (auto const& ref : instance->GetPlayers())
+                            if (Player* player = ref.GetSource())
+                                if (player->IsAlive() && !player->IsGameMaster())
+                                    PutBotAt(player, AthenaeumMiddle);
+                    }
+                    else if (Creature* atramedes = GetCreature(DATA_ATRAMEDES))
+                        if (atramedes->IsAIEnabled && atramedes->IsAlive() && !atramedes->HasReactState(REACT_PASSIVE))
+                            atramedes->AI()->AttackStart(leader);
                     break;
                 case BOT_STEP_ORB:
                     if (Creature* nefarius = GetCreature(DATA_LORD_VICTOR_NEFARIUS_NEFARIANS_END))
@@ -785,10 +811,13 @@ public:
             return false;
         }
 
-        bool IsOnNefarianPlatform(Player const* player) const
+        // Who has just been put there counts as well: a bot arrives with its next update. Without that LetBotsFly took
+        // the flight from everybody who was put back, so he fell through the platform again, second after second.
+        bool IsOnNefarianPlatform(Player* player) const
         {
-            return player->GetExactDist2d(&NefarianPlatformMiddle) < NefarianPlatformRadius &&
-                player->GetPositionZ() > NefarianPlatformMinZ && player->GetPositionZ() < NefarianPlatformMaxZ;
+            Position const place = player->IsBeingTeleportedNear() ? player->GetTeleportDest() : player->GetPosition();
+            return place.GetExactDist2d(&NefarianPlatformMiddle) < NefarianPlatformRadius &&
+                place.GetPositionZ() > NefarianPlatformMinZ && place.GetPositionZ() < NefarianPlatformMaxZ;
         }
 
         bool IsBotAwayFromPlatform() const
@@ -809,8 +838,9 @@ public:
                 place.GetPositionY() + distance * std::sin(angle), place.GetPositionZ(), place.GetOrientation());
         }
 
-        // The platform is a lift without a path mesh: bots that count as flying move in straight lines there. Their own
-        // code takes the flags off again, so this runs every second.
+        // The platform is a lift without a path mesh: bots that count as flying move in straight lines there. Without a
+        // flight aura their own code takes the flags off again and lets them fall through the platform, every second or
+        // so. With this one, of all flight auras, they still cast (PlayerbotAI::CanCastSpell).
         void LetBotsFly(bool apply)
         {
             _botsFly = apply;
@@ -821,9 +851,25 @@ public:
                     continue;
 
                 if (apply && player->IsAlive() && IsOnNefarianPlatform(player))
+                {
+                    Aura* flight = player->GetAura(BotFlightAura);
+                    if (!flight)
+                        flight = player->AddAura(BotFlightAura, player);
+
+                    if (flight)
+                    {
+                        flight->SetMaxDuration(BotFlightAuraMs);
+                        flight->SetDuration(BotFlightAuraMs);
+                    }
+
                     player->AddUnitMovementFlag(MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_FLYING);
+                }
                 else
-                    player->RemoveUnitMovementFlag(MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_FLYING);
+                {
+                    player->RemoveAurasDueToSpell(BotFlightAura);
+                    player->RemoveUnitMovementFlag(
+                        MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_DISABLE_GRAVITY | MOVEMENTFLAG_FLYING);
+                }
             }
         }
 

@@ -357,8 +357,8 @@ namespace
 }
 
 // Call Stabled Pet (SPELL_AURA_OPEN_STABLE) sends an empty GUID so the client does not treat the player as an NPC
-// interact target, CheckStableMaster accepts the empty GUID while the aura is active, and HandleBuyStableSlot
-// requires a reachable stable master NPC.
+// interact target, and CheckStableMaster accepts the empty GUID while the aura is active. HandleBuyStableSlot refuses
+// everywhere: on DarkChaos every slot is open.
 // cppcheck-suppress syntaxError
 TEST_F(PetSpellsAndStablesTest, CallStabledPetSendsEmptyGuidAndRejectsRemoteSlotPurchase)
 {
@@ -395,7 +395,7 @@ TEST_F(PetSpellsAndStablesTest, CallStabledPetSendsEmptyGuidAndRejectsRemoteSlot
     EXPECT_EQ(results[0], 0x06u);
     EXPECT_EQ(results[1], 0x06u);
 
-    // Removing the aura closes empty-GUID access; a real stable master NPC still passes and can sell slots.
+    // Removing the aura closes empty-GUID access; a real stable master NPC still passes, but sells nothing.
     Hunter->RemoveAurasDueToSpell(62757);
     EXPECT_FALSE(Hunter->GetSession()->CheckStableMaster(ObjectGuid::Empty));
 
@@ -410,12 +410,11 @@ TEST_F(PetSpellsAndStablesTest, CallStabledPetSendsEmptyGuidAndRejectsRemoteSlot
     atNpc << StableMaster->GetGUID();
     Hunter->GetSession()->HandleBuyStableSlot(atNpc);
 
-    ASSERT_NE(Hunter->GetPetStable(), nullptr);
-    EXPECT_EQ(Hunter->GetPetStable()->MaxStabledPets, 1u);
-    EXPECT_EQ(Hunter->GetMoney(), TEST_SLOT_PRICE);
+    ASSERT_EQ(Hunter->GetPetStable(), nullptr);
+    EXPECT_EQ(Hunter->GetMoney(), TEST_SLOT_PRICE * 2);
     results = CollectStableResults();
     ASSERT_EQ(results.size(), 1u);
-    EXPECT_EQ(results[0], 0x0Au);
+    EXPECT_EQ(results[0], 0x06u);
 }
 
 // Revive Pet fails before the cast with PET_TAME_NOTDEAD if the dismissed pet is alive, a dead one can be revived.

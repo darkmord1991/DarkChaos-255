@@ -707,7 +707,8 @@ struct npc_alakir_stormling : public ScriptedAI
             }
         }
 
-        if (!UpdateVictim())
+        // Passive for its first moments: hit in that time, UpdateVictim() is true without a victim.
+        if (!UpdateVictim() || !me->GetVictim())
             return;
 
         if (!IsTargetOnPlatform(me->GetVictim()))

@@ -171,7 +171,7 @@ namespace
             DCAddon::Opcode::QuestPopups::SMSG_OFFER);
         msg.Set("q", quest->GetQuestId());
         msg.Set("t", quest->GetTitle());
-        msg.Set("l", static_cast<uint32>(quest->GetQuestLevel()));
+        msg.Set("l", static_cast<uint32>(player->GetQuestLevel(quest)));
         msg.Send(player);
     }
 

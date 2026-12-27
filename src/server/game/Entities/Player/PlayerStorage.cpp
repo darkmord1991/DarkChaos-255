@@ -51,6 +51,7 @@
 #include "Opcodes.h"
 #include "OutdoorPvP.h"
 #include "Pet.h"
+#include "PetIdentity.h"
 #include "Player.h"
 #include "QueryHolder.h"
 #include "QuestDef.h"
@@ -5665,6 +5666,8 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     if (GetSession()->GetSecurity() == SEC_PLAYER)
         m_ExtraFlags &= ~(PLAYER_EXTRA_GM_ON | PLAYER_EXTRA_GM_INVISIBLE | PLAYER_EXTRA_GM_CHAT);
 
+    DarkChaos::LoadPetIdentities(this, holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_DC_PET_IDENTITIES),
+        logoutTime);
     _LoadPetStable(fields[37].Get<uint8>(), holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_PET_SLOTS));
 
     m_atLoginFlags = fields[38].Get<uint16>();

@@ -257,6 +257,11 @@ bool LoginQueryHolder::Initialize()
     stmt->SetData(0, rawGUID);
     res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_LOAD_PET_AUTOCAST, stmt);
 
+    // DarkChaos: here, because the pet needs its row when it is loaded
+    stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_DC_PET_IDENTITIES);
+    stmt->SetData(0, _guid.GetCounter());
+    res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_LOAD_DC_PET_IDENTITIES, stmt);
+
     stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_ACHIEVEMENT_OFFLINE_UPDATES);
     stmt->SetData(0, rawGUID);
     res &= SetPreparedQuery(PLAYER_LOGIN_QUERY_LOAD_OFFLINE_ACHIEVEMENTS_UPDATES, stmt);

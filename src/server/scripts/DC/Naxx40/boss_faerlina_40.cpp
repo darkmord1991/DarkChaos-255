@@ -16,9 +16,11 @@
  */
 
 #include "CreatureScript.h"
+#include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
 #include "naxx40_instance.h"
+#include "naxx40_raid_size.h"
 
 enum Yells
 {
@@ -33,20 +35,10 @@ enum Yells
 
 enum Spells
 {
-    SPELL_POISON_BOLT_VOLLEY            = 28796,
-    SPELL_RAIN_OF_FIRE                  = 28794,
+    SPELL_POISON_BOLT_VOLLEY            = 947081,
+    SPELL_RAIN_OF_FIRE                  = 947080,
     SPELL_FRENZY                        = 28798,
     SPELL_WIDOWS_EMBRACE                = 28732
-};
-
-enum SpellValues : int32
-{
-    POISON_BOLT_VOLLEY_BP0              = 1224,
-    POISON_BOLT_VOLLEY_BP1              = 416,
-    RAIN_OF_FIRE_BP0                    = 1849,
-    FRENZY_BP0                          = 149,
-    FRENZY_BP1                          = 74,
-    FRENZY_BP2                          = 49
 };
 
 enum Groups
@@ -90,6 +82,12 @@ public:
             BossAI::JustEngagedWith(who);
             Talk(SAY_AGGRO);
 
+            // They stand there since the reset, before anyone could count the raid.
+            for (ObjectGuid const& guid : summons)
+                if (Creature* helper = ObjectAccessor::GetCreature(*me, guid))
+                    if (helper->IsAlive())
+                        Naxx40::ScaleHelperHealth(helper);
+
             scheduler.Schedule(1200ms, [this](TaskContext /*context*/) {
                 this->summons.DoZoneInCombat();
             });
@@ -97,22 +95,16 @@ public:
             ScheduleTimedEvent(7s, 15s, [&]{
                 if (!me->HasAura(SPELL_WIDOWS_EMBRACE))
                 {
+                    // A third of the raid, as with 40 players and 10 targets.
                     CustomSpellValues values;
-                    int32 bp0 = POISON_BOLT_VOLLEY_BP0;
-                    int32 bp1 = POISON_BOLT_VOLLEY_BP1;
-                    values.AddSpellMod(SPELLVALUE_MAX_TARGETS, 10);
-                    values.AddSpellMod(SPELLVALUE_BASE_POINT0, bp0);
-                    values.AddSpellMod(SPELLVALUE_BASE_POINT1, bp1);
-                    me->CastCustomSpell(SPELL_POISON_BOLT_VOLLEY, values, me, TRIGGERED_NONE, nullptr, nullptr, ObjectGuid::Empty);
+                    values.AddSpellMod(SPELLVALUE_MAX_TARGETS, Naxx40::ByRaidSize(me, 4, 10));
+                    me->CastCustomSpell(SPELL_POISON_BOLT_VOLLEY, values, me);
                 }
             }, 7s, 15s);
 
             ScheduleTimedEvent(8s, 18s, [&] {
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
-                {
-                    int32 bp0 = RAIN_OF_FIRE_BP0;
-                    me->CastCustomSpell(target, SPELL_RAIN_OF_FIRE, &bp0, 0, 0, false, nullptr, nullptr, ObjectGuid::Empty);
-                }
+                    DoCast(target, SPELL_RAIN_OF_FIRE);
             }, 8s, 18s);
 
             scheduler.Schedule(60s, 80s, GROUP_FRENZY, [this](TaskContext context) {
@@ -120,10 +112,7 @@ public:
                 {
                     Talk(SAY_FRENZY);
                     Talk(EMOTE_FRENZY);
-                    int32 bp0 = FRENZY_BP0;
-                    int32 bp1 = FRENZY_BP1;
-                    int32 bp2 = FRENZY_BP2;
-                    me->CastCustomSpell(me, SPELL_FRENZY, &bp0, &bp1, &bp2, true, nullptr, nullptr, ObjectGuid::Empty);
+                    DoCastSelf(SPELL_FRENZY, true);
                     context.Repeat(1min);
                 }
                 else
@@ -148,8 +137,6 @@ public:
 
             if (!urand(0, 3))
                 Talk(SAY_SLAY);
-
-            // instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
         }
 
         void JustDied(Unit*  killer) override
@@ -167,7 +154,6 @@ public:
                 {
                     scheduler.RescheduleGroup(GROUP_FRENZY, 1min); // You must sacrifice the worshiper AFTER she enrages if you want to stop her for the full 60 seconds.
                     me->RemoveAurasDueToSpell(SPELL_FRENZY);
-                    // instance->SetData(DATA_FRENZY_REMOVED, 0); // achievement
                 }
                 else
                     scheduler.RescheduleGroup(GROUP_FRENZY, 30s); //  If you sacrifice the Worshiper before the enrage, it will merely delay the enrage for 30 seconds.

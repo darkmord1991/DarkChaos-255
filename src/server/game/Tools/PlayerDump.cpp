@@ -107,6 +107,7 @@ DumpTable const DumpTables[] =
     { "character_inventory",            DTT_INVENTORY    },
     { "character_pet",                  DTT_PET          },
     { "character_pet_declinedname",     DTT_PET          },
+    { "dc_pet_identity",                DTT_PET          }, // DarkChaos
     { "character_queststatus",          DTT_CHAR_TABLE   },
     { "character_queststatus_daily",    DTT_CHAR_TABLE   },
     { "character_queststatus_weekly",   DTT_CHAR_TABLE   },
@@ -832,7 +833,7 @@ DumpReturn PlayerDumpReader::LoadDump(std::istream& input, uint32 account, std::
     ObjectGuid::LowType mailLowGuidOffset = sObjectMgr->_mailId;
 
     std::map<ObjectGuid::LowType, ObjectGuid::LowType> petIds;
-    ObjectGuid::LowType petLowGuidOffset = sObjectMgr->_hiPetNumber;
+    ObjectGuid::LowType petLowGuidOffset = sObjectMgr->_hiPetNumber + 1;    // DarkChaos: that number is in use already
 
     std::map<uint64, uint64> equipmentSetIds;
     uint64 equipmentSetGuidOffset = sObjectMgr->_equipmentSetGuid;

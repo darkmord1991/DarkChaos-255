@@ -19,6 +19,8 @@
       Sidebar.lua  - sidebar tab strip, Titles pane, Equipment Sets pane
       Outfits.lua  - synced transmog outfit dropdown (DC-Collection)
       Upgrades.lua - sidebar 4: item / heirloom upgrade pane (DC-ItemUpgrade)
+      Stable.lua   - a window of its own: the hunter's 50 stable slots
+      Pet.lua      - sidebar 5: the pet that is out (temperament, quirks, stats)
 ]]
 
 DCCharacterFrame = DCCharacterFrame or {}
@@ -279,6 +281,7 @@ local DEFAULTS = {
     selectedOutfitId = 0,      -- last chosen outfit in the dropdown
     showSlotItemLevel = true,  -- item level badge on equipment slots
     position = nil,            -- { left, top } once the player dragged the frame
+    stablePosition = nil,      -- the same for the stable window
 }
 
 function DCCF:InitDB()

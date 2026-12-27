@@ -1760,6 +1760,165 @@ local function AddSpellTooltipEnrichment(tooltip, spellId)
     end
 end
 
+-- ============================================================
+-- Spells of the player's pet
+-- ============================================================
+-- The client's own text of a pet spell knows the pet's level, but neither its
+-- attack power nor its damage bonuses. The server calculates the description
+-- with the pet as the caster and says so: an empty line of kind "pet" comes
+-- before the body. That body replaces the gold text. Until it is there, and on
+-- a server that only knows the player's numbers, the client's text stays.
+
+-- Spell id -> { text, key, pet, at }: the last answer. Without a text the server
+-- did not calculate for the pet; kept too, so it is not asked at every refresh.
+local petSpellTexts = {}
+
+local function BuildPetSpellContextHash(spellId)
+    local hash = BuildSpellTooltipContextHash(spellId)
+    local base, plus, minus = UnitAttackPower("pet")
+
+    hash = MixSpellTooltipContext(hash, tonumber(string.sub(UnitGUID("pet") or "", -6), 16))
+    hash = MixSpellTooltipContext(hash, UnitLevel("pet"))
+    hash = MixSpellTooltipContext(hash, math.max(0, (base or 0) + (plus or 0) + (minus or 0)))
+
+    return hash > 0 and hash or 1
+end
+
+local function GetPetSpellText(enrichment)
+    if tonumber(enrichment.status) ~= 0 or type(enrichment.lines) ~= "table" then
+        return nil
+    end
+
+    local parts, isPet = {}, false
+    for _, entry in ipairs(enrichment.lines) do
+        if type(entry) == "table" then
+            if entry.kind == "pet" then
+                isPet = true
+            elseif isPet and entry.kind == "body" then
+                parts[#parts + 1] = tostring(entry.left or "")
+            end
+        end
+    end
+
+    -- The server cuts long texts at a space
+    local text = table.concat(parts, " ")
+    if text == "" or HasUnresolvedSpellPlaceholder(text) then
+        return nil
+    end
+    return text
+end
+
+-- The description: the first gold line without a right side. An empty line between two parts is gold as well.
+local function FindSpellBodyLine(tooltip)
+    local tipName = tooltip:GetName()
+    for i = 2, tipName and tooltip:NumLines() or 0 do
+        local left, right = _G[tipName .. "TextLeft" .. i], _G[tipName .. "TextRight" .. i]
+        if left and (left:GetText() or ""):find("%S")
+            and (not right or not right:IsShown() or (right:GetText() or "") == "") then
+            local r, g, b = left:GetTextColor()
+            if (r or 0) > 0.88 and (g or 0) > 0.70 and (g or 0) < 0.95 and (b or 1) < 0.35 then
+                return left
+            end
+        end
+    end
+end
+
+local function SetPetSpellBody(tooltip, text)
+    if addon.settings.tooltips.colorSpellValues == false then
+        text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    else
+        text = ColorizeBodyNumbers(text)
+    end
+
+    local line = FindSpellBodyLine(tooltip)
+    if line then
+        line:SetText(text)
+    else
+        tooltip:AddLine(text, 1.0, 0.82, 0.0, true)
+    end
+end
+
+local AddPetSpellTooltip
+
+local function RequestPetSpellText(tooltip, sid, contextHash, key)
+    local now = GetTime()
+    local pending = TT.pendingSpellEnrichment[key]
+    if pending and (now - (pending.sentAt or 0)) <= SPELL_TOOLTIP_ENRICHMENT_PENDING_TTL then
+        return
+    end
+
+    -- The pacing all spell requests share: come back if the tooltip still shows the spell
+    local wait = lastSpellEnrichmentSendAt + SPELL_TOOLTIP_ENRICHMENT_MIN_SEND_INTERVAL - now
+    if wait > 0 then
+        addon:DelayedCall(wait + 0.05, function()
+            if tooltip:IsShown() and tooltip._dcqosActiveSpellKey == key and not TT.pendingSpellEnrichment[key] then
+                AddPetSpellTooltip(tooltip, sid)
+                tooltip:Show()
+            end
+        end)
+        return
+    end
+
+    if pending then
+        pendingSpellEnrichmentByRequestId[pending.requestId] = nil
+    end
+
+    local requestId = NextSpellEnrichmentRequestId()
+    if addon:RequestSpellTooltipEnrichment(requestId, sid, contextHash, false) then
+        TT.pendingSpellEnrichment[key] = {
+            requestId = requestId,
+            sentAt = now,
+            transport = "addon",
+            pet = UnitGUID("pet"),
+        }
+        pendingSpellEnrichmentByRequestId[requestId] = key
+        lastSpellEnrichmentSendAt = now
+        TT.TelemetryInc("spell", "petRequestsSent")
+    end
+end
+
+AddPetSpellTooltip = function(tooltip, sid, passive)
+    local contextHash = BuildPetSpellContextHash(sid)
+    local key = BuildSpellEnrichmentKey(sid, contextHash)
+    tooltip._dcqosActiveSpellKey = key
+
+    -- The spellbook's tooltip is written by this module and has no text yet. The engine's own rows know the pet's
+    -- level; GetSpellDescription() only knows the player's.
+    if not FindSpellBodyLine(tooltip) then
+        local rows = GetNativeClientSpellTooltipRows(tooltip, sid, contextHash)
+        if not rows or not RenderNativeClientSpellTooltipRows(tooltip, rows) then
+            AddClientSpellDescriptionLines(tooltip, GetClientSpellDescription(sid))
+        end
+    end
+
+    local known = petSpellTexts[sid]
+    if known and known.text and known.pet == UnitGUID("pet") then
+        SetPetSpellBody(tooltip, known.text)
+    else
+        ColorizeTooltipBodyLines(tooltip)
+    end
+
+    -- A passive's text has percentages, which are the same for every pet
+    if not passive and (not known or known.key ~= key or GetTime() - known.at > SPELL_TOOLTIP_ENRICHMENT_OK_TTL)
+        and addon.settings.communication and addon.settings.communication.enabled
+        and addon.protocol and addon.protocol.connected then
+        RequestPetSpellText(tooltip, sid, contextHash, key)
+    end
+end
+
+local function OnPetSpellTextReceived(sid, key, pet, data)
+    local known, text = petSpellTexts[sid], GetPetSpellText(data)
+    if not text and known and known.pet == pet then
+        text = known.text
+    end
+
+    petSpellTexts[sid] = { text = text, key = key, pet = pet, at = GetTime() }
+    if text and GameTooltip:IsShown() and GameTooltip._dcqosActiveSpellKey == key then
+        SetPetSpellBody(GameTooltip, text)
+        GameTooltip:Show()
+    end
+end
+
 local function OnSpellTooltipEnrichmentReceived(data)
     if type(data) ~= "table" then return end
     TT.TelemetryInc("spell", "responsesReceived")
@@ -1803,6 +1962,11 @@ local function OnSpellTooltipEnrichmentReceived(data)
             pendingSpellEnrichmentByRequestId[responseReqId] = nil
             TT.pendingSpellEnrichment[key] = nil
         end
+    end
+
+    if pending and pending.pet then
+        OnPetSpellTextReceived(sid, key, pending.pet, data)
+        return
     end
 
     local status = tonumber(data.status) or 0
@@ -2002,6 +2166,13 @@ local function EnhanceSpellTooltip(tooltip, spellId)
         tooltip._dcqosLastEnhancedSpellId = sid
         tooltip._dcqosLastEnhancedSpellAt = now
     end
+    local petSpell, passive = TT.IsPetSpellTooltip(tooltip, sid)
+    if petSpell then
+        AddPetSpellTooltip(tooltip, sid, passive)
+        AddSpellId(tooltip, sid)
+        return
+    end
+
     TT.AddMountInfo(tooltip, spellId)
     local enrichResult = AddSpellTooltipEnrichment(tooltip, spellId)
     if enrichResult == nil then
@@ -2214,6 +2385,26 @@ local function GetSpellIdFromBookSlot(slot, bookType)
     end
 
     return nil
+end
+
+-- True for a spell in the pet's book, and whether it is a passive one. Only in tooltips of buttons and spellbooks: a
+-- talent's tooltip has the texts of two ranks, a buff's its own text.
+function TT.IsPetSpellTooltip(tooltip, spellId)
+    if not spellId or not addon.settings.tooltips or not addon.settings.tooltips.enabled then
+        return false
+    end
+
+    local source = ResolveSpellTooltipSource(tooltip)
+    if source ~= "action" and source ~= "spellbook" then
+        return false
+    end
+
+    for slot = 1, HasPetSpells and tonumber((HasPetSpells())) or 0 do
+        if GetSpellIdFromBookSlot(slot, BOOKTYPE_PET) == spellId then
+            return true, IsPassiveSpell(slot, BOOKTYPE_PET)
+        end
+    end
+    return false
 end
 
 local function FindSpellBookSlotBySpellId(spellId, bookType)
@@ -2841,7 +3032,8 @@ local function AddFallbackSpellBookLines(tooltip, tooltipData)
     end
 
     if spellId and spellId > 0 then
-        local description = GetClientSpellDescription(spellId)
+        -- A pet spell gets its text from AddPetSpellTooltip: this one is made for the player's level
+        local description = tooltipData.bookType ~= BOOKTYPE_PET and GetClientSpellDescription(spellId)
         if description then
             AddClientSpellDescriptionLines(tooltip, description)
         end
@@ -3828,7 +4020,8 @@ function TT.HookSpellTooltips()
             -- Primary: find the player's highest-learned rank via the spellbook
             -- name cache. This is correct on both standard 3.3.5a (one entry per
             -- name) and 255 servers where all ranks appear in the book.
-            if name and name ~= "" then
+            -- A pet spell keeps its own id, whatever the player's book calls by the same name.
+            if name and name ~= "" and not TT.IsPetSpellTooltip(self, spellId) then
                 local bookSid = FindCurrentRankSpellIdByName(name)
                 if bookSid then spellId = bookSid end
             end
@@ -3902,6 +4095,11 @@ function TT.HookSpellTooltips()
 
             if not spellId or spellId <= 0 then
                 SetNativeSpellRowsRequestContext(self, "hyperlink")
+            end
+
+            -- OnTooltipSetSpell came first and did not know that this is the pet's book
+            if spellBookType == BOOKTYPE_PET then
+                self._dcqosLastEnhancedSpellId = nil
             end
 
             EnhanceSpellTooltip(self, spellId)

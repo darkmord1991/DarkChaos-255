@@ -19,6 +19,7 @@
 #include "DC/Seasons/SeasonalSystem.h"
 #include "DC/CrossSystem/CrossSystemSeasonHelper.h"
 #include <algorithm>
+#include <set>
 #include <string>
 #include <cmath>
 #include <unordered_set>
@@ -523,11 +524,17 @@ std::string MythicDifficultyScaling::FormatMythicItemLevels(uint8 keystoneLevel)
     if (!data)
         return text;
 
-    // dungeonLevel is only set once a dungeon uses the band.
+    // dungeonLevel is only set once a dungeon uses the band. Bands that say the same are named once.
+    std::set<std::pair<uint32, uint32>> named;
     for (auto const& [bandId, band] : data->rewardBands)
-        if (band.dungeonLevel)
-            text += Acore::StringFormat(" (level {} dungeons: {})", band.dungeonLevel,
-                GetBandMythicItemLevel(band, keystoneLevel));
+    {
+        if (!band.dungeonLevel)
+            continue;
+
+        uint32 const itemLevel = GetBandMythicItemLevel(band, keystoneLevel);
+        if (named.emplace(band.dungeonLevel, itemLevel).second)
+            text += Acore::StringFormat(" (level {} dungeons: {})", band.dungeonLevel, itemLevel);
+    }
 
     return text;
 }
@@ -599,20 +606,10 @@ uint8 MythicDifficultyScaling::GetExpansionForMap(uint32 mapId)
     if ((mapId >= 33 && mapId <= 429) || mapId == 469 || mapId == 509 || mapId == 531)
         return EXPANSION_VANILLA;
 
-    // DarkChaos re-imports of Classic dungeons. They sit in the 8xx custom
-    // map range but their creatures carry creature_template.exp = 0 and
-    // Classic-era levels, so they need the same exp0 -> exp2 curve
-    // normalisation as the maps above. Without this they fall through to
-    // the WotLK default and get none of it.
-    //
-    // Only these two. The rest of the 8xx block is genuinely different
-    // content: 820 Blackfathom Deeps (Ashenvale) and 823 Crescent Grove are
-    // level-125/130 on the Ashenvale band, 819 and 824 are raids, and 825
-    // Shadowfang Keep (Cataclysm) is an 85-tier dungeon with its own access
-    // rows.
-    if (mapId == 821 || mapId == 822)
-        return EXPANSION_VANILLA;
-
+    // The DarkChaos copies in the 8xx range need no exp0 -> exp2 curve. Stratholme
+    // (821) and Scholomance (822) still carry creature_template.exp = 0, but only for
+    // the damage of their stock spells: their health and damage modifiers already
+    // hold the difference between the two columns.
     return EXPANSION_WOTLK; // Northrend instances and anything unrecognised
 }
 

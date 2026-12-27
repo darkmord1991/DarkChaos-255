@@ -227,7 +227,7 @@ end
 -- =====================================================================
 --  CloneInstance -- for a DC map that is a CLONE of a Blizzard instance
 --
---  Stratholme 821, Scholomance 822 and Naxxramas-40 2921 are copies of real
+--  Stratholme 821, Scholomance 822 and Naxxramas 2921 are copies of real
 --  dungeons on private map ids. Their bosses, ability text, spell icons,
 --  models and (where the loot tables were inherited too) drops are already in
 --  the translated base data -- re-typing 41 bosses by hand would be strictly
@@ -249,7 +249,9 @@ end
 --
 --  opts = every AddInstance option, plus:
 --    copyLoot = false  -- skip the source's item lists (use when the clone's
---                         loot tables are its own -- Naxx-40 is not Naxx-25)
+--                         loot tables are its own -- Naxx-160 is not Naxx-25)
+--    copyAbilities = false -- skip the source's ability text and models (use
+--                         when the fights differ; see SetClonedBoss below)
 --  Returns a { ["Boss Name"] = newEncounterID } map, so a caller can attach
 --  its own loot afterwards, or nil if the base data is missing.
 -- =====================================================================
@@ -314,9 +316,12 @@ function DCJournal.CloneInstance(sourceID, opts)
     for _, row in ipairs(srcEncs) do
         encMap[row[1]] = alloc()
     end
-    for _, row in ipairs(srcEncs) do
-        for _, secID in ipairs(SectionsForEncounter(row[1])) do
-            secMap[secID] = alloc()
+    local copyAbilities = opts.copyAbilities ~= false
+    if copyAbilities then
+        for _, row in ipairs(srcEncs) do
+            for _, secID in ipairs(SectionsForEncounter(row[1])) do
+                secMap[secID] = alloc()
+            end
         end
     end
 
@@ -356,7 +361,7 @@ function DCJournal.CloneInstance(sourceID, opts)
             order          = enc[12],
         })
 
-        for _, secID in ipairs(SectionsForEncounter(enc[1])) do
+        for _, secID in ipairs(copyAbilities and SectionsForEncounter(enc[1]) or {}) do
             local s = JOURNALENCOUNTERSECTION[secID]
             DCJournal.AddAbility({
                 id                 = secMap[secID],
@@ -379,7 +384,7 @@ function DCJournal.CloneInstance(sourceID, opts)
             })
         end
 
-        for _, c in ipairs(JOURNALENCOUNTERCREATURE[enc[1]] or {}) do
+        for _, c in ipairs(copyAbilities and JOURNALENCOUNTERCREATURE[enc[1]] or {}) do
             DCJournal.AddBossModel(newEnc, {
                 name              = c[1],
                 subname           = c[2],
@@ -439,6 +444,36 @@ function DCJournal.AddClonedLoot(byName, bossName, items)
     end
     for _, itemID in ipairs(items) do
         DCJournal.AddLoot(encID, itemID)
+    end
+end
+
+-- The loot of a hand-made page, read from the live server by _tools/dc-journal (the calls are at the end of
+-- DarkChaos_Instances.lua). It replaces what the page had. `lists` = { { difficultyMask, { boss names }, { item ids } }, ... }.
+-- Bosses with a common list hold the very same rows: `bosses` counts them, and the page of the instance shows each once.
+function DCJournal.SetMapLoot(mapID, lists)
+    local byName = {}
+    for id, data in pairs(JOURNALINSTANCE) do
+        if data[7] == mapID and id >= 900000 and id < 1000000 then
+            for _, enc in ipairs(JOURNALENCOUNTER[id] or {}) do
+                byName[enc[2]] = enc[1]
+                JOURNALENCOUNTERITEM[enc[1]] = {}
+            end
+        end
+    end
+    for _, list in ipairs(lists) do
+        local mask, names, items = list[1], list[2], list[3]
+        local owners = {}
+        for _, name in ipairs(names) do
+            if byName[name] then
+                owners[#owners + 1] = byName[name]
+            else
+                CloneWarn("no boss named '" .. tostring(name) .. "' on map " .. mapID .. " -- loot not attached.")
+            end
+        end
+        for _, itemID in ipairs(owners[1] and items or {}) do
+            local row = { itemID, owners[1], mask, -1, 0, 0, -1, bosses = #owners > 1 and #owners or nil }
+            for _, encID in ipairs(owners) do table.insert(JOURNALENCOUNTERITEM[encID], row) end
+        end
     end
 end
 
@@ -1000,6 +1035,67 @@ local function AddDCGroupBoss(instanceID, opts)
 
     for _, itemID in ipairs(opts.loot or {}) do
         DCJournal.AddLoot(opts.encID, itemID)
+    end
+end
+
+-- A boss of a clone made with copyAbilities = false: its place on the map and its
+-- pin come from the source, what it does is written here. opts as in AddDCBoss
+-- (without encID and order), or with `members` as in AddDCGroupBoss; `lore` only
+-- where the source's text does not fit.
+local function SetClonedBoss(instanceID, byName, bossName, opts)
+    local encID = byName and byName[bossName]
+    if not encID then
+        CloneWarn("no cloned encounter named '" .. tostring(bossName) .. "' -- its abilities are missing.")
+        return
+    end
+    for _, row in ipairs(JOURNALENCOUNTER[instanceID]) do
+        if row[1] == encID then
+            row[3] = opts.lore or row[3]
+            row[8] = opts.rootID
+        end
+    end
+
+    local list = opts.members or opts.abilities
+    DCJournal.AddAbility({
+        id                = opts.rootID,
+        name              = bossName,
+        description       = opts.overview or "",
+        creatureDisplayID = opts.display,
+        creatureEntry     = opts.entry,
+        encounterID       = encID,
+        subSectionID      = opts.members and opts.members[1].headerID or (opts.rootID + 1),
+        flags             = 1,
+        order             = 1,
+        type              = 0,
+    })
+    if not opts.members then
+        AddAbilityChain(encID, opts.rootID, opts.rootID + 1, list)
+        DCJournal.AddBossModel(encID, {
+            name = bossName, creatureDisplayID = opts.display, creatureEntry = opts.entry,
+            icon = opts.icon, order = 1,
+        })
+        return
+    end
+
+    for i, m in ipairs(list) do
+        DCJournal.AddAbility({
+            id                = m.headerID,
+            name              = m.name,
+            description       = m.blurb or "",
+            creatureDisplayID = m.display,
+            creatureEntry     = m.entry,
+            encounterID       = encID,
+            parentSectionID   = opts.rootID,
+            subSectionID      = m.headerID + 1,
+            nextSectionID     = list[i + 1] and list[i + 1].headerID or 0,
+            order             = i,
+            type              = 2,
+        })
+        AddAbilityChain(encID, m.headerID, m.headerID + 1, m.abilities)
+        DCJournal.AddBossModel(encID, {
+            name = m.name, creatureDisplayID = m.display, creatureEntry = m.entry,
+            icon = m.icon, order = i,
+        })
     end
 end
 
@@ -1846,12 +1942,10 @@ DCJournal.AddBossModel(905010, {
 --  base data rather than retyped -- see DCJournal.CloneInstance above.
 --
 --  Loot handling differs per instance and the difference is not cosmetic:
---    821 / 822  inherited stock's loot tables verbatim (every cloned
---               creature_template kept the source entry in `lootid`), so the
---               base journal's own item lists are correct here. Spot-checked
---               against the live DB: all 16 of Baron Rivendare's journal items
---               are in creature_loot_template 10440.
---    2921       did NOT. Naxxramas-40 carries its own loot templates
+--    821 / 822  were raised to the level of their zones on 2026-12-26 and drop
+--               the gear of that level instead of stock's: copyLoot is off, the
+--               generator brings the live lists (DCJournal.SetMapLoot).
+--    2921       Naxxramas (160) carries its own loot templates
 --               (351000-351036, the classic 60 Naxx set -- Desecrated tokens,
 --               Splinter of Atiesh), which have nothing to do with the WotLK
 --               10/25 lists the base Naxxramas entry documents. Its loot is
@@ -1859,10 +1953,8 @@ DCJournal.AddBossModel(905010, {
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
---  Stratholme (DC) -- map 821, 5-player dungeon.
---  One difficulty only (dungeon_access_template has a single row, min level
---  45), so the difficulty selector is hidden rather than showing a Heroic
---  that does not exist.
+--  Stratholme (DC) -- map 821, 5-player dungeon. Level 150, heroic 158; the
+--  Mythic row in dungeon_access_template is shut on purpose.
 -- ---------------------------------------------------------------------
 local STRATHOLME_DC = 906000
 
@@ -1870,10 +1962,11 @@ DCJournal.CloneInstance(236, {
     id             = STRATHOLME_DC,
     tier           = 81,
     name           = "Stratholme (DC)",
-    lore           = "The Dark Chaos cut of the plagued city, standing in the Eastern Plaguelands of the Lordaeron extension rather than on the shared realm map. The Scarlet Crusade still holds the western districts and Baron Rivendare still holds the Slaughterhouse; what changed is that both gates, the service entrance and the way out belong to this realm, so the city can be re-tuned without touching anyone else's Stratholme.",
+    lore           = "The Dark Chaos cut of the plagued city, standing in the Eastern Plaguelands of the Lordaeron extension rather than on the shared realm map. The Scarlet Crusade still holds the western districts and Baron Rivendare still holds the Slaughterhouse. The city is as strong as the zone around it: level 150 to enter, and a Heroic mode for groups of level 160.",
     mapID          = 821,
     order          = 4,
-    hideDifficulty = true,
+    copyLoot       = false,
+    difficulties   = { players = 5, modes = { "Normal", "Heroic" } },
 })
 
 -- WorldMapArea 1277 is map 821's own row (stock Stratholme's is 765), so this is
@@ -1890,78 +1983,340 @@ DCJournal.CloneInstance(767, {
     id             = SCHOLOMANCE_DC,
     tier           = 81,
     name           = "Scholomance (DC)",
-    lore           = "The necromantic academy beneath Caer Darrow, cloned onto Dark Chaos' own map so that its four exits open onto the Western Plaguelands of the Lordaeron extension. The Barov estate, the crypts and Darkmaster Gandling's lesson plan are unchanged -- this is the classic school, not the later remodel.",
+    lore           = "The necromantic academy beneath Caer Darrow, cloned onto Dark Chaos' own map so that its four exits open onto the Western Plaguelands of the Lordaeron extension. The Barov estate, the crypts and Darkmaster Gandling's lesson plan are unchanged -- this is the classic school, not the later remodel. It is as strong as the zone around it: level 146 to enter, and a Heroic mode for groups of level 160.",
     mapID          = 822,
     order          = 5,
-    hideDifficulty = true,
+    copyLoot       = false,
+    difficulties   = { players = 5, modes = { "Normal", "Heroic" } },
 })
 
 DCJournal.RegisterInstanceWorldMapArea(1278, SCHOLOMANCE_DC)  -- stock Scholomance is 763
 
 -- ---------------------------------------------------------------------
---  Naxxramas 40 (SoD) -- map 2921, 40-player raid.
+--  Naxxramas (160) -- map 2921, raid for 10 to 40 players.
 --
 --  Entered from the Plaguewood runestone on map 751. `dungeon_access_template`
---  has one row (difficulty 2, min level 60), so no difficulty selector.
+--  has one row (difficulty 2, level 160), so no difficulty selector.
 --
---  The base entry documents the WotLK necropolis; the encounters are the same
---  fifteen, which is why the clone is worth having, but the LOOT is the
---  classic 40-man set and is rebuilt below. The Four Horsemen are deliberately
---  left with no loot list: all four creature templates carry lootid 0 on this
---  server and there is no chest object standing in for them, so an item list
---  here would be invented.
+--  The rooms and the fifteen bosses are those of the base entry, so places and
+--  pins are cloned. The fights are our own since 2026-12-26: what stands here
+--  is what the scripts in src/server/scripts/DC/Naxx40/ do, with their timings.
+--  Icons use the stock spells, which every client has. No amounts on purpose.
+--
+--  The LOOT is level 160 since 2026-12-26 (items 506000 to 506388): the classic
+--  items under their old names, and tokens for nineteen Tier 3 sets.
 -- ---------------------------------------------------------------------
-local NAXXRAMAS_40 = 908000
+local NAXXRAMAS_160 = 908000
 
-local NAXX40 = DCJournal.CloneInstance(754, {
-    id             = NAXXRAMAS_40,
+local NAXX160 = DCJournal.CloneInstance(754, {
+    id             = NAXXRAMAS_160,
     tier           = 81,
     isRaid         = true,
-    name           = "Naxxramas 40 (SoD)",
-    lore           = "The Season of Discovery necropolis, downported whole and hung over the Eastern Plaguelands of the Lordaeron extension instead of Dragonblight. Kel'Thuzad's citadel as it was fought at level 60: four wings, forty players, and the Frozen Runes still gating the way up to the Frostwyrm Lair.",
+    name           = "Naxxramas (160)",
+    lore           = "Kel'Thuzad's necropolis hangs over the Plaguewood again, and its gate stands open. Four wings, fifteen masters, and a lich who has had years to mend what the last raid broke: Patchwerk sews himself back together, Razuvious has chained his students to crystals, and the dead of the four wings answer when Kel'Thuzad calls them. Any raid from ten to forty players may enter; the bosses match its size.",
     mapID          = 2921,
     order          = 5,
     hideDifficulty = true,
     copyLoot       = false,
+    copyAbilities  = false,
 })
 
-DCJournal.RegisterInstanceWorldMapArea(1223, NAXXRAMAS_40)  -- stock Naxxramas is 535
+DCJournal.RegisterInstanceWorldMapArea(1223, NAXXRAMAS_160)  -- stock Naxxramas is 535
 
--- Loot: `creature_loot_template` for entries 351000-351036 on the live DB,
--- everything of Rare quality or better, resolved through reference_loot_template
--- where the boss uses one. Regenerate from the DB rather than editing by hand.
-DCJournal.AddClonedLoot(NAXX40, "Anub'Rekhan", {
-    22726, 22355, 22362, 22369, 22935, 22936, 22937, 22938, 22939 })
-DCJournal.AddClonedLoot(NAXX40, "Grand Widow Faerlina", {
-    22726, 22355, 22362, 22369, 22806, 22940, 22941, 22942, 22943 })
-DCJournal.AddClonedLoot(NAXX40, "Maexxna", {
-    22726, 22357, 22364, 22371, 22804, 22807, 22947, 22954, 23220, 30459 })
-DCJournal.AddClonedLoot(NAXX40, "Noth the Plaguebringer", {
-    22726, 22356, 22363, 22370, 22816, 23005, 23006, 23028, 23029, 23030, 23031 })
-DCJournal.AddClonedLoot(NAXX40, "Heigan the Unclean", {
-    22726, 22356, 22363, 22370, 23019, 23033, 23035, 23036, 23068 })
-DCJournal.AddClonedLoot(NAXX40, "Loatheb", {
-    22726, 22352, 22359, 22366, 22800, 23037, 23038, 23039, 23042 })
-DCJournal.AddClonedLoot(NAXX40, "Instructor Razuvious", {
-    22726, 22358, 22365, 22372, 23004, 23009, 23014, 23017, 23018, 23219 })
-DCJournal.AddClonedLoot(NAXX40, "Gothik the Harvester", {
-    22726, 22358, 22365, 22372, 23020, 23021, 23023, 23032, 23073 })
--- "The Four Horsemen" -- no loot on this server, see the note above.
-DCJournal.AddClonedLoot(NAXX40, "Patchwerk", {
-    22726, 22354, 22361, 22368, 22815, 22818, 22820, 22960, 22961 })
-DCJournal.AddClonedLoot(NAXX40, "Grobbulus", {
-    22726, 22354, 22361, 22368, 22803, 22810, 22967, 22968, 22988 })
-DCJournal.AddClonedLoot(NAXX40, "Gluth", {
-    22726, 22354, 22355, 22356, 22358, 22361, 22362, 22363, 22365, 22368, 22369,
-    22370, 22372, 22813, 22981, 22983, 22994, 23075 })
-DCJournal.AddClonedLoot(NAXX40, "Thaddius", {
-    22726, 22353, 22360, 22367, 22801, 22808, 23000, 23001, 23070, 30450 })
-DCJournal.AddClonedLoot(NAXX40, "Sapphiron", {
-    23040, 23041, 23043, 23045, 23046, 23047, 23048, 23049, 23050, 23242,
-    23545, 23547, 23548, 23549 })
-DCJournal.AddClonedLoot(NAXX40, "Kel'Thuzad", {
-    22520, 22798, 22799, 22802, 22812, 22819, 22821, 23053, 23054, 23056, 23057,
-    23059, 23060, 23061, 23062, 23063, 23064, 23065, 23066, 23067, 23577 })
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Anub'Rekhan", {
+    rootID = 908200, display = 15931, entry = 351009,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-AnubRekhan",
+    overview = "A beetle lord with two Crypt Guards at his side. His tank leads him around the edge of the room when the swarm comes, everybody else keeps out of it. At 66% and 33% health he dives below the floor, and his spikes hunt one player.",
+    abilities = {
+        { "Impale", "Every 20 seconds spikes break out of the floor in a line towards a random player and throw everybody on that line into the air.", 28783 },
+        { "Locust Swarm", "First after one to two minutes, then every 90 seconds. A cloud of locusts surrounds him, silences everybody near him and hurts them more the longer they stay. The tank keeps walking, the raid stays well away, and another Crypt Guard joins the fight.", 28785 },
+        { "Burrow", "At 66% and 33% health he disappears below the floor for 20 seconds. Corpse Scarabs crawl out in three groups until he comes back up: kill them in that time.", 26381 },
+        { "Pursuing Spikes", "While he is below the floor his spikes hunt one player, two in a large raid. They start slowly and get faster, and after half the time they choose somebody else. If they hunt you, run, and lead them away from the others.", 67574 },
+        { "Corpse Scarabs", "Every dead player and every dead Crypt Guard bursts into a swarm of scarabs.", 28785 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Grand Widow Faerlina", {
+    rootID = 908220, display = 15940, entry = 351007,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Grand Widow Faerlina",
+    overview = "Faerlina frenzies about once a minute, and only the death of a Worshipper takes the frenzy away. Keep the Worshippers alive and kill one of them each time she frenzies.",
+    abilities = {
+        { "Frenzy", "First after 60 to 80 seconds, then every minute. Her blows come much faster and harder until Widow's Embrace ends it.", 28798 },
+        { "Widow's Embrace", "What a dying Worshipper leaves behind. After a frenzy it calms her for a full minute; without one it only wins 30 seconds. Her Poison Bolt Volley pauses as well.", 28732 },
+        { "Poison Bolt Volley", "Every 7 to 15 seconds poison strikes about a third of the raid. Cleanse it.", 28796 },
+        { "Rain of Fire", "Every 8 to 18 seconds fire falls on a random player. Leave the area.", 28794 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Maexxna", {
+    rootID = 908240, display = 15928, entry = 351006,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Maexxna",
+    overview = "The fight runs in steps of 40 seconds: Web Wrap, spiderlings, Web Spray. Free the player in the cocoon quickly, and have the tank at full health when the spray comes. Below 30% she frenzies.",
+    abilities = {
+        { "Web Wrap", "Every 40 seconds one player is thrown into the web on the wall and wrapped in a cocoon; two from 15 players, three from 30. Attack the cocoon from a distance to free him.", 28622 },
+        { "Hatching Cocoon", "A cocoon that nobody opens hatches after 20 seconds: four spiderlings climb out of it, and four more every 20 seconds until the player is free.", 28622 },
+        { "Web Spray", "Every 40 seconds everybody is stunned for some seconds. Heal over time and shields on the tank carry him through it.", 29484 },
+        { "Summon Spiderlings", "Ten seconds before each Web Spray eight spiderlings appear. Kill them before the spray holds the raid.", 28622 },
+        { "Poison Shock", "Every 10 seconds poison bursts out in front of her. Only the tank stands there.", 28741 },
+        { "Necrotic Poison", "Every 30 seconds on the tank: he can hardly be healed until somebody cures the poison.", 54121 },
+        { "Frenzy", "Below 30% health she strikes faster and harder until the end.", 54123 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Noth the Plaguebringer", {
+    rootID = 908260, display = 16590, entry = 351008,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Noth the Plaguebringer",
+    overview = "Noth fights on the floor for 110 seconds, then watches from his balcony for 70 seconds while his champions attack. When he returns from the balcony for the third time he goes berserk.",
+    abilities = {
+        { "Curse of the Plaguebringer", "Fifteen seconds after he comes down and about every minute from then on. If the curse is not removed within ten seconds, the plague breaks out and spreads to everybody nearby.", 29213 },
+        { "Blink", "Every 30 seconds he cripples those around him, blinks away and forgets whom he was fighting. The tanks have to catch him again.", 29208 },
+        { "Plagued Warriors", "Three of them rise every 30 seconds while he is on the floor.", 52611 },
+        { "Balcony", "Four champions or guardians rise twice each time he is up there. Guardians cast Arcane Explosion: fight them away from the healers.", 29216 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Heigan the Unclean", {
+    rootID = 908280, display = 16309, entry = 351005,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Heigan the Unclean",
+    overview = "The floor of his room is divided into four parts, and all but one of them erupt at the same time. Move with the safe part. It starts at the entrance, walks to the far end and back again.",
+    abilities = {
+        { "Eruption", "Slime shoots out of three of the four parts of the floor. In the first phase every 10 seconds, in the dance every 4 seconds. The first safe part is always the one next to the entrance.", 29371 },
+        { "Decrepit Fever", "Every 22 to 25 seconds: a disease that takes half of the health of everybody near him. Cure it, and stay out of its reach.", 29998 },
+        { "Spell Disruption", "Every 10 seconds everybody near him casts much more slowly for a while. Casters stay on the platform.", 29310 },
+        { "Safety Dance", "After 90 seconds he goes to his platform and wraps it in a Plague Cloud for 45 seconds. Nobody can stay there: the whole raid dances on the floor.", 29350 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Loatheb", {
+    rootID = 908300, display = 16110, entry = 351020,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Loatheb",
+    overview = "Healing works for five seconds out of twenty. Everybody who can heal does so in that time; shields always work. The spores decide how fast the fight ends, and Inevitable Doom decides when it has to.",
+    abilities = {
+        { "Necrotic Aura", "For 15 seconds no healing works on anybody. A warning comes three seconds before it ends, then there are five seconds to heal. Start long spells during the warning, so that they land when the aura is gone.", 55593 },
+        { "Summon Spore", "A spore every 30 seconds in a small raid, every 13 in the largest. Its death helps five players next to it: more critical strikes, and no threat.", 32079 },
+        { "Deathbloom", "Every 6 seconds poison bursts out around him.", 29865 },
+        { "Inevitable Doom", "First after two minutes, then every 30 seconds, and every 15 seconds after the sixth: everybody is struck by shadow ten seconds later. Go into it with full health.", 29204 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Instructor Razuvious", {
+    rootID = 908320, display = 16582, entry = 351036,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Instructor Razuvious",
+    overview = "No player can withstand his blows, only his own students can. Each of them is chained to a crystal at the east wall: whoever touches it steers a student for 90 seconds. Taunt with one, let the next one take over, and keep them alive. No priest is needed.",
+    abilities = {
+        { "Obedience Crystals", "Two students and two crystals for a small raid, three from 20 players, four from 30. Use a crystal and a student obeys you: he can taunt his teacher, protect himself and strike. When he gets free, somebody has to take him again.", 55520 },
+        { "Taunt (student)", "Forces Razuvious to attack the student for 20 seconds. Take turns.", 29060 },
+        { "Bone Barrier (student)", "The student takes much less damage for 20 seconds. Use it right before the taunt.", 29061 },
+        { "Unbalancing Strike", "Every 30 seconds a blow that would kill any tank.", 26613 },
+        { "Disrupting Shout", "Every 25 seconds a shout strikes everybody in the room. Heal the raid up again.", 55543 },
+        { "Jagged Knife", "Every 10 to 20 seconds a random player bleeds heavily for a few seconds.", 55550 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Gothik the Harvester", {
+    rootID = 908340, display = 16279, entry = 351035,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Gothik the Harvester",
+    overview = "A gate divides the room into a living and a dead side. Gothik sends his students to the living side, and each one that dies rises again as a spirit on the dead side. After his last wave he comes down himself. A raid that stays together on one side gets the gate opened after two minutes.",
+    abilities = {
+        { "Living Students", "Trainees with Death Plague, death knights with Shadow Mark, and riders whose Shadow Bolt Volley finds everybody who carries that mark. Kill the riders first.", 27825 },
+        { "Spectral Students", "What dies on the living side comes back here: trainees with Arcane Explosion, death knights with Whirlwind, riders that drain life, and their horses.", 27989 },
+        { "Harvest Soul", "Every 15 seconds he harvests the souls of the raid and lowers everybody's attributes. It adds up: do not take too long.", 28679 },
+        { "Shadow Bolt", "He casts it at his target without a pause.", 29317 },
+        { "Teleport", "Every 20 seconds he changes the side of the gate. At 30% health the gate opens and he stays where he is.", 29216 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "The Four Horsemen", {
+    rootID = 908360,
+    lore = "The four strongest death knights of Naxxramas, and Kel'Thuzad's own guard. Thane Korth'azz fights with fire, Lady Blaumeux with shadow, Highlord Mograine with the runeblade he earned in death, and Sir Zeliek with the Light, which still answers him although he begs the living to run.",
+    overview = "Four bosses in four corners, and each of them marks everybody near him. Marks add up: the third one hurts, the fourth is dangerous, the fifth kills. Two tanks are enough. They hold Korth'azz and Mograine in their corners and change places at three marks. Near each of the two casters at least one player has to stand all the time, and these players take turns as well. At 50% and at 20% health each horseman takes much less damage for 20 seconds.",
+    members = {
+        { headerID = 908361, name = "Thane Korth'azz", display = 16155, entry = 351039,
+          blurb = "Needs a tank and a group that stays close to share his meteor.",
+          abilities = {
+            { "Mark of Korth'azz", "On everybody near him, every 20 seconds in a small raid, every 12 in the largest. It lasts 25 seconds, so somebody who leaves loses his marks.", 28832 },
+            { "Meteor", "Every 15 seconds on his target. The damage is shared by everybody within reach: stand together.", 28884 },
+        } },
+        { headerID = 908365, name = "Highlord Mograine", display = 16139, entry = 351037,
+          icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Four Horseman",
+          blurb = "Needs a tank, who changes places with the one at Korth'azz.",
+          abilities = {
+            { "Mark of Mograine", "On everybody near him, as often as the marks of the others.", 28834 },
+            { "Unholy Shadow", "Every 15 seconds his target is struck by shadow, which goes on burning for a while.", 28882 },
+        } },
+        { headerID = 908369, name = "Lady Blaumeux", display = 16153, entry = 351040,
+          blurb = "Stays in her corner and casts. A healer or a caster near her is enough, no tank.",
+          abilities = {
+            { "Mark of Blaumeux", "On everybody near her, as often as the marks of the others.", 28833 },
+            { "Shadow Bolt", "At the nearest player.", 57374 },
+            { "Void Zone", "Every 15 seconds a dark area opens below a player. Leave it at once.", 28863 },
+            { "Unyielding Pain", "If nobody stands within 45 yards of her, the whole raid is struck again and again.", 57381 },
+        } },
+        { headerID = 908375, name = "Sir Zeliek", display = 16154, entry = 351038,
+          blurb = "Stays in his corner and casts, as Blaumeux does.",
+          abilities = {
+            { "Mark of Zeliek", "On everybody near him, as often as the marks of the others.", 28835 },
+            { "Holy Bolt", "At the nearest player.", 57376 },
+            { "Holy Wrath", "Every 15 seconds. It jumps from player to player and gets stronger with each jump: keep apart near him.", 28883 },
+            { "Condemnation", "If nobody stands within 45 yards of him, the whole raid is struck again and again.", 57377 },
+        } },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Patchwerk", {
+    rootID = 908400, display = 16174, entry = 351028,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Patchwerk",
+    overview = "He hits hard and he hits fast, and three times he stops for four seconds to sew on a new part: at 75%, 50% and 25% health. Each part gives him one more attack, and he keeps them all. After seven minutes he goes berserk.",
+    abilities = {
+        { "Hateful Strike", "About every second he strikes one of the two players next to his tank who has the most health. A second tank next to the first one takes these blows.", 22859 },
+        { "Meat Cleaver", "From 75% health on: every 10 seconds he cuts everybody in front of him. Only the tanks stand there.", 29665 },
+        { "Bile Gland", "From 50% health on: every 15 seconds a puddle of bile below a random player, two from 25 players. Leave it.", 27807 },
+        { "Flesh Hook", "From 25% health on: every 20 seconds he pulls a player who keeps away from him to his feet, and stomps a moment later. Run away from him as soon as you land.", 63301 },
+        { "Frenzy", "At 5% health he attacks faster and harder.", 28131 },
+        { "Slime Bolt", "After seven minutes he is berserk and covers the raid with slime.", 32309 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Grobbulus", {
+    rootID = 908420, display = 16035, entry = 351003,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Grobbulus",
+    overview = "He leaves poison clouds behind him that keep growing. The tank leads him slowly around the room, so that there is always clean floor to stand on. After nine minutes he goes berserk.",
+    abilities = {
+        { "Poison Cloud", "Every 15 seconds he drops a cloud where he stands. It grows for more than a minute.", 28240 },
+        { "Mutating Injection", "A random player bursts after ten seconds and leaves another cloud. Run to the edge of the room behind the boss. It comes faster the less health Grobbulus has left.", 28169 },
+        { "Slime Spray", "Every 20 seconds he sprays slime in front of him. Everybody who is hit brings a Fallout Slime into the fight: only the tank stands in front.", 28157 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Gluth", {
+    rootID = 908440, display = 16064, entry = 351004,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Gluth",
+    overview = "Zombies come out of the gratings all the time, and each one that reaches Gluth heals him by 5%. Keep them away from him, and kill them quickly after each Decimate. Two tanks change places because of Mortal Wound.",
+    abilities = {
+        { "Mortal Wound", "Every 10 seconds: his target can be healed less and less. The tanks change places after four wounds.", 25646 },
+        { "Decimate", "First after 110 seconds, then every 105 seconds. All players and all zombies drop to 5% health, and the zombies walk to Gluth. Kill them on the way.", 28374 },
+        { "Zombie Chow", "One every 12 seconds in a small raid, two every 6 seconds in the largest. Their blows make the victim take more damage.", 28353 },
+        { "Enrage", "Every 10 seconds he attacks faster and harder until somebody takes it from him.", 28371 },
+        { "Terrifying Roar", "Every 20 seconds everybody near him flees in fear.", 29685 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Thaddius", {
+    rootID = 908460, display = 16137, entry = 351000,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Thaddius",
+    overview = "First Stalagg and Feugen, each on his own platform and both dead within five seconds of each other. Then jump down to Thaddius himself. From there on everything turns on the charge you carry: stand with those who have the same one. After six minutes he goes berserk.",
+    abilities = {
+        { "Stalagg: Power Surge", "Every 19 seconds he attacks much faster for a while.", 28134 },
+        { "Feugen: Static Field", "Every 3 seconds he burns the mana of everybody near him, and what he burned comes back as damage.", 28135 },
+        { "Magnetic Pull", "Every 20 seconds the two tanks fly to the other platform and change their enemy.", 28337 },
+        { "Tesla Coils", "If one of the two is led too far away from his platform, his coil strikes players of the raid with lightning.", 28297 },
+        { "Polarity Shift", "Every 30 seconds everybody gets a positive or a negative charge. Players with different charges hurt each other when they stand close; every neighbour with the same charge raises your damage.", 28089 },
+        { "Chain Lightning", "Every 15 seconds lightning jumps from player to player.", 28167 },
+        { "Ball Lightning", "If nobody stands in his reach he throws it at his target. Keep a tank at his feet.", 28299 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Sapphiron", {
+    rootID = 908480, display = 16033, entry = 351018,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-Sapphiron",
+    overview = "A frost wyrm who takes to the air every 80 seconds. When he draws breath, Frozen Runes light up on the floor: stand in one of them or behind the ice of a frozen player, or the breath kills you. Below 11% health he stays on the ground. Resistance to frost is not needed.",
+    abilities = {
+        { "Frost Aura", "The cold hurts the whole raid all the time, at every moment of the fight.", 28531 },
+        { "Cleave and Tail Sweep", "Every 10 seconds he strikes everybody in front of him and everybody behind him. Fight at his sides.", 55697 },
+        { "Life Drain", "Every 24 seconds a curse on two to five players that hurts them and heals him. Remove it.", 28542 },
+        { "Blizzard", "A storm drifts through the room, another one every few seconds. Walk out of its way.", 28560 },
+        { "Icebolt", "In the air he freezes two players, up to four in a large raid. The ice bursts on everybody who stands close to them, so keep apart. The frozen players are safe from the breath.", 28526 },
+        { "Frozen Runes", "They light up when the breath is announced. You have eight seconds to reach one. The runes and the blocks of ice are gone when he lands.", 56432 },
+        { "Frost Breath", "The blast kills everybody in the room who has no protection.", 28524 },
+    },
+})
+
+SetClonedBoss(NAXXRAMAS_160, NAXX160, "Kel'Thuzad", {
+    rootID = 908500, display = 15945, entry = 351019,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-KelThuzad",
+    lore = "Kel'Thuzad was the first of the Lich King's servants among the living, and the one who carried the plague of undeath to Lordaeron. Arthas killed him and brought him back as a lich. From Naxxramas he commanded the Scourge in the Plaguelands, and he has come back to it: his phylactery was never destroyed.",
+    overview = "For almost four minutes his army comes out of the rooms around him: hold the middle. Then he fights himself, and everybody keeps ten yards away from the others. At 45% health he calls for help: Guardians of Icecrown, and one after the other the shades of four bosses that you have beaten in the wings.",
+    abilities = {
+        { "Army of the Dead", "Soldiers of the Frozen Wastes burst when they touch somebody: shoot them on their way. Abominations belong to the tanks, Soul Weavers have to be kept away from the group. The smaller the raid, the fewer of them come.", 17473 },
+        { "Frostbolt", "Every 2 to 10 seconds a very hard one at the tank. Interrupt it.", 28478 },
+        { "Frostbolt Volley", "Every 15 to 30 seconds at the whole raid.", 28479 },
+        { "Shadow Fissure", "Every 25 seconds below a random player. It kills everybody who still stands in it when it bursts.", 27810 },
+        { "Frost Blast", "Every 45 seconds a player freezes, and others within ten yards as well: two players in a raid of ten, up to twelve in a raid of forty. The frozen ones lose all their health in a few seconds: heal them at once.", 27808 },
+        { "Detonate Mana", "Every 30 seconds the mana of a random player bursts and strikes everybody around him.", 27819 },
+        { "Chains of Kel'Thuzad", "Every 90 seconds, only in raids of 25 players or more: he takes control of one to three players.", 28410 },
+        { "Guardians of Icecrown", "One of them comes after the call for help at 45% health, up to four in a large raid. The second tank holds them away from the raid.", 28470 },
+        { "Shades of the Wings", "Then the shade of one boss from each wing, 40 seconds apart. The Spider Wing sends Anub'Rekhan or Faerlina, the Plague Wing Noth or Heigan, the Construct Wing Patchwerk or Thaddius, the Military Wing Razuvious or Mograine, and each brings the attack he is known for. Kill a shade before the next one comes.", 22650 },
+    },
+})
+
+-- Loot: Naxx40/15_level_160_loot.sql, epics first, then the tokens for Tier 3 (made by journal2.py from the same data, not by hand).
+-- The chest of the Four Horsemen belongs to all four.
+DCJournal.AddClonedLoot(NAXX160, "Anub'Rekhan", {
+    506052, 506053, 506054, 506055, 506056, 506006, 506013, 506020, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "Grand Widow Faerlina", {
+    506038, 506057, 506058, 506059, 506060, 506006, 506013, 506020, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "Maexxna", {
+    506037, 506039, 506061, 506062, 506117, 506008, 506015, 506022, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "Noth the Plaguebringer", {
+    506047, 506074, 506075, 506086, 506087, 506088, 506089, 506007, 506014, 506021, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "Heigan the Unclean", {
+    506080, 506091, 506092, 506093, 506111, 506007, 506014, 506021, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "Loatheb", {
+    506033, 506094, 506095, 506096, 506099, 506003, 506010, 506017, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "Instructor Razuvious", {
+    506073, 506076, 506077, 506078, 506079, 506116, 506009, 506016, 506023, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "Gothik the Harvester", {
+    506081, 506082, 506083, 506090, 506114, 506009, 506016, 506023, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "The Four Horsemen", {
+    506030, 506041, 506043, 506084, 506085, 506113, 506000, 506001, 506002, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "Patchwerk", {
+    506046, 506048, 506050, 506063, 506064, 506005, 506012, 506019, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "Grobbulus", {
+    506036, 506042, 506065, 506066, 506069, 506005, 506012, 506019, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "Gluth", {
+    506045, 506067, 506068, 506070, 506115, 506005, 506006, 506007, 506009, 506012, 506013, 506014,
+    506016, 506019, 506020, 506021, 506023, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "Thaddius", {
+    506034, 506040, 506071, 506072, 506112, 506004, 506011, 506018, 22726 })
+DCJournal.AddClonedLoot(NAXX160, "Sapphiron", {
+    506097, 506098, 506100, 506101, 506102, 506103, 506104, 506105, 506106, 506118, 23545, 23547,
+    23548, 23549 })
+DCJournal.AddClonedLoot(NAXX160, "Kel'Thuzad", {
+    506031, 506032, 506035, 506044, 506049, 506051, 506107, 506108, 506109, 506110, 506119, 506024,
+    506025, 506026, 506027 })
+
+-- The Tier 3 sets of level 160, one per role. Spec flags: 1 first, 2 second, 4 third talent tree. The page has room
+-- for eight pieces; the ninth is the ring.
+for _, set in ipairs({
+    { "Dreadnaught's Battlegear", 1, 4, 506200 },
+    { "Dreadnaught's Warplate", 1, 3, 506210 },
+    { "Redemption Armor", 2, 1, 506220 },
+    { "Redemption Bulwark", 2, 2, 506230 },
+    { "Redemption Battlegear", 2, 4, 506240 },
+    { "Cryptstalker Armor", 3, 7, 506250 },
+    { "Bonescythe Armor", 4, 7, 506260 },
+    { "Vestments of Faith", 5, 3, 506270 },
+    { "Vestments of Lost Faith", 5, 4, 506280 },
+    { "Gravelord Battlegear", 6, 7, 506290 },
+    { "Gravelord Bulwark", 6, 7, 506300 },
+    { "The Earthshatterer", 7, 4, 506310 },
+    { "The Earthshatterer's Storm", 7, 1, 506320 },
+    { "The Earthshatterer's Fury", 7, 2, 506330 },
+    { "Frostfire Regalia", 8, 7, 506340 },
+    { "Plagueheart Raiment", 9, 7, 506350 },
+    { "Dreamwalker Raiment", 11, 4, 506360 },
+    { "Dreamwalker Starlight", 11, 1, 506370 },
+    { "Dreamwalker Wildhide", 11, 2, 506380 },
+}) do
+    local pieces = {}
+    for i = 0, 7 do
+        pieces[i + 1] = set[4] + i
+    end
+    DCJournal.AddLootSet({
+        name = set[1], itemLevel = 568, tierLabel = "T3", classID = set[2], specFlags = set[3], items = pieces,
+        source = "Made at Light's Hope Chapel on the level 160 map from the Desecrated tokens and Wartorn scraps of Naxxramas (160). Kel'Thuzad holds the ring, the ninth piece.",
+    })
+end
 
 -- ---------------------------------------------------------------------
 --  Shadowfang Keep (Cataclysm) -- map 825, 5-player dungeon.
@@ -1979,10 +2334,8 @@ DCJournal.AddClonedLoot(NAXX40, "Kel'Thuzad", {
 --  heroic-only the text says so, because a single normal-mode row would be
 --  wrong for two of the three difficulties this instance ships with.
 --
---  LOOT: deliberately absent. All five boss templates (5046962, 5003887,
---  5004278, 5046963, 5046964) carry `lootid` 0 on the live DB -- these bosses
---  currently drop nothing but the shared token, so any item list here would be
---  fiction. Add one when 825 gets its loot tables.
+--  LOOT: the live lists, brought by the generator (DCJournal.SetMapLoot).
+--  Level 132, heroic 158 since 2026-12-26; the Mythic row is shut on purpose.
 --
 --  Art: all five UI-EJ-BOSS-*.blp files ship in
 --  Custom/Client patches needed/Interface/EncounterJournal/ (verified), so the
@@ -2002,7 +2355,7 @@ DCJournal.AddInstance({
     loreBackground = "Interface\\EncounterJournal\\UI-EJ-LOREBG-ShadowfangKeep",
     mapID          = 825,
     order          = 3,
-    difficulties   = { players = 5, modes = { "Normal", "Heroic", "Mythic" } },
+    difficulties   = { players = 5, modes = { "Normal", "Heroic" } },
 })
 
 DCJournal.RegisterInstanceWorldMapArea(1276, SFK_CATA)  -- stock Shadowfang Keep is 764
@@ -2082,6 +2435,237 @@ AddDCBoss(SFK_CATA, {
         { "Cursed Bullets", "Aimed at a random player. Heroic uses a stronger version.", 93629 },
         { "Summon Bloodthirsty Ghouls", "From 6 seconds: he raises ghouls to hold the party while he keeps his distance.", 93707 },
         { "Pistol Barrage", "He turns on the spot and sprays the room. Announced before it starts -- the whole party has to be out of the arc, not just the tank.", 93520 },
+    },
+})
+
+-- ---------------------------------------------------------------------
+--  Gilneas City -- map 815, 5-player dungeon, level 130 to 136, one mode.
+--  Turtle WoW's dungeon with fights of our own; spell ids and timings are
+--  those of src/server/scripts/DC/GilneasCity/ and GilneasCity/05 (SmartAI).
+--  Loot: DCJournal.SetMapLoot at the end of DarkChaos_Instances.lua.
+-- ---------------------------------------------------------------------
+local GILNEAS_CITY = 910000
+
+DCJournal.AddInstance({
+    id             = GILNEAS_CITY,
+    tier           = 81,
+    name           = "Gilneas City",
+    lore           = "Behind the Greymane Wall the capital of Gilneas has gone on without the world. King Genn Greymane shut the gates and let nobody in or out, and in the years that followed the worgen took whole streets of the city. What is left is ruled by a king who trusts no one, by the Regent-Lords who whisper to him, and by packs that hunt between the houses. The way in is a gate at the Greymane Wall in Silverpine Forest.",
+    buttonIcon     = "Interface\\EncounterJournal\\UI-EJ-DUNGEONBUTTON-DC-GilneasCity",
+    smallIcon      = "Interface\\LFGFrame\\LFGIcon-ShadowfangKeep",
+    background     = "Interface\\EncounterJournal\\UI-EJ-BACKGROUND-DC-GilneasCity",
+    loreBackground = "Interface\\EncounterJournal\\UI-EJ-LOREBG-DC-GilneasCity",
+    mapID          = 815,
+    order          = 1,
+    hideDifficulty = true,
+})
+
+DCJournal.RegisterInstanceWorldMapArea(3235, GILNEAS_CITY)
+
+AddDCBoss(GILNEAS_CITY, {
+    encID = 910001, rootID = 910100, order = 1,
+    name = "Matthias Holtz", display = 17386, entry = 5840003,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-17386",
+    lore = "Holtz hunted worgen for a living until there were more of them than of him. He holds the first streets behind the gate, and he no longer asks what comes through it before he shoots.",
+    overview = "A hunter who fights at the tank's side. Nothing here needs more than steady healing on the tank.",
+    abilities = {
+        { "Net", "Thrown at the tank every 14 seconds. It holds in place, so do not leave the tank with an open flank of enemies.", 31290 },
+        { "Fire Blast", "A burst of fire at the tank every 11 seconds, his hardest hit.", 47721 },
+        { "Multi-Shot", "Every 13 seconds, and it finds everyone who stands beside the tank.", 18651 },
+    },
+})
+
+AddDCBoss(GILNEAS_CITY, {
+    encID = 910002, rootID = 910120, order = 2,
+    name = "Packmaster Ragetooth", display = 736, entry = 5840004,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-736",
+    lore = "The largest worgen of the southern streets, and the one the others wait for. The people who lived here are gone, and the pack has kept their houses.",
+    overview = "Two spells, and one of them scatters the group. Clear the street around him first: a feared player runs into whatever is left.",
+    abilities = {
+        { "Howl of Terror", "Every 30 seconds everyone close to him flees in fear. Fear Ward, Tremor Totem or a few steps of distance beat it.", 39048 },
+        { "Shadow Bolt", "Shot at the tank every 12 seconds.", 16410 },
+    },
+})
+
+AddDCBoss(GILNEAS_CITY, {
+    encID = 910003, rootID = 910140, order = 3,
+    name = "Judge Sutherland", display = 5830, entry = 5840005,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-5830",
+    lore = "Sutherland passes sentence for the king. There have been no acquittals since the wall was closed, and the court sees no reason to begin with strangers.",
+    overview = "A caster who hardly pauses. Every spell but Blast Wave goes at the tank; interrupt what you can and stay out of close range otherwise.",
+    abilities = {
+        { "Fireball", "His opener, then every 8 seconds at the tank.", 37329 },
+        { "Mind Blast", "Every 10 seconds at the tank.", 41374 },
+        { "Holy Smite", "Every 9 seconds at the tank.", 20696 },
+        { "Blast Wave", "Every 25 seconds fire bursts out around him, hurting and slowing everyone close.", 20229 },
+    },
+})
+
+AddDCBoss(GILNEAS_CITY, {
+    encID = 910004, rootID = 910160, order = 4,
+    name = "Dustivan Blackcowl", display = 2045, entry = 5840006,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-2045",
+    lore = "Blackcowl hunts from the shadows, and he will tell you that these streets were cleared by his hand alone. He has stopped asking whether what he clears away still walks on two legs.",
+    overview = "He waits in stealth. A melee fight with a bleed to heal through, and at half health he is hard to hit for a while.",
+    abilities = {
+        { "Sinister Strike", "His strike against the tank, every 8 seconds.", 46558 },
+        { "Rend", "A bleed on the tank, renewed every 15 seconds.", 17153 },
+        { "Gouge", "Takes the tank out of the fight for a moment about every half minute. He turns to someone else until it ends.", 12540 },
+        { "Evasion", "Once, at 50% health: he dodges most melee blows. Spells still hit.", 5277 },
+    },
+})
+
+AddDCBoss(GILNEAS_CITY, {
+    encID = 910005, rootID = 910180, order = 5,
+    name = "Marshal Magnus Greystone", display = 1689, entry = 5840007,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-1689",
+    lore = "Greystone commands what remains of the royal guard and has walled himself in with it before the keep. He has orders to let nobody pass, and he is the last man in Gilneas who still follows orders.",
+    overview = "The hardest melee hits before the keep. Let the armour debuff run out between hits if the group has a second tank.",
+    abilities = {
+        { "Sunder Armor", "Every 12 seconds the tank's armour drops a little further. It stacks.", 25051 },
+        { "Slam", "A heavy blow at the tank every 10 seconds.", 52026 },
+        { "Holy Fire", "Every 25 seconds a random player burns, with damage over time after the hit.", 29522 },
+    },
+})
+
+AddDCGroupBoss(GILNEAS_CITY, {
+    encID = 910006, rootID = 910200, order = 6,
+    name = "Regent-Lady Celia and Regent-Lord Mortimer Harlow",
+    lore = "The Harlows are the king's oldest friends and the reason he has no others. They keep his house, answer his letters and stand in every doorway between him and his people. Nobody in the city remembers a time when they looked any older.",
+    overview = "Both fight together, wherever you begin. At half health each one drops the human shape: from then on that one only sends out Blast Waves. Bring them down one after the other, so that only one dragonkin burns the room at a time. The Harlow Family Chest opens when both are dead.",
+    members = {
+        {
+            headerID = 910201, name = "Regent-Lady Celia Harlow", display = 8769, entry = 5840001,
+            icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-8769",
+            blurb = "She curses random players from a distance. The three effects add up on a player who is unlucky: dispel what you can.",
+            abilities = {
+                { "Corruption", "On a random player every 6 seconds.", 60016 },
+                { "Immolate", "On a random player every 8 seconds: a hit, then fire over time.", 29928 },
+                { "Shadow Word: Pain", "On a random player every 11 seconds.", 30854 },
+                { "Blast Wave", "Below 50% health, as a dragonkin: every 25 seconds fire hits and slows everyone near her. She casts nothing else then.", 20229 },
+            },
+        },
+        {
+            headerID = 910220, name = "Regent-Lord Mortimer Harlow", display = 2051, entry = 5840002,
+            icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-2051",
+            blurb = "He stays on the tank and burns the floor under the melee fighters.",
+            abilities = {
+                { "Holy Strike", "A strike against the tank every 9 seconds.", 17284 },
+                { "Consecration", "Every 12 seconds the ground around him burns. Step out of it, and pull him out of it.", 69930 },
+                { "Blast Wave", "Below 50% health, as a dragonkin: every 25 seconds fire hits and slows everyone near him. He casts nothing else then.", 20229 },
+            },
+        },
+    },
+})
+
+AddDCBoss(GILNEAS_CITY, {
+    encID = 910007, rootID = 910240, order = 7,
+    name = "Genn Greymane", display = 29613, entry = 5840000,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-29613",
+    lore = "The king of Gilneas built a wall against the world and found out that he had locked the worst of it in with him. He waits at the top of his keep, long past listening, with every advisor he trusted dead on the floors below.",
+    overview = "A single target fight that asks for a healer who keeps the tank and one cursed player alive at the same time. Remove Curse helps a lot.",
+    abilities = {
+        { "Curse of Agony", "On a random player every 10 to 15 seconds. Remove it as soon as you can.", 37334 },
+        { "Mortal Strike", "Every 17 to 20 seconds at the tank: a heavy hit that halves healing for a while.", 16856 },
+        { "Drain Life", "Every 20 to 25 seconds he draws life out of the tank and heals himself. Interrupt it.", 17620 },
+        { "Fear", "Once, at 50% health: a random player close to him flees.", 22678 },
+    },
+})
+
+-- ---------------------------------------------------------------------
+--  Scarlet Citadel -- map 816, 5-player dungeon, level 132 to 136, Heroic
+--  and Mythic at 230. Our own dungeon in the first Monastery that stock never
+--  opened; names from Turtle WoW. Spell ids and timings are those of
+--  src/server/scripts/DC/ScarletCitadel/. Loot of Normal: SetMapLoot; on
+--  Heroic and Mythic the bosses pay the level 230 band instead.
+-- ---------------------------------------------------------------------
+local SCARLET_CITADEL = 911000
+
+DCJournal.AddInstance({
+    id             = SCARLET_CITADEL,
+    tier           = 81,
+    name           = "Scarlet Citadel",
+    lore           = "Beneath the halls that adventurers know lies the older monastery, which the Scarlet Crusade kept shut and spoke of to no one. While the wings above fell again and again, High General Abbendis gathered what was left of the Crusade down here: its fist fighters, its sorcerers, and an inquisition that has begun to use the very magic it burns others for. The way in is the old armory door in the foyer of the Scarlet Monastery. Heroic and Mythic open at level 230, where every boss leaves gear of that level instead of the items listed for Normal.",
+    buttonIcon     = "Interface\\EncounterJournal\\UI-EJ-DUNGEONBUTTON-ScarletMonastery",
+    smallIcon      = "Interface\\LFGFrame\\LFGIcon-ScarletMonastery",
+    background     = "Interface\\EncounterJournal\\UI-EJ-BACKGROUND-ScarletMonastery",
+    loreBackground = "Interface\\EncounterJournal\\UI-EJ-LOREBG-ScarletMonastery",
+    mapID          = 816,
+    order          = 2,
+    difficulties   = { players = 5, modes = { "Normal", "Heroic", "Mythic" } },
+})
+
+AddDCBoss(SCARLET_CITADEL, {
+    encID = 911001, rootID = 911100, order = 1,
+    name = "Sacred Fist Daelus", display = 2603, entry = 5842000,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-2603",
+    lore = "Daelus teaches the Crusade to fight without weapons, because the Light needs none. His disciples would die for him, and he has made that part of the lesson.",
+    overview = "Kill the disciples first: while one of them stands, Daelus takes half the damage.",
+    abilities = {
+        { "Call Disciples", "At 70% and at 35% health two Sacred Fist Disciples join the fight. He takes half the damage until both are dead.", 0 },
+        { "Uppercut", "Every 13 to 17 seconds he knocks the tank away. Fight him with a wall behind the tank.", 18072 },
+        { "Ground Smash", "Every 18 to 22 seconds he stuns everyone close to him.", 12734 },
+        { "Frenzy", "At 20% health he strikes faster until the end.", 8269 },
+    },
+})
+
+AddDCBoss(SCARLET_CITADEL, {
+    encID = 911002, rootID = 911120, order = 2,
+    name = "Darkcaller Rayn", display = 10404, entry = 5842001,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-10404",
+    lore = "The Crusade burned Rayn's books and kept Rayn. What is practised in the small cloister is not in any prayer book, and the guards at its door have been told not to ask.",
+    overview = "An optional boss in the small cloister off the courtyard. The way on does not lead past Rayn, and Abbendis does not wait for this death.",
+    abilities = {
+        { "Shadow Shock", "At a random player within 20 yards every 6 to 8 seconds.", 17234 },
+        { "Shadow Word: Pain", "On a random player every 11 to 14 seconds. Dispel it.", 17146 },
+        { "Shadow Bolt Volley", "Every 15 to 19 seconds at everyone nearby.", 17228 },
+        { "Summon Felhunters", "At 60% health two Bound Felhunters come in. Pick them up before they reach the healer.", 0 },
+    },
+})
+
+AddDCBoss(SCARLET_CITADEL, {
+    encID = 911003, rootID = 911140, order = 3,
+    name = "Grand Sorcerer Ardaeus", display = 10413, entry = 5842002,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-10413",
+    lore = "Heroes of the Crusade stand in stone around the chamber of Ardaeus. He has found a way to make them serve a little longer, and he is not sentimental about what is left of them.",
+    overview = "Three times two statues wake. Kill them as they come, or the last third of the fight is against five.",
+    abilities = {
+        { "Awaken Statues", "At 75%, 50% and 25% health a knight and a magister step down from their pedestals.", 0 },
+        { "Arcane Bolt", "Shot at the tank every 4 to 5 seconds. Interrupts give the healer room.", 15254 },
+        { "Flamestrike", "Every 13 to 16 seconds under a random player. Leave the fire.", 16102 },
+        { "Arcane Explosion", "Every 14 to 18 seconds around him.", 15253 },
+    },
+})
+
+AddDCBoss(SCARLET_CITADEL, {
+    encID = 911004, rootID = 911160, order = 4,
+    name = "High Inquisitor Mariella", display = 16014, entry = 5842003,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-16014",
+    lore = "Mariella has drawn confessions out of the innocent for so long that she no longer needs the tools. She holds court in the upper courtyard behind the cages.",
+    overview = "An interrupt fight. Keep Mind Blast for the interrupts and expect a hard finish when she turns to shadow.",
+    abilities = {
+        { "Mind Blast", "Cast at the tank every 11 to 14 seconds, her hardest hit. Interrupt it.", 17287 },
+        { "Shadow Word: Pain", "On a random player every 10 to 13 seconds. Dispel it.", 17146 },
+        { "Shadow Bolt Volley", "Every 16 to 20 seconds at everyone nearby.", 17228 },
+        { "Psychic Scream", "Every 30 to 36 seconds the players close to her flee in fear.", 22884 },
+        { "Summon Felhunters", "At 60% health two Bound Felhunters come in from both sides.", 0 },
+        { "Shadowform", "At 35% health: she takes less physical damage and her shadow spells hit harder.", 22917 },
+    },
+})
+
+AddDCBoss(SCARLET_CITADEL, {
+    encID = 911005, rootID = 911180, order = 5,
+    name = "High General Abbendis", display = 10431, entry = 5842004,
+    icon = "Interface\\EncounterJournal\\UI-EJ-BOSS-DC-10431",
+    lore = "Abbendis has lost every wing, every captain and every battle above ground, and calls it a test. She waits before the altar of the cathedral with the last of her guard in the chapel behind her.",
+    overview = "She cannot be attacked before Daelus, Ardaeus and Mariella are dead. Then it is a fight about her helpers: a guard and a chaplain, twice.",
+    abilities = {
+        { "To Arms", "At 66% and at 33% health a guard and a chaplain come out of the chapel behind the altar. Kill the chaplain first.", 0 },
+        { "Cleave", "Every 7 to 10 seconds. Only the tank belongs in front of her.", 40504 },
+        { "Holy Fire", "On a random player every 14 to 18 seconds: a hit, then fire over time.", 17142 },
+        { "Hammer of Justice", "Every 24 to 30 seconds she stuns a player near her, never the tank.", 13005 },
+        { "Consecration", "Every 20 to 24 seconds the ground around her burns. Pull her out of it.", 20922 },
+        { "Frenzy", "At 20% health she strikes faster until the end.", 8269 },
     },
 })
 

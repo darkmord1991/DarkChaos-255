@@ -594,7 +594,6 @@ void CharacterDatabaseConnection::DoPrepareStatements()
     PrepareStatement(CHAR_UPD_CHAR_PET_SLOT_BY_ID, "UPDATE character_pet SET slot = ? WHERE owner = ? AND id = ?", CONNECTION_ASYNC);
     PrepareStatement(CHAR_UPD_CHAR_PET_SLOT_BY_SLOT_EXCLUDE_ID, "UPDATE character_pet SET slot = ? WHERE owner = ? AND slot = ? AND id <> ?", CONNECTION_ASYNC);
     PrepareStatement(CHAR_DEL_CHAR_PET_BY_ID, "DELETE FROM character_pet WHERE id = ?", CONNECTION_ASYNC);
-    PrepareStatement(CHAR_DEL_CHAR_PET_BY_SLOT, "DELETE FROM character_pet WHERE owner = ? AND (slot = ? OR slot > ?)", CONNECTION_ASYNC);
     PrepareStatement(CHAR_REP_CHAR_PET, "REPLACE INTO character_pet (id, entry, owner, modelid, CreatedBySpell, PetType, level, exp, Reactstate, name, renamed, slot, curhealth, curmana, curhappiness, savetime, abdata) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", CONNECTION_ASYNC);
 
     // PvPstats
@@ -748,6 +747,43 @@ void CharacterDatabaseConnection::DoPrepareStatements()
         CONNECTION_SYNCH);
     PrepareStatement(CHAR_INS_DC_HOTSPOT_SPAWN_POINT,
         "INSERT INTO dc_hotspot_spawn_points (map_id, zone_id, x, y, z, enabled) VALUES (?, ?, ?, ?, ?, 1)",
+        CONNECTION_ASYNC);
+
+    // DarkChaos class pets
+    PrepareStatement(CHAR_SEL_DC_PET_IDENTITIES,
+        "SELECT id, entry, nature, quirk1, quirk2, size_pct, favourite_food, variant, flags, bond, bond_level, origin, "
+        "kills, boss_kills, deaths, feedings, seconds_together, created_at FROM dc_pet_identity WHERE owner = ?",
+        CONNECTION_ASYNC);
+    // Trophies and the creation time of a row that exists stay as they are
+    PrepareStatement(CHAR_REP_DC_PET_IDENTITY,
+        "INSERT INTO dc_pet_identity (id, owner, entry, nature, quirk1, quirk2, size_pct, favourite_food, variant, "
+        "flags, bond, bond_level, origin, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON DUPLICATE KEY UPDATE owner = VALUES(owner), entry = VALUES(entry), nature = VALUES(nature), "
+        "quirk1 = VALUES(quirk1), quirk2 = VALUES(quirk2), size_pct = VALUES(size_pct), "
+        "favourite_food = VALUES(favourite_food), variant = VALUES(variant), flags = VALUES(flags), "
+        "bond = VALUES(bond), bond_level = VALUES(bond_level), origin = VALUES(origin)",
+        CONNECTION_ASYNC);
+    PrepareStatement(CHAR_UPD_DC_PET_IDENTITY_FLAGS,
+        "UPDATE dc_pet_identity SET flags = ? WHERE id = ? AND owner = ?",
+        CONNECTION_ASYNC);
+    PrepareStatement(CHAR_UPD_DC_PET_IDENTITY_TRAITS,
+        "UPDATE dc_pet_identity SET nature = ?, quirk1 = ?, quirk2 = ?, size_pct = ?, favourite_food = ? "
+        "WHERE id = ? AND owner = ?",
+        CONNECTION_ASYNC);
+    // Only ever up: two database workers do not keep the order of statements, and an older one must not take away
+    PrepareStatement(CHAR_UPD_DC_PET_IDENTITY_PROGRESS,
+        "UPDATE dc_pet_identity SET bond = GREATEST(bond, ?), bond_level = GREATEST(bond_level, ?), "
+        "kills = GREATEST(kills, ?), boss_kills = GREATEST(boss_kills, ?), deaths = GREATEST(deaths, ?), "
+        "feedings = GREATEST(feedings, ?), seconds_together = GREATEST(seconds_together, ?) WHERE id = ? AND owner = ?",
+        CONNECTION_ASYNC);
+    PrepareStatement(CHAR_DEL_DC_PET_IDENTITY,
+        "DELETE FROM dc_pet_identity WHERE id = ? AND owner = ?",
+        CONNECTION_ASYNC);
+    PrepareStatement(CHAR_INS_DC_PET_LOG,
+        "INSERT INTO dc_pet_log (time, owner, pet_id, entry, event, from_slot, to_slot, level, name, display_id, "
+        "nature, quirk1, quirk2, size_pct, favourite_food, variant, bond, bond_level, origin) "
+        "VALUES (UNIX_TIMESTAMP(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         CONNECTION_ASYNC);
 
     // Hinterland Battleground (HLBG)

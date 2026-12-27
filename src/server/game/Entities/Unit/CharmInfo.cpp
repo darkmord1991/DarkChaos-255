@@ -264,8 +264,8 @@ void CharmInfo::SetSpellAutocast(SpellInfo const* spellInfo, bool state)
     {
         if (spellInfo->Id == PetActionBar[i].GetAction() && PetActionBar[i].IsActionBarForSpell())
         {
+            // DarkChaos: no break, a spell can be on the bar twice
             PetActionBar[i].SetType(state ? ACT_ENABLED : ACT_DISABLED);
-            break;
         }
     }
 }
@@ -311,6 +311,13 @@ void CharmInfo::SaveStayPosition(bool atCurrentPos)
     _stayX = stayPos.x;
     _stayY = stayPos.y;
     _stayZ = stayPos.z;
+}
+
+void CharmInfo::SetStayPosition(float x, float y, float z)
+{
+    _stayX = x;
+    _stayY = y;
+    _stayZ = z;
 }
 
 void CharmInfo::GetStayPosition(float& x, float& y, float& z)

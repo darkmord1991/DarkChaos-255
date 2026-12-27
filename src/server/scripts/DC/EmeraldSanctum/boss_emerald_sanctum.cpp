@@ -28,10 +28,17 @@
 // third ability instead. Everything else is the original kit.
 //
 // All four share DATA_WAKENER, so whichever the week rolled credits the same encounter.
+//
+// Damage: one swing of a Wakener is about 44,000 before armor, a caster of level 130 has about 65,000 health. Every
+// amount of a spell is a fraction of that swing, see EmeraldSanctumScaledDamage.
 
 #include "CreatureScript.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
+#include "SpellScriptLoader.h"
 #include "emerald_sanctum.h"
+#include <array>
 
 enum EMSASpells
 {
@@ -45,9 +52,9 @@ enum EMSASpells
     // per-dragon signatures
     SPELL_LIGHTNING_WAVE     = 24819,   // Ysondre
     SPELL_SUMMON_DRUIDS      = 24795,   // Ysondre
-    SPELL_SHADOW_BOLT_WHIRL  = 24834,   // Lethon
     SPELL_DRAW_SPIRIT        = 24811,   // Lethon
     SPELL_VOLATILE_INFECTION = 24928,   // Emeriss
+    SPELL_VOLATILE_BURST     = 24929,   // Emeriss -- what the infection does to everybody near its carrier
     SPELL_CORRUPTION_EARTH   = 24910,   // Emeriss
     SPELL_ARCANE_BLAST       = 24857,   // Taerar
     SPELL_SLEEP              = 24777,   // Taerar -- stands in for the absent Shades of Taerar
@@ -58,13 +65,30 @@ enum EMSASpells
     SPELL_FEAR               = 26070
 };
 
+// Lethon's whirl, one direction after the other. The aura 24834 that casts them cannot carry an amount.
+constexpr std::array<uint32, 8> SHADOW_BOLT_WHIRL = { 24820, 24821, 24822, 24823, 24835, 24836, 24837, 24838 };
+
+// Fractions of the caster's melee swing.
+constexpr float DAMAGE_NOXIOUS_BREATH    = 0.05f;   // every 3 s and for each of up to six stacks
+constexpr float DAMAGE_TAIL_SWEEP        = 0.30f;
+constexpr float DAMAGE_LIGHTNING_WAVE    = 0.25f;   // jumps to ten players
+constexpr float DAMAGE_SHADOW_BOLT_WHIRL = 0.15f;
+constexpr float DAMAGE_DRAW_SPIRIT       = 0.10f;   // every 2 s
+constexpr float DAMAGE_VOLATILE_BURST    = 0.12f;   // every 5 s, within 10 yd of the carrier
+constexpr float DAMAGE_ARCANE_BLAST      = 0.35f;
+constexpr float DAMAGE_SHADOW_VOLLEY     = 0.25f;
+
+// Percent of the victim's health every 2 s, five times. The spell's own 20 would kill the raid every 30 s.
+constexpr int32 PERCENT_CORRUPTION_EARTH = 10;
+
 enum EMSAEvents
 {
     EVENT_BREATH = 1,
     EVENT_SWEEP,
     EVENT_MARK,
     EVENT_SIGNATURE_1,
-    EVENT_SIGNATURE_2
+    EVENT_SIGNATURE_2,
+    EVENT_WHIRL
 };
 
 enum EMSASays
@@ -123,6 +147,24 @@ struct EmeraldSanctumBossAI : public BossAI
         }
     }
 
+protected:
+    // bp0/bp1 as a fraction of this creature's melee swing; 0 leaves that effect's own value.
+    void CastScaled(Unit* target, uint32 spellId, float bp0Fraction, float bp1Fraction = 0.0f, bool triggered = false)
+    {
+        if (!target)
+            return;
+
+        int32 const bp0 = EmeraldSanctumScaledDamage(me, bp0Fraction);
+        int32 const bp1 = EmeraldSanctumScaledDamage(me, bp1Fraction);
+        me->CastCustomSpell(target, spellId, bp0Fraction > 0.0f ? &bp0 : nullptr,
+            bp1Fraction > 0.0f ? &bp1 : nullptr, nullptr, triggered);
+    }
+
+    Unit* RandomTarget(float range = 45.0f)
+    {
+        return SelectTarget(SelectTargetMethod::Random, 0, range, true);
+    }
+
 private:
     bool _saidHalfHealth = false;
 };
@@ -145,7 +187,7 @@ struct boss_erennius : public EmeraldSanctumBossAI
         switch (eventId)
         {
             case EVENT_SIGNATURE_1:
-                DoCastAOE(SPELL_SHADOW_BOLT_VOLLEY);
+                CastScaled(me, SPELL_SHADOW_BOLT_VOLLEY, DAMAGE_SHADOW_VOLLEY);
                 events.ScheduleEvent(EVENT_SIGNATURE_1, 12s);
                 break;
             case EVENT_SIGNATURE_2:
@@ -169,8 +211,10 @@ namespace
     /// abilities differ, which is exactly the distinction the rotation is meant to deliver.
     struct WakenerAI : public EmeraldSanctumBossAI
     {
-        WakenerAI(Creature* creature, uint32 sig1, uint32 sig2, bool sig1OnTarget)
-            : EmeraldSanctumBossAI(creature, DATA_WAKENER), _sig1(sig1), _sig2(sig2), _sig1OnTarget(sig1OnTarget) { }
+        WakenerAI(Creature* creature) : EmeraldSanctumBossAI(creature, DATA_WAKENER) { }
+
+        virtual void CastFirstSignature() = 0;
+        virtual void CastSecondSignature() = 0;
 
         void JustEngagedWith(Unit* who) override
         {
@@ -187,11 +231,11 @@ namespace
             switch (eventId)
             {
                 case EVENT_BREATH:
-                    DoCastVictim(SPELL_NOXIOUS_BREATH);
+                    CastScaled(me->GetVictim(), SPELL_NOXIOUS_BREATH, 0.0f, DAMAGE_NOXIOUS_BREATH);
                     events.ScheduleEvent(EVENT_BREATH, 16s);
                     break;
                 case EVENT_SWEEP:
-                    DoCastAOE(SPELL_TAIL_SWEEP);
+                    CastScaled(me, SPELL_TAIL_SWEEP, DAMAGE_TAIL_SWEEP);
                     events.ScheduleEvent(EVENT_SWEEP, 14s);
                     break;
                 case EVENT_MARK:
@@ -200,53 +244,136 @@ namespace
                     events.ScheduleEvent(EVENT_MARK, 24s);
                     break;
                 case EVENT_SIGNATURE_1:
-                    if (_sig1OnTarget)
-                    {
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 45.0f, true))
-                            DoCast(target, _sig1);
-                    }
-                    else
-                        DoCastAOE(_sig1);
+                    CastFirstSignature();
                     events.ScheduleEvent(EVENT_SIGNATURE_1, 20s);
                     break;
                 case EVENT_SIGNATURE_2:
-                    DoCastAOE(_sig2);
+                    CastSecondSignature();
                     events.ScheduleEvent(EVENT_SIGNATURE_2, 30s);
                     break;
                 default:
                     break;
             }
         }
-
-    private:
-        uint32 _sig1;
-        uint32 _sig2;
-        bool _sig1OnTarget;
     };
 }
 
 struct boss_wakener_ysondre : public WakenerAI
 {
-    boss_wakener_ysondre(Creature* creature)
-        : WakenerAI(creature, SPELL_LIGHTNING_WAVE, SPELL_SUMMON_DRUIDS, true) { }
+    boss_wakener_ysondre(Creature* creature) : WakenerAI(creature) { }
+
+    void CastFirstSignature() override
+    {
+        CastScaled(RandomTarget(), SPELL_LIGHTNING_WAVE, DAMAGE_LIGHTNING_WAVE);
+    }
+
+    void CastSecondSignature() override
+    {
+        DoCastAOE(SPELL_SUMMON_DRUIDS);
+    }
 };
 
 struct boss_wakener_lethon : public WakenerAI
 {
-    boss_wakener_lethon(Creature* creature)
-        : WakenerAI(creature, SPELL_SHADOW_BOLT_WHIRL, SPELL_DRAW_SPIRIT, false) { }
+    boss_wakener_lethon(Creature* creature) : WakenerAI(creature) { }
+
+    void Reset() override
+    {
+        WakenerAI::Reset();
+        _whirl = 0;
+    }
+
+    // The first signature starts the whirl, from then on a bolt flies every 5 s.
+    void CastFirstSignature() override
+    {
+        events.RescheduleEvent(EVENT_WHIRL, 0s);
+    }
+
+    void CastSecondSignature() override
+    {
+        CastScaled(me, SPELL_DRAW_SPIRIT, DAMAGE_DRAW_SPIRIT);
+    }
+
+    void ExecuteEvent(uint32 eventId) override
+    {
+        if (eventId != EVENT_WHIRL)
+        {
+            WakenerAI::ExecuteEvent(eventId);
+            return;
+        }
+
+        // The bolts strike in a wide cone in front of their caster: four to the left, four to the right.
+        uint32 const step = _whirl++ % SHADOW_BOLT_WHIRL.size();
+        float const forward = me->GetOrientation();
+        float const turn = step < 4 ? 0.75f - step / 8.0f : (8 - step) / 8.0f - 0.75f;
+        me->SetOrientation(forward + turn * float(M_PI));
+        CastScaled(me, SHADOW_BOLT_WHIRL[step], DAMAGE_SHADOW_BOLT_WHIRL, 0.0f, true);
+        me->SetOrientation(forward);
+        events.RescheduleEvent(EVENT_WHIRL, 5s);
+    }
+
+private:
+    uint32 _whirl = 0;
 };
 
 struct boss_wakener_emeriss : public WakenerAI
 {
-    boss_wakener_emeriss(Creature* creature)
-        : WakenerAI(creature, SPELL_VOLATILE_INFECTION, SPELL_CORRUPTION_EARTH, true) { }
+    boss_wakener_emeriss(Creature* creature) : WakenerAI(creature) { }
+
+    void CastFirstSignature() override
+    {
+        if (Unit* target = RandomTarget())
+            DoCast(target, SPELL_VOLATILE_INFECTION);
+    }
+
+    void CastSecondSignature() override
+    {
+        me->CastCustomSpell(me, SPELL_CORRUPTION_EARTH, &PERCENT_CORRUPTION_EARTH, nullptr, nullptr, false);
+    }
+};
+
+// 24928 -- Volatile Infection. Only Emeriss of this raid is meant, the world boss keeps the spell as it is.
+class spell_emerald_sanctum_volatile_infection : public AuraScript
+{
+    PrepareAuraScript(spell_emerald_sanctum_volatile_infection);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_VOLATILE_BURST });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        if (!caster || !target || caster->GetEntry() != NPC_EMERISS)
+            return;
+
+        PreventDefaultAction();
+        int32 const damage = EmeraldSanctumScaledDamage(caster, DAMAGE_VOLATILE_BURST);
+        target->CastCustomSpell(target, SPELL_VOLATILE_BURST, &damage, nullptr, nullptr, true, nullptr, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_emerald_sanctum_volatile_infection::HandlePeriodic, EFFECT_0,
+            SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
 };
 
 struct boss_wakener_taerar : public WakenerAI
 {
-    boss_wakener_taerar(Creature* creature)
-        : WakenerAI(creature, SPELL_ARCANE_BLAST, SPELL_SLEEP, true) { }
+    boss_wakener_taerar(Creature* creature) : WakenerAI(creature) { }
+
+    void CastFirstSignature() override
+    {
+        CastScaled(RandomTarget(), SPELL_ARCANE_BLAST, 0.0f, DAMAGE_ARCANE_BLAST);
+    }
+
+    void CastSecondSignature() override
+    {
+        DoCastAOE(SPELL_SLEEP);
+    }
 };
 
 void AddSC_boss_emerald_sanctum()
@@ -256,4 +383,5 @@ void AddSC_boss_emerald_sanctum()
     RegisterEmeraldSanctumCreatureAI(boss_wakener_lethon);
     RegisterEmeraldSanctumCreatureAI(boss_wakener_emeriss);
     RegisterEmeraldSanctumCreatureAI(boss_wakener_taerar);
+    RegisterSpellScript(spell_emerald_sanctum_volatile_infection);
 }

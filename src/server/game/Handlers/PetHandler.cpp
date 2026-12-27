@@ -27,7 +27,10 @@
 #include "Opcodes.h"
 #include "Pet.h"
 #include "PetDefines.h"
+#include "PetIdentity.h"
+#include "PetMovement.h"
 #include "PetPackets.h"
+#include "PetSpellKinds.h"
 #include "Player.h"
 #include "Spell.h"
 #include "SpellDefines.h"
@@ -102,6 +105,10 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
     {
         return;
     }
+
+    // DarkChaos: an order of the player always tries at once
+    if (guid2)
+        DarkChaos::EndPetChasePause(pet);
 
     if (GetPlayer()->m_Controlled.size() == 1)
         HandlePetActionHelper(pet, guid1, spellId, flag, guid2);
@@ -667,7 +674,8 @@ void WorldSession::SendPetNameQuery(ObjectGuid petguid, uint32 petnumber)
     }
 
     std::string name;
-    if (pet->GetEntry() == NPC_WATER_ELEMENTAL_PERM)
+    // DarkChaos: an owner can give this one a name as well
+    if (pet->GetEntry() == NPC_WATER_ELEMENTAL_PERM && !(pet->IsPet() && DarkChaos::HasNameFromOwner(pet->ToPet())))
     {
         // Use localized creature name for the mage pet
         LocaleConstant loc_idx = GetSessionDbLocaleIndex();
@@ -810,6 +818,7 @@ void WorldSession::HandlePetSetAction(WorldPacket& recvData)
             }
         }
 
+        bool othersWentOff = false;                         // DarkChaos: of each kind only one is on autocast
         for (uint8 i = 0; i < count; ++i)
         {
             uint32 spell_id = UNIT_ACTION_BUTTON_ACTION(data[i]);
@@ -828,6 +837,7 @@ void WorldSession::HandlePetSetAction(WorldPacket& recvData)
                     {
                         if (pet->IsCreature() && pet->IsPet())
                         {
+                            othersWentOff |= DarkChaos::HasOtherOfKindOnAutocast(pet->ToPet(), spellInfo);
                             ((Pet*)pet)->ToggleAutocast(spellInfo, true);
                         }
                         else
@@ -864,6 +874,9 @@ void WorldSession::HandlePetSetAction(WorldPacket& recvData)
                 charmInfo->SetActionBar(position[i], spell_id, ActiveStates(act_state));
             }
         }
+
+        if (othersWentOff)
+            _player->PetSpellInitialize();
     }
 }
 
@@ -907,7 +920,7 @@ void WorldSession::HandlePetRename(WorldPacket& recvData)
     if (owner && (owner->IsPlayer()) && owner->ToPlayer()->GetGroup())
         owner->ToPlayer()->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_NAME);
 
-    pet->RemoveByteFlag(UNIT_FIELD_BYTES_2, 2, UNIT_CAN_BE_RENAMED);
+    // DarkChaos: the stock server takes UNIT_CAN_BE_RENAMED away here. A hunter pet can get another name at any time.
 
     petStable->CurrentPet->Name = name;
     petStable->CurrentPet->WasRenamed = true;
@@ -1016,6 +1029,7 @@ void WorldSession::HandlePetSpellAutocastOpcode(WorldPackets::Pet::PetSpellAutoc
 
     // Xinef: loop all pets with same entry (fixes partial state change for feral spirits)
     bool savedAutocast = false;
+    bool othersWentOff = false;                             // DarkChaos: of each kind only one is on autocast
     for (Unit* pet : petsSet)
     {
         if (checkPet->GetEntry() == packet.PetGUID.GetEntry() && pet->GetEntry() != packet.PetGUID.GetEntry())
@@ -1034,7 +1048,10 @@ void WorldSession::HandlePetSpellAutocastOpcode(WorldPackets::Pet::PetSpellAutoc
         }
 
         if (Pet* summon = pet->ToPet())
+        {
+            othersWentOff |= packet.AutocastEnabled && DarkChaos::HasOtherOfKindOnAutocast(summon, spellInfo);
             summon->ToggleAutocast(spellInfo, packet.AutocastEnabled);
+        }
         else
             charmInfo->ToggleCreatureAutocast(spellInfo, packet.AutocastEnabled);
 
@@ -1043,6 +1060,9 @@ void WorldSession::HandlePetSpellAutocastOpcode(WorldPackets::Pet::PetSpellAutoc
         if (SummonSavesPetAutocast(pet))
             savedAutocast = true;
     }
+
+    if (othersWentOff)
+        _player->PetSpellInitialize();
 
     // one row covers the whole group, as every pet in petsSet shares checkPet's entry
     if (savedAutocast)

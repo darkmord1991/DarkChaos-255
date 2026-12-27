@@ -2217,6 +2217,8 @@ DC._nativeBridges = {
       kind = "generic", requires = DC.Capability.NATIVE_MODULES_EXT },
     { module = "PROF", capability = DC.Capability.GENERIC_MESSAGE_NATIVE,
       kind = "generic", requires = DC.Capability.NATIVE_MODULES_EXT },
+    { module = "PETS", capability = DC.Capability.GENERIC_MESSAGE_NATIVE,
+      kind = "generic", requires = DC.Capability.NATIVE_MODULES_EXT },
 }
 
 -- Precomputed subset of _nativeBridges that own a dedicated poller (kind ~=

@@ -4485,6 +4485,10 @@ void Spell::handle_immediate()
             if (unitCaster && (unitCaster->HasAuraTypeWithAffectMask(SPELL_AURA_PERIODIC_HASTE, m_spellInfo) || m_spellInfo->HasAttribute(SPELL_ATTR5_SPELL_HASTE_AFFECTS_PERIODIC)))
                 duration = int32(duration * unitCaster->GetFloatValue(UNIT_MOD_CAST_SPEED));
 
+            // DarkChaos: a script can set the time of a single cast, as Tame Beast does. The auras have it from there too
+            if (m_spellValue->AuraDuration > 0)
+                duration = m_spellValue->AuraDuration;
+
             m_spellState = SPELL_STATE_CASTING;
             if (unitCaster)
                 unitCaster->AddInterruptMask(m_spellInfo->ChannelInterruptFlags);
@@ -6871,7 +6875,8 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
 
                     Pet* pet = unitCaster->ToPlayer()->GetPet();
 
-                    if (!pet)
+                    // DarkChaos: before its auras are loaded, a second bonus from food would find no first one to replace
+                    if (!pet || pet->isBeingLoaded())
                         return SPELL_FAILED_NO_PET;
 
                     if (!pet->IsAlive())
@@ -6884,7 +6889,9 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         return SPELL_FAILED_WRONG_PET_FOOD;
 
                     // Feeding heals now (see EffectFeedPet), so food level no longer matters; don't waste the food
-                    if (pet->IsFullHealth())
+                    // DarkChaos: but it also gives a bonus, which a pet with full health can still need
+                    if (pet->IsFullHealth() &&
+                        !sScriptMgr->CanFeedPet(unitCaster->ToPlayer(), pet, foodItem->GetTemplate()))
                         return SPELL_FAILED_ALREADY_AT_FULL_HEALTH;
 
                     if (unitCaster->IsInCombat() || pet->IsInCombat())
@@ -7981,7 +7988,18 @@ bool Spell::CanAutoCast(Unit* target)
                         return false;
                     break;
                 case 50318: // Serenity Dust (Moth) - only at or below 75% health
+                case 970304: // DarkChaos: Shell Wall, Wild Shell and Living Bulwark (tools/pets/gen_pet_abilities.py)
+                case 970411:
+                case 970454:
                     if (unitCaster->GetHealthPct() > 75.0f)
+                        return false;
+                    break;
+                case 970309: // DarkChaos: Elemental Skin - only while somebody strikes the pet
+                    if (unitCaster->getAttackers().empty())
+                        return false;
+                    break;
+                case 970310: // DarkChaos: Soothing Dust - only when it heals the hunter
+                    if (!unitCaster->GetOwner() || unitCaster->GetOwner()->GetHealthPct() > 75.0f)
                         return false;
                     break;
                 case 53480: // Roar of Sacrifice - target must be in combat and at or below 30% health

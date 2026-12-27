@@ -12,6 +12,7 @@
  */
 
 #include "GameplayTestRunner.h"
+#include "GameplayTestActor.h"
 #include "Bag.h"
 #include "Creature.h"
 #include "DBCStores.h"
@@ -27,6 +28,8 @@
 #include "Map.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Pet.h"
+#include "PetPackets.h"
 #include "Player.h"
 #include "QuestDef.h"
 #include "Spell.h"
@@ -42,6 +45,11 @@
 #include "WorldSession.h"
 #include "DC/DungeonQoL/dc_dungeon_qol.h"
 #include "DC/MythicPlus/dc_mythicplus_run_manager.h"
+#include "DC/Pets/dc_pet_behaviour.h"
+#include "DC/Pets/dc_pet_bond.h"
+#include "DC/Pets/dc_pet_feeding.h"
+#include "DC/Pets/dc_pet_identity.h"
+#include "DC/Pets/dc_pets.h"
 #include "DC/Professions/dc_professions.h"
 #include "DC/Progression/Prestige/dc_prestige_api.h"
 #include <algorithm>
@@ -61,6 +69,7 @@ namespace DC::GameplayTest
         constexpr uint32 UNTIL_TIMEOUT_MS = 10000;
         constexpr uint32 MAX_ITEM_COUNT = 1000;
         constexpr double DEFAULT_TOLERANCE = 0.0001;
+        constexpr uint32 SPELL_CALL_PET = 883;
 
         // What a step needs besides "action". Refs are checked separately.
         struct ActionSpec
@@ -94,6 +103,8 @@ namespace DC::GameplayTest
                 { "spawn_object",      { { "id", "entry" } } },
                 { "despawn",           { { "target" } } },
                 { "kill",              { { "target" } } },
+                { "talk",              { { "target" } } },
+                { "use_object",        { { "target" } } },
                 { "revive",            { {} } },
                 { "accept_resurrect",  { {} } },
                 { "set_health",        { { "target" } } },
@@ -113,6 +124,27 @@ namespace DC::GameplayTest
                 { "force_masterwork",  { { "enabled" } } },
                 { "force_kit",         { { "enabled" } } },
                 { "clear_mail",        { {} } },
+                { "reset_achievements", { {} } },
+                { "pet_create",        { { "entry" } } },
+                { "pet_tame",          { { "target" } } },
+                { "pet_dismiss",       { {} } },
+                { "pet_call",          { {} } },
+                { "pet_attack",        { { "target" } } },
+                { "pet_stable_give",   { { "entry" } } },
+                { "pet_stable_store",  { {} } },
+                { "pet_stable_take",   { { "stable" } } },
+                { "pet_stable_release", { { "stable" } } },
+                { "pet_favourite",     { { "stable" } } },
+                { "pet_call_favourite", { { "stable" } } },
+                { "pet_set",           { {} } },
+                { "pet_reroll",        { {} } },
+                { "pet_as_bot",        { { "enabled" } } },
+                { "pet_move_to",       { { "x", "y", "z" } } },
+                { "pet_feed",          { { "item" } } },
+                { "pet_autocast",      { { "spell" } } },
+                { "pet_set_name",      { { "name" } } },
+                { "pet_set_glow",      { { "enabled" } } },
+                { "pet_spend_talents", { {} } },
                 { "wait",              { {} } },
                 { "assert",            { { "metric" } } },
                 { "snapshot",          { { "metric", "save_as" } } },
@@ -134,8 +166,8 @@ namespace DC::GameplayTest
                 { "aura_duration_ms", "spell" }, { "aura_amount", "spell" }, { "aura_count", "spells" },
                 { "spell_cooldown_ms", "spell" }, { "stat", "stat" }, { "knows_spell", "spell" },
                 { "item_count", "item" }, { "equipped_item", "slot" }, { "quest_status", "quest" },
-                { "quest_rewarded", "quest" }, { "money", "" }, { "distance", "target" },
-                { "resurrect_requested", "" },
+                { "quest_rewarded", "quest" }, { "quest_available", "quest" }, { "money", "" },
+                { "distance", "target" }, { "resurrect_requested", "" },
                 { "mplus_active", "" }, { "mplus_keystone_level", "" }, { "mplus_run_deaths", "" },
                 { "mplus_can_activate", "target" }, { "mplus_activation_error", "target" },
                 { "battle_res_charges", "" },
@@ -144,9 +176,18 @@ namespace DC::GameplayTest
                 { "rating", "rating" }, { "rating_pct", "rating" }, { "crit_pct", "attack" },
                 { "attack_power", "" }, { "spell_power", "" }, { "armor", "" }, { "speed_rate", "move" },
                 { "xp", "" }, { "rest_bonus", "" }, { "skill", "skill" }, { "skill_max", "skill" },
-                { "has_title", "title" }, { "mail_count", "" }, { "mail_items", "item" }, { "mail_money", "" },
+                { "has_title", "title" }, { "has_achievement", "achievement" }, { "mail_count", "" },
+                { "mail_items", "item" }, { "mail_money", "" },
                 { "orders_open", "" }, { "order_open", "order" }, { "masterworks", "" }, { "prof_week", "board" },
-                { "log_count", "" },
+                { "log_count", "" }, { "threat", "target" },
+                { "pets_stabled", "" }, { "pets_dismissed", "" }, { "pet_rows", "" },
+                { "pet_nature", "" }, { "pet_quirk", "" }, { "pet_quirk2", "" }, { "pet_size_pct", "" },
+                { "pet_food", "" }, { "pet_bond", "" }, { "pet_bond_level", "" }, { "pet_kills", "" },
+                { "pet_talent_points", "" }, { "pet_talents_spent", "" }, { "pet_named", "name" },
+                { "pet_autocast", "spell" }, { "pet_variant", "" }, { "pet_lines", "mood" }, { "stand_state", "" },
+                { "pet_stance", "" },
+                { "pet_identity_rows", "" }, { "scale", "" }, { "weapon_damage", "" }, { "attack_time_ms", "" },
+                { "cast_speed", "" }, { "damage_taken_pct", "school" }, { "melee_crit_pct", "" },
             };
             return metrics;
         }
@@ -205,6 +246,11 @@ namespace DC::GameplayTest
                 if (knownSlot == slot)
                     return;
             actor.displacedItems.emplace_back(slot, item);
+        }
+
+        bool HasAutocast(Pet const* pet, uint32 spellId)
+        {
+            return std::find(pet->m_autospells.begin(), pet->m_autospells.end(), spellId) != pet->m_autospells.end();
         }
 
         bool MoveIndex(std::string const& name, UnitMoveType& out)
@@ -459,9 +505,13 @@ namespace DC::GameplayTest
             std::string const& id = ref->AsString();
             if (ctx.actors.count(id) || (!actorOnly && ctx.spawns.count(id)))
                 return true;
+            if (!actorOnly)
+                for (std::string_view suffix : { PET_REFERENCE, LURED_REFERENCE })
+                    if (id.ends_with(suffix) && ctx.actors.count(id.substr(0, id.size() - suffix.size())))
+                        return true;
 
             error = Acore::StringFormat("\"{}\": unknown {} '{}'{}", key, actorOnly ? "actor" : "reference", id,
-                actorOnly ? "" : " (actors and objects spawned by an earlier step)");
+                actorOnly ? "" : " (actors, \"<actor>.pet\", \"<actor>.lured\" and what an earlier step spawned)");
             return false;
         }
 
@@ -673,6 +723,12 @@ namespace DC::GameplayTest
             if (metric == "has_title" && !sCharTitlesStore.LookupEntry(spec.GetUInt("title")))
             {
                 error = "unknown title " + std::to_string(spec.GetUInt("title"));
+                return false;
+            }
+
+            if (metric == "has_achievement" && !sAchievementStore.LookupEntry(spec.GetUInt("achievement")))
+            {
+                error = "unknown achievement " + std::to_string(spec.GetUInt("achievement"));
                 return false;
             }
 
@@ -902,6 +958,30 @@ namespace DC::GameplayTest
                     return false;
                 }
                 ctx.spawns.insert(id);
+            }
+            else if (action == "pet_create" || action == "pet_stable_give")
+            {
+                uint32 const entry = step.GetUInt("entry");
+                CreatureTemplate const* beast = sObjectMgr->GetCreatureTemplate(entry);
+                if (!beast || !beast->IsTameable(true))
+                {
+                    error = Acore::StringFormat("creature entry {} does not exist or cannot be tamed", entry);
+                    return false;
+                }
+            }
+            else if (step.Has("stable") && (!step.GetUInt("stable") || step.GetUInt("stable") > MAX_PET_STABLES))
+            {
+                error = Acore::StringFormat("\"stable\" must be a stable slot, 1-{}", MAX_PET_STABLES);
+                return false;
+            }
+            else if (action == "pet_set")
+            {
+                uint32 const size = step.GetUInt("size_pct", 100);
+                if (size < 50 || size > 200)
+                {
+                    error = "\"size_pct\" must be 50-200";
+                    return false;
+                }
             }
             else if (action == "add_item" || action == "remove_item")
             {
@@ -1221,6 +1301,8 @@ namespace DC::GameplayTest
             return MetricOk(unit->GetHealthPct());
         if (metric == "level")
             return MetricOk(unit->GetLevel());
+        if (metric == "stand_state")
+            return MetricOk(unit->getStandState());
         if (metric == "alive")
             return MetricOk(unit->IsAlive() ? 1.0 : 0.0);
         if (metric == "in_combat")
@@ -1252,6 +1334,104 @@ namespace DC::GameplayTest
         }
         if (metric == "armor")
             return MetricOk(unit->GetArmor());
+
+        // What a unit really hits with and takes. For a pet these are the only places where its passives can be seen.
+        if (metric == "scale")
+            return MetricOk(unit->GetObjectScale());
+        if (metric == "weapon_damage")
+            return MetricOk((unit->GetFloatValue(UNIT_FIELD_MINDAMAGE) + unit->GetFloatValue(UNIT_FIELD_MAXDAMAGE)) / 2);
+        if (metric == "attack_time_ms")
+            return MetricOk(unit->GetFloatValue(UNIT_FIELD_BASEATTACKTIME));
+        if (metric == "cast_speed")
+            return MetricOk(unit->GetFloatValue(UNIT_MOD_CAST_SPEED));
+        if (metric == "melee_crit_pct")
+            return MetricOk(unit->GetUnitCriticalChance(BASE_ATTACK, unit));
+        if (metric == "damage_taken_pct")
+        {
+            uint32 const school = spec.GetUInt("school");
+            if (school >= MAX_SPELL_SCHOOL)
+                return MetricError("\"school\" must be 0-6");
+            return MetricOk(100.0 *
+                unit->GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, 1 << school));
+        }
+
+        // What only the owner reads in the chat, for all players together
+        if (metric == "pet_lines")
+            return MetricOk(DCPets::GetLineCount(DCPets::PetMood(spec.GetUInt("mood"))));
+
+        if (metric == "pet_nature" || metric == "pet_quirk" || metric == "pet_quirk2" || metric == "pet_size_pct" ||
+            metric == "pet_variant")
+        {
+            Pet const* pet = unit->ToPet();
+            if (!pet)
+                return MetricError("metric '" + metric + "' needs a pet: \"<actor>.pet\"");
+            DarkChaos::PetTraits const* traits = DarkChaos::GetPetTraits(pet);
+            DarkChaos::PetTraits const known = traits ? *traits : DarkChaos::PetTraits{};
+            uint8 const value = metric == "pet_nature" ? known.Nature : metric == "pet_quirk" ? known.Quirk1 :
+                metric == "pet_quirk2" ? known.Quirk2 : metric == "pet_size_pct" ? known.SizePct : known.Variant;
+            return MetricOk(value, DCPets::DescribeTraits(known.Nature, known.Quirk1, known.Quirk2, false));
+        }
+
+        if (metric == "pet_food")
+        {
+            Pet const* pet = unit->ToPet();
+            return pet ? MetricOk(DCPets::GetFood(pet)) :
+                MetricError("metric 'pet_food' needs a pet: \"<actor>.pet\"");
+        }
+
+        if (metric == "pet_talent_points" || metric == "pet_talents_spent" || metric == "pet_named" ||
+            metric == "pet_bond_level")
+        {
+            Pet* pet = unit->ToPet();
+            if (!pet)
+                return MetricError("metric '" + metric + "' needs a pet: \"<actor>.pet\"");
+            if (metric == "pet_talent_points")
+                return MetricOk(pet->GetMaxTalentPointsForLevel(pet->GetLevel()));
+            if (metric == "pet_talents_spent")
+                return MetricOk(pet->m_usedTalentCount);
+            if (metric == "pet_named")
+                return MetricOk(pet->GetName() == spec.GetString("name") ? 1 : 0, pet->GetName());
+            DarkChaos::PetTraits const* traits = DarkChaos::GetPetTraits(pet);
+            return MetricOk(traits ? traits->BondLevel : 0, DCPets::GetNameWithTitle(pet));
+        }
+
+        if (metric == "pet_stance")
+        {
+            Pet const* pet = unit->ToPet();
+            if (!pet)
+                return MetricError("metric 'pet_stance' needs a pet: \"<actor>.pet\"");
+            return MetricOk(uint32(pet->GetReactState()));
+        }
+
+        if (metric == "pet_autocast")
+        {
+            Pet const* pet = unit->ToPet();
+            if (!pet)
+                return MetricError("metric 'pet_autocast' needs a pet: \"<actor>.pet\"");
+            return MetricOk(HasAutocast(pet, spec.GetUInt("spell")) ? 1.0 : 0.0);
+        }
+
+        // In memory; the table gets them when the character is saved
+        if (metric == "pet_bond" || metric == "pet_kills")
+        {
+            Pet* pet = unit->ToPet();
+            Player* owner = pet ? pet->GetOwner() : nullptr;
+            DarkChaos::PetIdentity const* identity = owner ?
+                DarkChaos::GetPetIdentity(owner, pet->GetCharmInfo()->GetPetNumber(), pet->GetEntry()) : nullptr;
+            if (!identity)
+                return MetricError("metric '" + metric + "' needs the pet of a player: \"<actor>.pet\"");
+            return MetricOk(metric == "pet_bond" ? identity->Bond : identity->Kills);
+        }
+
+        if (metric == "threat")
+        {
+            Unit* other = ResolveUnit(run, spec.GetString("target"));
+            if (!other)
+                return MetricPending("'" + spec.GetString("target") + "' is not in the world");
+            if (!unit->GetThreatMgr().CanHaveThreatList())
+                return MetricError("'" + unitRef + "' keeps no threat list");
+            return MetricOk(unit->GetThreatMgr().GetThreat(other));
+        }
         if (metric == "speed_rate")
         {
             UnitMoveType move = MOVE_RUN;
@@ -1296,15 +1476,19 @@ namespace DC::GameplayTest
             return MetricOk(aura ? aura->GetDuration() : 0);
         }
 
+        // A player's spellbook or what a pet has learned
+        if (metric == "knows_spell")
+            return MetricOk(unit->HasSpell(spec.GetUInt("spell")) ? 1.0 : 0.0);
+
+        // What is left of the spell's own or category cooldown, in ms (0 when it is ready). For a pet the proof that it
+        // cast the spell.
+        if (metric == "spell_cooldown_ms")
+            return MetricOk(unit->GetSpellHistory()->GetRemainingCooldown(spec.GetUInt("spell")));
+
         Player* player = unit->ToPlayer();
         if (!player)
             return MetricError("metric '" + metric + "' needs a player actor, '" + unitRef + "' is a creature");
 
-        if (metric == "knows_spell")
-            return MetricOk(player->HasSpell(spec.GetUInt("spell")) ? 1.0 : 0.0);
-        // What is left of the spell's own or category cooldown, in ms (0 when it is ready).
-        if (metric == "spell_cooldown_ms")
-            return MetricOk(player->GetSpellHistory()->GetRemainingCooldown(spec.GetUInt("spell")));
         if (metric == "skill")
             return MetricOk(player->GetPureSkillValue(spec.GetUInt("skill")));
         if (metric == "skill_max")
@@ -1320,6 +1504,13 @@ namespace DC::GameplayTest
             return MetricOk(uint32(player->GetQuestStatus(spec.GetUInt("quest"))));
         if (metric == "quest_rewarded")
             return MetricOk(player->GetQuestRewardStatus(spec.GetUInt("quest")) ? 1.0 : 0.0);
+        if (metric == "quest_available")
+        {
+            Quest const* quest = sObjectMgr->GetQuestTemplate(spec.GetUInt("quest"));
+            return MetricOk(quest && player->CanTakeQuest(quest, false) ? 1.0 : 0.0);
+        }
+        if (metric == "has_achievement")
+            return MetricOk(player->HasAchieved(spec.GetUInt("achievement")) ? 1.0 : 0.0);
         if (metric == "money")
             return MetricOk(player->GetMoney());
         if (metric == "xp")
@@ -1337,6 +1528,29 @@ namespace DC::GameplayTest
 
         // The letters in the mailbox now (a letter to an online player is there at once): how many, and the items
         // (stack counts) and money they carry.
+        if (metric == "pets_stabled" || metric == "pets_dismissed")
+        {
+            PetStable const* stable = player->GetPetStable();
+            if (!stable)
+                return MetricOk(0);
+            return MetricOk(metric == "pets_stabled" ? stable->GetStabledPetCount() : stable->UnslottedPets.size());
+        }
+
+        // What the database has. Writes are asynchronous, so ask with "within_ms".
+        if (metric == "pet_rows")
+        {
+            QueryResult result = CharacterDatabase.Query("SELECT COUNT(*) FROM character_pet WHERE owner = {}",
+                player->GetGUID().GetCounter());
+            return MetricOk(result ? double(result->Fetch()[0].Get<uint64>()) : 0.0);
+        }
+
+        if (metric == "pet_identity_rows")
+        {
+            QueryResult result = CharacterDatabase.Query("SELECT COUNT(*) FROM dc_pet_identity WHERE owner = {}",
+                player->GetGUID().GetCounter());
+            return MetricOk(result ? double(result->Fetch()[0].Get<uint64>()) : 0.0);
+        }
+
         if (metric == "mail_count" || metric == "mail_items" || metric == "mail_money")
         {
             uint32 const wanted = spec.GetUInt("item", 0);
@@ -1561,7 +1775,8 @@ namespace DC::GameplayTest
             uint32 timeout = DEFAULT_STEP_TIMEOUT_MS;
             if (action == "teleport" || action == "prestige")
                 timeout = TELEPORT_TIMEOUT_MS;
-            else if (action == "item_upgrade")
+            else if (action == "item_upgrade" || action == "pet_call" || action == "pet_stable_take" ||
+                action == "pet_call_favourite")
                 timeout = 10000;
             else if (action == "fight")
                 timeout = FIGHT_FIND_MS + uint32(step.Find("stages")->Items().size() + 1) *
@@ -1649,6 +1864,10 @@ namespace DC::GameplayTest
             return StepDespawn(run, step, record);
         if (action == "kill")
             return StepKill(run, step, record);
+        if (action == "talk")
+            return StepTalk(run, step, record);
+        if (action == "use_object")
+            return StepUseObject(run, step, record);
         if (action == "revive")
             return StepRevive(run, step, record);
         if (action == "accept_resurrect")
@@ -1675,6 +1894,27 @@ namespace DC::GameplayTest
             return StepForceKit(run, step, record);
         if (action == "clear_mail")
             return StepClearMail(run, step, record);
+        if (action == "reset_achievements")
+            return StepResetAchievements(run, step, record);
+        if (action == "pet_create")
+            return StepPetCreate(run, step, record);
+        if (action == "pet_tame")
+            return StepPetTame(run, step, record);
+        if (action == "pet_dismiss")
+            return StepPetDismiss(run, step, record);
+        if (action == "pet_call")
+            return StepPetCall(run, step, record);
+        if (action == "pet_attack")
+            return StepPetAttack(run, step, record);
+        if (action.rfind("pet_stable_", 0) == 0 || action == "pet_favourite" || action == "pet_call_favourite")
+            return StepPetStable(run, step, record);
+        if (action == "pet_set" || action == "pet_reroll" || action == "pet_as_bot" || action == "pet_move_to" ||
+            action == "pet_set_name" || action == "pet_set_glow" || action == "pet_spend_talents")
+            return StepPetTraits(run, step, record);
+        if (action == "pet_autocast")
+            return StepPetAutocast(run, step, record);
+        if (action == "pet_feed")
+            return StepPetFeed(run, step, record);
 
         return StepError(record, "unknown action '" + action + "'");
     }
@@ -2350,9 +2590,11 @@ namespace DC::GameplayTest
 
     Outcome Runner::StepCast(Run& run, JsonValue const& step, StepRecord& record)
     {
-        Player* caster = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
+        // "caster" is a unit that casts in the place of the actor, such as its pet.
+        Unit* caster = step.Has("caster") ? ResolveUnit(run, step.GetString("caster")) :
+            ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
         if (!caster)
-            return StepError(record, "actor is not in the world");
+            return StepError(record, "the caster is not in the world");
 
         // A unit, or a gameobject the run spawned (a gathering node for Herb Gathering, Mining, ...).
         Unit* target = nullptr;
@@ -2378,8 +2620,8 @@ namespace DC::GameplayTest
             record.values.Set("cast_result", "not_known");
         else
         {
-            if (target)
-                caster->SetSelection(target->GetGUID());
+            if (target && caster->IsPlayer())
+                caster->ToPlayer()->SetSelection(target->GetGUID());
             SpellCastResult const result = targetObject ? caster->CastSpell(targetObject, spell, triggered) :
                 caster->CastSpell(target, spell, triggered ? TRIGGERED_FULL_MASK : TRIGGERED_NONE);
             record.values.Set("cast_result", uint32(result));
@@ -2565,6 +2807,45 @@ namespace DC::GameplayTest
 
         Unit::Kill(killer, victim, false);
         return victim->IsAlive() ? StepFail(record, "the target survived") : Outcome::Pass;
+    }
+
+    // The request that a right click on an NPC sends
+    Outcome Runner::StepTalk(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        Player* player = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
+        Unit* target = ResolveUnit(run, step.GetString("target"));
+        if (!player || !target)
+            return StepError(record, "actor or target is not in the world");
+        if (!player->GetNPCIfCanInteractWith(target->GetGUID(), UNIT_NPC_FLAG_NONE))
+            return StepFail(record, "the actor cannot talk to the target from here");
+
+        WorldPacket packet(CMSG_GOSSIP_HELLO, 8);
+        packet << target->GetGUID();
+        player->GetSession()->HandleGossipHelloOpcode(packet);
+        return Outcome::Pass;
+    }
+
+    // The request that a right click on an object sends. What comes of it is for the next steps to check.
+    Outcome Runner::StepUseObject(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        Player* player = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
+        GameObject* object = ResolveGameObject(run, step.GetString("target"));
+        if (!player || !object)
+            return StepError(record, "the actor is not in the world, or the target is no object in the world");
+
+        bool const wantUse = step.GetString("expect", "ok") != "fail";
+        bool const canUse = player->CanUseGameObjectNow() && object->CanBeUsedDirectlyBy(player) &&
+            object->IsWithinDistInMap(player, object->GetInteractionDistance());
+        if (canUse != wantUse)
+            return StepFail(record, wantUse ? "the actor cannot use the object from here" :
+                "the actor can use the object, a refusal was expected");
+        if (!canUse)
+            return Outcome::Pass;
+
+        WorldPacket packet(CMSG_GAMEOBJ_USE, 8);
+        packet << object->GetGUID();
+        player->GetSession()->HandleGameObjectUseOpcode(packet);
+        return Outcome::Pass;
     }
 
     Outcome Runner::StepRevive(Run& run, JsonValue const& step, StepRecord& record)
@@ -2886,6 +3167,385 @@ namespace DC::GameplayTest
         actor->mailTouched = true;
         record.values.Set("deleted", DeleteMail(player, {}));
         return Outcome::Pass;
+    }
+
+    // A character keeps its achievements for good, so without this a test of them proves something only once.
+    Outcome Runner::StepResetAchievements(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        ActorState const* actor = FindActor(run, actorId);
+        Player* player = ResolvePlayer(run, actorId);
+        if (!actor || !player)
+            return StepError(record, "actor '" + actorId + "' is not in the world");
+        if (!actor->headless)
+            return StepError(record, "reset_achievements deletes all achievements: headless actors only");
+
+        player->ResetAchievements();
+        return Outcome::Pass;
+    }
+
+    // ------------------------------------------------------------------
+    // Pet steps: pet_create, pet_dismiss, pet_call, pet_attack, and those of the stable
+    // ------------------------------------------------------------------
+
+    // A tamed pet of the actor's level without the hunt, made the way the Beastmaster makes one. It replaces every
+    // pet the lab character still has, also one an interrupted run left behind.
+    Outcome Runner::StepPetCreate(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        ActorState* actor = FindActor(run, actorId);
+        Player* player = ResolvePlayer(run, actorId);
+        if (!actor || !player)
+            return StepError(record, "actor '" + actorId + "' is not in the world");
+        if (!actor->headless)
+            return StepError(record, "pet_create deletes the pets the character has: headless actors only");
+        if (!player->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET))
+            return StepError(record, "pet_create needs a hunter");
+
+        uint32 const entry = step.GetUInt("entry");
+        if (!sObjectMgr->GetCreatureTemplate(entry)->IsTameable(player->CanTameExoticPets()))
+            return StepFail(record, "an exotic beast needs the Beast Mastery talent");
+
+        actor->petsTouched = true;
+        record.values.Set("deleted", DeletePets(player));
+
+        Pet* pet = player->CreatePet(entry);
+        if (!pet)
+            return StepFail(record, "the pet could not be created");
+
+        record.values.Set("guid", pet->GetGUID().ToString());
+        record.values.Set("name", pet->GetName());
+        record.values.Set("level", pet->GetLevel());
+        return Outcome::Pass;
+    }
+
+    // What Tame Beast does at the end of its cast, with a beast the scenario has spawned.
+    Outcome Runner::StepPetTame(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        ActorState* actor = FindActor(run, actorId);
+        Player* player = ResolvePlayer(run, actorId);
+        Unit* beast = ResolveUnit(run, step.GetString("target"));
+        if (!actor || !player || !beast)
+            return StepError(record, "'" + actorId + "' or the beast is not in the world");
+        if (!actor->headless)
+            return StepError(record, "pet_tame touches the pets the character has: headless actors only");
+        if (step.GetBool("keep", false) && player->GetPetStable() && player->GetPetStable()->CurrentPet)
+            return StepFail(record, "the actor has a pet already, and \"keep\" says not to delete it");
+        Creature const* creature = beast->ToCreature();
+        if (!creature || !creature->GetCreatureTemplate()->IsTameable(player->CanTameExoticPets()))
+            return StepFail(record, "the target is no beast this character can tame");
+
+        actor->petsTouched = true;
+        if (!step.GetBool("keep", false))
+            record.values.Set("deleted", DeletePets(player));
+
+        // This spell takes the target of the channel that casts it, so it has to be told
+        constexpr uint32 SPELL_TAME_BEAST_EFFECT = 13481;
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SPELL_TAME_BEAST_EFFECT);
+        if (!spellInfo)
+            return StepError(record, "spell 13481 is missing");
+
+        SpellCastTargets targets;
+        targets.SetUnitTarget(beast);
+        targets.SetObjectTargetChannel(beast->GetGUID());
+        record.values.Set("cast_result",
+            uint32(player->CastSpell(targets, spellInfo, nullptr, TRIGGERED_FULL_MASK)));
+        return ResolveUnit(run, actorId + std::string(PET_REFERENCE)) ? Outcome::Pass :
+            StepFail(record, "the beast was not tamed");
+    }
+
+    // What the hunter's Dismiss Pet does at the end of its cast.
+    Outcome Runner::StepPetDismiss(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        Player* player = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
+        if (!player)
+            return StepError(record, "actor is not in the world");
+
+        Pet* pet = player->GetPet();
+        if (!pet)
+            return StepFail(record, "the actor has no pet out");
+
+        player->RemovePet(pet, PET_SAVE_NOT_IN_SLOT);
+        return Outcome::Pass;
+    }
+
+    // Passes when the pet is loaded, so the step's duration is the time a player waits for it.
+    Outcome Runner::StepPetCall(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        Player* player = ResolvePlayer(run, actorId);
+        if (!player)
+            return StepError(record, "actor '" + actorId + "' is not in the world");
+
+        if (!run.scratch.issued)
+        {
+            if (player->GetPet())
+                return StepFail(record, "the actor already has a pet out");
+
+            SpellCastResult const result = player->CastSpell(player, step.GetUInt("spell", SPELL_CALL_PET), true);
+            record.values.Set("cast_result", uint32(result));
+            if (result != SPELL_CAST_OK)
+                return StepFail(record, "the call was refused");
+
+            run.scratch.issued = true;
+        }
+
+        return ResolveUnit(run, actorId + std::string(PET_REFERENCE)) ? Outcome::Pass : Outcome::Running;
+    }
+
+    // The request a click on the pet bar's Attack button sends.
+    Outcome Runner::StepPetAttack(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        Player* player = ResolvePlayer(run, actorId);
+        Unit* pet = ResolveUnit(run, actorId + std::string(PET_REFERENCE));
+        if (!player || !pet)
+            return StepError(record, "'" + actorId + std::string(PET_REFERENCE) + "' is not in the world");
+
+        Unit* target = ResolveUnit(run, step.GetString("target"));
+        if (!target)
+            return StepError(record, "target '" + step.GetString("target") + "' is not in the world");
+
+        WorldPacket packet(CMSG_PET_ACTION, 8 + 4 + 8);
+        packet << pet->GetGUID();
+        packet << uint32(MAKE_UNIT_ACTION_BUTTON(COMMAND_ATTACK, ACT_COMMAND));
+        packet << target->GetGUID();
+        player->GetSession()->HandlePetAction(packet);
+
+        bool const attacks = pet->GetVictim() == target;
+        bool const wantAttack = step.GetString("expect", "ok") != "fail";
+        record.values.Set("attacks", attacks);
+        if (attacks == wantAttack)
+            return Outcome::Pass;
+        return StepFail(record, wantAttack ? "the pet did not take the target" :
+            "the pet took the target, a refusal was expected");
+    }
+
+    // One request of the stable window, without the window: "stable" is the slot, "code" the answer that is expected
+    // (DCPets::StableAnswer, 0 = done). Taking and calling a pet pass when it is loaded.
+    Outcome Runner::StepPetStable(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        ActorState* actor = FindActor(run, actorId);
+        Player* player = ResolvePlayer(run, actorId);
+        if (!actor || !player)
+            return StepError(record, "actor '" + actorId + "' is not in the world");
+        if (!actor->headless)
+            return StepError(record, record.action + " changes the pets the character has: headless actors only");
+
+        if (!run.scratch.issued)
+        {
+            actor->petsTouched = true;
+
+            uint32 const slot = step.GetUInt("stable");
+            PetStable const* stable = player->GetPetStable();
+            uint32 const petNumber = slot && stable && stable->StabledPets[slot - 1] ?
+                stable->StabledPets[slot - 1]->PetNumber : 0;
+
+            uint32 code;
+            if (record.action == "pet_stable_give")
+            {
+                PetStable::PetInfo pet;
+                pet.CreatureId = step.GetUInt("entry");
+                pet.Level = player->GetLevel();
+
+                DarkChaos::PetIdentity identity;
+                identity.Origin = DarkChaos::PetOrigin::Given;
+                code = uint32(DCPets::GivePetToStable(player, pet, identity, DarkChaos::PetLogEvent::Given) ?
+                    PetStableResult::Ok : PetStableResult::NoFreeSlot);
+            }
+            else if (record.action == "pet_stable_store")
+                code = uint32(player->StorePetInStable());
+            else if (record.action == "pet_stable_take")
+                code = uint32(player->TakePetFromStable(petNumber));
+            else if (record.action == "pet_stable_release")
+                code = DCPets::ReleaseStabledPet(player, petNumber);
+            else if (record.action == "pet_favourite")
+                code = DCPets::SetFavourite(player, petNumber, step.GetBool("on", true));
+            else
+                code = DCPets::CallFavourite(player, petNumber);
+
+            uint32 const wanted = step.GetUInt("code");
+            record.values.Set("code", code);
+
+            // Stored a moment ago: the window asks again as well
+            if (code == uint32(PetStableResult::Busy) && code != wanted)
+            {
+                record.message = "the pet was stored a moment ago";
+                return Outcome::Running;
+            }
+
+            if (code != wanted)
+                return StepFail(record, Acore::StringFormat("answer {}, expected {}", code, wanted));
+            if (code || (record.action != "pet_stable_take" && record.action != "pet_call_favourite"))
+                return Outcome::Pass;
+
+            record.message.clear();
+            run.scratch.issued = true;
+        }
+
+        return ResolveUnit(run, actorId + std::string(PET_REFERENCE)) ? Outcome::Pass : Outcome::Running;
+    }
+
+    // The pet's temperament, quirks and size: set, rolled again, or taken from the character as for a bot. And the
+    // command Move To, without the spell in front of it.
+    Outcome Runner::StepPetTraits(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        ActorState* actor = FindActor(run, actorId);
+        Player* player = ResolvePlayer(run, actorId);
+        if (!actor || !player)
+            return StepError(record, "actor '" + actorId + "' is not in the world");
+        if (!actor->headless)
+            return StepError(record, record.action + " changes the pets the character has: headless actors only");
+
+        actor->petsTouched = true;
+        if (record.action == "pet_as_bot")
+        {
+            DC::GameplayTest::SetPetsOfABot(player, step.GetBool("enabled", true));
+            return Outcome::Pass;
+        }
+
+        Unit* unit = ResolveUnit(run, actorId + std::string(PET_REFERENCE));
+        Pet* pet = unit ? unit->ToPet() : nullptr;
+        if (!pet)
+            return StepError(record, "'" + actorId + std::string(PET_REFERENCE) + "' is not in the world");
+
+        if (record.action == "pet_move_to")
+        {
+            bool const goes = DCPets::SendPetTo(pet, float(step.GetNumber("x")), float(step.GetNumber("y")),
+                float(step.GetNumber("z")));
+            return goes ? Outcome::Pass : StepFail(record, "the pet has no way there");
+        }
+
+        if (record.action == "pet_spend_talents")
+        {
+            uint8 points = 0;
+            do
+            {
+                points = pet->GetFreeTalentPoints();
+                for (TalentEntry const* talent : sTalentStore)
+                    for (uint32 rank = 0; rank < MAX_PET_TALENT_RANK; ++rank)
+                        if (talent->RankID[rank])
+                            player->LearnPetTalent(pet->GetGUID(), talent->TalentID, rank);
+            } while (points > pet->GetFreeTalentPoints());
+
+            record.values.Set("spent", pet->m_usedTalentCount);
+            return points ? StepFail(record, Acore::StringFormat("{} points are left", points)) : Outcome::Pass;
+        }
+
+        if (record.action == "pet_reroll" || record.action == "pet_set_name" || record.action == "pet_set_glow")
+        {
+            uint32 const code = record.action == "pet_reroll" ? DCPets::Reroll(player) :
+                record.action == "pet_set_name" ? DCPets::SetName(player, step.GetString("name")) :
+                DCPets::SetGlow(player, step.GetBool("enabled", true));
+            uint32 const wanted = step.GetUInt("code");
+            record.values.Set("code", code);
+            return code == wanted ? Outcome::Pass :
+                StepFail(record, Acore::StringFormat("answer {}, expected {}", code, wanted));
+        }
+
+        DarkChaos::PetTraits traits;
+        traits.Nature = uint8(step.GetUInt("nature"));
+        traits.Quirk1 = uint8(step.GetUInt("quirk"));
+        traits.Quirk2 = uint8(step.GetUInt("quirk2"));
+        traits.SizePct = uint8(step.GetUInt("size_pct", 100));
+        traits.BondLevel = uint8(step.GetUInt("bond_level"));
+        traits.FavouriteFood = uint8(step.GetUInt("food"));
+        return DCPets::SetTraits(player, pet, traits) ? Outcome::Pass :
+            StepFail(record, "a number that is not there, or the identity is turned off");
+    }
+
+    // The request a right click on a spell of the pet bar sends
+    Outcome Runner::StepPetAutocast(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        Player* player = ResolvePlayer(run, actorId);
+        Unit* unit = ResolveUnit(run, actorId + std::string(PET_REFERENCE));
+        Pet const* pet = unit ? unit->ToPet() : nullptr;
+        if (!player || !pet)
+            return StepError(record, "'" + actorId + std::string(PET_REFERENCE) + "' is not in the world");
+
+        WorldPacket packet(CMSG_PET_SPELL_AUTOCAST);
+        WorldPackets::Pet::PetSpellAutocast request(std::move(packet));
+        request.PetGUID = pet->GetGUID();
+        request.SpellID = step.GetUInt("spell");
+        request.AutocastEnabled = step.GetBool("enabled", true);
+        player->GetSession()->HandlePetSpellAutocastOpcode(request);
+        return HasAutocast(pet, request.SpellID) == request.AutocastEnabled ? Outcome::Pass :
+            StepFail(record, "the pet does not know the spell, or it cannot be on autocast");
+    }
+
+    // Feed Pet with one of these items from the bags, as a client casts it
+    Outcome Runner::StepPetFeed(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        ActorState* actor = FindActor(run, actorId);
+        Player* player = ResolvePlayer(run, actorId);
+        if (!actor || !player)
+            return StepError(record, "actor '" + actorId + "' is not in the world");
+
+        uint32 const entry = step.GetUInt("item");
+        if (!player->HasItemCount(entry))
+        {
+            if (!player->AddItem(entry, 1))
+                return StepFail(record, "the item could not be added");
+            ++actor->addedItems[entry];
+        }
+
+        Item* food = player->GetItemByEntry(entry);
+        if (!food)
+            return StepFail(record, "the item is not in the bags");
+
+        constexpr uint32 SPELL_FEED_PET = 6991;
+        player->RemoveSpellCooldown(SPELL_FEED_PET);
+        SpellCastTargets targets;
+        targets.SetItemTarget(food);
+        uint32 const before = player->GetItemCount(entry);
+        uint32 const code = uint32(player->CastSpell(targets, sSpellMgr->GetSpellInfo(SPELL_FEED_PET), nullptr));
+        uint32 const eaten = before - player->GetItemCount(entry);
+        uint32& added = actor->addedItems[entry];
+        added -= std::min(added, eaten);
+
+        uint32 const wanted = step.GetUInt("code", uint32(SPELL_CAST_OK));
+        record.values.Set("code", code);
+        record.values.Set("eaten", eaten);
+        if (code != wanted)
+            return StepFail(record, Acore::StringFormat("cast result {}, expected {}", code, wanted));
+        return eaten == (wanted == uint32(SPELL_CAST_OK) ? 1u : 0u) ? Outcome::Pass :
+            StepFail(record, "the food was not eaten, or eaten though it was refused");
+    }
+
+    uint32 DeletePets(Player* player)
+    {
+        DCPets::ClearCallCooldown(player);
+
+        uint32 deleted = 0;
+        if (Pet* pet = player->GetPet())
+        {
+            player->RemovePet(pet, PET_SAVE_AS_DELETED);
+            ++deleted;
+        }
+        player->SetTemporaryUnsummonedPetNumber(0);
+
+        PetStable* stable = player->GetPetStable();
+        if (!stable)
+            return deleted;
+
+        std::vector<uint32> stored;
+        if (stable->CurrentPet)
+            stored.push_back(stable->CurrentPet->PetNumber);
+        for (Optional<PetStable::PetInfo> const& pet : stable->StabledPets)
+            if (pet)
+                stored.push_back(pet->PetNumber);
+        for (PetStable::PetInfo const& pet : stable->UnslottedPets)
+            stored.push_back(pet.PetNumber);
+
+        for (uint32 petNumber : stored)
+            deleted += player->DeletePet(petNumber);
+
+        return deleted;
     }
 
     uint32 DeleteMail(Player* player, std::set<uint32> const& keep)

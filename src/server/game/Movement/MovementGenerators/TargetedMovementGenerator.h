@@ -52,6 +52,7 @@ public:
 
     bool PositionOkay(T* owner, Unit* target, Optional<float> maxDistance, Optional<ChaseAngle> angle);
     bool SeesStandingTarget(T* owner, Unit* target);
+    bool RemembersSpot(Unit const* target);
 
     void unitSpeedChanged() { _lastTargetPosition.reset(); }
     Unit* GetTarget() const { return AbstractFollower::GetTarget(); }
@@ -78,8 +79,25 @@ private:
         Milliseconds Time;
     };
 
+    // DarkChaos: where a pet found its way after the spot behind the target had none, or a long one. The next searches
+    // begin there.
+    enum class PetSpotKind : uint8
+    {
+        Behind,     // a long way, but no other spot was closer
+        Nearest,    // on the side of the pet
+        Target      // the place of the target itself
+    };
+
+    struct PetSpot
+    {
+        PetSpotKind Kind;
+        Position Target;
+        Milliseconds Time;
+    };
+
     Optional<Position> _lastTargetPosition;
     Optional<FreeView> _freeView;
+    Optional<PetSpot> _petSpot;
     Optional<ChaseRange> _range;
     Optional<ChaseAngle> _angle;
     bool _movingTowards = true;
@@ -114,6 +132,7 @@ public:
     }
 
     bool PositionOkay(Unit* target, bool isPlayerPet, bool& targetIsMoving, uint32 diff);
+    bool IsLeftBehind(Pet* pet, Player const* petOwner);
 
     static void _clearUnitStateMove(T* u) { u->ClearUnitState(UNIT_STATE_FOLLOW_MOVE); }
     static void _addUnitStateMove(T* u) { u->AddUnitState(UNIT_STATE_FOLLOW_MOVE); }
@@ -125,6 +144,16 @@ private:
     TimeTrackerSmall i_recheckPredictedDistanceTimer;
     bool i_recheckPredictedDistance;
     TimeTrackerSmall _botFollowerRepathTimer;  // a bot's pet or companion keeps its follow path until this runs out
+
+    // DarkChaos: a pet far behind its owner, and since when it has not come closer
+    struct FarBehind
+    {
+        float Distance;
+        Milliseconds Since;
+    };
+
+    Optional<FarBehind> _farBehind;
+    Optional<Milliseconds> _ownerFellAt; // off a ledge, the pet waits there for the landing
 
     Optional<Position> _lastTargetPosition;
     Optional<Position> _lastPredictedPosition;

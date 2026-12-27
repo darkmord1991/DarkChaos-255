@@ -94,6 +94,8 @@ local DARK_CHAOS_ZONES = {
 -- lists instances either, and several have no map art to land on).
 local DARK_CHAOS_OTHER = {
     [669]  = "Blackwing Descent",
+    [815]  = "Gilneas City",
+    [816]  = "Scarlet Citadel",
     [819]  = "Timbermaw Hold",
     [820]  = "Blackfathom Deeps (92-96)",
     [821]  = "Stratholme",

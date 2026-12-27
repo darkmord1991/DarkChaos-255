@@ -22,6 +22,8 @@
 #include "HalfTest.h"
 #include "MoveSplineInit.h"
 #include "Pet.h"
+#include "PetMovement.h"
+#include "PetState.h"
 #include "Player.h"
 #include "Spell.h"
 #include "Transport.h"
@@ -53,6 +55,10 @@ namespace
     // DarkChaos: how long a free view stays valid while the chaser and its target stand (a door may close)
     constexpr Milliseconds FREE_VIEW_TIME = 1s;
 
+    // DarkChaos: how long, and how far the target may move, until a pet tries the spot behind it again
+    constexpr Milliseconds PET_SPOT_TIME = 2s;
+    constexpr float PET_SPOT_DISTANCE = 10.0f;
+
     bool BelongsToRealPlayer(Unit const* unit)
     {
         Player const* player = unit->GetCharmerOrOwnerPlayerOrPlayerItself();
@@ -64,6 +70,14 @@ namespace
     {
         uint32 const id = owner->IsPlayer() ? owner->GetGUID().GetCounter() : owner->GetEntry();
         return DarkChaos::IsRuleOff(DarkChaos::HalfTestRule::ChaseStep, id);
+    }
+
+    // Whether a pet walks more than twice the direct distance to a spot around its target
+    bool IsLongWayToSpot(Unit const* pet, float x, float y, float z, float pathLength)
+    {
+        constexpr float MIN_LENGTH = 10.0f; // below that, another spot saves nothing
+
+        return pathLength > MIN_LENGTH && pathLength > 2.0f * pet->GetExactDist(x, y, z);
     }
 }
 
@@ -107,6 +121,17 @@ bool ChaseMovementGenerator<T>::SeesStandingTarget(T* owner, Unit* target)
     return true;
 }
 
+// DarkChaos: whether the spot of the last search around the target still counts
+template<class T>
+bool ChaseMovementGenerator<T>::RemembersSpot(Unit const* target)
+{
+    if (_petSpot && (GameTime::GetGameTimeMS() - _petSpot->Time >= PET_SPOT_TIME ||
+        target->GetExactDistSq(_petSpot->Target) >= G3D::square(PET_SPOT_DISTANCE)))
+        _petSpot.reset();
+
+    return _petSpot.has_value();
+}
+
 template<class T>
 void ChaseMovementGenerator<T>::SetOffsetAndAngle(std::optional<ChaseRange> dist, std::optional<ChaseAngle> angle)
 {
@@ -114,6 +139,7 @@ void ChaseMovementGenerator<T>::SetOffsetAndAngle(std::optional<ChaseRange> dist
     _angle = angle;
     _fallbackPositioning = false;
     _lastTargetPosition.reset();
+    _petSpot.reset();
 }
 
 template<class T>
@@ -123,6 +149,7 @@ void ChaseMovementGenerator<T>::SetNewTarget(Unit* target)
     _fallbackPositioning = false;
     _lastTargetPosition.reset();
     _freeView.reset();
+    _petSpot.reset();
 }
 
 template<class T>
@@ -148,6 +175,7 @@ template<class T>
 bool ChaseMovementGenerator<T>::DispatchSplineToPosition(T* owner, float x, float y, float z, bool walk, bool cutPath, float maxTarget, bool forceDest, bool target)
 {
     Creature* cOwner = owner->ToCreature();
+    Pet* pet = cOwner ? cOwner->ToPet() : nullptr;
     G3D::Vector3 const targetPos = GetTarget()->GetPosition();
 
     if (owner->IsHovering())
@@ -163,8 +191,14 @@ bool ChaseMovementGenerator<T>::DispatchSplineToPosition(T* owner, float x, floa
         // Players and Player-controlled units have more erratic movement, skip failure
         if (cOwner && (cOwner->IsPet() || cOwner->IsControlledByPlayer())
             && !GetTarget()->IsCharmedOwnedByPlayerOrPlayer())
+        {
             if (pathType & PATHFIND_INCOMPLETE)
                 return false;
+
+            // DarkChaos: a way too long for the path search comes back as a straight line through everything
+            if ((pathType & PATHFIND_SHORT) && pet && DarkChaos::HasPetMovementRules(pet))
+                return false;
+        }
 
         return true;
     };
@@ -172,21 +206,59 @@ bool ChaseMovementGenerator<T>::DispatchSplineToPosition(T* owner, float x, floa
     bool pathFailed = !i_path->CalculatePath(x, y, z, forceDest) || !isPathUsable();
     bool usedFallback = false;
 
+    // DarkChaos: the spot of the last search has no way any more. The next update starts again behind the target.
+    if (pathFailed && _petSpot)
+    {
+        _petSpot.reset();
+        _lastTargetPosition.reset();
+        return false;
+    }
+
+    bool const otherSpotAllowed = (!_range || _range->MaxRange <= CONTACT_DISTANCE) &&
+        !GetTarget()->IsCharmedOwnedByPlayerOrPlayer();
+
+    // DarkChaos: a pet looks for another spot around every target, not only around a big one, and also when the way to
+    // the spot behind the target is a long one. What it finds counts for a while, so there is one such round at most in
+    // PET_SPOT_TIME.
+    bool looksAround = false;
+    std::unique_ptr<PathGenerator> longWay;
+    if (pet && otherSpotAllowed && (pathFailed ||
+        (!cutPath && !_petSpot && IsLongWayToSpot(owner, x, y, z, i_path->getPathLength()))) &&
+        DarkChaos::HasPetMovementRules(pet))
+    {
+        looksAround = true;
+        if (!pathFailed)
+        {
+            longWay = std::move(i_path);
+            i_path = std::make_unique<PathGenerator>(owner);
+            pathFailed = true;
+        }
+    }
+
+    auto findOtherWay = [&]()
+    {
+        if (pet)
+            DarkChaos::PetCounters::Count(DarkChaos::PetCounter::ChaseExtraSearch, DarkChaos::IsBotPet(pet));
+
+        // Instead of a long way, only a clearly shorter one
+        return i_path->CalculatePath(x, y, z, forceDest) && isPathUsable() &&
+            (!longWay || i_path->getPathLength() < 0.75f * longWay->getPathLength());
+    };
+
     // Targets with an oversized combat reach can stand entirely over unwalkable space
     // (e.g. Kologarn) so pathing to their center or to an angled near point (pets chase
     // to behind the target, which may hang over the void) fails even though the melee
     // ring covers the navmesh. Retry against the nearest point on the ring, ignoring the
     // chase angle, via GetNearPoint2D: GetNearPoint's LoS repositioning must be avoided
     // here, it can rotate the point to the far side of the target.
-    if (pathFailed && (!_range || _range->MaxRange <= CONTACT_DISTANCE)
-        && !GetTarget()->IsCharmedOwnedByPlayerOrPlayer() && GetTarget()->GetCombatReach() > NOMINAL_MELEE_RANGE)
+    if (pathFailed && otherSpotAllowed && (looksAround || GetTarget()->GetCombatReach() > NOMINAL_MELEE_RANGE))
     {
         GetTarget()->GetNearPoint2D(owner, x, y, 0.0f, GetTarget()->GetAngle(owner));
         z = targetPos.z;
         owner->UpdateAllowedPositionZ(x, y, z);
         if (std::abs(z - targetPos.z) < maxTarget)
         {
-            pathFailed = !i_path->CalculatePath(x, y, z, forceDest) || !isPathUsable();
+            pathFailed = !findOtherWay();
             // the destination already lies on the melee ring, nothing to cut
             cutPath = false;
 
@@ -207,7 +279,7 @@ bool ChaseMovementGenerator<T>::DispatchSplineToPosition(T* owner, float x, floa
                 x = targetPos.x;
                 y = targetPos.y;
                 z = groundZ;
-                pathFailed = !i_path->CalculatePath(x, y, z, forceDest) || !isPathUsable();
+                pathFailed = !findOtherWay();
                 cutPath = true;
                 if (!pathFailed)
                     usedFallback = true;
@@ -215,11 +287,30 @@ bool ChaseMovementGenerator<T>::DispatchSplineToPosition(T* owner, float x, floa
         }
     }
 
+    if (longWay && pathFailed)
+    {
+        i_path = std::move(longWay);
+        cutPath = false;
+        pathFailed = false;
+    }
+
+    if (looksAround && !pathFailed)
+    {
+        PetSpotKind kind = PetSpotKind::Behind;
+        if (usedFallback)
+            kind = cutPath ? PetSpotKind::Target : PetSpotKind::Nearest;
+
+        _petSpot = PetSpot{ kind, GetTarget()->GetPosition(), GameTime::GetGameTimeMS() };
+    }
+
     if (pathFailed)
     {
         _fallbackPositioning = false;
         if (cOwner)
         {
+            if (pet)
+                DarkChaos::OnPetChaseGivenUp(pet, GetTarget());
+
             cOwner->SetCannotReachTarget(GetTarget()->GetGUID());
 
             if (cOwner->IsPet() || cOwner->IsControlledByPlayer())
@@ -230,7 +321,9 @@ bool ChaseMovementGenerator<T>::DispatchSplineToPosition(T* owner, float x, floa
         return false;
     }
 
-    _fallbackPositioning = usedFallback;
+    _fallbackPositioning = usedFallback || (_petSpot && _petSpot->Kind != PetSpotKind::Behind);
+    if (usedFallback && pet)
+        DarkChaos::PetCounters::Count(DarkChaos::PetCounter::ChaseSecondTry, DarkChaos::IsBotPet(pet));
 
     if (cutPath)
         i_path->ShortenPathUntilDist(targetPos, maxTarget);
@@ -387,11 +480,20 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
         _mutualChase = mutualChase;
         _fallbackPositioning = false;
         angle = mutualChase ? Optional<ChaseAngle>() : _angle;
+
+        // DarkChaos: a moment ago the spot behind the target had no way, and another one had
+        bool const otherSpot = RemembersSpot(target) && _petSpot->Kind != PetSpotKind::Behind;
+        if (otherSpot)
+            angle.reset();
+
         if (owner->HasUnitState(UNIT_STATE_CHASE_MOVE) || !PositionOkay(owner, target, maxTarget, angle))
         {
             // can we get to the target?
             if (cOwner && !target->isInAccessiblePlaceFor(cOwner))
             {
+                if (Pet* pet = cOwner->ToPet(); pet && !pet->CanNotReachTarget())
+                    DarkChaos::OnPetChaseGivenUp(pet, target);
+
                 cOwner->SetCannotReachTarget(target->GetGUID());
                 cOwner->StopMoving();
                 i_path = nullptr;
@@ -437,6 +539,17 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
             {
                 // ...we'll pathfind to the center, then shorten the path
                 shortenPath = true;
+
+                if (otherSpot)
+                {
+                    if (_petSpot->Kind == PetSpotKind::Nearest)
+                    {
+                        target->GetNearPoint2D(owner, x, y, 0.0f, target->GetAngle(owner));
+                        shortenPath = false;
+                    }
+
+                    owner->UpdateAllowedPositionZ(x, y, z);
+                }
             }
             else
             {
@@ -484,6 +597,7 @@ void ChaseMovementGenerator<Creature>::DoInitialize(Creature* owner)
 {
     i_path = nullptr;
     _lastTargetPosition.reset();
+    _petSpot.reset();
     _fallbackPositioning = false;
     i_recheckDistance.Reset(0);
     i_leashExtensionTimer.Reset(owner->GetAttackTime(BASE_ATTACK));
@@ -546,6 +660,15 @@ static bool IsBot(Unit const* unit)
 {
     Player const* player = unit->ToPlayer();
     return player && player->GetSession() && player->GetSession()->IsBot();
+}
+
+// Whether a follower walks more than twice the direct distance, for example back up to an owner who jumped off a ledge.
+static bool IsLongWayRound(Unit const* follower, G3D::Vector3 const& destination, float pathLength)
+{
+    constexpr float MIN_DISTANCE = 5.0f; // below that, a step around a corner would count
+
+    float const direct = follower->GetExactDist(destination.x, destination.y, destination.z);
+    return direct > MIN_DISTANCE && pathLength > 2.0f * direct;
 }
 
 static float GetTargetSpeedInMotion(Unit* target)
@@ -682,6 +805,32 @@ bool FollowMovementGenerator<T>::PositionOkay(Unit* target, bool isPlayerPet, bo
     return true;
 }
 
+// DarkChaos: far behind and not coming closer for a while. By time and distance only: under water, the kind of path
+// says nothing (azerothcore-wotlk issue 25071).
+template<class T>
+bool FollowMovementGenerator<T>::IsLeftBehind(Pet* pet, Player const* petOwner)
+{
+    constexpr float FAR_BEHIND = 30.0f;
+    constexpr Milliseconds PATIENCE = 5s;
+
+    float const distance = pet->GetExactDist(petOwner);
+    if (distance <= FAR_BEHIND || !DarkChaos::MayPlacePet(pet, petOwner))
+    {
+        _farBehind.reset();
+        return false;
+    }
+
+    Milliseconds const now = GameTime::GetGameTimeMS();
+    if (!_farBehind || distance < _farBehind->Distance - 1.0f)
+    {
+        _farBehind = FarBehind{ distance, now };
+        return false;
+    }
+
+    // Not in the middle of a jump. The mark of a fall can stay on a bot, so this has an end.
+    return now - _farBehind->Since >= (petOwner->Unit::IsFalling() ? 2 * PATIENCE : PATIENCE);
+}
+
 template<class T>
 bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
 {
@@ -700,6 +849,7 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
         i_path = nullptr;
         owner->StopMoving();
         _lastTargetPosition.reset();
+        _farBehind.reset();
         return true;
     }
 
@@ -709,6 +859,13 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
     {
         if (target->GetGUID() == oPet->GetOwnerGUID())
             followingMaster = true;
+    }
+
+    Player* petOwner = followingMaster ? target->ToPlayer() : nullptr;
+    if (petOwner && IsLeftBehind(oPet, petOwner))
+    {
+        DarkChaos::PlacePetBesideOwner(oPet, petOwner, DarkChaos::PetCounter::PlacedLeftBehind);
+        return true;
     }
 
     bool forceDest =
@@ -747,6 +904,20 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
     }
     else
     {
+        // DarkChaos: its owner jumped off a ledge. The pet waits for the landing, it does not run off on the way round.
+        if (petOwner && target->IsFalling() && DarkChaos::IsOwnerBelow(oPet, petOwner) &&
+            DarkChaos::MayPlacePet(oPet, petOwner))
+        {
+            constexpr Milliseconds LONGEST_FALL = 10s; // the mark of a fall can stay on a bot
+
+            Milliseconds const now = GameTime::GetGameTimeMS();
+            if (!_ownerFellAt)
+                _ownerFellAt = now;
+
+            if (now - *_ownerFellAt < LONGEST_FALL)
+                return true;
+        }
+
         // A bot's pet or companion walks on along its last path for a short time, unless that path came to its end.
         if (limitRepath && !_botFollowerRepathTimer.Passed() && owner->HasUnitState(UNIT_STATE_FOLLOW_MOVE) &&
             !owner->movespline->Finalized())
@@ -786,7 +957,14 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
         else
             i_path->Clear();
 
-        target->MovePositionToFirstCollision(targetPosition, owner->GetCombatReach() + _range, target->ToAbsoluteAngle(_angle.RelativeAngle) - target->GetOrientation());
+        float const besideDistance = owner->GetCombatReach() + _range;
+        float const besideAngle = target->ToAbsoluteAngle(_angle.RelativeAngle) - target->GetOrientation();
+        // DarkChaos: a pet stands on the ground, also where its owner stands at a ledge and may fly
+        if (petOwner)
+            targetPosition = DarkChaos::GetSpotBesideOwner(oPet, petOwner, targetPosition, besideDistance, besideAngle,
+                targetIsMoving);
+        else
+            target->MovePositionToFirstCollision(targetPosition, besideDistance, besideAngle);
 
         float x, y, z;
         targetPosition.GetPosition(x, y, z);
@@ -820,6 +998,29 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
             return true;
         }
 
+        // DarkChaos: the owner is a floor lower, and the pet has no way there or a long one. A pet in the water
+        // can swim down.
+        bool const ownerFell = _ownerFellAt.has_value();
+        if (!target->IsFalling())
+            _ownerFellAt.reset();
+
+        if (petOwner && DarkChaos::IsOwnerBelow(oPet, petOwner) && !oPet->IsInWater() && !target->IsFalling())
+        {
+            constexpr float MAX_DROP_DISTANCE = 25.0f; // when nobody saw the owner fall
+
+            float const distance = oPet->GetExactDist(petOwner);
+            if ((ownerFell || distance <= MAX_DROP_DISTANCE) &&
+                (i_path->GetPathType() != PATHFIND_NORMAL || i_path->getPathLength() > 2.0f * distance) &&
+                DarkChaos::MayPlacePet(oPet, petOwner))
+            {
+                DarkChaos::PlacePetBesideOwner(oPet, petOwner, DarkChaos::PetCounter::PlacedAfterDrop);
+                return true;
+            }
+        }
+
+        if (followingMaster && IsLongWayRound(owner, i_path->GetActualEndPosition(), i_path->getPathLength()))
+            DarkChaos::PetCounters::Count(DarkChaos::PetCounter::FollowLongWay, followsBot);
+
         owner->AddUnitState(UNIT_STATE_FOLLOW_MOVE);
 
         Movement::MoveSplineInit init(owner);
@@ -845,6 +1046,8 @@ void FollowMovementGenerator<T>::DoInitialize(T* owner)
     i_path = nullptr;
     _lastTargetPosition.reset();
     _botFollowerRepathTimer.Reset(0);
+    _farBehind.reset();
+    _ownerFellAt.reset();
     owner->AddUnitState(UNIT_STATE_FOLLOW);
 }
 

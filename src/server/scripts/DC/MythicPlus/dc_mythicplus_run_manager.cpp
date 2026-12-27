@@ -321,6 +321,31 @@ namespace
         template<class T>
         void Visit(MapStoredObjectsOf<T>&) { }
     };
+
+    struct CreatureCollector
+    {
+        std::vector<Creature*> creatures;
+
+        void Visit(MapStoredObjectsOf<Creature>& stored)
+        {
+            creatures.reserve(stored.size());
+            for (auto const& [guid, creature] : stored)
+                if (creature)
+                    creatures.push_back(creature);
+        }
+
+        template<class T>
+        void Visit(MapStoredObjectsOf<T>&) { }
+    };
+
+    // By its template an enemy, whatever its script has made of it for now: the kings in the Halls of Valor sit
+    // peacefully on their thrones until somebody talks to them.
+    bool IsEnemyByTemplate(Creature const* creature)
+    {
+        FactionTemplateEntry const* faction = sFactionTemplateStore.LookupEntry(
+            creature->GetCreatureTemplate()->faction);
+        return faction && faction->IsHostileToPlayers();
+    }
 }
 
 bool MythicPlusRunManager::IsKeystoneExemptJouster(Creature const* creature) const
@@ -1803,36 +1828,45 @@ void MythicPlusRunManager::ApplyKeystoneScaling(Map* map, uint8 keystoneLevel) c
     if (!map || keystoneLevel < 2)
         return;
 
+    // Every creature of the map, not only the spawns of the database: a script may have summoned a boss already.
+    CreatureCollector collector;
+    TypeContainerVisitor<CreatureCollector, MapStoredObjectTypesContainer> visitor(collector);
+    visitor.Visit(map->GetObjectsStore());
+
     uint32 refreshed = 0;
-    auto const& creatureStore = map->GetCreatureBySpawnIdStore();
-    std::vector<Creature*> creatureSnapshot;
-    creatureSnapshot.reserve(creatureStore.size());
-    for (auto const& pair : creatureStore)
-        creatureSnapshot.push_back(pair.second);
-
-    for (Creature* creature : creatureSnapshot)
+    uint32 peaceful = 0;
+    for (Creature* creature : collector.creatures)
     {
-        if (!creature || creature->GetMap() != map)
+        // A boss who is still peaceful (Odyn) fights later, and nothing scales him then.
+        bool const isHostile = creature->IsHostileToPlayers();
+        if (!isHostile && !IsBossCreature(creature) && !IsEnemyByTemplate(creature))
             continue;
 
-        if (!creature->IsHostileToPlayers())
+        if (creature->IsControlledByPlayer() || creature->IsPet() || creature->IsTotem()
+            || creature->GetCharmerOrOwnerGUID().IsPlayer())
             continue;
 
-        if (creature->IsControlledByPlayer())
+        // Only the summoned bosses: other summons have their health from whoever summoned them.
+        if (!creature->GetSpawnId() && !IsBossCreature(creature))
             continue;
 
         // Re-run SelectLevel against the active keystone state so already
         // loaded dungeon NPCs immediately pick up the Mythic+ multipliers.
+        float const healthPct = creature->GetHealthPct();
         creature->SelectLevel();
 
+        // Whoever is peaceful keeps the share he had: a script may show him wounded.
         if (creature->IsAlive())
-            creature->SetHealth(creature->GetMaxHealth());
+            creature->SetHealth(isHostile || healthPct >= 100.0f ? creature->GetMaxHealth()
+                : std::max<uint32>(1, uint32(creature->GetMaxHealth() * healthPct / 100.0f)));
 
         ++refreshed;
+        if (!isHostile)
+            ++peaceful;
     }
 
-    LOG_INFO("mythic.run", "Refreshed {} hostile creatures for keystone level +{} in instance {} (map {})",
-             refreshed, keystoneLevel, map->GetInstanceId(), map->GetId());
+    LOG_INFO("mythic.run", "Refreshed {} creatures ({} of them still peaceful) for keystone level +{} in instance {} "
+             "(map {})", refreshed, peaceful, keystoneLevel, map->GetInstanceId(), map->GetId());
 }
 
 void MythicPlusRunManager::HandleFailState(InstanceState* state, std::string_view reason, bool downgradeKeystone)

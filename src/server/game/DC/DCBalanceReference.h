@@ -80,6 +80,14 @@ namespace DarkChaos
         // Their base points follow GuardianSpellGrowth too.
         bool IsUnrankedClassSpell(uint32 spellId);
 
+        // The second abilities of hunter pets (tools/pets/gen_pet_abilities.py): learned at pet level 100, which is
+        // what their spell level says, but with amounts for level 80 like every other unranked pet spell. They have
+        // no points per level.
+        constexpr bool IsPetAbilityOfLevel100(uint32 spellId)
+        {
+            return spellId >= 970301 && spellId <= 970310;
+        }
+
         // A named guardian (Army of the Dead ghoul, Shadowfiend, Treant,
         // Spirit Wolf, the shaman elementals, ...) takes its weapon damage
         // from a formula of its level alone, such as "level +/- 25%". That is

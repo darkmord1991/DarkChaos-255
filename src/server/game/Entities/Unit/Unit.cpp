@@ -14253,7 +14253,7 @@ Pet* Unit::CreateTamedPetFrom(Creature* creatureTarget, uint32 spell_id)
 
     uint8 level = creatureTarget->GetLevel() + 5 < GetLevel() ? (GetLevel() - 5) : creatureTarget->GetLevel();
 
-    if (!InitTamedPet(pet, level, spell_id))
+    if (!InitTamedPet(pet, level, spell_id, creatureTarget))
     {
         delete pet;
         return nullptr;
@@ -14282,7 +14282,7 @@ Pet* Unit::CreateTamedPetFrom(uint32 creatureEntry, uint32 spell_id)
     return pet;
 }
 
-bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
+bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id, Creature* source /*= nullptr*/)
 {
     Player* player = ToPlayer();
     PetStable& petStable = player->GetOrInitPetStable();
@@ -14305,6 +14305,9 @@ bool Unit::InitTamedPet(Pet* pet, uint8 level, uint32 spell_id)
     pet->GetCharmInfo()->SetPetNumber(sObjectMgr->GeneratePetNumber(), true);
     // this enables pet details window (Shift+P)
     pet->InitPetCreateSpells();
+    // DarkChaos: passive on a stock server, so a new pet did not defend its hunter
+    pet->SetReactState(REACT_DEFENSIVE);
+    sScriptMgr->OnPetCreated(player, pet, source);
     pet->SetFullHealth();
     pet->FillPetInfo(&petStable.CurrentPet.emplace());
     return true;

@@ -429,8 +429,8 @@ int32 SpellEffectInfo::CalcValue(WorldObject const* caster, int32 const* bp, Uni
     // when the caster is not player-controlled (see below), which a player-owned creature is.
     // The few player spells without ranks (IsUnrankedClassSpell) grow the same way.
     float dcGuardianGrowth = 0.0f;
-    if ((!bp || *bp == BasePoints) && casterUnit && casterUnit->GetLevel() > 80 && _spellInfo->SpellLevel <= 80 &&
-        !_spellInfo->IsRanked() &&
+    if ((!bp || *bp == BasePoints) && casterUnit && casterUnit->GetLevel() > 80 && !_spellInfo->IsRanked() &&
+        (_spellInfo->SpellLevel <= 80 || DarkChaos::BalanceReference::IsPetAbilityOfLevel100(_spellInfo->Id)) &&
         (casterUnit->IsPlayer() ? DarkChaos::BalanceReference::IsUnrankedClassSpell(_spellInfo->Id) :
         casterUnit->IsCreature() && casterUnit->GetOwnerGUID().IsPlayer() &&
         (!_spellInfo->HasAttribute(SPELL_ATTR0_SCALES_WITH_CREATURE_LEVEL) || casterUnit->IsControlledByPlayer())))

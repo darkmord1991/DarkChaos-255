@@ -294,6 +294,10 @@ private:
         if (!inReach.empty())
             target = Acore::Containers::SelectRandomContainerElement(inReach);
 
+        // The last one near him can have died a moment ago.
+        if (!target)
+            return;
+
         DoCast(target, SPELL_REVERBERATING_STRIKE);
         Position const place = target->GetPosition();
         scheduler.Schedule(1200ms, [this, place](TaskContext /*context*/)

@@ -1,0 +1,19 @@
+-- Way back of 09_object_rotation.sql: the old values with five digits.
+UPDATE `gameobject` SET `rotation2` = 0.69248, `rotation3` = -0.72143 WHERE `map` = 815 AND `guid` = 16580008;
+UPDATE `gameobject` SET `rotation2` = 0.73959, `rotation3` = 0.67305 WHERE `map` = 815 AND `guid` = 16580017;
+UPDATE `gameobject` SET `rotation2` = 0.86094, `rotation3` = 0.50872 WHERE `map` = 815 AND `guid` = 16580064;
+UPDATE `gameobject` SET `rotation2` = 0.93968, `rotation3` = 0.34207 WHERE `map` = 815 AND `guid` = 16580065;
+UPDATE `gameobject` SET `rotation2` = 0.99977, `rotation3` = 0.02169 WHERE `map` = 815 AND `guid` = 16580090;
+UPDATE `gameobject` SET `rotation2` = 0.4462, `rotation3` = 0.89494 WHERE `map` = 815 AND `guid` = 16580092;
+UPDATE `gameobject` SET `rotation2` = 0.36732, `rotation3` = 0.9301 WHERE `map` = 815 AND `guid` = 16580101;
+UPDATE `gameobject` SET `rotation2` = 0.99987, `rotation3` = -0.01645 WHERE `map` = 815 AND `guid` = 16580108;
+UPDATE `gameobject` SET `rotation2` = 0.99999, `rotation3` = 0.00306 WHERE `map` = 815 AND `guid` = 16580159;
+UPDATE `gameobject` SET `rotation2` = 0.35676, `rotation3` = -0.93419 WHERE `map` = 815 AND `guid` = 16580179;
+UPDATE `gameobject` SET `rotation2` = 0.91525, `rotation3` = 0.4029 WHERE `map` = 815 AND `guid` = 16580180;
+UPDATE `gameobject` SET `rotation2` = 0.93541, `rotation3` = 0.35355 WHERE `map` = 815 AND `guid` = 16580184;
+UPDATE `gameobject` SET `rotation2` = 0.91061, `rotation3` = -0.41328 WHERE `map` = 815 AND `guid` = 16580190;
+UPDATE `gameobject` SET `rotation2` = 0.35653, `rotation3` = -0.93429 WHERE `map` = 815 AND `guid` = 16580220;
+UPDATE `gameobject` SET `rotation2` = 0.60899, `rotation3` = -0.79317 WHERE `map` = 815 AND `guid` = 16580227;
+UPDATE `gameobject` SET `rotation2` = 0.62506, `rotation3` = -0.78057 WHERE `map` = 815 AND `guid` = 16580229;
+UPDATE `gameobject` SET `rotation2` = 0.73096, `rotation3` = -0.68243 WHERE `map` = 815 AND `guid` = 16580239;
+UPDATE `gameobject` SET `rotation2` = 0.87379, `rotation3` = -0.48629 WHERE `map` = 815 AND `guid` = 16580252;

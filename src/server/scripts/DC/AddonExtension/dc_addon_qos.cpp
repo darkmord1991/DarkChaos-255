@@ -40,6 +40,7 @@
 #include "GameObject.h"
 #include "ObjectMgr.h"
 #include "ObjectAccessor.h"
+#include "Pet.h"
 #include "SpellMgr.h"
 #include "SpellInfo.h"
 #include "DBCStores.h"
@@ -384,6 +385,25 @@ namespace DCQoS
 
     static uint32 BuildSpellTooltipCacheContext(Player* player, uint32 spellId);
 
+    // The player's pet when the spell is one of its own: the pet casts it, so the tooltip shows the pet's numbers.
+    // The server looks it up itself, the client is not asked.
+    static Pet* GetTooltipPet(Player* player, uint32 spellId)
+    {
+        if (!player || player->HasSpell(spellId))
+            return nullptr;
+
+        Pet* pet = player->GetPet();
+        return pet && pet->IsInWorld() && pet->HasSpell(spellId) ? pet : nullptr;
+    }
+
+    static Unit* GetTooltipCaster(Player* player, uint32 spellId)
+    {
+        if (Pet* pet = GetTooltipPet(player, spellId))
+            return pet;
+
+        return player;
+    }
+
     // =======================================================================
     // Helper Functions
     // =======================================================================
@@ -649,7 +669,7 @@ namespace DCQoS
     // the look the SPELL tooltip enrichment wants, and wrong inside an item
     // tooltip: stock draws Equip:/Use: sentences in one uniform green, so a white
     // "2576" next to a green "322" on the line above reads as a rendering bug.
-    static std::string RenderSpellDescriptionTemplate(Player* player,
+    static std::string RenderSpellDescriptionTemplate(Unit* caster,
         SpellInfo const* spellInfo, std::string const& sourceTemplate,
         float valueMultiplier = 1.0f, bool colorizeValues = true);
 
@@ -4296,7 +4316,7 @@ namespace DCQoS
 
     static uint32 GetTooltipTickCount(SpellInfo const* spellInfo, SpellEffectInfo const& effect);
 
-    static int32 GetTooltipBasePoints(Player* player,
+    static int32 GetTooltipBasePoints(Unit* caster,
                                       SpellInfo const* spellInfo,
                                       SpellEffectInfo const& effect)
     {
@@ -4305,9 +4325,9 @@ namespace DCQoS
 
         int32 basePoints = effect.BasePoints;
 
-        if (player && effect.RealPointsPerLevel != 0.0f)
+        if (caster && effect.RealPointsPerLevel != 0.0f)
         {
-            int32 level = int32(player->GetLevel());
+            int32 level = int32(caster->GetLevel());
             if (level > int32(spellInfo->MaxLevel) && spellInfo->MaxLevel > 0)
                 level = int32(spellInfo->MaxLevel);
             else if (level < int32(spellInfo->BaseLevel))
@@ -4320,12 +4340,39 @@ namespace DCQoS
         return basePoints;
     }
 
-    static TooltipAmountRange GetTooltipAmountRange(Player* player,
+    static TooltipAmountRange GetTooltipAmountRange(Unit* caster,
                                                     SpellInfo const* spellInfo,
                                                     SpellEffectInfo const& effect)
     {
         TooltipAmountRange range;
-        int32 basePoints = GetTooltipBasePoints(player, spellInfo, effect);
+
+        // A pet's amounts come from the core's own formula: the growth above level 80 and the owner's talents are in
+        // it. The dice are taken out of a copy of the effect, once for each end of the range.
+        if (caster && caster->IsPet())
+        {
+            SpellEffectInfo low = effect;
+            SpellEffectInfo high = effect;
+            if (effect.DieSides > 1)
+            {
+                low.DieSides = 1;
+                high.DieSides = 1;
+                high.BasePoints += effect.DieSides - 1;
+            }
+            else if (effect.DieSides < 0)
+            {
+                low.DieSides = 0;
+                low.BasePoints += effect.DieSides;
+                high.DieSides = 1;
+            }
+
+            range.Min = low.CalcValue(caster);
+            range.Max = high.CalcValue(caster);
+            if (range.Min > range.Max)
+                std::swap(range.Min, range.Max);
+            return range;
+        }
+
+        int32 basePoints = GetTooltipBasePoints(caster, spellInfo, effect);
         int32 dieSides = effect.DieSides;
 
         range.Min = basePoints;
@@ -4353,21 +4400,21 @@ namespace DCQoS
         return range;
     }
 
-    static TooltipAmountRange ApplyDamageBonusToRange(Player* player,
+    static TooltipAmountRange ApplyDamageBonusToRange(Unit* caster,
                                                       SpellInfo const* spellInfo,
                                                       SpellEffectInfo const& effect,
                                                       TooltipAmountRange range,
                                                       DamageEffectType damageType)
     {
-        if (!player || !spellInfo || !range.IsValid())
+        if (!caster || !spellInfo || !range.IsValid())
             return range;
 
-        auto applySingle = [player, spellInfo, &effect, damageType](int32 value) -> int32
+        auto applySingle = [caster, spellInfo, &effect, damageType](int32 value) -> int32
         {
             if (value <= 0)
                 return value;
 
-            return int32(player->SpellDamageBonusDone(player,
+            return int32(caster->SpellDamageBonusDone(caster,
                 spellInfo,
                 uint32(value),
                 damageType,
@@ -4381,21 +4428,21 @@ namespace DCQoS
         return range;
     }
 
-    static TooltipAmountRange ApplyHealingBonusToRange(Player* player,
+    static TooltipAmountRange ApplyHealingBonusToRange(Unit* caster,
                                                        SpellInfo const* spellInfo,
                                                        SpellEffectInfo const& effect,
                                                        TooltipAmountRange range,
                                                        DamageEffectType damageType)
     {
-        if (!player || !spellInfo || !range.IsValid())
+        if (!caster || !spellInfo || !range.IsValid())
             return range;
 
-        auto applySingle = [player, spellInfo, &effect, damageType](int32 value) -> int32
+        auto applySingle = [caster, spellInfo, &effect, damageType](int32 value) -> int32
         {
             if (value <= 0)
                 return value;
 
-            return int32(player->SpellHealingBonusDone(player,
+            return int32(caster->SpellHealingBonusDone(caster,
                 spellInfo,
                 uint32(value),
                 damageType,
@@ -4425,20 +4472,20 @@ namespace DCQoS
         return out.str();
     }
 
-    static TooltipAmountRange GetTemplateScaledAmountRange(Player* player,
+    static TooltipAmountRange GetTemplateScaledAmountRange(Unit* caster,
                                                            SpellInfo const* spellInfo,
                                                            SpellEffectInfo const& effect)
     {
-        TooltipAmountRange amount = GetTooltipAmountRange(player, spellInfo, effect);
+        TooltipAmountRange amount = GetTooltipAmountRange(caster, spellInfo, effect);
 
         switch (effect.Effect)
         {
             case SPELL_EFFECT_SCHOOL_DAMAGE:
             case SPELL_EFFECT_HEALTH_LEECH:
-                return ApplyDamageBonusToRange(player, spellInfo, effect, amount, SPELL_DIRECT_DAMAGE);
+                return ApplyDamageBonusToRange(caster, spellInfo, effect, amount, SPELL_DIRECT_DAMAGE);
             case SPELL_EFFECT_HEAL:
             case SPELL_EFFECT_HEAL_MECHANICAL:
-                return ApplyHealingBonusToRange(player, spellInfo, effect, amount, HEAL);
+                return ApplyHealingBonusToRange(caster, spellInfo, effect, amount, HEAL);
             default:
                 break;
         }
@@ -4450,10 +4497,14 @@ namespace DCQoS
                 case SPELL_AURA_PERIODIC_DAMAGE:
                 case SPELL_AURA_PERIODIC_LEECH:
                 case SPELL_AURA_PERIODIC_DAMAGE_PERCENT:
-                    return ApplyDamageBonusToRange(player, spellInfo, effect, amount, DOT);
+                    return ApplyDamageBonusToRange(caster, spellInfo, effect, amount, DOT);
                 case SPELL_AURA_PERIODIC_HEAL:
                 case SPELL_AURA_PERIODIC_HEALTH_FUNNEL:
-                    return ApplyHealingBonusToRange(player, spellInfo, effect, amount, DOT);
+                    return ApplyHealingBonusToRange(caster, spellInfo, effect, amount, DOT);
+                case SPELL_AURA_DAMAGE_SHIELD:
+                    if (caster && caster->IsPet())
+                        return ApplyDamageBonusToRange(caster, spellInfo, effect, amount, SPELL_DIRECT_DAMAGE);
+                    break;
                 default:
                     break;
             }
@@ -4475,22 +4526,22 @@ namespace DCQoS
         return true;
     }
 
-    static std::string ReplaceNamedSpellTemplateToken(Player* player,
+    static std::string ReplaceNamedSpellTemplateToken(Unit* caster,
                                                       SpellInfo const* spellInfo,
                                                       std::string const& tokenName)
     {
-        if (!player || !spellInfo)
+        if (!caster || !spellInfo)
             return "";
 
         if (tokenName == "AP")
         {
-            int32 ap = player->GetTotalAttackPowerValue(BASE_ATTACK);
+            int32 ap = caster->GetTotalAttackPowerValue(BASE_ATTACK);
             return std::to_string(std::max<int32>(0, ap));
         }
 
         if (tokenName == "SP")
         {
-            int32 sp = player->SpellBaseDamageBonusDone(spellInfo->GetSchoolMask());
+            int32 sp = caster->SpellBaseDamageBonusDone(spellInfo->GetSchoolMask());
             return std::to_string(std::max<int32>(0, sp));
         }
 
@@ -4513,7 +4564,7 @@ namespace DCQoS
         return range;
     }
 
-    static std::string ReplaceSpellTemplateToken(Player* player,
+    static std::string ReplaceSpellTemplateToken(Unit* caster,
                                                  SpellInfo const* spellInfo,
                                                  char token,
                                                  uint32 effectNumber,
@@ -4537,7 +4588,7 @@ namespace DCQoS
 
         if (token == 'r')
         {
-            float maxRange = spellInfo->GetMaxRange(false, player);
+            float maxRange = spellInfo->GetMaxRange(false, caster);
             if (maxRange <= 0.0f)
                 return "0";
 
@@ -4579,7 +4630,7 @@ namespace DCQoS
 
         if (token == 'a')
         {
-            float radius = effect->CalcRadius(player);
+            float radius = effect->CalcRadius(caster);
             if (radius <= 0.0f)
                 return "0";
 
@@ -4588,7 +4639,7 @@ namespace DCQoS
             return out.str();
         }
 
-        TooltipAmountRange amount = GetTemplateScaledAmountRange(player, spellInfo, *effect);
+        TooltipAmountRange amount = GetTemplateScaledAmountRange(caster, spellInfo, *effect);
         if (!amount.IsValid())
             return "0";
 
@@ -4623,7 +4674,7 @@ namespace DCQoS
         return "";
     }
 
-    static bool TryEvaluateTemplateOperand(Player* player,
+    static bool TryEvaluateTemplateOperand(Unit* caster,
                                            SpellInfo const* spellInfo,
                                            std::string const& operand,
                                            double& out,
@@ -4645,7 +4696,7 @@ namespace DCQoS
             namedToken.push_back(trimmed[2]);
 
             std::string replacement =
-                ReplaceNamedSpellTemplateToken(player, spellInfo, namedToken);
+                ReplaceNamedSpellTemplateToken(caster, spellInfo, namedToken);
             return TryParseLeadingDouble(replacement, out);
         }
 
@@ -4682,12 +4733,12 @@ namespace DCQoS
         }
 
         std::string replacement =
-            ReplaceSpellTemplateToken(player, spellInfo, token, effectNumber,
+            ReplaceSpellTemplateToken(caster, spellInfo, token, effectNumber,
                                       valueMultiplier);
         return TryParseLeadingDouble(replacement, out);
     }
 
-    static bool TryEvaluateSimpleTemplateExpression(Player* player,
+    static bool TryEvaluateSimpleTemplateExpression(Unit* caster,
                                                     SpellInfo const* spellInfo,
                                                     std::string const& expression,
                                                     std::string& out,
@@ -4726,7 +4777,7 @@ namespace DCQoS
         for (std::string const& operandText : operands)
         {
             double value = 0.0;
-            if (!TryEvaluateTemplateOperand(player, spellInfo, operandText, value,
+            if (!TryEvaluateTemplateOperand(caster, spellInfo, operandText, value,
                                             valueMultiplier))
                 return false;
 
@@ -4785,7 +4836,7 @@ namespace DCQoS
         return true;
     }
 
-    static std::string RenderSpellDescriptionTemplate(Player* player,
+    static std::string RenderSpellDescriptionTemplate(Unit* caster,
                                                       SpellInfo const* spellInfo,
                                                       std::string const& sourceTemplate,
                                                       float valueMultiplier,
@@ -4837,7 +4888,7 @@ namespace DCQoS
                         sourceTemplate.substr(i + 2, closeBrace - (i + 2));
 
                     std::string expressionValue;
-                    if (TryEvaluateSimpleTemplateExpression(player,
+                    if (TryEvaluateSimpleTemplateExpression(caster,
                                                             spellInfo,
                                                             expression,
                                                             expressionValue,
@@ -4930,7 +4981,7 @@ namespace DCQoS
                             sSpellMgr->GetSpellInfo(referencedSpellId))
                     {
                         std::string referencedValue = ReplaceSpellTemplateToken(
-                            player, referencedSpell, referencedToken,
+                            caster, referencedSpell, referencedToken,
                             referencedEffect, valueMultiplier);
                         if (!referencedValue.empty())
                         {
@@ -4945,7 +4996,7 @@ namespace DCQoS
                     std::stoul(sourceTemplate.substr(i + 1,
                                                      indexEnd - (i + 1))));
 
-                std::string replacement = ReplaceSpellTemplateToken(player,
+                std::string replacement = ReplaceSpellTemplateToken(caster,
                                                                     spellInfo,
                                                                     's',
                                                                     effectNumber,
@@ -4966,7 +5017,7 @@ namespace DCQoS
                 namedToken.push_back(token);
                 namedToken.push_back(sourceTemplate[i + 2]);
 
-                std::string namedReplacement = ReplaceNamedSpellTemplateToken(player, spellInfo, namedToken);
+                std::string namedReplacement = ReplaceNamedSpellTemplateToken(caster, spellInfo, namedToken);
                 if (!namedReplacement.empty())
                 {
                     rendered += colorize(namedReplacement);
@@ -4996,7 +5047,7 @@ namespace DCQoS
                 continue;
             }
 
-            std::string replacement = ReplaceSpellTemplateToken(player, spellInfo, token, effectNumber, valueMultiplier);
+            std::string replacement = ReplaceSpellTemplateToken(caster, spellInfo, token, effectNumber, valueMultiplier);
             if (replacement.empty())
                 rendered.append(sourceTemplate, i, indexEnd - i);
             else
@@ -5020,18 +5071,18 @@ namespace DCQoS
         return std::max<uint32>(1u, static_cast<uint32>(durationMs / int32(effect.Amplitude)));
     }
 
-    static std::string FormatPeriodicTotalLine(Player* player,
+    static std::string FormatPeriodicTotalLine(Unit* caster,
                                                SpellInfo const* spellInfo,
                                                SpellEffectInfo const& effect,
                                                char const* singularVerb,
                                                char const* totalNoun,
                                                bool healing)
     {
-        TooltipAmountRange perTick = GetTooltipAmountRange(player, spellInfo, effect);
+        TooltipAmountRange perTick = GetTooltipAmountRange(caster, spellInfo, effect);
         if (healing)
-            perTick = ApplyHealingBonusToRange(player, spellInfo, effect, perTick, DOT);
+            perTick = ApplyHealingBonusToRange(caster, spellInfo, effect, perTick, DOT);
         else
-            perTick = ApplyDamageBonusToRange(player, spellInfo, effect, perTick, DOT);
+            perTick = ApplyDamageBonusToRange(caster, spellInfo, effect, perTick, DOT);
 
         uint32 tickCount = GetTooltipTickCount(spellInfo, effect);
         if (!perTick.IsValid() || tickCount == 0)
@@ -5048,11 +5099,11 @@ namespace DCQoS
         return line.str();
     }
 
-    static std::string BuildSpellEffectTooltipLine(Player* player,
+    static std::string BuildSpellEffectTooltipLine(Unit* caster,
                                                    SpellInfo const* spellInfo,
                                                    SpellEffectInfo const& effect)
     {
-        TooltipAmountRange amount = GetTooltipAmountRange(player, spellInfo, effect);
+        TooltipAmountRange amount = GetTooltipAmountRange(caster, spellInfo, effect);
 
         if (effect.Effect == SPELL_EFFECT_WEAPON_DAMAGE
             || effect.Effect == SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL
@@ -5096,13 +5147,13 @@ namespace DCQoS
         {
             case SPELL_EFFECT_SCHOOL_DAMAGE:
             case SPELL_EFFECT_HEALTH_LEECH:
-                amount = ApplyDamageBonusToRange(player, spellInfo, effect, amount, SPELL_DIRECT_DAMAGE);
+                amount = ApplyDamageBonusToRange(caster, spellInfo, effect, amount, SPELL_DIRECT_DAMAGE);
                 if (amount.IsValid())
                     return "Causes " + FormatSignedAmountRange(amount, true) + " damage.";
                 break;
             case SPELL_EFFECT_HEAL:
             case SPELL_EFFECT_HEAL_MECHANICAL:
-                amount = ApplyHealingBonusToRange(player, spellInfo, effect, amount, HEAL);
+                amount = ApplyHealingBonusToRange(caster, spellInfo, effect, amount, HEAL);
                 if (amount.IsValid())
                     return "Heals a friendly target for " + FormatSignedAmountRange(amount, true) + ".";
                 break;
@@ -5122,10 +5173,10 @@ namespace DCQoS
             case SPELL_AURA_PERIODIC_DAMAGE:
             case SPELL_AURA_PERIODIC_LEECH:
             case SPELL_AURA_PERIODIC_DAMAGE_PERCENT:
-                return FormatPeriodicTotalLine(player, spellInfo, effect, "Causes", "damage", false);
+                return FormatPeriodicTotalLine(caster, spellInfo, effect, "Causes", "damage", false);
             case SPELL_AURA_PERIODIC_HEAL:
             case SPELL_AURA_PERIODIC_HEALTH_FUNNEL:
-                return FormatPeriodicTotalLine(player, spellInfo, effect, "Heals", "health", true);
+                return FormatPeriodicTotalLine(caster, spellInfo, effect, "Heals", "health", true);
             case SPELL_AURA_PERIODIC_TRIGGER_SPELL:
                 if (effect.TriggerSpell > 0)
                 {
@@ -5188,7 +5239,35 @@ namespace DCQoS
                                                        uint32 spellId,
                                                        SpellInfo const* spellInfo);
 
-    static bool AppendSpellDescriptionLines(Player* player,
+    // The threat of a pet's Growl, Torment and the like; their texts name no amount.
+    static std::string BuildPetThreatText(Unit* caster, SpellInfo const* spellInfo)
+    {
+        constexpr uint32 SPELL_ICON_GROWL = 201;
+        constexpr uint32 SPELL_GUARD_DOG_RANK_1 = 53178;
+
+        for (SpellEffectInfo const& effect : spellInfo->Effects)
+        {
+            if (effect.Effect != SPELL_EFFECT_THREAT)
+                continue;
+
+            int32 threat = effect.CalcValue(caster);
+            // Leap and Warp cause a single point
+            if (std::abs(threat) <= 1)
+                continue;
+
+            // Guard Dog adds its share to every Growl (spell_pet_guard_dog)
+            if (spellInfo->SpellIconID == SPELL_ICON_GROWL)
+                if (AuraEffect const* guardDog = caster->GetAuraEffectOfRankedSpell(SPELL_GUARD_DOG_RANK_1, EFFECT_0))
+                    AddPct(threat, guardDog->GetAmount());
+
+            return (threat > 0 ? "Generates " : "Takes away ") + ColorizeTooltipValue(std::to_string(std::abs(threat)))
+                + " threat.";
+        }
+
+        return "";
+    }
+
+    static bool AppendSpellDescriptionLines(Unit* caster,
                                             SpellInfo const* spellInfo,
                                             DCAddon::JsonValue& lines,
                                             bool includeFamilyMetadata)
@@ -5204,11 +5283,23 @@ namespace DCQoS
             PushWrappedTooltipLine(lines, familyInfo, 0.70, 0.92, 1.00, "meta");
 
         std::string descriptionTemplate = GetSpellDescriptionTemplate(spellInfo->Id);
-        std::string renderedDescription = RenderSpellDescriptionTemplate(player, spellInfo, descriptionTemplate);
+        std::string renderedDescription = RenderSpellDescriptionTemplate(caster, spellInfo, descriptionTemplate);
         if (!renderedDescription.empty()
             && !HasUnresolvedTemplateTokens(renderedDescription))
         {
+            // An empty line of kind "pet" tells DC-QOS that the body after it has the pet's numbers. The client's own
+            // text only knows the pet's level, so the body replaces it there; older addons skip empty lines.
+            bool const isPet = caster && caster->IsPet();
+            if (isPet)
+                PushTooltipLine(lines, "", "", 0.95, 0.82, 0.55, "pet");
+
             PushWrappedTooltipLine(lines, renderedDescription, 0.95, 0.82, 0.55, "body");
+            if (isPet)
+            {
+                std::string threat = BuildPetThreatText(caster, spellInfo);
+                if (!threat.empty())
+                    PushTooltipLine(lines, threat, "", 0.95, 0.82, 0.55, "body");
+            }
             return true;
         }
 
@@ -5217,7 +5308,7 @@ namespace DCQoS
             if (!effect.IsEffect())
                 continue;
 
-            std::string description = BuildSpellEffectTooltipLine(player, spellInfo, effect);
+            std::string description = BuildSpellEffectTooltipLine(caster, spellInfo, effect);
             if (description.empty() || !seen.insert(description).second)
                 continue;
 
@@ -5299,11 +5390,13 @@ namespace DCQoS
         if (!spellInfo)
             return lines;
 
+        Unit* caster = GetTooltipCaster(player, spellInfo->Id);
+
         if (spellInfo->Rank[0] && *spellInfo->Rank[0])
             PushTooltipLine(lines, spellInfo->Rank[0]);
 
         // Row: Cost (left) | Range (right) — matches Blizzard tooltip layout
-        int32 powerCost = player ? spellInfo->CalcPowerCost(player, spellInfo->GetSchoolMask()) : 0;
+        int32 powerCost = caster ? spellInfo->CalcPowerCost(caster, spellInfo->GetSchoolMask()) : 0;
         std::string costStr;
         if (powerCost > 0)
         {
@@ -5319,7 +5412,7 @@ namespace DCQoS
         // Channeled/periodic power drain ("X Mana per sec").
         uint32 powerPerSecond = spellInfo->ManaPerSecond
             + spellInfo->ManaPerSecondPerLevel
-                * (player ? player->GetLevel() : 0);
+                * (caster ? caster->GetLevel() : 0);
         if (powerPerSecond > 0)
         {
             if (costStr.empty())
@@ -5331,7 +5424,7 @@ namespace DCQoS
         }
 
         float minRange = spellInfo->GetMinRange(false);
-        float maxRange = spellInfo->GetMaxRange(false, player);
+        float maxRange = spellInfo->GetMaxRange(false, caster);
         std::string rangeStr;
         if (maxRange > 0.0f)
         {
@@ -5348,7 +5441,7 @@ namespace DCQoS
             PushTooltipLine(lines, costStr, rangeStr);
 
         // Row: Cast time (left) | Cooldown (right) — matches Blizzard tooltip layout
-        uint32 castTimeMs = spellInfo->CalcCastTime(player);
+        uint32 castTimeMs = spellInfo->CalcCastTime(caster);
         std::string castStr = (castTimeMs == 0) ? "Instant cast" : (FormatSpellSeconds(castTimeMs) + " cast");
 
         uint32 cooldownMs = spellInfo->GetRecoveryTime();
@@ -5378,7 +5471,7 @@ namespace DCQoS
 
         AppendMountMetadataLines(player, spellInfo, lines);
 
-        bool hasBodyLines = AppendSpellDescriptionLines(player,
+        bool hasBodyLines = AppendSpellDescriptionLines(caster,
                                                         spellInfo,
                                                         lines,
                                                         includeFamilyMetadata);
@@ -5680,11 +5773,13 @@ namespace DCQoS
         if (!player || !spellInfo)
             return "";
 
+        Unit* caster = GetTooltipCaster(player, spellId);
+
         // Legacy transport compatibility: older clients/transports may only
         // consume the single `line` field and ignore structured `lines[]`.
         // Return one human-readable body line instead of protocol metadata.
         std::string descriptionTemplate = GetSpellDescriptionTemplate(spellId);
-        std::string renderedDescription = RenderSpellDescriptionTemplate(player,
+        std::string renderedDescription = RenderSpellDescriptionTemplate(caster,
                                                                          spellInfo,
                                                                          descriptionTemplate);
         if (!renderedDescription.empty()
@@ -5698,7 +5793,7 @@ namespace DCQoS
             if (!effect.IsEffect())
                 continue;
 
-            std::string effectLine = BuildSpellEffectTooltipLine(player,
+            std::string effectLine = BuildSpellEffectTooltipLine(caster,
                                                                  spellInfo,
                                                                  effect);
             if (!effectLine.empty())
@@ -5709,7 +5804,7 @@ namespace DCQoS
         // effect patterns are not covered by BuildSpellEffectTooltipLine.
         // This keeps structured lines[] delivery active for modern clients
         // and avoids status=3 for valid spells.
-        uint32 castTimeMs = spellInfo->CalcCastTime(player);
+        uint32 castTimeMs = spellInfo->CalcCastTime(caster);
         if (castTimeMs == 0)
             return "Instant cast.";
 
@@ -6439,14 +6534,29 @@ namespace DCQoS
 
     // The spell-tooltip cache key's context: the client's hash over the
     // server's view of the player (see SpellTooltipLineKey).
+    // For a spell of the pet also what its numbers are made of: which pet, its level, attack power, spell power and
+    // damage bonus. DC-QOS asks again when the pet changes and must not get the old text then.
     static uint32 BuildSpellTooltipCacheContext(Player* player, uint32 spellId)
     {
         // Client GetActiveTalentGroup() is 1-indexed; server GetActiveSpec() is 0-indexed.
-        return BuildSpellTooltipContextHashForPlayer(spellId,
+        uint32 hash = BuildSpellTooltipContextHashForPlayer(spellId,
             static_cast<uint8>(player->GetLevel()),
             static_cast<uint8>(player->getClass()),
             static_cast<uint8>(player->GetShapeshiftForm()),
             static_cast<uint8>(player->GetActiveSpec() + 1));
+
+        Pet* pet = GetTooltipPet(player, spellId);
+        SpellInfo const* spellInfo = pet ? sSpellMgr->GetSpellInfo(spellId) : nullptr;
+        if (!spellInfo)
+            return hash;
+
+        hash = MixSpellTooltipContext(hash, pet->GetGUID().GetCounter());
+        hash = MixSpellTooltipContext(hash, pet->GetLevel());
+        hash = MixSpellTooltipContext(hash, static_cast<uint32>(pet->GetTotalAttackPowerValue(BASE_ATTACK)));
+        hash = MixSpellTooltipContext(hash,
+            static_cast<uint32>(pet->SpellBaseDamageBonusDone(spellInfo->GetSchoolMask())));
+        return MixSpellTooltipContext(hash,
+            static_cast<uint32>(pet->SpellPctDamageModsDone(pet, spellInfo, SPELL_DIRECT_DAMAGE) * 1000.0f));
     }
 
     // Push enrichment data for spells the player is likely to hover soon.

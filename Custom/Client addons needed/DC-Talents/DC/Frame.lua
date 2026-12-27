@@ -659,6 +659,8 @@ local function SlashHandler(message)
 		UI.Toggle(PlayerSpellsUtil.FrameTabs.ClassSpecializations)
 	elseif command == "glyph" or command == "glyphs" then
 		UI.Toggle(PlayerSpellsUtil.FrameTabs.Glyphs)
+	elseif command == "pet" then
+		UI.Toggle(PlayerSpellsUtil.FrameTabs.Pet)
 	elseif command == "classic" or command == "stock" then
 		UI.OpenStockFrame()
 	elseif command == "scale" then

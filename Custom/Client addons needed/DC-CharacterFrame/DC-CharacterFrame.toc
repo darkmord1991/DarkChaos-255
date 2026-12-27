@@ -1,6 +1,6 @@
 ## Interface: 30300
 ## Title: |cffFFCC00DC|r Character Frame
-## Notes: Retail-style character panel for DarkChaos 3.3.5a: modern chrome, sidebar (stats, titles, equipment sets, item upgrades) and server-synced transmog outfits.
+## Notes: Retail-style character panel for DarkChaos 3.3.5a: modern chrome, sidebar (stats, titles, equipment sets, item upgrades), server-synced transmog outfits, and the hunter's stable of 50.
 ## Author: DarkChaos
 ## Version: 1.0.0
 ## SavedVariablesPerCharacter: DCCharacterFrameCharDB
@@ -15,3 +15,5 @@ Stats.lua
 Sidebar.lua
 Outfits.lua
 Upgrades.lua
+Stable.lua
+Pet.lua

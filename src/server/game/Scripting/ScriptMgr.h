@@ -785,6 +785,11 @@ public: /* WorldObjectScript */
 public: /* PetScript */
 
     void OnPetAddToWorld(Pet* pet);
+    void OnPetCreated(Player* player, Pet* pet, Creature* source);
+    void OnPetLoaded(Pet* pet);
+    bool CanFeedPet(Player* player, Pet* pet, ItemTemplate const* food);
+    void OnPetFed(Player* player, Pet* pet, ItemTemplate const* food);
+    void OnPetStored(Player* player, uint32 petNumber);
 
 public: /* LootScript */
 

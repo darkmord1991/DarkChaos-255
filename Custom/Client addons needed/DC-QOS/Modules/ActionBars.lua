@@ -466,6 +466,7 @@ function ActionBars.OnEnable()
     addon:Debug("ActionBars module enabling")
     CaptureBlizzardFormBarAnchors()
     ApplyActionBars()
+    addon.PetBar.SetEnabled(GetSetting().petBar ~= false)
 
     if not ActionBars.anchorPointHooksInstalled then
         ActionBars.anchorPointHooksInstalled = true
@@ -530,6 +531,7 @@ function ActionBars.OnDisable()
         ActionBars.eventFrame:UnregisterAllEvents()
         ActionBars.eventFrame:SetScript("OnEvent", nil)
     end
+    addon.PetBar.SetEnabled(false)
 end
 
 function ActionBars.CreateSettings(parent)
@@ -658,6 +660,16 @@ function ActionBars.CreateSettings(parent)
     showR2:SetChecked(settings.showRightBar2 ~= false)
     showR2:SetScript("OnClick", function(self)
         addon:SetSetting("actionBars.showRightBar2", self:GetChecked())
+    end)
+    yOffset = yOffset - 22
+
+    local petBar = addon:CreateCheckbox(parent)
+    petBar:SetPoint("TOPLEFT", 16, yOffset)
+    petBar.Text:SetText("Show six more pet spells beside the pet bar")
+    petBar:SetChecked(settings.petBar ~= false)
+    petBar:SetScript("OnClick", function(self)
+        addon:SetSetting("actionBars.petBar", self:GetChecked())
+        addon.PetBar.SetEnabled(self:GetChecked())
     end)
 end
 

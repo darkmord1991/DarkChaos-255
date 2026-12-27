@@ -745,6 +745,7 @@ struct npc_magmaw_lava_parasite : public ScriptedAI
                     _events.ScheduleEvent(EVENT_ENGAGE_PLAYERS, 2s);
                     break;
                 case EVENT_ENGAGE_PLAYERS:
+                    me->SetIsCombatDisallowed(false); // the template carries CREATURE_FLAG_EXTRA_CANNOT_ENTER_COMBAT
                     me->SetReactState(REACT_AGGRESSIVE);
                     DoZoneInCombat();
                     break;

@@ -850,10 +850,10 @@ namespace DarkChaos
             if (!stats)
                 return;
 
-            // Token milestones (Achievement IDs 11000-11009)
+            // Token milestones (Achievement IDs 11100-11109). 11000-11099 belong to the class pets
             const std::vector<std::pair<uint32, uint32>> tokenMilestones = {
-                {11000, 1000}, {11001, 5000}, {11002, 10000}, {11003, 25000}, {11004, 50000},
-                {11005, 100000}, {11006, 250000}, {11007, 500000}, {11008, 1000000}, {11009, 2500000}
+                {11100, 1000}, {11101, 5000}, {11102, 10000}, {11103, 25000}, {11104, 50000},
+                {11105, 100000}, {11106, 250000}, {11107, 500000}, {11108, 1000000}, {11109, 2500000}
             };
 
             for (auto const& [achievementId, threshold] : tokenMilestones)
@@ -862,10 +862,10 @@ namespace DarkChaos
                     GrantAchievement(player, achievementId);
             }
 
-            // Essence milestones (Achievement IDs 11010-11019)
+            // Essence milestones (Achievement IDs 11110-11119)
             const std::vector<std::pair<uint32, uint32>> essenceMilestones = {
-                {11010, 500}, {11011, 2500}, {11012, 5000}, {11013, 12500}, {11014, 25000},
-                {11015, 50000}, {11016, 125000}, {11017, 250000}, {11018, 500000}, {11019, 1250000}
+                {11110, 500}, {11111, 2500}, {11112, 5000}, {11113, 12500}, {11114, 25000},
+                {11115, 50000}, {11116, 125000}, {11117, 250000}, {11118, 500000}, {11119, 1250000}
             };
 
             for (auto const& [achievementId, threshold] : essenceMilestones)

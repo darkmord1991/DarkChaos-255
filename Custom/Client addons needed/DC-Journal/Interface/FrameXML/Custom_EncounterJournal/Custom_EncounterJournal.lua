@@ -756,6 +756,8 @@ function EJ_BuildLootData()
 		if type(bossData) ~= "table" then
 			bossData = { bossData }
 		end
+		-- Bosses with a common drop list hold the same rows (DCJournal.SetMapLoot): one line on the page of the instance.
+		local listed = {}
 		for i = 1, #bossData do
 			if JOURNALENCOUNTERITEM[bossData[i]] then
 				for j = 1, #JOURNALENCOUNTERITEM[bossData[i]] do
@@ -764,7 +766,10 @@ function EJ_BuildLootData()
 					local difficultyMask = data[EJ_CONST_ENCOUNTERITEM_DIFFIULTYMASK]
 					local flag = data[EJ_CONST_ENCOUNTERITEM_FLAGS]
 
-					if factionMask == -1 or factionMask == factionGroup then
+					if listed[data] then
+						-- shown with an earlier boss
+					elseif factionMask == -1 or factionMask == factionGroup then
+						if data.bosses then listed[data] = true end
 						if bit.band(flag, realmFlag) == 0 and (data.link and difficultyMask == -1 or bit.band(difficultyMask, currentDiffMask) == currentDiffMask) then
 							local itemID = data[EJ_CONST_ENCOUNTERITEM_ITEMENTRY]
 							if not data.name then
@@ -788,7 +793,7 @@ function EJ_BuildLootData()
 							if data.name and (slotFilter == NO_INV_TYPE_FILTER or EJ_GetSlotFilterValidation(data.equipSlot)) then
 								if classFilter == NO_CLASS_FILTER or EJ_GetClassFilterValidation(data.subclass, data.armorType, itemID) then
 									local encounterID = data[EJ_CONST_ENCOUNTERITEM_ENCOUNTERID]
-									table.insert(lootBuffer, {itemID, encounterID, data.name, data.icon, _G[data.equipSlot], data.subclass, data.link, data.armorType})
+									table.insert(lootBuffer, {itemID, encounterID, data.name, data.icon, _G[data.equipSlot], data.subclass, data.link, data.armorType, data.bosses})
 								end
 							end
 						end
@@ -3027,7 +3032,7 @@ function EncounterJournal_LootUpdate()
 end
 
 function EncounterJournal_SetLootButton(item)
-	local itemID, encounterID, name, icon, slot, armorType, link = EJ_GetLootInfoByIndex(item.index)
+	local itemID, encounterID, name, icon, slot, armorType, link, _, bosses = EJ_GetLootInfoByIndex(item.index)
 
 	if ( name ) then
 		item.name:SetText(name)
@@ -3035,7 +3040,7 @@ function EncounterJournal_SetLootButton(item)
 		item.slot:SetText(slot)
 		item.armorType:SetText(armorType)
 
-		item.boss:SetFormattedText(BOSS_INFO_STRING, EJ_GetEncounterInfo(encounterID))
+		item.boss:SetFormattedText(BOSS_INFO_STRING, bosses and ("any of " .. bosses) or EJ_GetEncounterInfo(encounterID))
 
 		local itemName, _, quality = EJ_GetItemInfo(link)
 		SetItemButtonQuality(item, quality, itemID)

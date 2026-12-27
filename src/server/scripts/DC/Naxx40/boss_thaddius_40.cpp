@@ -22,6 +22,7 @@
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "naxx40_instance.h"
+#include "naxx40_raid_size.h"
 
 enum Says
 {
@@ -55,7 +56,7 @@ enum Says
 enum Spells
 {
     SPELL_MAGNETIC_PULL                 = 28337,
-    SPELL_TESLA_SHOCK                   = 28099,
+    SPELL_TESLA_SHOCK                   = 947033,
     SPELL_SHOCK_VISUAL                  = 28159,
 
     // Stalagg
@@ -63,23 +64,23 @@ enum Spells
     SPELL_STALAGG_CHAIN                 = 28096,
 
     // Feugen
-    SPELL_STATIC_FIELD                  = 28135,
+    SPELL_STATIC_FIELD                  = 947034,
     SPELL_FEUGEN_CHAIN                  = 28111,
 
     // Thaddius
-    SPELL_POLARITY_SHIFT                = 28089,
-    SPELL_BALL_LIGHTNING                = 28299,
-    SPELL_CHAIN_LIGHTNING               = 28167,
+    SPELL_POLARITY_SHIFT                = 947131,
+    SPELL_BALL_LIGHTNING                = 947042,
+    SPELL_CHAIN_LIGHTNING               = 947037,
     SPELL_BERSERK                       = 27680,
     SPELL_THADDIUS_VISUAL_LIGHTNING     = 28136,
     SPELL_THADDIUS_SPAWN_STUN           = 28160,
 
-    SPELL_POSITIVE_CHARGE               = 28062,
+    SPELL_POSITIVE_CHARGE               = 947030,
     SPELL_POSITIVE_CHARGE_STACK         = 29659,
-    SPELL_NEGATIVE_CHARGE               = 28085,
+    SPELL_NEGATIVE_CHARGE               = 947032,
     SPELL_NEGATIVE_CHARGE_STACK         = 29660,
-    SPELL_POSITIVE_POLARITY             = 28059,
-    SPELL_NEGATIVE_POLARITY             = 28084
+    SPELL_POSITIVE_POLARITY             = 947029,
+    SPELL_NEGATIVE_POLARITY             = 947031
 };
 
 enum Events
@@ -201,7 +202,6 @@ public:
                 return;
 
             Talk(SAY_SLAY);
-            // instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
         }
 
         void JustDied(Unit*  killer) override
@@ -217,6 +217,13 @@ public:
         void JustSummoned(Creature* cr) override
         {
             summons.Summon(cr);
+        }
+
+        // He carries the flag "hard reset": after a lost fight he is taken away and comes back 20 seconds later. The core
+        // then asks for his helpers with this function, and BossAI would only look at its own, empty list.
+        void SummonedCreatureDespawnAll() override
+        {
+            summons.DespawnAll();
         }
 
         void JustEngagedWith(Unit* who) override
@@ -322,10 +329,8 @@ public:
                 case EVENT_THADDIUS_CHAIN_LIGHTNING:
                 {
                     CustomSpellValues values;
-                    int32 customChainLightningDamage = 1850; // (1850, 2150), die 675
-                    values.AddSpellMod(SPELLVALUE_BASE_POINT0, customChainLightningDamage);
-                    values.AddSpellMod(SPELLVALUE_MAX_TARGETS, 15);
-                    me->CastCustomSpell(SPELL_CHAIN_LIGHTNING, values, me->GetVictim(), TRIGGERED_NONE, nullptr, nullptr, ObjectGuid::Empty);
+                    values.AddSpellMod(SPELLVALUE_MAX_TARGETS, Naxx40::ByRaidSize(me, 5, 15));
+                    me->CastCustomSpell(SPELL_CHAIN_LIGHTNING, values, me->GetVictim());
                     events.Repeat(15s);
                     break;
                 }
@@ -345,10 +350,7 @@ public:
             else if (ballLightningEnabled)
             {
                 if (Unit* target = SelectTarget(SelectTargetMethod::MaxThreat))
-                {
-                    int32 customBallLightningDamage = 6000;
-                    me->CastCustomSpell(target, SPELL_BALL_LIGHTNING, &customBallLightningDamage, 0, 0, false);
-                }
+                    DoCast(target, SPELL_BALL_LIGHTNING);
             }
         }
     };
@@ -467,8 +469,6 @@ public:
 
             if (!urand(0, 2))
                 Talk(me->GetEntry() == NPC_STALAGG_40 ? SAY_STAL_SLAY : SAY_FEUG_SLAY);
-
-            me->GetInstanceScript()->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
         }
 
         void UpdateAI(uint32 diff) override
@@ -554,8 +554,7 @@ public:
                             if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 1000.f, true))
                             {
                                 cr->CastStop(SPELL_TESLA_SHOCK);
-                                int32 customTeslaShockDamage = 4374;
-                                cr->CastCustomSpell(target, SPELL_TESLA_SHOCK, &customTeslaShockDamage, 0, 0, true);
+                                cr->CastSpell(target, SPELL_TESLA_SHOCK, true);
                             }
                             events.Repeat(1500ms);
                             break;
@@ -574,10 +573,10 @@ public:
     };
 };
 
-// This will overwrite the declared 10 and 25 man pos_neg_charge to handle all versions of the spell script
-class spell_thaddius_pos_neg_charge : public SpellScript
+// 947030, 947032 - Positive Charge, Negative Charge
+class spell_naxx40_polarity_charge : public SpellScript
 {
-    PrepareSpellScript(spell_thaddius_pos_neg_charge);
+    PrepareSpellScript(spell_naxx40_polarity_charge);
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
@@ -619,32 +618,22 @@ class spell_thaddius_pos_neg_charge : public SpellScript
 
         // The same charge does no harm.
         if (target->HasAura(GetTriggeringSpell()->Id) || !target->IsPlayer())
-        {
             SetHitDamage(0);
-            return;
-        }
-
-        if (target->GetInstanceScript())
-        {
-            target->GetInstanceScript()->SetData(DATA_CHARGES_CROSSED, 0);
-        }
-        // Adjust damage to 2000 from 4500 for naxx40
-        if (target->GetMap()->GetDifficulty() == RAID_DIFFICULTY_10MAN_HEROIC)
-        {
-            SetHitDamage(2000);
-        }
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_thaddius_pos_neg_charge::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_thaddius_pos_neg_charge::HandleTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ALLY);
+        OnEffectHitTarget += SpellEffectFn(spell_naxx40_polarity_charge::HandleDamage, EFFECT_0,
+            SPELL_EFFECT_SCHOOL_DAMAGE);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_naxx40_polarity_charge::HandleTargets,
+            EFFECT_0, TARGET_UNIT_SRC_AREA_ALLY);
     }
 };
 
-class spell_thaddius_polarity_shift : public SpellScript
+// 947131 - Polarity Shift
+class spell_naxx40_polarity_shift : public SpellScript
 {
-    PrepareSpellScript(spell_thaddius_polarity_shift);
+    PrepareSpellScript(spell_naxx40_polarity_shift);
 
     bool Validate(SpellInfo const* /*spell*/) override
     {
@@ -679,8 +668,26 @@ class spell_thaddius_polarity_shift : public SpellScript
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_thaddius_polarity_shift::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-        AfterCast += SpellCastFn(spell_thaddius_polarity_shift::HandleAfterCast);
+        OnEffectHitTarget += SpellEffectFn(spell_naxx40_polarity_shift::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+        AfterCast += SpellCastFn(spell_naxx40_polarity_shift::HandleAfterCast);
+    }
+};
+
+// 947034 - Static Field: burns mana, and what it burned comes back as damage.
+class spell_naxx40_static_field : public SpellScript
+{
+    PrepareSpellScript(spell_naxx40_static_field);
+
+    void HandleDamage(SpellEffIndex /*effIndex*/)
+    {
+        if (Unit* target = GetHitUnit())
+            SetEffectValue(-target->ModifyPower(POWER_MANA, -GetEffectValue()));
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget += SpellEffectFn(spell_naxx40_static_field::HandleDamage, EFFECT_0,
+            SPELL_EFFECT_SCHOOL_DAMAGE);
     }
 };
 
@@ -705,10 +712,10 @@ public:
     };
 };
 
-class at_thaddius_entrance : public OnlyOnceAreaTriggerScript
+class at_naxx40_thaddius_entrance : public OnlyOnceAreaTriggerScript
 {
 public:
-    at_thaddius_entrance() : OnlyOnceAreaTriggerScript("at_thaddius_entrance") { }
+    at_naxx40_thaddius_entrance() : OnlyOnceAreaTriggerScript("at_naxx40_thaddius_entrance") { }
 
     bool _OnTrigger(Player* player, AreaTrigger const* /*trigger*/) override
     {
@@ -725,7 +732,8 @@ void AddSC_boss_thaddius_40()
     new boss_thaddius_40();
     new boss_thaddius_summon_40();
     new npc_tesla_40();
-    RegisterSpellScript(spell_thaddius_pos_neg_charge);
-    RegisterSpellScript(spell_thaddius_polarity_shift);
-    new at_thaddius_entrance();
+    RegisterSpellScript(spell_naxx40_polarity_charge);
+    RegisterSpellScript(spell_naxx40_polarity_shift);
+    RegisterSpellScript(spell_naxx40_static_field);
+    new at_naxx40_thaddius_entrance();
 }

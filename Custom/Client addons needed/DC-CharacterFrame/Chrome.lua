@@ -118,11 +118,56 @@ function DCCF:BuildDragHandle()
     self.dragHandle = handle
 end
 
+-- Retail PortraitFrameTemplate art for a frame of the fixed size W x H, with an empty portrait (chrome.Portrait).
+-- The strips are cut to length, so the frame cannot be resized afterwards.
+function DCCF.AddFrameArt(chrome, W, H)
+    local F, FH, FV = DCCF.FRAME, DCCF.FRAME_H, DCCF.FRAME_V
+    local ringW, ringH = F.Portrait[1], F.Portrait[2]
+    local topRightW, topRightH = F.TopCornerRight[1], F.TopCornerRight[2]
+    local botLeftW, botLeftH = F.BotCornerLeft[1], F.BotCornerLeft[2]
+    local botRightW, botRightH = F.BotCornerRight[1], F.BotCornerRight[2]
+
+    chrome:SetBackdrop({ bgFile = DCCF.TEX_ROCK, tile = true, tileSize = 256,
+        insets = { left = 2, right = 2, top = 21, bottom = 2 } })
+
+    local titleBg = DCCF.StripH(chrome, "BACKGROUND", DCCF.TEX_FRAME_H, FH.TitleTileBG, W - 2 - 25)
+    titleBg[1]:SetPoint("TOPLEFT", 2, -3)
+
+    local ring = Tex(chrome, "OVERLAY", DCCF.TEX_FRAME, F.Portrait)
+    ring:SetPoint("TOPLEFT", -14, 11)
+    local topRight = Tex(chrome, "OVERLAY", DCCF.TEX_FRAME, F.TopCornerRight)
+    topRight:SetPoint("TOPRIGHT", 0, 1)
+    local titleTile = DCCF.StripH(chrome, "OVERLAY", DCCF.TEX_FRAME_H, FH.TitleTile,
+        (W - topRightW) - (ringW - 14))
+    titleTile[1]:SetPoint("TOPLEFT", ring, "TOPRIGHT", 0, -10)
+
+    local streaks = DCCF.StripH(chrome, "BORDER", DCCF.TEX_FRAME_H, FH.TopTileStreaks, W - 2)
+    streaks[1]:SetPoint("TOPLEFT", 0, -21)
+    local botLeft = Tex(chrome, "BORDER", DCCF.TEX_FRAME, F.BotCornerLeft)
+    botLeft:SetPoint("BOTTOMLEFT", -6, -5)
+    local botRight = Tex(chrome, "BORDER", DCCF.TEX_FRAME, F.BotCornerRight)
+    botRight:SetPoint("BOTTOMRIGHT", 0, -5)
+    local bottom = DCCF.StripH(chrome, "BORDER", DCCF.TEX_FRAME_H, FH.Bot,
+        (W - botRightW) - (botLeftW - 6))
+    bottom[1]:SetPoint("BOTTOMLEFT", botLeft, "BOTTOMRIGHT")
+    local left = DCCF.StripV(chrome, "BORDER", DCCF.TEX_FRAME_V, FV.LeftTile,
+        (H + 5 - botLeftH) - (ringH - 11))
+    left[1]:SetPoint("TOPLEFT", ring, "BOTTOMLEFT", 8, 0)
+    local right = DCCF.StripV(chrome, "BORDER", DCCF.TEX_FRAME_V, FV.RightTile,
+        (H + 5 - botRightH) - (topRightH - 1))
+    right[1]:SetPoint("TOPRIGHT", topRight, "BOTTOMRIGHT", 1, 0)
+
+    local portrait = chrome:CreateTexture(nil, "ARTWORK")
+    portrait:SetWidth(60)
+    portrait:SetHeight(60)
+    portrait:SetPoint("TOPLEFT", -6, 7)
+    chrome.Portrait = portrait
+end
+
 function DCCF:BuildChrome()
     local pdf = PaperDollFrame
     local levelP = pdf:GetFrameLevel()
     local levelL = CharacterFrame:GetFrameLevel()
-    local F, FH, FV = self.FRAME, self.FRAME_H, self.FRAME_V
 
     RetireStockPaperDollArt()
 
@@ -133,48 +178,7 @@ function DCCF:BuildChrome()
     chrome:SetFrameLevel(levelL)
     self.chrome = chrome
 
-    -- Strip lengths follow from the fixed retail geometry (540x424).
-    local W, H = self.RETAIL_WIDTH, self.RETAIL_HEIGHT
-    local ringW, ringH = F.Portrait[1], F.Portrait[2]
-    local topRightW, topRightH = F.TopCornerRight[1], F.TopCornerRight[2]
-    local botLeftW, botLeftH = F.BotCornerLeft[1], F.BotCornerLeft[2]
-    local botRightW, botRightH = F.BotCornerRight[1], F.BotCornerRight[2]
-
-    chrome:SetBackdrop({ bgFile = self.TEX_ROCK, tile = true, tileSize = 256,
-        insets = { left = 2, right = 2, top = 21, bottom = 2 } })
-
-    local titleBg = self.StripH(chrome, "BACKGROUND", self.TEX_FRAME_H, FH.TitleTileBG, W - 2 - 25)
-    titleBg[1]:SetPoint("TOPLEFT", 2, -3)
-
-    local ring = Tex(chrome, "OVERLAY", self.TEX_FRAME, F.Portrait)
-    ring:SetPoint("TOPLEFT", -14, 11)
-    local topRight = Tex(chrome, "OVERLAY", self.TEX_FRAME, F.TopCornerRight)
-    topRight:SetPoint("TOPRIGHT", 0, 1)
-    local titleTile = self.StripH(chrome, "OVERLAY", self.TEX_FRAME_H, FH.TitleTile,
-        (W - topRightW) - (ringW - 14))
-    titleTile[1]:SetPoint("TOPLEFT", ring, "TOPRIGHT", 0, -10)
-
-    local streaks = self.StripH(chrome, "BORDER", self.TEX_FRAME_H, FH.TopTileStreaks, W - 2)
-    streaks[1]:SetPoint("TOPLEFT", 0, -21)
-    local botLeft = Tex(chrome, "BORDER", self.TEX_FRAME, F.BotCornerLeft)
-    botLeft:SetPoint("BOTTOMLEFT", -6, -5)
-    local botRight = Tex(chrome, "BORDER", self.TEX_FRAME, F.BotCornerRight)
-    botRight:SetPoint("BOTTOMRIGHT", 0, -5)
-    local bottom = self.StripH(chrome, "BORDER", self.TEX_FRAME_H, FH.Bot,
-        (W - botRightW) - (botLeftW - 6))
-    bottom[1]:SetPoint("BOTTOMLEFT", botLeft, "BOTTOMRIGHT")
-    local left = self.StripV(chrome, "BORDER", self.TEX_FRAME_V, FV.LeftTile,
-        (H + 5 - botLeftH) - (ringH - 11))
-    left[1]:SetPoint("TOPLEFT", ring, "BOTTOMLEFT", 8, 0)
-    local right = self.StripV(chrome, "BORDER", self.TEX_FRAME_V, FV.RightTile,
-        (H + 5 - botRightH) - (topRightH - 1))
-    right[1]:SetPoint("TOPRIGHT", topRight, "BOTTOMRIGHT", 1, 0)
-
-    local portrait = chrome:CreateTexture(nil, "ARTWORK")
-    portrait:SetWidth(60)
-    portrait:SetHeight(60)
-    portrait:SetPoint("TOPLEFT", -6, 7)
-    chrome.Portrait = portrait
+    self.AddFrameArt(chrome, self.RETAIL_WIDTH, self.RETAIL_HEIGHT)
 
     -- Left inset: model + equipment.
     local inset = CreateFrame("Frame", "DCCharacterFrameInset", pdf)
@@ -205,6 +209,43 @@ end
 -- ---------------------------------------------------------------------------
 -- Model backdrop (race dress-up art, desaturated, inner border)
 -- ---------------------------------------------------------------------------
+
+-- Drag to rotate, wheel to zoom (retail ModelScene behaviour). Rotation goes through model.rotation + SetRotation
+-- like the stock rotate buttons.
+function DCCF.EnableModelDrag(model)
+    model:EnableMouseWheel(true)
+    model:HookScript("OnMouseDown", function(frame, button)
+        if button == "LeftButton" then
+            frame.dccfDragX = GetCursorPosition()
+        end
+    end)
+    model:HookScript("OnMouseUp", function(frame)
+        frame.dccfDragX = nil
+    end)
+    model:HookScript("OnHide", function(frame)
+        frame.dccfDragX = nil
+    end)
+    model:HookScript("OnShow", function(frame)
+        frame.dccfZoom = 0
+    end)
+    model:HookScript("OnUpdate", function(frame)
+        if frame.dccfDragX then
+            local x = GetCursorPosition()
+            local delta = (x - frame.dccfDragX) / (UIParent:GetEffectiveScale() * 60)
+            if delta ~= 0 then
+                frame.rotation = (frame.rotation or 0) + delta
+                frame:SetRotation(frame.rotation)
+                frame.dccfDragX = x
+            end
+        end
+    end)
+    if model.SetPosition then
+        model:SetScript("OnMouseWheel", function(frame, delta)
+            frame.dccfZoom = math.max(-1, math.min(2.5, (frame.dccfZoom or 0) + delta * 0.2))
+            frame:SetPosition(frame.dccfZoom, 0, 0)
+        end)
+    end
+end
 
 function DCCF:BuildModelBackdrop()
     local pdf, inset = PaperDollFrame, self.inset
@@ -278,40 +319,7 @@ function DCCF:BuildModelBackdrop()
     model:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT")
     model:SetFrameLevel(levelP + 1)
 
-    -- Drag to rotate, wheel to zoom (retail ModelScene behaviour). Rotation
-    -- goes through model.rotation + SetRotation like the stock rotate buttons.
-    model:EnableMouseWheel(true)
-    model:HookScript("OnMouseDown", function(frame, button)
-        if button == "LeftButton" then
-            frame.dccfDragX = GetCursorPosition()
-        end
-    end)
-    model:HookScript("OnMouseUp", function(frame)
-        frame.dccfDragX = nil
-    end)
-    model:HookScript("OnHide", function(frame)
-        frame.dccfDragX = nil
-    end)
-    model:HookScript("OnShow", function(frame)
-        frame.dccfZoom = 0
-    end)
-    model:HookScript("OnUpdate", function(frame)
-        if frame.dccfDragX then
-            local x = GetCursorPosition()
-            local delta = (x - frame.dccfDragX) / (UIParent:GetEffectiveScale() * 60)
-            if delta ~= 0 then
-                frame.rotation = (frame.rotation or 0) + delta
-                frame:SetRotation(frame.rotation)
-                frame.dccfDragX = x
-            end
-        end
-    end)
-    if model.SetPosition then
-        model:SetScript("OnMouseWheel", function(frame, delta)
-            frame.dccfZoom = math.max(-1, math.min(2.5, (frame.dccfZoom or 0) + delta * 0.2))
-            frame:SetPosition(frame.dccfZoom, 0, 0)
-        end)
-    end
+    self.EnableModelDrag(model)
 
     -- Rotate buttons: small, bottom-left of the model.
     local rl, rr = CharacterModelFrameRotateLeftButton, CharacterModelFrameRotateRightButton

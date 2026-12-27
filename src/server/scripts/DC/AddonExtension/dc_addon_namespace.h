@@ -107,6 +107,7 @@ namespace DCAddon
         constexpr char const* PATH          = "PATH";   // Path of Chaos (account task book paying Shop Points)
         constexpr char const* PROFESSIONS   = "PROF";   // Professions 80-160 (recipe counter, weekly boards, titles)
         constexpr char const* WORLD_QUESTS  = "WQST";   // World quests (DC-WorldQuests: pins, fields, rewards)
+        constexpr char const* PETS          = "PETS";   // Class pets (DC-CharacterFrame: the hunter's stable, favourites)
     }
 
     // ========================================================================
@@ -679,6 +680,37 @@ namespace DCAddon
             // {board} the board's clerk opens the orders page (never sent without a payload: the native
             // bridge drops an empty body)
             constexpr uint8 SMSG_ORDERS_OPEN    = 0x15;
+        }
+
+        // Class pet opcodes (see dc_addon_pets.cpp). `npc` is UnitGUID("npc") of the open stable window, "" away from
+        // a stable master.
+        namespace Pets
+        {
+            constexpr uint8 CMSG_GET_STABLE     = 0x01; // {npc}
+            constexpr uint8 CMSG_STORE          = 0x02; // {npc} the active pet into the first free slot
+            constexpr uint8 CMSG_TAKE           = 0x03; // {npc, id} a stabled pet, the active one goes to its slot
+            constexpr uint8 CMSG_RELEASE        = 0x04; // {npc, id} a stabled pet, for good
+            constexpr uint8 CMSG_SET_FAVOURITE  = 0x05; // {npc, id, on}
+            constexpr uint8 CMSG_CALL_FAVOURITE = 0x06; // {id} away from a stable master
+            constexpr uint8 CMSG_GET_TRAITS     = 0x07; // {guid} any pet in sight, "" for the own one
+            constexpr uint8 CMSG_REROLL         = 0x08; // {} the own pet drinks a tonic from the bags
+            constexpr uint8 CMSG_SET_NAME       = 0x09; // {name} the own pet: a hunter's always, others from bond level 5
+            constexpr uint8 CMSG_SET_GLOW       = 0x0A; // {on} the glow of the own pet from bond level 7
+
+            // {v, at, max, maxFav, cd, f:[[family, name, tree]],
+            //  p:[[id, slot, entry, display, level, family, flags, name, nature, quirk1, quirk2, size, food, bond]]}
+            // at: at a stable master, cd: seconds until the next call, tree: 0 Ferocity, 1 Tenacity, 2 Cunning, -1 none
+            // slot: 0 active, 1-50 stable, 100 dismissed; flags: 1 favourite, 2 needs Beast Mastery, 4 out, 8 dead
+            constexpr uint8 SMSG_STABLE         = 0x10;
+            // {op, id, code, cd} op: the request's opcode, code: DCPets::StableAnswer (DC/Pets/dc_pets.h) or
+            // DCPets::RerollAnswer (DC/Pets/dc_pet_identity.h) or DCPets::BondAnswer (DC/Pets/dc_pet_bond.h), 0 = done
+            constexpr uint8 SMSG_RESULT         = 0x11;
+            // {guid, n, q1, q2, s, b, f, c, own} temperament and quirks as spell ids (0 = none), size in percent, bond
+            // level, favourite food, spell for the hunter. own: only for the own pet, with a bond:
+            // {p, lo, hi, k, bk, d, m, t, o, at, glow, name} points, those of this level and of the next, kills, bosses,
+            // deaths, meals, seconds together, DarkChaos::PetOrigin, since when, glow (0 not yet, 1 off, 2 on), whether
+            // it can be named
+            constexpr uint8 SMSG_TRAITS         = 0x12;
         }
 
         // Beastmaster opcodes (hunter pet catalog: browse, preview, adopt)

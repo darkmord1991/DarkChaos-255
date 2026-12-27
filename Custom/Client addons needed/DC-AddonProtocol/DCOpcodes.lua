@@ -46,6 +46,7 @@ DC.Module = {
     QOS = "QOS",
     QUEST_POPUPS = "QPOP",
     WORLD_QUESTS = "WQST",
+    PETS = "PETS",
 }
 
 -- Opcode definitions for each module (must match server-side DCAddonNamespace.h)
@@ -314,6 +315,31 @@ DC.Opcode = {
         SMSG_CHOOSE = 0x14,          -- { q, t, ch }
         SMSG_CHANGED = 0x15,         -- {} the round changed
         SMSG_ERROR = 0x1F,           -- { q, e }
+    },
+    -- Class pets (DC-CharacterFrame/Stable.lua and Pet.lua, DC-QOS/Modules/Tooltips_PetTraits.lua,
+    -- AddonExtension/dc_addon_pets.cpp). `npc` is UnitGUID("npc") at a
+    -- stable master, "" elsewhere; `id` the pet number.
+    Pets = {
+        CMSG_GET_STABLE = 0x01,      -- { npc }
+        CMSG_STORE = 0x02,           -- { npc }
+        CMSG_TAKE = 0x03,            -- { npc, id }
+        CMSG_RELEASE = 0x04,         -- { npc, id }
+        CMSG_SET_FAVOURITE = 0x05,   -- { npc, id, on }
+        CMSG_CALL_FAVOURITE = 0x06,  -- { id }
+        CMSG_GET_TRAITS = 0x07,      -- { guid } any pet in sight, "" for the own one
+        CMSG_REROLL = 0x08,          -- {} the own pet drinks a Temperament Tonic from the bags
+        CMSG_SET_NAME = 0x09,        -- { name } the own pet: a hunter's always, others from bond level 5 on
+        CMSG_SET_GLOW = 0x0A,        -- { on } the glow of the own pet, from bond level 7 on
+        SMSG_STABLE = 0x10,          -- { v, at, max, maxFav, cd, f = { { family, name, tree } },
+                                     --   p = { { id, slot, entry, display, level, family, flags, name,
+                                     --     nature, quirk1, quirk2, size, food, bond, variant } } } the last seven only when known
+        SMSG_RESULT = 0x11,          -- { op, id, code, cd } code 0 = done
+        SMSG_TRAITS = 0x12,          -- { guid, n, q1, q2, s, b, f, c, a, w, v, own } spell ids (0 = none), size in %, bond level,
+                                     --   favourite food (item_template.FoodType), spell that helps the hunter, ability
+                                     --   of its kind, spell from the wild, wild variant (Alpha, Elder, Runt); for the
+                                     --   own pet own = { p, lo, hi, k, bk, d, m, t, o, at, glow, name }: bond points,
+                                     --   those of this level and the next, kills, bosses, deaths, meals, seconds
+                                     --   together, origin, since when, glow (0 not yet, 1 off, 2 on), can be named
     },
     -- Professions 80-160 (Professions/dc_professions.cpp) and the crafting orders board
     -- (Professions/dc_professions_orders.cpp).

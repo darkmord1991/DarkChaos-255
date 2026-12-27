@@ -22,6 +22,7 @@
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
+#include "PetMovement.h"
 #include "Player.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
@@ -344,6 +345,9 @@ void PetAI::UpdateAI(uint32 diff)
             else if (me->GetVictim() && CanAttack(me->GetVictim(), spellInfo) && spellInfo->CanBeUsedInCombat())
             {
                 Spell* spell = new Spell(me, spellInfo, TRIGGERED_NONE);
+                // DarkChaos: CanAutoCast picks the targets, and this spell keeps them. Without its script Menacing Roar
+                // would take those who only stand near as well.
+                spell->LoadScripts();
                 if (spell->CanAutoCast(me->GetVictim()))
                     targetSpellStore.emplace_back(me->GetVictim(), spell);
                 else
@@ -461,6 +465,10 @@ void PetAI::AttackStart(Unit* target)
     if (!CanAttack(target))
         return;
 
+    // DarkChaos: a moment ago it found no way to this target
+    if (DarkChaos::IsPetChasePaused(me, target))
+        return;
+
     // Only chase if not commanded to stay or if stay but commanded to attack
     DoAttack(target, (!me->GetCharmInfo()->HasCommandState(COMMAND_STAY) || me->GetCharmInfo()->IsCommandAttack()));
 }
@@ -517,9 +525,15 @@ Unit* PetAI::SelectNextTarget(bool allowAutoSelect) const
     if (me->HasReactState(REACT_PASSIVE))
         return nullptr;
 
+    // DarkChaos: no target the pet found no way to a moment ago
+    auto const canAttack = [this](Unit* target)
+    {
+        return me->CanCreatureAttack(target) && !DarkChaos::IsPetChasePaused(me, target);
+    };
+
     // Check pet attackers first so we don't drag a bunch of targets to the owner
     if (Unit* myAttacker = me->getAttackerForHelper())
-        if (!myAttacker->HasBreakableByDamageCrowdControlAura() && me->CanCreatureAttack(myAttacker))
+        if (!myAttacker->HasBreakableByDamageCrowdControlAura() && canAttack(myAttacker))
             return myAttacker;
 
     // Check pet's attackers first to prevent dragging mobs back to owner
@@ -540,13 +554,13 @@ Unit* PetAI::SelectNextTarget(bool allowAutoSelect) const
 
     // Check owner attackers
     if (Unit* ownerAttacker = owner->getAttackerForHelper())
-        if (!ownerAttacker->HasBreakableByDamageCrowdControlAura() && me->CanCreatureAttack(ownerAttacker))
+        if (!ownerAttacker->HasBreakableByDamageCrowdControlAura() && canAttack(ownerAttacker))
             return ownerAttacker;
 
     // Check owner victim
     // 3.0.2 - Pets now start attacking their owners victim in defensive mode as soon as the hunter does
     if (Unit* ownerVictim = owner->GetVictim())
-        if (me->CanCreatureAttack(ownerVictim))
+        if (canAttack(ownerVictim))
             return ownerVictim;
 
     // Neither pet or owner had a target and aggressive pets can pick any target
@@ -558,6 +572,9 @@ Unit* PetAI::SelectNextTarget(bool allowAutoSelect) const
         {
             if (Unit* nearTarget = me->ToCreature()->SelectNearestTargetInAttackDistance(MAX_AGGRO_RADIUS))
             {
+                if (DarkChaos::IsPetChasePaused(me, nearTarget))
+                    return nullptr;
+
                 if (nearTarget->IsPlayer() && nearTarget->ToPlayer()->IsPvP() && !owner->IsPvP()) // If owner is not PvP flagged and target is PvP flagged, do not attack
                 {
                     return nullptr; /// @todo: try for another target

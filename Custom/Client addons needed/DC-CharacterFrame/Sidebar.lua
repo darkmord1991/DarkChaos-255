@@ -70,7 +70,7 @@ local function CreateSidebarTab(strip, index, def)
     tab:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(def.name, 1, 1, 1)
-        if not self:IsEnabled() and def.disabledTooltip then
+        if not self.isUsable and def.disabledTooltip then
             local reason = def.disabledTooltip
             if type(reason) == "function" then
                 reason = reason()
@@ -96,10 +96,14 @@ function DCCF:BuildSidebar()
     strip:SetFrameLevel(right:GetFrameLevel() + 3)
     self.sidebarStrip = strip
 
-    local decorL = Tex(strip, "ARTWORK", self.TEX_SIDEBAR, self.SIDEBAR.DecorLeft)
-    decorL:SetPoint("BOTTOMLEFT")
-    local decorR = Tex(strip, "ARTWORK", self.TEX_SIDEBAR, self.SIDEBAR.DecorRight)
-    decorR:SetPoint("BOTTOMRIGHT")
+    -- Four tabs leave room for the ornaments at both ends, five do not
+    local hasRoom = #self.sidebars <= 4
+    if hasRoom then
+        local decorL = Tex(strip, "ARTWORK", self.TEX_SIDEBAR, self.SIDEBAR.DecorLeft)
+        decorL:SetPoint("BOTTOMLEFT")
+        local decorR = Tex(strip, "ARTWORK", self.TEX_SIDEBAR, self.SIDEBAR.DecorRight)
+        decorR:SetPoint("BOTTOMRIGHT")
+    end
 
     self.sidebarTabs = {}
     self.sidebarPanes = {}
@@ -110,7 +114,7 @@ function DCCF:BuildSidebar()
         if prev then
             tab:SetPoint("RIGHT", prev, "LEFT", -4, 0)
         else
-            tab:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", -30, 0)
+            tab:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", hasRoom and -30 or -10, 0)
         end
         self.sidebarTabs[index] = tab
         prev = tab
@@ -133,6 +137,7 @@ function DCCF:UpdateSidebarTabs()
         local active = (index == current)
         local piece = active and self.SIDEBAR.TabActive or self.SIDEBAR.TabInactive
         tab.TabBg:SetTexCoord(piece[3], piece[4], piece[5], piece[6])
+        tab.isUsable = active or not def.IsActive or def.IsActive()
         if active then
             tab.Hider:Hide()
             tab.Highlight:Hide()
@@ -142,8 +147,7 @@ function DCCF:UpdateSidebarTabs()
         else
             tab.Hider:Show()
             tab.Highlight:Show()
-            local usable = (not def.IsActive) or def.IsActive()
-            if usable then
+            if tab.isUsable then
                 tab:Enable()
                 tab:SetAlpha(1)
                 tab.Icon:SetDesaturated(false)
@@ -161,6 +165,8 @@ function DCCF:SelectSidebar(index, silent)
     if not def or not self.sidebarPanes then
         return
     end
+    -- Kept although the page may not be usable now: a pet that is away comes back
+    self.db.sidebar = index
     if def.IsActive and not def.IsActive() and index ~= 1 then
         index = 1
         def = self.sidebars[1]
@@ -171,7 +177,6 @@ function DCCF:SelectSidebar(index, silent)
         end
     end
     self.currentSidebar = index
-    self.db.sidebar = index
     self.sidebarPanes[index]:Show()
     if not silent then
         PlaySound("igMainMenuOptionCheckBoxOff")
@@ -183,10 +188,7 @@ function DCCF:SelectSidebar(index, silent)
 end
 
 function DCCF:RefreshSidebar()
-    local def = self.sidebars[self.currentSidebar or 1]
-    if def and def.onShow and self.sidebarPanes then
-        def.onShow(self.sidebarPanes[self.currentSidebar or 1])
-    end
+    self:SelectSidebar(self.db.sidebar or 1, true)
 end
 
 -- ---------------------------------------------------------------------------

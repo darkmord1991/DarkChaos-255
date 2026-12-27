@@ -45,6 +45,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
+#include "StableRoll.h"
 #include "UnitDefines.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -625,7 +626,7 @@ namespace Forms
     // bot wears the same stock cat/bear its race defaults to. Give them a pick
     // per form straight from the catalog instead.
     //
-    // The choice is derived from the character GUID (StableRoll below), so a
+    // The choice is derived from the character GUID (StableRoll.h), so a
     // bot keeps the same skins for its whole life without a row in
     // dc_character_shapeshift_form - bot characters churn, and their cosmetics
     // are not worth persisting.
@@ -634,21 +635,6 @@ namespace Forms
     static bool IsPlayerbot(Player const* player)
     {
         return player && player->GetSession() && player->GetSession()->IsBot();
-    }
-
-    // splitmix64 finalizer over the character GUID: cheap, and it spreads
-    // adjacent GUIDs (bots are created in contiguous blocks) across the whole
-    // output range.
-    static uint32 StableRoll(ObjectGuidLow guid, uint32 salt)
-    {
-        uint64 h = uint64(guid) * 0x9E3779B97F4A7C15ull;
-        h ^= uint64(salt) * 0xBF58476D1CE4E5B9ull;
-        h ^= h >> 30;
-        h *= 0xBF58476D1CE4E5B9ull;
-        h ^= h >> 27;
-        h *= 0x94D049BB133111EBull;
-        h ^= h >> 31;
-        return uint32(h & 0xFFFFFFFFull);
     }
 
     static void AssignBotPicks(Player* player)
@@ -696,7 +682,7 @@ namespace Forms
             if (candidates.empty())
                 continue;
 
-            picks[form] = candidates[StableRoll(guid, form) % candidates.size()];
+            picks[form] = candidates[DarkChaos::StableRoll(guid, form) % candidates.size()];
         }
 
         {

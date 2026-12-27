@@ -82,13 +82,15 @@ constexpr uint32 ITEM_ARTIFACT_ESSENCE = 300312; // "DC Artifact Essence"
 
 // The gear of a boss who leaves no body lies in a chest. Named one by one: other chests of these dungeons hold
 // nothing but quest items.
-constexpr std::array<uint32, 5> BOSS_CHESTS =
+constexpr std::array<uint32, 7> BOSS_CHESTS =
 {
     211277, // Lilian Voss
     213888, // Taran Zhu
     214519, // Master Snowdrift
     214520, // Trial of the King
-    214794  // Gekkan
+    214794, // Gekkan
+    245847, // Odyn (Halls of Valor)
+    246036  // Helya (Maw of Souls)
 };
 
 // Gear already dropped in this dungeon instance, keyed by instance id.

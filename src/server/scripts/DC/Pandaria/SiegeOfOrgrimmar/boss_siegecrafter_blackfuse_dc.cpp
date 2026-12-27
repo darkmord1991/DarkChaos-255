@@ -1076,6 +1076,14 @@ private:
             && !IsOnBelt(place);
     }
 
+    // Everywhere on this side of the pipes, also in the void beside the platform: no way on foot leads out of here, and
+    // a bot that sets off for the Paragons walks straight over the edge.
+    static bool IsBehindPipes(Position const& place)
+    {
+        return IsOnPlatform(place) || (place.GetPositionX() > 1740.0f && place.GetPositionY() < -5540.0f
+            && place.GetPositionZ() > PitDepth && !IsInHall(place));
+    }
+
     // Bots do not find the pipes: they come after the first player, and by themselves in a raid of bots.
     void BringBots(InstanceScript* instance)
     {
@@ -1102,7 +1110,7 @@ private:
             for (auto const& ref : me->GetMap()->GetPlayers())
                 if (Player* player = ref.GetSource())
                     if (player->IsInWorld() && !player->IsBeingTeleported() && !player->IsAlive() && IsBot(player)
-                        && !player->HasPlayerFlag(PLAYER_FLAGS_GHOST) && IsOnPlatform(player->GetPosition()))
+                        && !player->HasPlayerFlag(PLAYER_FLAGS_GHOST) && IsBehindPipes(player->GetPosition()))
                         bodies.push_back(player);
 
         std::vector<Player*> bots;
@@ -1111,7 +1119,8 @@ private:
         for (Player* player : GetFighters(me->GetMap(), PlatformCenter, 250.0f))
         {
             bool const isInHall = IsInHall(player->GetPosition());
-            bool const isOnPlatform = IsOnPlatform(player->GetPosition());
+            bool const isOnPlatform = isOver ? IsBehindPipes(player->GetPosition())
+                : IsOnPlatform(player->GetPosition());
             isAnybodyFighting |= player->IsInCombat();
             if (!IsBot(player))
                 isPlayerThere |= isOver ? isInHall : isOnPlatform;
@@ -1128,7 +1137,7 @@ private:
         // Bots alone get the time to rest or to look at the corpse first, and to raise their dead.
         if (IsRaidOfBots(me->GetMap()))
         {
-            if (++_botSeconds < (bodies.empty() ? 30u : 120u))
+            if (++_botSeconds < (!bodies.empty() ? 120u : isOver ? 20u : 30u))
                 return;
         }
         else if (!isPlayerThere)

@@ -30,7 +30,15 @@ namespace DarkChaos
         BotTerrainSearch    = 0x10, // by bot guid: zone and floor are searched once per 4 yards
         BotFollowerRepath   = 0x20, // by bot guid: a bot's pet looks for a new path every 400 ms at most
         BotSecondTick       = 0x40, // by bot guid: DC.Perf.BotEverySecondTick
-        CreatureLook        = 0x80  // by creature entry: DC.Perf.CreatureLookDistance
+        CreatureLook        = 0x80, // by creature entry: DC.Perf.CreatureLookDistance
+        // by bot guid: a hunter or warlock bot gets a lost pet back before it pulls and during a fight (mod-playerbots,
+        // DCPetRules). Not for the pets of real players
+        BotPetRestore       = 0x100,
+        // by bot guid of the owner: how a pet moves (DC/PetMovement.h). The pets of real players always have it
+        PetMovement         = 0x200,
+        // by bot guid of the owner: a bot's pet is fed (DC/Pets/dc_pet_feeding.cpp). While this is under test, the bonus of
+        // a bot's pet ends with the hour
+        BotPetFood          = 0x400
     };
 
     // Seconds between two draws, counted in unix time

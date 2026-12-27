@@ -1800,11 +1800,22 @@ class spell_gen_pet_summoned : public SpellScript
     void HandleScript(SpellEffIndex /*effIndex*/)
     {
         Player* player = GetCaster()->ToPlayer();
-        if (player->GetLastPetNumber() && player->CanResummonPet(player->GetLastPetSpell()))
+        bool const isHunter = player->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET);
+
+        // DarkChaos: a hunter gets the pet that was out or dismissed. The last pet summoned may be in the stable by now,
+        // and taking it from there would push the other one out.
+        uint32 petNumber = player->GetLastPetNumber();
+        if (isHunter)
         {
-            PetType newPetType = (player->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET)) ? HUNTER_PET : SUMMON_PET;
-            Pet* newPet = new Pet(player, newPetType);
-            if (newPet->LoadPetFromDB(player, 0, player->GetLastPetNumber(), true, 100, true))
+            PetStable const* stable = player->GetPetStable();
+            PetStable::PetInfo const* petInfo = stable ? stable->GetHunterPetOutsideStable() : nullptr;
+            petNumber = petInfo ? petInfo->PetNumber : 0;
+        }
+
+        if (petNumber && player->CanResummonPet(player->GetLastPetSpell()))
+        {
+            Pet* newPet = new Pet(player, isHunter ? HUNTER_PET : SUMMON_PET);
+            if (newPet->LoadPetFromDB(player, 0, petNumber, true, 100, true))
             {
                 switch (newPet->GetEntry())
                 {

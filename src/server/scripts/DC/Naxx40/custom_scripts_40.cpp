@@ -16,12 +16,11 @@ public:
     NaxxPlayerScript() : PlayerScript("NaxxPlayerScript",
         { PLAYERHOOK_ON_BEFORE_CHOOSE_GRAVEYARD, PLAYERHOOK_CAN_ENTER_MAP }) { }
 
-    void OnPlayerBeforeChooseGraveyard(Player* player, TeamId /*teamId*/, bool /*nearCorpse*/, uint32& graveyardOverride) override
+    void OnPlayerBeforeChooseGraveyard(Player* player, TeamId /*teamId*/, bool /*nearCorpse*/,
+        uint32& graveyardOverride) override
     {
-        if (player->GetMapId() == MAP_NAXX && player->GetMap()->GetSpawnMode() == RAID_DIFFICULTY_10MAN_HEROIC)
-        {
+        if (player->GetMapId() == MAP_NAXX)
             graveyardOverride = NAXX40_GRAVEYARD;
-        }
     }
 
     // The entrance teleporters check these too, but summons and every other TeleportTo only pass through here.
@@ -102,11 +101,10 @@ public:
 
     bool OnTrigger(Player* player, AreaTrigger const* areaTrigger) override
     {
-        if (player->GetMap()->GetSpawnMode() == RAID_DIFFICULTY_10MAN_HEROIC)
-        {
-            // Naxx 40 cannot be exited via portals, as in Classic
-            return false;
-        }
+        if (player->GetMapId() == MAP_NAXX)
+            return player->TeleportTo(NAXX40_OUTSIDE_MAP, NAXX40_OUTSIDE[0], NAXX40_OUTSIDE[1], NAXX40_OUTSIDE[2],
+                NAXX40_OUTSIDE[3]);
+
         switch (areaTrigger->entry)
         {
             // Naxx 10 and 25 exits

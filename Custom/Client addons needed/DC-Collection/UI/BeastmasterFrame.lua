@@ -68,6 +68,8 @@ local ADOPT_ERRORS = {
     invalid_pet            = "That pet cannot be adopted.",
     requires_beast_mastery = "Requires the Beast Mastery talent (exotic pet).",
     already_have_pet       = "Dismiss your current pet first.",
+    stable_full            = "You already have a pet with you, and your stable is full.",
+    level_too_low          = "You can adopt a pet from level 10 on.",
     in_combat              = "You cannot adopt a pet while in combat.",
     create_failed          = "Failed to create the pet. Try again.",
     bad_request            = "Invalid request.",
@@ -470,7 +472,7 @@ function Beastmaster:CreateActionBar(parent)
     local hint = actionBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     hint:SetPoint("LEFT", adoptBtn, "RIGHT", 12, 0)
     hint:SetTextColor(0.7, 0.7, 0.7)
-    hint:SetText("Adopting gives you the pet instantly. Dismiss your current pet first.")
+    hint:SetText("Adopting gives you the pet at once. If you have one with you, the new one waits in your stable.")
     actionBar.hint = hint
 
     parent.actionBar = actionBar
@@ -987,7 +989,9 @@ function Beastmaster:OnAdoptResult(data)
     self._pendingAdopt = nil
 
     if data and data.success then
-        Notify("You adopted " .. (data.petName or "your new pet") .. "!")
+        local slot = tonumber(data.slot) or 0
+        Notify("You adopted " .. (data.petName or "your new pet") .. "!" ..
+            (slot > 0 and (" It waits in stable slot " .. slot .. ".") or ""))
     else
         local reason = data and data.error or "create_failed"
         Notify(ADOPT_ERRORS[reason] or ("Adopt failed: " .. tostring(reason)), true)

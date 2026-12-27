@@ -29,6 +29,11 @@ enum PetHook
     PETHOOK_CAN_UNLEARN_SPELL_DEFAULT,
     PETHOOK_CAN_RESET_TALENTS,
     PETHOOK_ON_PET_ADD_TO_WORLD,
+    PETHOOK_ON_PET_CREATED,
+    PETHOOK_ON_PET_LOADED,
+    PETHOOK_CAN_FEED_PET,
+    PETHOOK_ON_PET_FED,
+    PETHOOK_ON_PET_STORED,
     PETHOOK_END
 };
 
@@ -56,6 +61,49 @@ public:
      * @param pet Contains information about the Pet
      */
     virtual void OnPetAddToWorld(Pet* /*pet*/) { }
+
+    /**
+     * @brief DarkChaos: called once for a new permanent pet, after it got its first spells and before it is saved
+     *
+     * @param player Contains information about the owner
+     * @param pet Contains information about the Pet
+     * @param source The tamed creature, nullptr for a pet that was summoned or given
+     */
+    virtual void OnPetCreated(Player* /*player*/, Pet* /*pet*/, Creature* /*source*/) { }
+
+    /**
+     * @brief DarkChaos: called when a stored pet has its spells, talents and auras back, before its saved health is set
+     *
+     * @param pet Contains information about the Pet
+     */
+    virtual void OnPetLoaded(Pet* /*pet*/) { }
+
+    /**
+     * @brief DarkChaos: called for Feed Pet on a pet with full health
+     *
+     * @return True if the pet can eat all the same
+     */
+    [[nodiscard]] virtual bool CanFeedPet(Player* /*player*/, Pet* /*pet*/, ItemTemplate const* /*food*/)
+    {
+        return false;
+    }
+
+    /**
+     * @brief DarkChaos: called when a pet has eaten
+     *
+     * @param player Contains information about the owner
+     * @param pet Contains information about the Pet
+     * @param food The item it ate
+     */
+    virtual void OnPetFed(Player* /*player*/, Pet* /*pet*/, ItemTemplate const* /*food*/) { }
+
+    /**
+     * @brief DarkChaos: called when a player has put a pet into the stable, also in exchange for another one
+     *
+     * @param player Contains information about the owner
+     * @param petNumber The pet, which is no longer in the world
+     */
+    virtual void OnPetStored(Player* /*player*/, uint32 /*petNumber*/) { }
 };
 
 #endif

@@ -18,41 +18,46 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
+#include "SpellScriptLoader.h"
 #include "naxx40_instance.h"
+#include "naxx40_raid_size.h"
 
 enum Yells
 {
     EMOTE_AIR_PHASE         = 0,
     EMOTE_GROUND_PHASE      = 1,
     EMOTE_BREATH            = 2,
-    EMOTE_ENRAGE            = 3
+    EMOTE_ENRAGE            = 3,
+    EMOTE_RUNES             = 4
 };
 
 enum Spells
 {
     // Fight
-    SPELL_FROST_AURA                = 28531,
-    SPELL_CLEAVE                    = 19983,
-    SPELL_TAIL_SWEEP                = 15847,
-    SPELL_SUMMON_BLIZZARD           = 28560,
-    SPELL_LIFE_DRAIN                = 28542,
+    SPELL_FROST_AURA                = 947071,
+    SPELL_CLEAVE                    = 947009,
+    SPELL_TAIL_SWEEP                = 947007,
+    SPELL_LIFE_DRAIN                = 947072,
     SPELL_BERSERK                   = 26662,
 
     // Ice block
     SPELL_ICEBOLT_CAST              = 28526,
-    SPELL_ICEBOLT_TRIGGER           = 28522,
+    SPELL_ICEBOLT_TRIGGER           = 947069,
     SPELL_FROST_MISSILE             = 30101,
-    SPELL_FROST_EXPLOSION           = 28524,
+    SPELL_FROST_EXPLOSION           = 947070,
+
+    // Frozen Runes: whoever stands in one when the breath comes is safe
+    SPELL_RUNE_WARD                 = 947140,
 
     // Visuals
-    SPELL_SAPPHIRON_DIES            = 29357,
+    SPELL_SAPPHIRON_DIES            = 29357
 };
 
 enum Misc
 {
     GO_ICE_BLOCK                    = 181247,
-    NPC_BLIZZARD                    = 16474,
 
     POINT_CENTER                    = 1
 };
@@ -68,23 +73,19 @@ enum Events
     EVENT_FLIGHT_LIFTOFF            = 7,
     EVENT_FLIGHT_ICEBOLT            = 8,
     EVENT_FLIGHT_BREATH             = 9,
-    EVENT_FLIGHT_SPELL_EXPLOSION    = 10,
-    EVENT_FLIGHT_START_LAND         = 11,
-    EVENT_LAND                      = 12,
-    EVENT_GROUND                    = 13,
-    EVENT_HUNDRED_CLUB              = 14
+    EVENT_FLIGHT_RUNE_WARD          = 10,
+    EVENT_FLIGHT_SPELL_EXPLOSION    = 11,
+    EVENT_FLIGHT_START_LAND         = 12,
+    EVENT_LAND                      = 13,
+    EVENT_GROUND                    = 14
 };
 
-// Unlike other Naxx 40 scripts, this overwrites all versions of the UI
-// This is due to AI casting used in the spell script
+constexpr uint8 FROZEN_RUNES = 3;           // a third of the circle apart, so one is never far away
+constexpr float FROZEN_RUNE_DISTANCE = 24.0f;
+constexpr float FROZEN_RUNE_RADIUS = 6.0f;
 
 class boss_sapphiron_40 : public CreatureScript
 {
-private:
-    static bool isNaxx40Sapp(uint32 entry)
-    {
-        return (entry == NPC_SAPPHIRON_40);
-    }
 public:
     boss_sapphiron_40() : CreatureScript("boss_sapphiron_40") { }
 
@@ -97,17 +98,12 @@ public:
     {
         explicit boss_sapphiron_40AI(Creature* c) : BossAI(c, BOSS_SAPPHIRON) { }
 
-        EventMap events;
-        uint8 iceboltCount{};
-        uint32 spawnTimer{};
-        GuidList blockList;
-        ObjectGuid currentTarget;
-
         void InitializeAI() override
         {
             if (instance->GetBossState(BOSS_SAPPHIRON) != DONE)
             {
-                me->SummonGameObject(GO_SAPPHIRON_BIRTH, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), 0, 0, 0, 0, 0, 0);
+                me->SummonGameObject(GO_SAPPHIRON_BIRTH, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(),
+                    0, 0, 0, 0, 0, 0);
                 me->SetVisible(false);
                 me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                 me->SetReactState(REACT_PASSIVE);
@@ -119,7 +115,7 @@ public:
         {
             if (me->GetExactDist(3523.5f, -5235.3f, 137.6f) > 100.0f)
             {
-                EnterEvadeMode();
+                EnterEvadeMode(EVADE_REASON_BOUNDARY);
                 return false;
             }
             return true;
@@ -129,104 +125,82 @@ public:
         {
             BossAI::Reset();
             if (me->IsVisible())
-            {
                 me->SetReactState(REACT_AGGRESSIVE);
-            }
-            events.Reset();
+
             iceboltCount = 0;
             spawnTimer = 0;
             currentTarget.Clear();
-            blockList.clear();
+            ClearShelters();
         }
 
-        void EnterCombatSelfFunction()
+        void EnterEvadeMode(EvadeReason why) override
         {
-            Map::PlayerList const& PlList = me->GetMap()->GetPlayers();
-            if (PlList.IsEmpty())
-                return;
-
-            for (auto const& i : PlList)
-            {
-                if (Player* player = i.GetSource())
-                {
-                    if (player->IsGameMaster())
-                        continue;
-
-                    if (player->IsAlive() && me->GetDistance(player) < 80.0f)
-                    {
-                        me->SetInCombatWith(player);
-                        player->SetInCombatWith(me);
-                        me->AddThreat(player, 0.0f);
-                    }
-                }
-            }
+            StopFlying();
+            BossAI::EnterEvadeMode(why);
         }
 
         void JustEngagedWith(Unit* who) override
         {
             BossAI::JustEngagedWith(who);
-            EnterCombatSelfFunction();
-            me->CastSpell(me, SPELL_FROST_AURA, true);
+            me->SetInCombatWithZone();
+            DoCastSelf(SPELL_FROST_AURA, true);
             events.ScheduleEvent(EVENT_BERSERK, 15min);
             events.ScheduleEvent(EVENT_CLEAVE, 5s);
             events.ScheduleEvent(EVENT_TAIL_SWEEP, 10s);
             events.ScheduleEvent(EVENT_LIFE_DRAIN, 17s);
             events.ScheduleEvent(EVENT_BLIZZARD, 17s);
             events.ScheduleEvent(EVENT_FLIGHT_START, 45s);
-            // events.ScheduleEvent(EVENT_HUNDRED_CLUB, 5s);
         }
 
-        void JustDied(Unit*  killer) override
+        void JustDied(Unit* killer) override
         {
             BossAI::JustDied(killer);
-            me->CastSpell(me, SPELL_SAPPHIRON_DIES, true);
+            ClearShelters();
+            DoCastSelf(SPELL_SAPPHIRON_DIES, true);
         }
 
         void DoAction(int32 param) override
         {
             if (param == ACTION_SAPPHIRON_BIRTH)
-            {
                 spawnTimer = 1;
-            }
         }
 
         void MovementInform(uint32 type, uint32 id) override
         {
             if (type == POINT_MOTION_TYPE && id == POINT_CENTER)
-            {
                 events.ScheduleEvent(EVENT_FLIGHT_LIFTOFF, 500ms);
-            }
         }
 
         void SpellHitTarget(Unit* target, SpellInfo const* spellInfo) override
         {
             if (spellInfo->Id == SPELL_ICEBOLT_CAST)
-            {
-                me->CastSpell(target, SPELL_ICEBOLT_TRIGGER, true);
-            }
+                DoCast(target, SPELL_ICEBOLT_TRIGGER, true);
         }
 
-        bool IsValidExplosionTarget(WorldObject* target)
+        bool IsInFrozenRune(WorldObject const* target) const
         {
+            return std::any_of(runes.begin(), runes.end(), [target](Position const& rune)
+            {
+                return target->IsWithinDist2d(&rune, FROZEN_RUNE_RADIUS);
+            });
+        }
+
+        bool IsValidExplosionTarget(WorldObject const* target) const
+        {
+            if (IsInFrozenRune(target))
+                return false;
+
             for (ObjectGuid const& guid : blockList)
             {
                 if (target->GetGUID() == guid)
                     return false;
 
                 if (Unit* block = ObjectAccessor::GetUnit(*me, guid))
-                {
                     if (block->IsInBetween(me, target, 2.0f) && block->IsWithinDist(target, 10.0f))
                         return false;
-                }
             }
             return true;
         }
-
-        /* void KilledUnit(Unit* who) override
-        {
-            if (who->IsPlayer())
-                instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
-        } */
 
         void UpdateAI(uint32 diff) override
         {
@@ -243,10 +217,7 @@ public:
                 return;
             }
 
-            if (!IsInRoom())
-                return;
-
-            if (!UpdateVictim())
+            if (!IsInRoom() || !UpdateVictim())
                 return;
 
             events.Update(diff);
@@ -257,147 +228,108 @@ public:
             {
                 case EVENT_BERSERK:
                     Talk(EMOTE_ENRAGE);
-                    me->CastSpell(me, SPELL_BERSERK, true);
+                    DoCastSelf(SPELL_BERSERK, true);
                     return;
                 case EVENT_CLEAVE:
-                    me->CastSpell(me->GetVictim(), SPELL_CLEAVE, false);
+                    DoCastVictim(SPELL_CLEAVE);
                     events.Repeat(10s);
                     return;
                 case EVENT_TAIL_SWEEP:
-                    me->CastSpell(me, SPELL_TAIL_SWEEP, false);
+                    DoCastSelf(SPELL_TAIL_SWEEP);
                     events.Repeat(10s);
                     return;
                 case EVENT_LIFE_DRAIN:
-                {
-                    CustomSpellValues values;
-                    int32 bp0 = 1700;
-                    values.AddSpellMod(SPELLVALUE_BASE_POINT0, bp0);
-                    values.AddSpellMod(SPELLVALUE_MAX_TARGETS, 5);
-                    me->CastCustomSpell(SPELL_LIFE_DRAIN, values, me, TRIGGERED_NONE, nullptr, nullptr, ObjectGuid::Empty);
-
+                    me->CastCustomSpell(SPELL_LIFE_DRAIN, SPELLVALUE_MAX_TARGETS, Naxx40::ByRaidSize(me, 2, 5),
+                        me, false);
                     events.Repeat(24s);
                     return;
-                }
                 case EVENT_BLIZZARD:
                 {
-                    Creature* cr;
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
-                    {
-                        cr = me->SummonCreature(NPC_BLIZZARD, *target, TEMPSUMMON_TIMED_DESPAWN, 16000);
-                    }
-                    else
-                    {
-                        cr = me->SummonCreature(NPC_BLIZZARD, *me, TEMPSUMMON_TIMED_DESPAWN, 16000);
-                    }
-                    if (cr)
-                    {
-                        cr->GetMotionMaster()->MoveRandom(40);
-                    }
-                    events.Repeat(6500ms);
+                    Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true);
+                    if (Creature* blizzard = me->SummonCreature(NPC_BLIZZARD_40, target ? *target : *me->ToUnit(),
+                        TEMPSUMMON_TIMED_DESPAWN, 16000))
+                        blizzard->GetMotionMaster()->MoveRandom(40);
+                    events.Repeat(Milliseconds(Naxx40::ByRaidSize(me, 9000, 6500)));
                     return;
                 }
                 case EVENT_FLIGHT_START:
                     if (me->HealthBelowPct(11))
-                    {
                         return;
-                    }
-                    me->SetReactState(REACT_PASSIVE);
-                    me->AttackStop();
-                    float x, y, z, o;
-                    me->GetHomePosition(x, y, z, o);
-                    me->GetMotionMaster()->MovePoint(POINT_CENTER, x, y, z);
                     events.Repeat(45s);
                     events.DelayEvents(35s);
+                    me->SetReactState(REACT_PASSIVE);
+                    me->AttackStop();
+                    me->GetMotionMaster()->MovePoint(POINT_CENTER, me->GetHomePosition());
                     return;
                 case EVENT_FLIGHT_LIFTOFF:
                     Talk(EMOTE_AIR_PHASE);
-                    currentTarget.Clear();
                     me->GetMotionMaster()->MoveIdle();
                     me->SendMeleeAttackStop(me->GetVictim());
-                    me->SetDisableGravity(true);
                     me->HandleEmoteCommand(EMOTE_ONESHOT_LIFTOFF);
+                    me->SetDisableGravity(true);
+                    me->SetHover(true);
+                    currentTarget.Clear();
                     events.ScheduleEvent(EVENT_FLIGHT_ICEBOLT, 3s);
-                    iceboltCount = 3;
+                    iceboltCount = Naxx40::ByRaidSize(me, 2, 4);
                     return;
                 case EVENT_FLIGHT_ICEBOLT:
+                {
+                    if (Unit* target = ObjectAccessor::GetUnit(*me, currentTarget))
+                        SummonShelter(GO_ICE_BLOCK, target->GetPosition());
+
+                    std::vector<Unit*> targets;
+                    for (ThreatReference const* ref : me->GetThreatMgr().GetUnsortedThreatList())
                     {
-                        if (currentTarget)
-                        {
-                            if (Unit* target = ObjectAccessor::GetUnit(*me, currentTarget))
-                            {
-                                me->SummonGameObject(GO_ICE_BLOCK, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), target->GetOrientation(), 0.0f, 0.0f, 0.0f, 0.0f, 0);
-                            }
-                        }
-
-                        std::vector<Unit*> targets;
-                        for (ThreatReference const* ref : me->GetThreatMgr().GetUnsortedThreatList())
-                        {
-                            Unit* target = ref->GetVictim();
-                            if (target->IsPlayer())
-                            {
-                                bool inList = false;
-                                if (!blockList.empty())
-                                {
-                                    for (GuidList::const_iterator itr = blockList.begin(); itr != blockList.end(); ++itr)
-                                    {
-                                        if (target->GetGUID() == *itr)
-                                        {
-                                            inList = true;
-                                            break;
-                                        }
-                                    }
-                                }
-                                if (!inList)
-                                {
-                                    targets.push_back(target);
-                                }
-                            }
-                        }
-
-                        if (!targets.empty() && iceboltCount)
-                        {
-                            auto itr = targets.begin();
-                            advance(itr, urand(0, targets.size() - 1));
-                            me->CastSpell(*itr, SPELL_ICEBOLT_CAST, false);
-                            blockList.push_back((*itr)->GetGUID());
-                            currentTarget = (*itr)->GetGUID();
-                            --iceboltCount;
-                            events.ScheduleEvent(EVENT_FLIGHT_ICEBOLT, Seconds(uint32(me->GetExactDist(*itr) / 13.0f)));
-                        }
-                        else
-                        {
-                            events.ScheduleEvent(EVENT_FLIGHT_BREATH, 1s);
-                        }
-                        return;
+                        Unit* target = ref->GetVictim();
+                        if (target->IsPlayer() && target->IsAlive()
+                            && std::find(blockList.begin(), blockList.end(), target->GetGUID()) == blockList.end())
+                            targets.push_back(target);
                     }
+
+                    if (!targets.empty() && iceboltCount)
+                    {
+                        Unit* target = Acore::Containers::SelectRandomContainerElement(targets);
+                        DoCast(target, SPELL_ICEBOLT_CAST);
+                        blockList.push_back(target->GetGUID());
+                        currentTarget = target->GetGUID();
+                        --iceboltCount;
+                        events.ScheduleEvent(EVENT_FLIGHT_ICEBOLT, Seconds(uint32(me->GetExactDist(target) / 13.0f)));
+                    }
+                    else
+                        events.ScheduleEvent(EVENT_FLIGHT_BREATH, 1s);
+                    return;
+                }
                 case EVENT_FLIGHT_BREATH:
                     currentTarget.Clear();
                     Talk(EMOTE_BREATH);
-                    me->CastSpell(me, SPELL_FROST_MISSILE, false);
+                    Talk(EMOTE_RUNES);
+                    SummonFrozenRunes();
+                    DoCastSelf(SPELL_FROST_MISSILE);
+                    events.ScheduleEvent(EVENT_FLIGHT_RUNE_WARD, 500ms);
                     events.ScheduleEvent(EVENT_FLIGHT_SPELL_EXPLOSION, 8500ms);
                     return;
+                case EVENT_FLIGHT_RUNE_WARD:
+                    // Only a sign for the player that this is a safe place. The breath asks the runes themselves.
+                    me->GetMap()->DoForAllPlayers([this](Player* player)
+                    {
+                        if (player->IsAlive() && IsInFrozenRune(player))
+                            player->CastSpell(player, SPELL_RUNE_WARD, true);
+                    });
+                    if (!runes.empty())
+                        events.Repeat(1s);
+                    return;
                 case EVENT_FLIGHT_SPELL_EXPLOSION:
-                    me->CastSpell(me, SPELL_FROST_EXPLOSION, true);
+                    DoCastSelf(SPELL_FROST_EXPLOSION, true);
+                    events.CancelEvent(EVENT_FLIGHT_RUNE_WARD);
                     events.ScheduleEvent(EVENT_FLIGHT_START_LAND, 3s);
                     return;
                 case EVENT_FLIGHT_START_LAND:
-                    if (!blockList.empty())
-                    {
-                        for (GuidList::const_iterator itr = blockList.begin(); itr != blockList.end(); ++itr)
-                        {
-                            if (Unit* block = ObjectAccessor::GetUnit(*me, *itr))
-                            {
-                                block->RemoveAurasDueToSpell(SPELL_ICEBOLT_TRIGGER);
-                            }
-                        }
-                    }
-                    blockList.clear();
-                    me->RemoveAllGameObjects();
+                    ClearShelters();
                     events.ScheduleEvent(EVENT_LAND, 1s);
                     return;
                 case EVENT_LAND:
                     me->HandleEmoteCommand(EMOTE_ONESHOT_LAND);
-                    me->SetDisableGravity(false);
+                    StopFlying();
                     events.ScheduleEvent(EVENT_GROUND, 1500ms);
                     return;
                 case EVENT_GROUND:
@@ -405,63 +337,94 @@ public:
                     me->SetReactState(REACT_AGGRESSIVE);
                     me->SetInCombatWithZone();
                     return;
-                case EVENT_HUNDRED_CLUB:
-                    {
-                        Map::PlayerList const& pList = me->GetMap()->GetPlayers();
-                        for (auto const& itr : pList)
-                        {
-                            if (itr.GetSource()->GetResistance(SPELL_SCHOOL_FROST) > 100)
-                            {
-                                instance->SetData(DATA_HUNDRED_CLUB, 0);
-                                return;
-                            }
-                        }
-                        events.Repeat(5s);
-                        return;
-                    }
+                default:
+                    break;
             }
             DoMeleeAttackIfReady();
         }
+
+    private:
+        void StopFlying()
+        {
+            me->SetDisableGravity(false);
+            me->SetHover(false);
+        }
+
+        void SummonShelter(uint32 entry, Position const& where)
+        {
+            if (GameObject* shelter = me->SummonGameObject(entry, where.GetPositionX(), where.GetPositionY(),
+                where.GetPositionZ(), where.GetOrientation(), 0.0f, 0.0f, 0.0f, 0.0f, 0))
+                shelters.push_back(shelter->GetGUID());
+        }
+
+        void SummonFrozenRunes()
+        {
+            runes.clear();
+            Position const& home = me->GetHomePosition();
+            float const first = frand(0.0f, 2.0f * float(M_PI) / FROZEN_RUNES);
+            for (uint8 i = 0; i < FROZEN_RUNES; ++i)
+            {
+                float const angle = first + 2.0f * float(M_PI) / FROZEN_RUNES * i;
+                float const x = home.GetPositionX() + FROZEN_RUNE_DISTANCE * std::cos(angle);
+                float const y = home.GetPositionY() + FROZEN_RUNE_DISTANCE * std::sin(angle);
+                float z = home.GetPositionZ();
+                me->UpdateGroundPositionZ(x, y, z);
+                runes.emplace_back(x, y, z, angle);
+                SummonShelter(GO_FROZEN_RUNE_40, runes.back());
+            }
+        }
+
+        // Ice blocks and runes go, whoever was frozen is free again.
+        void ClearShelters()
+        {
+            for (ObjectGuid const& guid : blockList)
+                if (Unit* block = ObjectAccessor::GetUnit(*me, guid))
+                    block->RemoveAurasDueToSpell(SPELL_ICEBOLT_TRIGGER);
+            blockList.clear();
+            runes.clear();
+
+            for (ObjectGuid const& guid : shelters)
+                if (GameObject* shelter = ObjectAccessor::GetGameObject(*me, guid))
+                    me->RemoveGameObject(shelter, true);
+            shelters.clear();
+        }
+
+        uint8 iceboltCount{0};
+        uint32 spawnTimer{0};
+        GuidVector blockList;                   // players in an ice block
+        GuidVector shelters;                    // the ice blocks and the runes themselves
+        std::vector<Position> runes;
+        ObjectGuid currentTarget;
     };
 };
 
-// Frost Explosion (28524) keeps players hidden behind an Ice Block out of the blast on map 2921. Stock AC removed its
-// own spell_sapphiron_frost_explosion (and the spell_script_names row) on 2026-11-24, so this one has its own name and
-// row. On stock map 533 the AI cast fails and the targets are left alone.
-class spell_sapphiron_frost_explosion_40 : public SpellScript
+// 947070 - Frost Breath: an ice block or a Frozen Rune keeps the blast away.
+class spell_naxx40_frost_breath : public SpellScript
 {
-    PrepareSpellScript(spell_sapphiron_frost_explosion_40);
+    PrepareSpellScript(spell_naxx40_frost_breath);
 
     void FilterTargets(std::list<WorldObject*>& targets)
     {
-        Unit* caster = GetCaster();
-        auto* creature = caster ? caster->ToCreature() : nullptr;
-        if (!creature)
+        Creature* caster = GetCaster()->ToCreature();
+        if (!caster)
             return;
 
-        auto* ai = CAST_AI(boss_sapphiron_40::boss_sapphiron_40AI, creature->AI());
+        auto* ai = dynamic_cast<boss_sapphiron_40::boss_sapphiron_40AI*>(caster->AI());
         if (!ai)
             return;
 
-        std::list<WorldObject*> tmplist;
-        for (WorldObject* target : targets)
-        {
-            if (target && ai->IsValidExplosionTarget(target))
-                tmplist.push_back(target);
-        }
-
-        targets.swap(tmplist);
+        targets.remove_if([ai](WorldObject* target) { return !ai->IsValidExplosionTarget(target); });
     }
 
     void Register() override
     {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_sapphiron_frost_explosion_40::FilterTargets,
-            EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_naxx40_frost_breath::FilterTargets, EFFECT_0,
+            TARGET_UNIT_DEST_AREA_ENEMY);
     }
 };
 
 void AddSC_boss_sapphiron_40()
 {
     new boss_sapphiron_40();
-    RegisterSpellScript(spell_sapphiron_frost_explosion_40);
+    RegisterSpellScript(spell_naxx40_frost_breath);
 }

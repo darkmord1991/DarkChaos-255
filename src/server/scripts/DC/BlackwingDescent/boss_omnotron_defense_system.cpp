@@ -271,6 +271,7 @@ struct boss_omnotron_defense_system : public BossAI
             case NPC_MAGMATRON:
             case NPC_TOXITRON:
             case NPC_ARCANOTRON:
+                summon->SetRegeneratingHealth(false); // the health is shared: one that rests must not heal on its own
                 _golemGuidVector.push_back(summon->GetGUID());
                 break;
             default:
@@ -366,8 +367,16 @@ struct boss_omnotron_defense_system : public BossAI
                     Talk(SAY_POWERING_DOWN);
                     _JustDied();
                     for (ObjectGuid guid : _golemGuidVector)
+                    {
                         if (Creature* golem = ObjectAccessor::GetCreature(*me, guid))
+                        {
                             instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, golem);
+
+                            // They go down together. A passive golem left standing keeps the whole raid in combat.
+                            if (golem->IsAlive())
+                                golem->KillSelf(false);
+                        }
+                    }
 
                     RemoveDebuffsFromRaid();
                 }

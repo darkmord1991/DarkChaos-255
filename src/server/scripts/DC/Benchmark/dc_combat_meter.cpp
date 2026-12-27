@@ -43,6 +43,20 @@
  *    damage of every spell the character, its pet and each minion dealt in
  *    the fight, with the minion's creature entry. Spell 0 is a melee swing.
  *    This is what tells which ability (or which totem) carries a spec.
+ *  - The pet (a permanent one, not a guardian): which one, where it was when
+ *    the fight started and ended (DarkChaos::PetState, so "dealt nothing" has
+ *    a reason), how often it died, when it first hit, what it took and was
+ *    healed for, its health and attack power. Its spells that deal no damage
+ *    (Growl, howls, heals) get rows in `dc_bench_spell` with damage 0 and the
+ *    times they landed; the ones that missed or were resisted stand beside
+ *    them under source 3. None of this starts a fight or moves its times, so
+ *    fights are as long as they were before. What a pet does in the moments
+ *    before its owner's fight starts (it often growls first) counts into that
+ *    fight. Written only if the columns exist.
+ *  - The pet's temperament and quirks, as numbers of `dc_pet_natures` and
+ *    `dc_pet_quirks`. Written only if the columns exist.
+ *  - What the pet had eaten when the fight first saw it (DCPets::GetFood),
+ *    and its bond level. Each written only if its column exists.
  *
  * Threading: every hook here runs on the map thread of the player it reads
  * or writes, and the running totals live in that player's CustomData, so
@@ -59,10 +73,13 @@
 #include "AsyncCallbackProcessor.h"
 #include "Config.h"
 #include "Creature.h"
+#include "DC/Pets/dc_pet_feeding.h"
 #include "DataMap.h"
 #include "DatabaseEnv.h"
 #include "Group.h"
 #include "Pet.h"
+#include "PetIdentity.h"
+#include "PetState.h"
 #include "Player.h"
 #include "Random.h"
 #include "ScriptMgr.h"
@@ -118,6 +135,15 @@ namespace
         // Set at config load: whether dc_bench_fight has the haste, hit, expertise and armor penetration columns
         // and the outcome counts (swing_* and spell_*).
         std::atomic<bool> hasRatingColumns{false};
+
+        // Set at config load: whether dc_bench_fight has the pet_* columns. Nothing about pets is counted without them.
+        std::atomic<bool> hasPetColumns{false};
+
+        // Set at config load: whether dc_bench_fight has pet_nature, pet_quirk1 and pet_quirk2.
+        std::atomic<bool> hasPetTraitColumns{false};
+        // The same for pet_food and pet_bond.
+        std::atomic<bool> hasPetFoodColumn{false};
+        std::atomic<bool> hasPetBondColumn{false};
     };
 
     MeterConfig s_config;
@@ -135,6 +161,7 @@ namespace
         SOURCE_PLAYER = 0,
         SOURCE_PET    = 1,
         SOURCE_MINION = 2,
+        SOURCE_PET_MISSED = 3,  // spells of the pet that deal no damage and did not land
     };
 
     // Values of dc_bench_fight.killer_type.
@@ -212,6 +239,21 @@ namespace
         uint32 spellDirectHits = 0; // landed spells with a direct damage effect: what spellCrits is out of
         uint32 spellCrits = 0;
 
+        uint32 earlyMs = 0;         // the last thing the pet did or took before the fight started, 0: nothing
+        DarkChaos::PetState petStateStart = DarkChaos::PetState::None;
+        DarkChaos::PetState petStateEnd = DarkChaos::PetState::None;
+        bool petStateEndKnown = false;  // taken at the killing blow: a dead character's pet is gone when the fight ends
+        uint32 petEntry = 0;
+        uint8 petLevel = 0;
+        uint8 petDeaths = 0;
+        uint32 petFirstHitMs = 0;   // since the start, at least 1; 0: never
+        uint64 petDamageTaken = 0;
+        uint64 petHealingTaken = 0;
+        uint32 petMaxHealth = 0;
+        uint32 petAttackPower = 0;
+        DarkChaos::PetTraits petTraits;
+        uint8 petFood = 0;
+
         std::vector<SpellTotal> spells;
     };
 
@@ -261,6 +303,34 @@ namespace
         fight->physicalHit = ranged ? player->m_modRangedHitChance : player->m_modMeleeHitChance;
         fight->expertise = player->GetExpertiseDodgeOrParryReduction(BASE_ATTACK);
         fight->armorPen = player->GetRatingBonusValue(CR_ARMOR_PENETRATION);
+    }
+
+    // What the pet is, as it was when the fight first saw it.
+    void NotePet(Fight* fight, Pet const* pet)
+    {
+        // A pet that is still being loaded has no auras yet and would count as not fed
+        if (fight->petEntry || pet->isBeingLoaded())
+            return;
+
+        fight->petEntry = pet->GetEntry();
+        fight->petLevel = pet->GetLevel();
+        fight->petMaxHealth = pet->GetMaxHealth();
+        fight->petAttackPower = uint32(std::max(0.0f, pet->GetTotalAttackPowerValue(BASE_ATTACK)));
+        if (DarkChaos::PetTraits const* traits = DarkChaos::GetPetTraits(pet))
+            fight->petTraits = *traits;
+        fight->petFood = DCPets::GetFood(pet);
+    }
+
+    DarkChaos::PetState GetPetStateAtEnd(Fight const& fight, Player const* player)
+    {
+        // The pet's own "cannot reach" flag is cleared as soon as it walks back, so ask whether it gave up on the way.
+        DarkChaos::PetState const state = DarkChaos::GetPetState(player);
+        if (state == DarkChaos::PetState::Out && !fight.damagePet)
+            if (Pet const* pet = player->GetPet())
+                if (DarkChaos::HasPetGivenUpChaseSince(pet, fight.startMs))
+                    return DarkChaos::PetState::NoWay;
+
+        return state;
     }
 
     // Whether a spell's outcome is counted: it deals damage, directly or over time. `direct` tells which, since
@@ -319,12 +389,41 @@ namespace
             if (!start)
                 return nullptr;
 
+            if (fight->earlyMs && getMSTimeDiff(fight->earlyMs, now) > FIGHT_GAP_MS)
+                *fight = Fight();
+
             fight->active = true;
             fight->startMs = now;
             NoteOffence(fight, player);
+
+            if (s_config.hasPetColumns)
+            {
+                fight->petStateStart = DarkChaos::GetPetState(player);
+                if (Pet const* pet = player->GetPet())
+                    NotePet(fight, pet);
+            }
         }
 
         fight->lastEventMs = now;
+        return fight;
+    }
+
+    // The fight that something the pet does or takes belongs to: the running one, or the one about to start. Never
+    // starts one and never moves its times. nullptr when the running one has gone quiet, or when nothing is counted.
+    Fight* PetFight(Player* owner)
+    {
+        if (!owner || !s_config.hasPetColumns || !IsMetered(owner))
+            return nullptr;
+
+        Fight* fight = owner->CustomData.GetDefault<Fight>(FIGHT_KEY);
+        uint32 const now = getMSTime();
+        if (fight->active)
+            return getMSTimeDiff(fight->lastEventMs, now) > FIGHT_GAP_MS ? nullptr : fight;
+
+        if (fight->earlyMs && getMSTimeDiff(fight->earlyMs, now) > FIGHT_GAP_MS)
+            *fight = Fight();
+
+        fight->earlyMs = now;
         return fight;
     }
 
@@ -427,6 +526,14 @@ private:
             CharacterDatabase.Query("SHOW COLUMNS FROM dc_bench_fight LIKE 'physical_crit'") != nullptr;
         s_config.hasRatingColumns =
             CharacterDatabase.Query("SHOW COLUMNS FROM dc_bench_fight LIKE 'spell_crits'") != nullptr;
+        s_config.hasPetColumns =
+            CharacterDatabase.Query("SHOW COLUMNS FROM dc_bench_fight LIKE 'pet_attack_power'") != nullptr;
+        s_config.hasPetTraitColumns = s_config.hasPetColumns &&
+            CharacterDatabase.Query("SHOW COLUMNS FROM dc_bench_fight LIKE 'pet_quirk2'") != nullptr;
+        s_config.hasPetFoodColumn = s_config.hasPetColumns &&
+            CharacterDatabase.Query("SHOW COLUMNS FROM dc_bench_fight LIKE 'pet_food'") != nullptr;
+        s_config.hasPetBondColumn = s_config.hasPetColumns &&
+            CharacterDatabase.Query("SHOW COLUMNS FROM dc_bench_fight LIKE 'pet_bond'") != nullptr;
     }
 
     QueryCallbackProcessor _queryProcessor;
@@ -473,7 +580,16 @@ public:
 
     void OnSpellHitOutcome(Unit* caster, Unit* target, SpellInfo const* spellInfo, uint8 missInfo, bool crit) override
     {
-        if (!s_config.enabled || !s_config.hasRatingColumns || !caster || !target || caster == target || !spellInfo)
+        if (!s_config.enabled || !caster || !target || !spellInfo)
+            return;
+
+        if (Pet const* pet = caster->ToPet())
+        {
+            NotePetSpell(pet, spellInfo, missInfo);
+            return;
+        }
+
+        if (!s_config.hasRatingColumns || caster == target)
             return;
 
         Player* player = caster->ToPlayer();
@@ -530,10 +646,16 @@ public:
                     uint8 source = SOURCE_PLAYER;
                     if (attacker == owner)
                         fight->damagePlayer += effective;
-                    else if (attacker->IsPet())
+                    else if (Pet const* pet = attacker->ToPet())
                     {
                         fight->damagePet += effective;
                         source = SOURCE_PET;
+                        if (s_config.hasPetColumns)
+                        {
+                            NotePet(fight, pet);
+                            if (!fight->petFirstHitMs)
+                                fight->petFirstHitMs = std::max<uint32>(1, getMSTimeDiff(fight->startMs, getMSTime()));
+                        }
                     }
                     else
                     {
@@ -548,6 +670,15 @@ public:
                     NoteTarget(fight, victim);
                 }
 
+        if (Pet const* pet = victim->ToPet())
+            if (Fight* fight = PetFight(pet->GetOwner()))
+            {
+                NotePet(fight, pet);
+                fight->petDamageTaken += effective;
+                if (damage >= victim->GetHealth() && fight->petDeaths < std::numeric_limits<uint8>::max())
+                    ++fight->petDeaths;
+            }
+
         if (Player* target = victim->ToPlayer())
             if (IsMetered(target))
             {
@@ -561,6 +692,12 @@ public:
                 // This hook runs before the health drops and after absorbs, so a hit this large is the killing blow.
                 if (damage >= victim->GetHealth())
                 {
+                    if (s_config.hasPetColumns)
+                    {
+                        fight->petStateEnd = GetPetStateAtEnd(*fight, target);
+                        fight->petStateEndKnown = true;
+                    }
+
                     if (attackingPlayer)
                     {
                         fight->killerType = KILLER_PLAYER;
@@ -597,9 +734,16 @@ public:
         }
     }
 
-    void OnHeal(Unit* healer, Unit* /*reciever*/, uint32& gain) override
+    void OnHeal(Unit* healer, Unit* receiver, uint32& gain) override
     {
-        if (!s_config.enabled || !gain || !healer)
+        if (!s_config.enabled || !gain)
+            return;
+
+        if (Pet const* pet = receiver ? receiver->ToPet() : nullptr)
+            if (Fight* fight = PetFight(pet->GetOwner()))
+                fight->petHealingTaken += gain;
+
+        if (!healer)
             return;
 
         // Healing never starts a fight: topping up between pulls is not combat.
@@ -607,6 +751,24 @@ public:
             if (IsMetered(owner))
                 if (Fight* fight = TouchFight(owner, false))
                     fight->healingDone += gain;
+    }
+
+private:
+    // A spell of the pet that deals no damage. The ones that do are counted by what they deal, passives and the
+    // spells its abilities trigger are not counted.
+    static void NotePetSpell(Pet const* pet, SpellInfo const* spellInfo, uint8 missInfo)
+    {
+        bool direct = false;
+        if (!s_config.hasSpellTable || spellInfo->IsPassive() || !pet->HasSpell(spellInfo->Id) ||
+            IsDamageSpell(spellInfo, direct))
+            return;
+
+        if (Fight* fight = PetFight(pet->GetOwner()))
+        {
+            NotePet(fight, pet);
+            AddSpellTotal(fight, missInfo == SPELL_MISS_NONE ? SOURCE_PET : SOURCE_PET_MISSED, pet->GetEntry(),
+                spellInfo->Id, 0);
+        }
     }
 };
 
@@ -690,6 +852,37 @@ public:
                 ClampToUInt16(fight.spellAttempts), ClampToUInt16(fight.spellMisses),
                 ClampToUInt16(fight.spellResists), ClampToUInt16(fight.spellDodgesParries),
                 ClampToUInt16(fight.spellOther), ClampToUInt16(fight.spellDirectHits), ClampToUInt16(fight.spellCrits));
+        }
+
+        if (s_config.hasPetColumns)
+        {
+            DarkChaos::PetState const stateEnd =
+                fight.petStateEndKnown && !player->IsAlive() ? fight.petStateEnd : GetPetStateAtEnd(fight, player);
+            columns += ", pet_entry, pet_level, pet_state_start, pet_state_end, pet_deaths, pet_first_hit_ms, "
+                "pet_damage_taken, pet_healing_taken, pet_max_health, pet_attack_power";
+            values += Acore::StringFormat(", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}", fight.petEntry,
+                uint32(fight.petLevel), uint32(fight.petStateStart), uint32(stateEnd), uint32(fight.petDeaths),
+                fight.petFirstHitMs, ClampToUInt32(fight.petDamageTaken), ClampToUInt32(fight.petHealingTaken),
+                fight.petMaxHealth, fight.petAttackPower);
+        }
+
+        if (s_config.hasPetTraitColumns)
+        {
+            columns += ", pet_nature, pet_quirk1, pet_quirk2";
+            values += Acore::StringFormat(", {}, {}, {}", uint32(fight.petTraits.Nature),
+                uint32(fight.petTraits.Quirk1), uint32(fight.petTraits.Quirk2));
+        }
+
+        if (s_config.hasPetFoodColumn)
+        {
+            columns += ", pet_food";
+            values += Acore::StringFormat(", {}", uint32(fight.petFood));
+        }
+
+        if (s_config.hasPetBondColumn)
+        {
+            columns += ", pet_bond";
+            values += Acore::StringFormat(", {}", uint32(fight.petTraits.BondLevel));
         }
 
         CharacterDatabase.Execute("INSERT INTO dc_bench_fight (" + columns + ") VALUES (" + values + ")");

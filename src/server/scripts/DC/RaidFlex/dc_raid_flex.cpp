@@ -102,14 +102,14 @@ namespace
     // The DC custom raids and their difficulties (Map.dbc InstanceType 2, MapDifficulty.dbc sizes):
     //   2296 Castle Nathria     0/1/2/3 = 10/25/10/25
     //    669 Blackwing Descent  0/1/2/3 = 10/25/10/25
-    //   2921 Naxxramas (40)     2       = 40 (Naxx40PrepareRaidDifficulty forces 10-man heroic)
+    //   2921 Naxxramas (160)    2       = 40 (Naxx40PrepareRaidDifficulty forces 10-man heroic), made for 10 to 40
     //    819 Timbermaw Hold     0/1/2   = 20 (Normal/Heroic/Mythic)
     //    824 Emerald Sanctum    0/1/2   = 20 (Normal/Heroic/Mythic)
     // Crescent Grove (823) is a 5-player dungeon, not a raid.
     constexpr char const* DEFAULT_MAPS =
         "2296:0:5:10 2296:1:10:25 2296:2:5:10 2296:3:10:25 "
         "669:0:5:10 669:1:10:25 669:2:5:10 669:3:10:25 "
-        "2921:2:15:40 "
+        "2921:2:10:40 "
         "819:0:10:20 819:1:10:20 819:2:10:20 "
         "824:0:10:20 824:1:10:20 824:2:10:20";
 

@@ -29,8 +29,9 @@ enum NX40Spells
     SPELL_SUMMON_SPORE_40              = 90006,
     // Maexxna
     SPELL_WEB_WRAP_SUMMON_40           = 90007, // custom summon entry: 16486 -> 351075
-    // Heigan
-    SPELL_DISRUPTION_40                = 55010  // 29310->55010: Mana Burn AoE spell similar to vanilla
+    // Anub'Rekhan's spikes, used by the boss and by the spikes themselves
+    SPELL_PURSUING_IMPALE_40           = 947119,
+    SPELL_PURSUED_BY_ANUBREKHAN_40     = 947120
 };
 
 enum NX40Data
@@ -44,6 +45,7 @@ enum NX40GOs
 {
     GO_HEIGAN_EXIT_GATE_40             = 181496,
     GO_HORSEMEN_CHEST_40               = 361000,
+    GO_FROZEN_RUNE_40                  = 361002, // Sapphiron: safe from his breath
     GO_STRATH_GATE_40                  = 176424  // Gate to enter Naxx 40 from Strath
 };
 
@@ -52,6 +54,7 @@ enum NX40NPCs
     // Anub'Rekhan
     NPC_CORPSE_SCARAB_40               = 351083,
     NPC_CRYPT_GUARD_40                 = 351082,
+    NPC_PURSUING_SPIKES_40             = 351108,
 
     // Faerlina
     NPC_NAXXRAMAS_WORSHIPPER_40        = 351081,
@@ -78,6 +81,7 @@ enum NX40NPCs
     // Razuvious
     NPC_RAZUVIOUS_40                   = 351036,
     NPC_DEATH_KNIGHT_UNDERSTUDY_40     = 351084,
+    NPC_OBEDIENCE_CRYSTAL_40           = 351109,
 
     // Gothik
     NPC_GOTHIK_40                      = 351035,
@@ -91,6 +95,7 @@ enum NX40NPCs
     NPC_TRIGGER_40                     = 351047,
 
     // Maexxna
+    NPC_MAEXXNA_40                     = 351006,
     NPC_WEB_WRAP_40                    = 351079, // not used
     NPC_MAEXXNA_SPIDERLING_40          = 351088,
 
@@ -102,6 +107,7 @@ enum NX40NPCs
 
     // Sapphiron
     NPC_SAPPHIRON_40                   = 351018,
+    NPC_BLIZZARD_40                    = 351119,
 
     // Kel'Thuzad
     NPC_KELTHUZAD_40                      = 351019,
@@ -109,6 +115,16 @@ enum NX40NPCs
     NPC_UNSTOPPABLE_ABOMINATION_40        = 351074,
     NPC_SOUL_WEAVER_40                    = 351075,
     NPC_GUARDIAN_OF_ICECROWN_40           = 351076,
+    NPC_SHADOW_FISSURE_40                 = 351120,
+    // Shades of the four wings in his last phase
+    NPC_SHADE_ANUBREKHAN_40               = 351110,
+    NPC_SHADE_FAERLINA_40                 = 351111,
+    NPC_SHADE_NOTH_40                     = 351112,
+    NPC_SHADE_HEIGAN_40                   = 351113,
+    NPC_SHADE_PATCHWERK_40                = 351114,
+    NPC_SHADE_THADDIUS_40                 = 351115,
+    NPC_SHADE_RAZUVIOUS_40                = 351116,
+    NPC_SHADE_MOGRAINE_40                 = 351117,
 
     // Frogger
     // NPC_LIVING_POISON_40               = 16027,
@@ -139,7 +155,7 @@ enum NX40Maps
 
 enum NX40Graveyards
 {
-    NAXX40_GRAVEYARD = 909
+    NAXX40_GRAVEYARD = 15116 // Blackwood Lake on map 751, where the raid's entrance is
 };
 
 enum NX40AttunementQuests
@@ -150,8 +166,16 @@ enum NX40AttunementQuests
     NAXX40_ENTRANCE_FLAG = 9378
 };
 
+// Outside the four exit portals of the hub; Plaguewood (map 751), next to the teleporter.
+constexpr uint32 NAXX40_OUTSIDE_MAP = 751;
+constexpr float NAXX40_ENTRANCE[4] = { 3019.34f, -3434.36f, 293.99f, 6.27f };
+constexpr float NAXX40_OUTSIDE[4] = { 3113.0f, -3870.5f, 138.6f, 3.2f };
+
 class Group;
 class Player;
+
+// Into the hub of map 2921. The core still checks level and raid group.
+bool Naxx40TeleportIn(Player* player);
 
 // Naxx40 entry rules, defined in custom_gameobjects_40.cpp.
 bool IsAttuned(Player const* player);

@@ -1,0 +1,44 @@
+-- Quests that could not be finished or handed in, or only by few (2026-12-26).
+--
+-- 1. "Missing Pieces" (28272, Uldum): the Pillaged Loot Sacks were gone for everyone who had already turned in the later
+--    quest "Stirred the Hornet's Nest" (28363); half of the 117 bots on the quest could not see one. The sacks stay now, and
+--    the later quest opens only after both "Missing Pieces" and "Reduced Productivity" (28271) are done.
+-- 2. "Squirrely Clean" (28361, Felwood): the 22 Tainted Squirrels are back after 1 minute instead of 5.
+-- 3. "Carried on the Waves" (24686, Un'Goro): the 17 Bloodpetal Seeds are back after 1 minute instead of 8.
+-- 4. "Shroud of the Makers" (28367, Uldum): its cloak was made for guards of level 84, the guards here are level 169 and saw
+--    everyone from far away. The cloak is as strong against them now as it was meant to be: they see its wearer from about 7
+--    yards. Only the server reads this row, the client needs nothing new.
+-- 5. "Leave No Tracks" and "Stepping Up Surveillance" (13892, 13948, Darkshore): the panther from the Panther Figurine was
+--    seen from about 43 yards by the Twilight Workers of level 84. They do not see it at all now, as it was meant.
+-- 6. Rhea (46654, Badlands): the first player or bot who took "Rhea Revealed" (27769) turned her into another creature for good.
+--    From then until the next server start nobody could take or hand in any of her 21 quests, 27764, 27765 and 27766 among
+--    them. She only changes her looks now and is herself again a minute later.
+-- 7. Eleven quests of the new zones were still offered by seven characters of the old world, to players of level 19 to 35. Their
+--    targets or turn-ins stand on the new maps or nowhere, so they stayed in the log for good (67 bots hold "Find Gorat!").
+--    They are no longer offered there: 13618, 25729, 26278, 26735, 26736, 26737, 26920, 26930, 26952, 26979, 28505.
+--
+-- Run any time, works from the next server start. Can be run twice. Way back: 02_quest_supply_revert.sql
+
+-- 1. Missing Pieces
+UPDATE `gameobject` SET `phaseMask` = 1 WHERE `id` = 207124 AND `guid` BETWEEN 7620755 AND 7620765;
+UPDATE `quest_template_addon` SET `ExclusiveGroup` = -28271 WHERE `ID` IN (28271, 28272);
+
+-- 2. Squirrely Clean
+UPDATE `creature` SET `spawntimesecs` = 60 WHERE `id` = 3748457 AND `guid` BETWEEN 15830311 AND 15830332;
+
+-- 3. Carried on the Waves
+UPDATE `creature` SET `spawntimesecs` = 60 WHERE `id` = 38202 AND `guid` BETWEEN 10185333 AND 10185349;
+
+-- 4. Shroud of the Makers
+DELETE FROM `spell_dbc` WHERE `ID` = 90139;
+INSERT INTO `spell_dbc` (`ID`, `Category`, `DispelType`, `Mechanic`, `Attributes`, `AttributesEx`, `AttributesEx2`, `AttributesEx3`, `AttributesEx4`, `AttributesEx5`, `AttributesEx6`, `AttributesEx7`, `ShapeshiftMask`, `unk_320_2`, `ShapeshiftExclude`, `unk_320_3`, `Targets`, `TargetCreatureType`, `RequiresSpellFocus`, `FacingCasterFlags`, `CasterAuraState`, `TargetAuraState`, `ExcludeCasterAuraState`, `ExcludeTargetAuraState`, `CasterAuraSpell`, `TargetAuraSpell`, `ExcludeCasterAuraSpell`, `ExcludeTargetAuraSpell`, `CastingTimeIndex`, `RecoveryTime`, `CategoryRecoveryTime`, `InterruptFlags`, `AuraInterruptFlags`, `ChannelInterruptFlags`, `ProcTypeMask`, `ProcChance`, `ProcCharges`, `MaxLevel`, `BaseLevel`, `SpellLevel`, `DurationIndex`, `PowerType`, `ManaCost`, `ManaCostPerLevel`, `ManaPerSecond`, `ManaPerSecondPerLevel`, `RangeIndex`, `Speed`, `ModalNextSpell`, `CumulativeAura`, `Totem_1`, `Totem_2`, `Reagent_1`, `Reagent_2`, `Reagent_3`, `Reagent_4`, `Reagent_5`, `Reagent_6`, `Reagent_7`, `Reagent_8`, `ReagentCount_1`, `ReagentCount_2`, `ReagentCount_3`, `ReagentCount_4`, `ReagentCount_5`, `ReagentCount_6`, `ReagentCount_7`, `ReagentCount_8`, `EquippedItemClass`, `EquippedItemSubclass`, `EquippedItemInvTypes`, `Effect_1`, `Effect_2`, `Effect_3`, `EffectDieSides_1`, `EffectDieSides_2`, `EffectDieSides_3`, `EffectRealPointsPerLevel_1`, `EffectRealPointsPerLevel_2`, `EffectRealPointsPerLevel_3`, `EffectBasePoints_1`, `EffectBasePoints_2`, `EffectBasePoints_3`, `EffectMechanic_1`, `EffectMechanic_2`, `EffectMechanic_3`, `ImplicitTargetA_1`, `ImplicitTargetA_2`, `ImplicitTargetA_3`, `ImplicitTargetB_1`, `ImplicitTargetB_2`, `ImplicitTargetB_3`, `EffectRadiusIndex_1`, `EffectRadiusIndex_2`, `EffectRadiusIndex_3`, `EffectAura_1`, `EffectAura_2`, `EffectAura_3`, `EffectAuraPeriod_1`, `EffectAuraPeriod_2`, `EffectAuraPeriod_3`, `EffectMultipleValue_1`, `EffectMultipleValue_2`, `EffectMultipleValue_3`, `EffectChainTargets_1`, `EffectChainTargets_2`, `EffectChainTargets_3`, `EffectItemType_1`, `EffectItemType_2`, `EffectItemType_3`, `EffectMiscValue_1`, `EffectMiscValue_2`, `EffectMiscValue_3`, `EffectMiscValueB_1`, `EffectMiscValueB_2`, `EffectMiscValueB_3`, `EffectTriggerSpell_1`, `EffectTriggerSpell_2`, `EffectTriggerSpell_3`, `EffectPointsPerCombo_1`, `EffectPointsPerCombo_2`, `EffectPointsPerCombo_3`, `EffectSpellClassMaskA_1`, `EffectSpellClassMaskA_2`, `EffectSpellClassMaskA_3`, `EffectSpellClassMaskB_1`, `EffectSpellClassMaskB_2`, `EffectSpellClassMaskB_3`, `EffectSpellClassMaskC_1`, `EffectSpellClassMaskC_2`, `EffectSpellClassMaskC_3`, `SpellVisualID_1`, `SpellVisualID_2`, `SpellIconID`, `ActiveIconID`, `SpellPriority`, `Name_Lang_enUS`, `Name_Lang_enGB`, `Name_Lang_koKR`, `Name_Lang_frFR`, `Name_Lang_deDE`, `Name_Lang_enCN`, `Name_Lang_zhCN`, `Name_Lang_enTW`, `Name_Lang_zhTW`, `Name_Lang_esES`, `Name_Lang_esMX`, `Name_Lang_ruRU`, `Name_Lang_ptPT`, `Name_Lang_ptBR`, `Name_Lang_itIT`, `Name_Lang_Unk`, `Name_Lang_Mask`, `NameSubtext_Lang_enUS`, `NameSubtext_Lang_enGB`, `NameSubtext_Lang_koKR`, `NameSubtext_Lang_frFR`, `NameSubtext_Lang_deDE`, `NameSubtext_Lang_enCN`, `NameSubtext_Lang_zhCN`, `NameSubtext_Lang_enTW`, `NameSubtext_Lang_zhTW`, `NameSubtext_Lang_esES`, `NameSubtext_Lang_esMX`, `NameSubtext_Lang_ruRU`, `NameSubtext_Lang_ptPT`, `NameSubtext_Lang_ptBR`, `NameSubtext_Lang_itIT`, `NameSubtext_Lang_Unk`, `NameSubtext_Lang_Mask`, `Description_Lang_enUS`, `Description_Lang_enGB`, `Description_Lang_koKR`, `Description_Lang_frFR`, `Description_Lang_deDE`, `Description_Lang_enCN`, `Description_Lang_zhCN`, `Description_Lang_enTW`, `Description_Lang_zhTW`, `Description_Lang_esES`, `Description_Lang_esMX`, `Description_Lang_ruRU`, `Description_Lang_ptPT`, `Description_Lang_ptBR`, `Description_Lang_itIT`, `Description_Lang_Unk`, `Description_Lang_Mask`, `AuraDescription_Lang_enUS`, `AuraDescription_Lang_enGB`, `AuraDescription_Lang_koKR`, `AuraDescription_Lang_frFR`, `AuraDescription_Lang_deDE`, `AuraDescription_Lang_enCN`, `AuraDescription_Lang_zhCN`, `AuraDescription_Lang_enTW`, `AuraDescription_Lang_zhTW`, `AuraDescription_Lang_esES`, `AuraDescription_Lang_esMX`, `AuraDescription_Lang_ruRU`, `AuraDescription_Lang_ptPT`, `AuraDescription_Lang_ptBR`, `AuraDescription_Lang_itIT`, `AuraDescription_Lang_Unk`, `AuraDescription_Lang_Mask`, `ManaCostPct`, `StartRecoveryCategory`, `StartRecoveryTime`, `MaxTargetLevel`, `SpellClassSet`, `SpellClassMask_1`, `SpellClassMask_2`, `SpellClassMask_3`, `MaxTargets`, `DefenseType`, `PreventionType`, `StanceBarOrder`, `EffectChainAmplitude_1`, `EffectChainAmplitude_2`, `EffectChainAmplitude_3`, `MinFactionID`, `MinReputation`, `RequiredAuraVision`, `RequiredTotemCategoryID_1`, `RequiredTotemCategoryID_2`, `RequiredAreasID`, `SchoolMask`, `RuneCostID`, `SpellMissileID`, `PowerDisplayID`, `EffectBonusMultiplier_1`, `EffectBonusMultiplier_2`, `EffectBonusMultiplier_3`, `SpellDescriptionVariableID`, `SpellDifficultyID`) VALUES
+(90139, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 0, 0, 1, 135171, 0, 0, 101, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 6, 6, 0, 0, 0, 0, 0, 0, 0, 20, 845, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 33, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2102, 0, 0, 'Shroud of the Makers', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 16712190, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 0, 'Envelops you in a cloaking field, rendering you invisible.', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 16712190, 'Cloaked.', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 16712190, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0);
+
+-- 5. Panther Figurine
+UPDATE `spell_dbc` SET `EffectBasePoints_1` = 999 WHERE `ID` = 65426;
+
+-- 6. Rhea
+UPDATE `smart_scripts` SET `action_type` = 3 WHERE `entryorguid` = 46654 AND `source_type` = 0 AND `id` = 0;
+
+-- 7. Quests of the new zones on characters of the old world
+DELETE FROM `creature_queststarter` WHERE (`id`, `quest`) IN ((469, 26735), (469, 26736), (469, 26737), (2464, 26278), (4202, 25729), (5636, 28505), (8582, 13618), (10837, 26920), (10837, 26930), (10837, 26979), (10839, 26952));

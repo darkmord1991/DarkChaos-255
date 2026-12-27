@@ -165,6 +165,7 @@ namespace MapPOIs
         { 5520000, PoiType::DUNGEON }, // Stratholme Entrance, front    map 751 -> 821
         { 5520002, PoiType::DUNGEON }, // Stratholme Entrance, back     map 751 -> 821
         { 5720000, PoiType::DUNGEON }, // Scholomance Entrance          map 751 -> 822
+        { 5842090, PoiType::DUNGEON }, // Scarlet Citadel Entrance      map 751 -> 816
     };
 
     // 5520001 "Stratholme Entrance (Front Left)" is deliberately NOT listed. It is

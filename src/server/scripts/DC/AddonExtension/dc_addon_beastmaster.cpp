@@ -19,6 +19,7 @@
  */
 
 #include "dc_addon_namespace.h"
+#include "DC/Pets/dc_pets.h"
 #include "Config.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
@@ -40,6 +41,9 @@ namespace DCAddon
 namespace Beastmaster
 {
     constexpr char const* MODULE_BEAST = Module::BEASTMASTER;
+
+    // Tame Beast is learned at this level
+    constexpr uint8 HUNTER_PET_LEVEL = 10;
 
     // The roster is read-mostly (changes only on SQL reload), so we cache the
     // encoded payload + the set of adoptable creature ids and rebuild lazily on
@@ -181,7 +185,9 @@ namespace Beastmaster
     }
 
     // Reply helper for adopt outcomes.
-    static void SendAdoptResult(Player* player, bool success, std::string const& reason, uint32 creatureId, std::string const& petName)
+    // slot: the stable slot the pet went to, 0 when it came out at the hunter's side
+    static void SendAdoptResult(Player* player, bool success, std::string const& reason, uint32 creatureId,
+        std::string const& petName, uint32 slot = 0)
     {
         JsonMessage reply(Module::BEASTMASTER, Opcode::Beastmaster::SMSG_ADOPT_RESULT);
         reply.Set("success", JsonValue(success));
@@ -189,7 +195,10 @@ namespace Beastmaster
         if (!success)
             reply.Set("error", JsonValue(reason));
         else
+        {
             reply.Set("petName", JsonValue(petName));
+            reply.Set("slot", JsonValue(slot));
+        }
         reply.Send(player);
     }
 
@@ -238,15 +247,37 @@ namespace Beastmaster
             return;
         }
 
-        if (player->IsExistPet())
+        if (player->GetLevel() < HUNTER_PET_LEVEL)
         {
-            SendAdoptResult(player, false, "already_have_pet", creatureId, "");
+            SendAdoptResult(player, false, "level_too_low", creatureId, "");
             return;
         }
 
         if (player->IsInCombat())
         {
             SendAdoptResult(player, false, "in_combat", creatureId, "");
+            return;
+        }
+
+        // A hunter who has a pet gets the new one in the stable
+        if (player->IsExistPet())
+        {
+            PetStable::PetInfo info;
+            info.CreatureId = creatureId;
+            info.Level = player->GetLevel();
+
+            DarkChaos::PetIdentity identity;
+            identity.Origin = DarkChaos::PetOrigin::Given;
+
+            uint32 const petNumber = DCPets::GivePetToStable(player, info, identity, DarkChaos::PetLogEvent::Given);
+            if (!petNumber)
+            {
+                SendAdoptResult(player, false, "stable_full", creatureId, "");
+                return;
+            }
+
+            SendAdoptResult(player, true, "", creatureId, ct->Name,
+                PET_SAVE_FIRST_STABLE_SLOT + *player->GetPetStable()->FindStabledPet(petNumber));
             return;
         }
 

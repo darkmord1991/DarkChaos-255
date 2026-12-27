@@ -23,12 +23,9 @@
 // Stock WotLK Naxxramas keeps map 533 and core's `instance_naxxramas`; this
 // layer owns map 2921 via `instance_naxxramas_40`.
 //
-// The spell/aura scripts here deliberately KEEP core's script names, so they
-// replace AzerothCore's Naxxramas spell handlers globally - that is the
-// "vanilla mechanics everywhere" behaviour. Each one branches internally:
-// RAID_DIFFICULTY_10MAN_HEROIC (the 40-man) gets vanilla values, every other
-// difficulty falls through to the WotLK behaviour. Do NOT rename them without
-// re-checking those else-branches.
+// Level 160 since 2026-12: the fights cast their own copies of the stock spells
+// (947001 and up) with their amounts in the spell rows. Script names here carry
+// `naxx40`, so nothing on this side touches the core's handlers for map 533.
 // ============================================================================
 
 void AddVanillaNaxxramasScripts();
@@ -49,7 +46,6 @@ void AddSC_boss_patchwerk_40();
 void AddSC_boss_razuvious_40();
 void AddSC_boss_sapphiron_40();
 void AddSC_boss_thaddius_40();
-void AddSC_custom_spells_40();
 void AddSC_custom_creatures_40();
 void AddSC_custom_gameobjects_40();
 void AddSC_custom_scripts_40();
@@ -74,7 +70,6 @@ void AddDCNaxx40Scripts()
     AddSC_boss_razuvious_40();
     AddSC_boss_sapphiron_40();
     AddSC_boss_thaddius_40();
-    AddSC_custom_spells_40();
     AddSC_custom_creatures_40();
     AddSC_custom_gameobjects_40();
     AddSC_custom_scripts_40();

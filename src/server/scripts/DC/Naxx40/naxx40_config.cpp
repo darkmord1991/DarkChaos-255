@@ -17,8 +17,9 @@ public:
 
     void OnBeforeConfigLoad(bool /*reload*/) override
     {
-        sVanillaNaxxramas->requireAttunement = sConfigMgr->GetOption<bool>("DC.Naxx40.RequireAttunement", true);
-        sVanillaNaxxramas->requireNaxxStrath = sConfigMgr->GetOption<bool>("DC.Naxx40.RequireStratholmeEntrance", true);
+        sVanillaNaxxramas->requireAttunement = sConfigMgr->GetOption<bool>("DC.Naxx40.RequireAttunement", false);
+        sVanillaNaxxramas->requireNaxxStrath =
+            sConfigMgr->GetOption<bool>("DC.Naxx40.RequireStratholmeEntrance", false);
     }
 };
 

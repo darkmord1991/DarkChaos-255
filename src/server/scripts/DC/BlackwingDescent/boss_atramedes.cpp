@@ -349,11 +349,13 @@ struct boss_atramedes : public BossAI
         return false;
     }
 
-    // Bots do not click. A shield stops Searing Flame and takes the sound from everybody.
+    // Bots do not click. A shield stops Searing Flame and takes the sound from everybody. In the air he attacks nobody,
+    // but his bombs make the raid loud, and at 100 sound Devastation kills everybody within six seconds.
     void StrikeShieldForBots()
     {
-        Unit* victim = me->GetVictim();
-        if (!victim || !events.IsInPhase(PHASE_GROUND) || me->HasUnitState(UNIT_STATE_STUNNED))
+        bool const isInAir = events.IsInPhase(PHASE_AIR);
+        Unit* striker = isInAir ? me->SelectNearestPlayer(100.0f) : me->GetVictim();
+        if (!striker || (!isInAir && !events.IsInPhase(PHASE_GROUND)) || me->HasUnitState(UNIT_STATE_STUNNED))
             return;
 
         bool const isLoud = std::any_of(_sounds.begin(), _sounds.end(), [](auto const& sound)
@@ -372,7 +374,7 @@ struct boss_atramedes : public BossAI
 
             bool result = true;
             shield->CastSpell(shield, SPELL_RESONATING_CLASH_RESET_ENERGY, true);
-            shield->AI()->OnSpellClick(victim, result);
+            shield->AI()->OnSpellClick(striker, result);
             return;
         }
     }

@@ -592,6 +592,7 @@ local function EnhanceUnitTooltip(tooltip, unit)
     if not isPlayer then
         AddNpcId(tooltip, unit)
         AddNpcKillCount(tooltip, unit)
+        TT.AddPetTraits(tooltip, unit)
     end
     
     -- Show target if enabled
@@ -672,6 +673,7 @@ function TT.HookUnitTooltips()
         self._dcqosNativeDescriptionStrippedKey = nil
         self._dcqosPendingSpellIdForBottom = nil
         self._dcqosNpcKillShown = nil
+        self._dcqosPetTraitsGuid = nil
     end
 
     -- Hook OnTooltipSetUnit

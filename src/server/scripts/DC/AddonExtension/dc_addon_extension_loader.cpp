@@ -43,6 +43,7 @@ void AddSC_dc_addon_talents();
 void AddSC_dc_addon_path();
 void AddSC_dc_addon_spellcharges();
 void AddSC_dc_addon_world_quests();
+void AddSC_dc_addon_pets();
 
 namespace DCAddon { void AddTeleportScripts(); }
 namespace DCAddon { void AddQuestFlowScripts(); }
@@ -129,4 +130,7 @@ void AddDCAddonExtensionScripts()
     // World quest window (DC-WorldQuests): the list of the day, quests by entering their field,
     // rewards on the spot
     AddSC_dc_addon_world_quests();
+
+    // Class pets (DC-CharacterFrame): the hunter's stable of 50 and the favourites
+    AddSC_dc_addon_pets();
 }

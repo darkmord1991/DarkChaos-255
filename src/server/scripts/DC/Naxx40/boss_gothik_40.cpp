@@ -17,11 +17,12 @@
 
 #include "CombatAI.h"
 #include "CreatureScript.h"
-#include "GridNotifiers.h"
+#include "Player.h"
+#include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "SpellScript.h"
-#include "SpellScriptLoader.h"
+#include "SpellInfo.h"
 #include "naxx40_instance.h"
+#include "naxx40_raid_size.h"
 
 enum Yells
 {
@@ -41,7 +42,7 @@ enum Spells
 {
     // Gothik
     SPELL_HARVEST_SOUL              = 28679,
-    SPELL_SHADOW_BOLT               = 29317,
+    SPELL_SHADOW_BOLT               = 947091,
     // Teleport spells -- see NOTE below: casts replaced by NearTeleportTo
     SPELL_TELEPORT_DEAD             = 28025,
     SPELL_TELEPORT_LIVE             = 28026,
@@ -56,20 +57,20 @@ enum Spells
     SPELL_SKULLS_DK                 = 27931,
     SPELL_SKULLS_RIDER              = 27937,
     // Living trainee
-    SPELL_DEATH_PLAGUE              = 55604,
+    SPELL_DEATH_PLAGUE              = 947115,
     // Dead trainee
-    SPELL_ARCANE_EXPLOSION          = 27989,
+    SPELL_ARCANE_EXPLOSION          = 947026,
     // Living knight
     SPELL_SHADOW_MARK               = 27825,
     // Dead knight
     SPELL_WHIRLWIND                 = 56408,
     // Living rider
-    SPELL_SHADOW_BOLT_VOLLEY        = 27831,
+    SPELL_SHADOW_BOLT_VOLLEY        = 947024, // everybody with a Shadow Mark: core script
     // Dead rider
-    SPELL_DRAIN_LIFE                = 27994,
+    SPELL_DRAIN_LIFE                = 947028,
     SPELL_UNHOLY_FRENZY             = 55648,
     // Horse
-    SPELL_STOMP                     = 27993
+    SPELL_STOMP                     = 947027
 };
 
 // [DC] These self-teleports used to be `me->CastSpell(me, SPELL_TELEPORT*, ...)`.
@@ -171,7 +172,7 @@ const Position PosSummonDead[5] =
 #define POS_X_SOUTH  2633.84f
 #define IN_LIVE_SIDE(who) (who->GetPositionY() < POS_Y_GATE)
 
-// Predicate function to check that the r   efzr unit is NOT on the same side as the source.
+// Predicate function to check that the target unit is NOT on the same side as the source.
 struct NotOnSameSide
 {
 public:
@@ -247,6 +248,7 @@ public:
         void JustSummoned(Creature* summon) override
         {
             summons.Summon(summon);
+            Naxx40::ScaleHelperHealth(summon);
             // If central gate is open, attack any one
             if (gateOpened)
             {
@@ -288,6 +290,13 @@ public:
         void SummonedCreatureDespawn(Creature* cr) override
         {
             summons.Despawn(cr);
+        }
+
+        // He carries the flag "hard reset": after a lost fight he is taken away and comes back 20 seconds later. The core
+        // then asks for his helpers with this function, and BossAI would only look at its own, empty list.
+        void SummonedCreatureDespawnAll() override
+        {
+            summons.DespawnAll();
         }
 
         void KilledUnit(Unit* who) override
@@ -735,30 +744,9 @@ public:
     };
 };
 
-class spell_gothik_shadow_bolt_volley : public SpellScript
-{
-    PrepareSpellScript(spell_gothik_shadow_bolt_volley);
-
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_SHADOW_MARK });
-    }
-
-    void FilterTargets(std::list<WorldObject*>& targets)
-    {
-        targets.remove_if(Acore::UnitAuraCheck(false, SPELL_SHADOW_MARK));
-    }
-
-    void Register() override
-    {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_gothik_shadow_bolt_volley::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
-    }
-};
-
 void AddSC_boss_gothik_40()
 {
     new boss_gothik_40();
     new npc_boss_gothik_minion_40();
     new npc_gothik_trigger_40();
-    // RegisterSpellScript(spell_gothik_shadow_bolt_volley);
 }

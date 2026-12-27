@@ -138,6 +138,7 @@ static ObjectData const creatureDataNX40[]
     { NPC_THANE_KORTHAZZ_40,    DATA_THANE_KORTHAZZ_BOSS  },
     { NPC_SAPPHIRON_40,         DATA_SAPPHIRON_BOSS       },
     { NPC_KELTHUZAD_40,         DATA_KELTHUZAD_BOSS       },
+    { NPC_MAEXXNA_40,           DATA_MAEXXNA_BOSS         },
     // { NPC_LICH_KING,            DATA_LICH_KING_BOSS       },
     { 0,                        0                         }
 };
@@ -789,7 +790,7 @@ public:
     void UpdateAI(uint32 /*diff*/) override
     {
         if (me->SelectNearestTarget(1.5f, true))
-            me->CastSpell(me, SPELL_EXPLODE, true);
+            me->CastSpell(me, me->GetMapId() == NaxxramasMapId ? SPELL_EXPLODE_160 : SPELL_EXPLODE, true);
     }
 };
 

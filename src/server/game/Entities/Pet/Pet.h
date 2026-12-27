@@ -61,6 +61,12 @@ public:
     // GetNativeObjectScale() is not overridden: the client already applies the CreatureFamily scale.
     void SetDisplayId(uint32 modelId, std::optional<float> displayScale = {}) override;
 
+    // DarkChaos: a pet is a little smaller or larger than others of its kind. Every caller sets the usual scale, the
+    // factor is only added here, so nothing can apply it twice.
+    void SetObjectScale(float scale) override;
+    [[nodiscard]] float GetSizeFactor() const { return _sizeFactor; }
+    void SetSizeFactor(float factor);
+
     PetType getPetType() const { return m_petType; }
     void setPetType(PetType type) { m_petType = type; }
     bool isControlled() const { return getPetType() == SUMMON_PET || getPetType() == HUNTER_PET; }
@@ -75,10 +81,11 @@ public:
     static std::pair<PetStable::PetInfo const*, PetSaveMode> GetLoadPetInfo(PetStable const& stable, uint32 petEntry, uint32 petnumber, bool current);
     bool LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool current, uint32 healthPct = 0, bool fullMana = false);
     bool isBeingLoaded() const override { return m_loading; }
-    void SavePetToDB(PetSaveMode mode);
+    void SavePetToDB(PetSaveMode mode, CharacterDatabaseTransaction trans = nullptr);
     void FillPetInfo(PetStable::PetInfo* petInfo) const;
     void Remove(PetSaveMode mode, bool returnreagent = false);
     static void DeleteFromDB(ObjectGuid::LowType guidlow);
+    static void DeleteFromDB(ObjectGuid::LowType guidlow, CharacterDatabaseTransaction trans);
 
     void setDeathState(DeathState s, bool despawn = false) override;                   // overwrite virtual Creature::setDeathState and Unit::setDeathState
     void Update(uint32 diff) override;                           // overwrite virtual Creature::Update and Unit::Update
@@ -181,6 +188,7 @@ protected:
 private:
     PartyMemberAuraList _sentPartyAuras;
     bool _actionsDisabled = false;
+    float _sizeFactor = 1.0f;
 
     void SaveToDB(uint32, uint8, uint32) override                // override of Creature::SaveToDB     - must not be called
     {

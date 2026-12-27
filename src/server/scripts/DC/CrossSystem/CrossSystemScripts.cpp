@@ -274,6 +274,7 @@ static constexpr CharacterRows DeletedCharacterRows[] =
     { "dc_character_difficulty_completions",  "guid" },
     { "dc_character_first_craft",             "guid" },
     { "dc_character_profession_week",         "guid" },
+    { "dc_pet_identity",                      "owner" },
     { "dc_player_seasonal_stats",             "player_guid" },
     { "dc_player_seasonal_chests",            "player_guid" },
     { "dc_player_season_data",                "player_guid" },

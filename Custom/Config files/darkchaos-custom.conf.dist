@@ -262,6 +262,22 @@ DC.Balance.CreatureSpellScale = 1.5
 DC.Balance.GuardianSpells = 1
 
 #
+#    DC.Pets.TameSeconds.Elite
+#    DC.Pets.TameSeconds.Rare
+#    DC.Pets.TameSeconds.RareElite
+#        Description: How long Tame Beast takes on elite, rare and rare elite
+#                     beasts, in seconds. A normal beast takes 20 seconds. The
+#                     hunter's haste shortens all of them. The cast bar shows
+#                     the real time, the tooltip of the spell always says 20.
+#                     Read once, at the first try to tame.
+#        Default:     30, 30, 40
+#                     0 - (Like a normal beast)
+#
+DC.Pets.TameSeconds.Elite = 30
+DC.Pets.TameSeconds.Rare = 30
+DC.Pets.TameSeconds.RareElite = 40
+
+#
 #    DC.Balance.GuardianMelee
 #        Description: Weapon damage of a player's named guardians (Army of the
 #                     Dead ghouls, Shadowfiend, Treants, Spirit Wolves, the
@@ -902,6 +918,14 @@ DC.AddonProtocol.Forms.BotSkins = 1
 #        Default:     1 (Enabled)
 #
 DC.AddonProtocol.Beastmaster.Enable = 1
+
+#
+#    DC.AddonProtocol.Pets.Enable
+#        Description: Enable PETS prefix for the stable window of DC-CharacterFrame (50 slots, favourites). Without it
+#                     the client's own window still works, for the first four slots. Read once at startup.
+#        Default:     1 (Enabled)
+#
+DC.AddonProtocol.Pets.Enable = 1
 
 #
 #    DC.AddonProtocol.Prestige.Enable
@@ -5800,6 +5824,182 @@ FakePlayers.GuildTags.List = ""
 
 ###############################################################################
 #
+#  SECTION 20A: CLASS PETS
+#
+#  Hunter pets, warlock demons, the ghoul and the water elemental. Battle pets
+#  and companions have nothing to do with it. All values are read once at
+#  startup. Before a server program from before the class pet stable is started
+#  again, tools/pets/park_stable.sql has to run: it would delete every pet in
+#  the slots 5-50.
+#
+###############################################################################
+
+#
+#    DC.Pets.Stable.Enable
+#        Description: 50 stable slots for every hunter, all open. Turned off, a pet can only be stored in the first
+#                     four slots and no favourite can be called; pets that are already stored stay and can be taken out.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+DC.Pets.Stable.Enable = 1
+
+#
+#    DC.Pets.Stable.MaxFavourites
+#        Description: How many pets a hunter can mark as favourite, at most 8. A favourite can be called away from a
+#                     stable master.
+#        Default:     5
+
+DC.Pets.Stable.MaxFavourites = 5
+
+#
+#    DC.Pets.Stable.CallCooldownSeconds
+#        Description: Seconds between two calls of a favourite. A called pet comes with full health and no cooldowns.
+#        Default:     300
+
+DC.Pets.Stable.CallCooldownSeconds = 300
+
+#
+#    DC.Pets.Log.KeepDays
+#        Description: Days the events of players' pets are kept in the characters table dc_pet_log. A released pet can
+#                     be given back (.dcpet restore) as long as its line is there.
+#        Default:     90
+#                     0 - (Keep them for good)
+
+DC.Pets.Log.KeepDays = 90
+
+#
+#    DC.Pets.Identity.Enable
+#        Description: Every class pet (hunter pet, demon, ghoul, water elemental) has a temperament, one or two quirks and
+#                     a size of its own. The spells behind them are in the world tables dc_pet_natures and dc_pet_quirks.
+#                     Turned off, all pets are alike again; what they rolled stays stored and comes back when it is
+#                     turned on. Read at startup.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+DC.Pets.Identity.Enable = 1
+
+#
+#    DC.Pets.Identity.BotRedrawHours
+#        Description: The pet of a bot always has the same temperament and quirks. For a test of their balance they can be
+#                     drawn again every so many hours, so that no temperament stays with the better bots. The new ones
+#                     count from the next time the pet appears. The size and the favourite food never change.
+#                     Read at startup.
+#        Default:     0 - (Never)
+#                     24 - (Once a day)
+
+DC.Pets.Identity.BotRedrawHours = 0
+
+#
+#    DC.Pets.MoveTo.Enable
+#        Description: Players with a pet learn "Pet: Move To", which sends the pet to a place on the ground, where it stays.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+DC.Pets.MoveTo.Enable = 1
+
+#
+#    DC.Pets.Feeding.Enable
+#        Description: A hunter's pet that has eaten has a bonus for an hour: another one for each kind of food, half again as
+#                     much for its favourite food, which needs DC.Pets.Identity.Enable. Turned off, Feed Pet only heals.
+#                     Read at startup.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+DC.Pets.Feeding.Enable = 1
+
+#
+#    DC.Pets.CompanionAuras.Enable
+#        Description: Every family of hunter pets except the wolf gives its hunter one small aura while the pet lives and
+#                     is near. Read at startup.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+DC.Pets.CompanionAuras.Enable = 1
+
+#
+#    DC.Pets.Bond.Enable
+#        Description: The bond between a class pet and its owner grows with every kill and, for hunter pets, with meals. Ten
+#                     levels: titles, a second quirk, a Temperament Tonic or a name of its own, a glow, and one more
+#                     talent point for hunter pets at level 10. The pets of bots have a level by the level of the bot.
+#                     Needs DC.Pets.Identity.Enable. Turned off, nothing is lost. Read at startup.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled)
+
+DC.Pets.Bond.Enable = 1
+
+#
+#    DC.Pets.Bond.Rate
+#        Description: How fast the bond grows. 2 is twice as fast. Read at startup.
+#        Default:     1
+
+DC.Pets.Bond.Rate = 1
+
+#
+#    DC.Pets.Abilities.Enable
+#        Description: A hunter's pet keeps a version of what the beast cast in the wild, and a rare beast has a
+#                     signature spell of its own (world tables dc_pet_wild_spells and dc_pet_signatures). Turned off,
+#                     pets forget them the next time they are called. Read at startup.
+#        Default:     1 - (On)
+#                     0 - (Off)
+
+DC.Pets.Abilities.Enable = 1
+
+#
+#    DC.Pets.OneOfAKind.Enable
+#        Description: Of each kind a hunter's pet has only one spell on autocast: one for aggro, one buff, one special
+#                     attack (world table dc_pet_spell_kinds). The basic attack always runs beside them, and a click
+#                     by hand always works. Read at startup.
+#        Default:     1 - (On)
+#                     0 - (Off, every spell can be on autocast at once)
+
+DC.Pets.OneOfAKind.Enable = 1
+
+#
+#    DC.Pets.Behaviour.Enable
+#        Description: The pets of players greet, lie or sit down when their owner rests, are proud after a boss and
+#                     worry about an owner who is badly hurt. Only the owner reads the lines (world tables
+#                     dc_pet_chatter and dc_pet_rest_poses). Read at startup.
+#        Default:     1 - (On)
+#                     0 - (Off)
+
+DC.Pets.Behaviour.Enable = 1
+
+#
+#    DC.Pets.Behaviour.RestSeconds
+#        Description: How long the owner has to stand still before the pet rests. At least 5. Read at startup.
+#        Default:     45
+
+DC.Pets.Behaviour.RestSeconds = 45
+
+#
+#    DC.Pets.WildVariants.Enable
+#        Description: Some tameable beasts of normal rank in the open world are an Alpha, an Elder or a Runt (world
+#                     table dc_pet_wild_variants): another size and an aura, nothing else. Tamed, such a beast keeps
+#                     its size, and its first quirk is never a common one. Needs DC.Pets.Identity.Enable. Read at
+#                     startup.
+#        Default:     1 - (On)
+#                     0 - (Off, those that are tamed already stay what they are)
+
+DC.Pets.WildVariants.Enable = 1
+
+#
+#    DC.Pets.WildVariants.Chance
+#        Description: How many of 100 beasts are one, drawn each time a beast appears. Read at startup.
+#        Default:     1.5
+
+DC.Pets.WildVariants.Chance = 1.5
+
+#
+#    DC.Pets.Identity.StoreForBots
+#        Description: Give the pets of bots a row in dc_pet_identity as well. Only for a test server, where it fills the
+#                     table thousands of times an hour; without it bots have no rows.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+DC.Pets.Identity.StoreForBots = 0
+
+###############################################################################
+#
 #  SECTION 21: DC SYSTEM LOGGING
 #
 #  DC log appenders and loggers (Appender.DC, Appender.DCConsole,
@@ -6049,8 +6249,17 @@ DC.Perf.CreatureLookDistance = 0
 #                          (DC.Perf.BotEverySecondTick)
 #                     128 - longer way between two looks of a moving creature, by
 #                          creature entry (DC.Perf.CreatureLookDistance)
+#                     256 - hunter and warlock bots get a lost pet back before the
+#                          next pull and during a fight, by bot. This rule changes
+#                          the fights on purpose, it saves no work
+#                     512 - how the pets of bots move, by bot: beside their owner
+#                          after a drop, to a target from the reachable side.
+#                          This one changes the fights too. The pets of real
+#                          players always move this way
+#                     1024 - hunter bots feed their pets, by bot. While this is
+#                          tested, the bonus of their pets ends with the hour
 #        Default:     0   - (off: every rule for all)
-#                     255 - (test all eight)
+#                     255 - (test all rules that save work)
 #
 
 DC.Perf.HalfTest = 0
@@ -6136,12 +6345,12 @@ DC.FinalBossRevive.RestorePct = 100
 #                     Only needed for dungeons without DungeonEncounter.dbc rows: elsewhere the final
 #                     encounter of instance_encounters is used (or the highest OrderIndex when none is
 #                     marked, as on the DC custom dungeons 820 and 823).
-#        Default:     "821:5500038,821:10813,822:5700000,825:5046964"
+#        Default:     "821:5500038,821:5500066,822:5700000,825:5046964"
 #                     (Stratholme DC: Baron Rivendare and Balnazzar, Scholomance DC: Darkmaster Gandling,
 #                     Shadowfang Keep Cata: Lord Godfrey)
 #
 
-DC.FinalBossRevive.ExtraBosses = "821:5500038,821:10813,822:5700000,825:5046964"
+DC.FinalBossRevive.ExtraBosses = "821:5500038,821:5500066,822:5700000,825:5046964"
 
 #
 #    DC.CompletedDungeonCombat.Enable
@@ -6203,7 +6412,7 @@ DC.RaidFlex.Enable = 1
 #                     Timbermaw Hold 819, Emerald Sanctum 824)
 #
 
-DC.RaidFlex.Maps = "2296:0:5:10 2296:1:10:25 2296:2:5:10 2296:3:10:25 669:0:5:10 669:1:10:25 669:2:5:10 669:3:10:25 2921:2:15:40 819:0:10:20 819:1:10:20 819:2:10:20 824:0:10:20 824:1:10:20 824:2:10:20"
+DC.RaidFlex.Maps = "2296:0:5:10 2296:1:10:25 2296:2:5:10 2296:3:10:25 669:0:5:10 669:1:10:25 669:2:5:10 669:3:10:25 2921:2:10:40 819:0:10:20 819:1:10:20 819:2:10:20 824:0:10:20 824:1:10:20 824:2:10:20"
 
 #
 #    DC.RaidFlex.HealthExponent
@@ -6867,12 +7076,13 @@ DC.ReagentBag.StarterItem = 900307
 ###############################################################################
 
 ###############################################################################
-# NAXXRAMAS 40 ("special edition", map 2921)
+# NAXXRAMAS, LEVEL 160 (map 2921, 10 to 40 players)
 #
 #    DC.Naxx40.RequireAttunement
 #        Require the vanilla Naxxramas attunement before the Eastern Plaguelands
-#        teleporter will let a player in.
-#        Default: 1
+#        teleporter will let a player in. Off since the raid is the end of map 751
+#        (level 160): it stands open for everybody of that level.
+#        Default: 0
 #
 #    DC.Naxx40.RequireStratholmeEntrance
 #        Require the Stratholme-side entrance quest to have been completed
@@ -6881,7 +7091,7 @@ DC.ReagentBag.StarterItem = 900307
 #
 ###############################################################################
 
-DC.Naxx40.RequireAttunement = 1
+DC.Naxx40.RequireAttunement = 0
 DC.Naxx40.RequireStratholmeEntrance = 0
 
 ###############################################################################

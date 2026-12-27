@@ -34,9 +34,9 @@ namespace
     constexpr char const* DEFAULT_RAID_MAPS = "669,819,824,2296,2921";
 
     // The DC 5-player dungeons with no DungeonEncounter.dbc rows: Stratholme 821 (Baron Rivendare,
-    // and Balnazzar - Dathrohan becomes stock entry 10813 mid-fight), Scholomance 822 (Darkmaster
+    // and Balnazzar - Dathrohan becomes entry 5500066 mid-fight), Scholomance 822 (Darkmaster
     // Gandling), Shadowfang Keep Cata 825 (Lord Godfrey).
-    constexpr char const* DEFAULT_FINAL_BOSSES = "821:5500038,821:10813,822:5700000,825:5046964";
+    constexpr char const* DEFAULT_FINAL_BOSSES = "821:5500038,821:5500066,822:5700000,825:5046964";
 
     std::mutex g_settingsLock;
     std::shared_ptr<DC::DungeonQoL::Settings const> g_settings;

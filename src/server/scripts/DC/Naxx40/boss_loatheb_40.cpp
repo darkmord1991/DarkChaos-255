@@ -18,27 +18,32 @@
 #include "CreatureScript.h"
 #include "ScriptedCreature.h"
 #include "naxx40_instance.h"
+#include "naxx40_raid_size.h"
 
 enum Spells
 {
-    // SPELL_DEATHBLOOM                         = 29865, // does 200 dmg every second for 6 seconds with 1200 extra damage at the end. should do 196 dmg every 6 seconds. no extra damage at the end.
-    SPELL_POISON_SHOCK                          = 22595, // does 180-220 aoe poison damage. if Loatheb recasts this every 6 seconds it's a fix for poison aura.
-    SPELL_CORRUPTED_MIND                        = 29201, // this triggers the following spells on targets (based on class): 29185, 29194, 29196, 29198
-    SPELL_INEVITABLE_DOOM                       = 29204,
+    SPELL_NECROTIC_AURA                         = 55593, // no healing for 17 seconds; taken away earlier, see below
+    SPELL_POISON_SHOCK                          = 947014,
+    SPELL_INEVITABLE_DOOM                       = 947087,
     SPELL_REMOVE_CURSE                          = 30281  // He periodically removes all curses on himself
-    // SPELL_BERSERK                            = 26662, // he doesn't cast berserk in Naxx40
 };
 
 enum Events
 {
-    EVENT_NECROTIC_AURA                         = 1, // this is actually Corrupted Mind instead of Necrotic Aura, keeping the name for possible strategy
-    EVENT_DEATHBLOOM                            = 2, // this is actually Poison Shock instead of Deathbloom
-    EVENT_INEVITABLE_DOOM                       = 3,
-    EVENT_REMOVE_CURSE                          = 4,
-    EVENT_SUMMON_SPORE                          = 5
-    // EVENT_NECROTIC_AURA_FADING               = 6,
-    // EVENT_NECROTIC_AURA_REMOVED              = 7
+    EVENT_NECROTIC_AURA                         = 1,
+    EVENT_NECROTIC_AURA_FADING                  = 2,
+    EVENT_NECROTIC_AURA_REMOVED                 = 3,
+    EVENT_POISON_SHOCK                          = 4,
+    EVENT_INEVITABLE_DOOM                       = 5,
+    EVENT_REMOVE_CURSE                          = 6,
+    EVENT_SUMMON_SPORE                          = 7
 };
+
+// Healing works for five seconds out of twenty. Everybody heals in that time, nobody outside of it; shields always
+// work.
+constexpr Milliseconds NECROTIC_AURA_CYCLE = 20s;
+constexpr Milliseconds NECROTIC_AURA_WARNING = 12s;
+constexpr Milliseconds NECROTIC_AURA_END = 15s;
 
 enum Texts
 {
@@ -73,6 +78,7 @@ public:
             BossAI::Reset();
             events.Reset();
             summons.DespawnAll();
+            instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_NECROTIC_AURA);
             doomCounter = 0;
         }
 
@@ -82,23 +88,12 @@ public:
             summons.Summon(cr);
         }
 
-        void SummonedCreatureDies(Creature*  /*cr*/, Unit*) override
-        {
-            instance->SetData(DATA_SPORE_KILLED, 0);
-        }
-
-        /* void KilledUnit(Unit* who) override
-        {
-            if (who->IsPlayer())
-                instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
-        } */
-
         void JustEngagedWith(Unit* who) override
         {
             BossAI::JustEngagedWith(who);
             me->SetInCombatWithZone();
-            events.ScheduleEvent(EVENT_NECROTIC_AURA, 5s);
-            events.ScheduleEvent(EVENT_DEATHBLOOM, 5s);
+            events.ScheduleEvent(EVENT_NECROTIC_AURA, 10s);
+            events.ScheduleEvent(EVENT_POISON_SHOCK, 5s);
             events.ScheduleEvent(EVENT_INEVITABLE_DOOM, 2min);
             events.ScheduleEvent(EVENT_SUMMON_SPORE, 15s);
             events.ScheduleEvent(EVENT_REMOVE_CURSE, 5s);
@@ -108,6 +103,7 @@ public:
         {
             BossAI::JustDied(killer);
             summons.DespawnAll();
+            instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_NECROTIC_AURA);
         }
 
         void UpdateAI(uint32 diff) override
@@ -123,49 +119,43 @@ public:
             {
                 case EVENT_SUMMON_SPORE:
                     me->CastSpell(me, SPELL_SUMMON_SPORE_40, true);
-                    events.Repeat(13s);
+                    // One spore helps five players.
+                    events.Repeat(Seconds(Naxx40::ByRaidSize(me, 30, 13)));
                     break;
-                case EVENT_NECROTIC_AURA: // = EVENT_CORRUPTED_MIND:
-                {
-                    if (me->CastSpell(me, SPELL_CORRUPTED_MIND, true) == SPELL_CAST_OK)
-                    {
-                        events.Repeat(10s);
-                    }
-                    else
+                case EVENT_NECROTIC_AURA:
+                    if (me->CastSpell(me, SPELL_NECROTIC_AURA, true) != SPELL_CAST_OK)
                     {
                         events.Repeat(100ms);
+                        break;
                     }
+                    Talk(SAY_NECROTIC_AURA_APPLIED);
+                    events.ScheduleEvent(EVENT_NECROTIC_AURA_FADING, NECROTIC_AURA_WARNING);
+                    events.ScheduleEvent(EVENT_NECROTIC_AURA_REMOVED, NECROTIC_AURA_END);
+                    events.Repeat(NECROTIC_AURA_CYCLE);
                     break;
-                }
-                case EVENT_DEATHBLOOM: // = EVENT_POISON_SHOCK:
-                    if (me->CastSpell(me, SPELL_POISON_SHOCK, true) == SPELL_CAST_OK)
-                        events.Repeat(6s);
-                    else
-                        events.Repeat(100ms);
+                case EVENT_NECROTIC_AURA_FADING:
+                    Talk(SAY_NECROTIC_AURA_FADING);
+                    break;
+                case EVENT_NECROTIC_AURA_REMOVED:
+                    instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_NECROTIC_AURA);
+                    Talk(SAY_NECROTIC_AURA_REMOVED);
+                    break;
+                case EVENT_POISON_SHOCK:
+                    events.Repeat(me->CastSpell(me, SPELL_POISON_SHOCK, true) == SPELL_CAST_OK ? 6000ms : 100ms);
                     break;
                 case EVENT_INEVITABLE_DOOM:
-                {
-                    int32 bp0 = 2549;
-
-                    if (me->CastCustomSpell(me, SPELL_INEVITABLE_DOOM, &bp0, 0, 0, false) == SPELL_CAST_OK)
+                    if (me->CastSpell(me, SPELL_INEVITABLE_DOOM, false) == SPELL_CAST_OK)
                     {
-                        doomCounter++;
+                        ++doomCounter;
                         events.Repeat(doomCounter < 6 ? 30s : 15s);
                     }
                     else
                         events.Repeat(100ms);
                     break;
-                }
                 case EVENT_REMOVE_CURSE:
                     me->CastSpell(me, SPELL_REMOVE_CURSE, true);
                     events.Repeat(30s);
                     break;
-                /* case EVENT_NECROTIC_AURA_FADING:
-                    Talk(SAY_NECROTIC_AURA_FADING);
-                    break;
-                case EVENT_NECROTIC_AURA_REMOVED:
-                    Talk(SAY_NECROTIC_AURA_REMOVED);
-                    break; */
             }
             DoMeleeAttackIfReady();
         }

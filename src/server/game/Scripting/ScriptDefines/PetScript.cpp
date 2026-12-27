@@ -51,6 +51,32 @@ void ScriptMgr::OnPetAddToWorld(Pet* pet)
     CALL_ENABLED_HOOKS(PetScript, PETHOOK_ON_PET_ADD_TO_WORLD, script->OnPetAddToWorld(pet));
 }
 
+void ScriptMgr::OnPetCreated(Player* player, Pet* pet, Creature* source)
+{
+    CALL_ENABLED_HOOKS(PetScript, PETHOOK_ON_PET_CREATED, script->OnPetCreated(player, pet, source));
+}
+
+void ScriptMgr::OnPetLoaded(Pet* pet)
+{
+    CALL_ENABLED_HOOKS(PetScript, PETHOOK_ON_PET_LOADED, script->OnPetLoaded(pet));
+}
+
+bool ScriptMgr::CanFeedPet(Player* player, Pet* pet, ItemTemplate const* food)
+{
+    CALL_ENABLED_BOOLEAN_HOOKS_WITH_DEFAULT_FALSE(PetScript, PETHOOK_CAN_FEED_PET,
+        script->CanFeedPet(player, pet, food));
+}
+
+void ScriptMgr::OnPetFed(Player* player, Pet* pet, ItemTemplate const* food)
+{
+    CALL_ENABLED_HOOKS(PetScript, PETHOOK_ON_PET_FED, script->OnPetFed(player, pet, food));
+}
+
+void ScriptMgr::OnPetStored(Player* player, uint32 petNumber)
+{
+    CALL_ENABLED_HOOKS(PetScript, PETHOOK_ON_PET_STORED, script->OnPetStored(player, petNumber));
+}
+
 PetScript::PetScript(char const* name, std::vector<uint16> enabledHooks)
     : ScriptObject(name, PETHOOK_END)
 {

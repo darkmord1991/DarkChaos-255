@@ -480,12 +480,16 @@ public:
             // scaling applied - and it silently defeated the Mythic+ HP
             // multipliers too, on every dungeon, since long before the
             // heroic tier existed.
-            uint32 baseHealth = creature->GetMaxHealth();
+            //
+            // Start from the create health: a creature that is in the world when a key starts can carry auras that
+            // raise its health (the bonds of Talixae's guards in Court of Stars). MaxHealth has them in it, and
+            // they would stay in the base after they end.
+            uint32 baseHealth = creature->GetCreateHealth();
             uint32 newHealth = uint32(baseHealth * hpMult);
             creature->SetCreateHealth(newHealth);
             creature->SetStatFlatModifier(UNIT_MOD_HEALTH, BASE_VALUE, float(newHealth));
-            creature->SetMaxHealth(newHealth);
-            creature->SetHealth(newHealth);
+            creature->UpdateMaxHealth();
+            creature->SetHealth(creature->GetMaxHealth());
 
             // Multiply damage.
             //

@@ -18,19 +18,16 @@
 #include "CreatureScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
-#include "SpellScript.h"
-#include "SpellScriptLoader.h"
 #include "naxx40_instance.h"
-#include "naxx40_progression_stub.h"
+#include "naxx40_raid_size.h"
 
 enum Spells
 {
     SPELL_MORTAL_WOUND                  = 25646,
     SPELL_ENRAGE                        = 28371,
     SPELL_DECIMATE                      = 28374,
-    SPELL_DECIMATE_DAMAGE               = 28375,
     SPELL_BERSERK                       = 26662,
-    SPELL_INFECTED_WOUND                = 29306,
+    SPELL_INFECTED_WOUND                = 947090,
     SPELL_TERRIFYING_ROAR               = 29685
     // SPELL_CHOW_SEARCHER              = 28404
 };
@@ -105,6 +102,7 @@ public:
         {
             if (summon->GetEntry() == NPC_ZOMBIE_CHOW_40)
             {
+                Naxx40::ScaleHelperHealth(summon);
                 summon->AI()->AttackStart(me);
             }
             summons.Summon(summon);
@@ -196,22 +194,21 @@ public:
                             0.0f,
                             MOTION_SLOT_CONTROLLED);          // Move to boss
                         zombie->SetReactState(REACT_PASSIVE); // Set to passive
-
-                        Talk(EMOTE_DEVOURS_ALL);
                     }
+
+                    if (!zombies.empty())
+                        Talk(EMOTE_DEVOURS_ALL);
 
                     events.Repeat(105s);
                     break;
                 }
                 case EVENT_SUMMON_ZOMBIE:
                 {
-                    // Summon one or more zombies at random positions
-                    const int32 count = RAID_MODE(1, 2, 2, 2);
-                    for (int32 i = 0; i < count; ++i)
-                    {
+                    // Two every six seconds for 40 players, one every twelve for 10: nine to thirty-five per Decimate.
+                    uint32 const count = Naxx40::RaidSize(me) < 20 ? 1 : 2;
+                    for (uint32 i = 0; i < count; ++i)
                         me->SummonCreature(NPC_ZOMBIE_CHOW_40, zombiePos[urand(0, 2)]);
-                    }
-                    events.Repeat(6s);
+                    events.Repeat(Seconds(Naxx40::ByRaidSize(me, 12, 6)));
                     break;
                 }
                 case EVENT_CAN_EAT_ZOMBIE:
@@ -244,10 +241,7 @@ public:
                         }
                     }
 
-                    if (sIndividualProgression->doableNaxx40Bosses)
-                        events.Repeat(9s);
-                    else
-                        events.Repeat(3s);
+                    events.Repeat(9s);
                     break;
                 }
                 case EVENT_TERRIFYING_ROAR:
@@ -266,43 +260,7 @@ public:
     };
 };
 
-class spell_gluth_decimate : public SpellScript
-{
-    PrepareSpellScript(spell_gluth_decimate);
-
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_DECIMATE_DAMAGE });
-    }
-
-    void HandleScriptEffect(SpellEffIndex /*effIndex*/)
-    {
-        if (Unit* unitTarget = GetHitUnit())
-        {
-            int32 damage = int32(unitTarget->GetHealth()) - int32(unitTarget->CountPctFromMaxHealth(5));
-            if (damage <= 0)
-                return;
-
-            if (Creature* cTarget = unitTarget->ToCreature())
-            {
-                cTarget->SetWalk(true);
-                cTarget->GetMotionMaster()->MoveFollow(GetCaster(), 0.0f, 0.0f, MOTION_SLOT_CONTROLLED);
-                cTarget->SetReactState(REACT_PASSIVE);
-                Unit::DealDamage(GetCaster(), cTarget, damage);
-                return;
-            }
-            GetCaster()->CastCustomSpell(SPELL_DECIMATE_DAMAGE, SPELLVALUE_BASE_POINT0, damage, unitTarget);
-        }
-    }
-
-    void Register() override
-    {
-        OnEffectHitTarget += SpellEffectFn(spell_gluth_decimate::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
-    }
-};
-
 void AddSC_boss_gluth_40()
 {
     new boss_gluth_40();
-    RegisterSpellScript(spell_gluth_decimate);
 }

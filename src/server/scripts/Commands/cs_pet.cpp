@@ -148,34 +148,9 @@ public:
             return false;
         }
 
+        // DarkChaos: takes it out of the world and out of the stable in memory, and writes the pet log
         if (Player* online = owner.GetConnectedPlayer())
-        {
-            if (Pet* activePet = online->GetPet())
-            {
-                if (activePet->GetCharmInfo() &&
-                    activePet->GetCharmInfo()->GetPetNumber() == petNumber)
-                {
-                    online->RemovePet(activePet, PET_SAVE_AS_DELETED);
-                }
-            }
-
-            // Drop the pet from the in-memory PetStable so the stable UI / call-pet
-            // logic does not reference a row that no longer exists in the database.
-            if (PetStable* stable = online->GetPetStable())
-            {
-                if (stable->CurrentPet && stable->CurrentPet->PetNumber == petNumber)
-                    stable->CurrentPet.reset();
-
-                for (Optional<PetStable::PetInfo>& stabled : stable->StabledPets)
-                    if (stabled && stabled->PetNumber == petNumber)
-                        stabled.reset();
-
-                stable->UnslottedPets.erase(
-                    std::remove_if(stable->UnslottedPets.begin(), stable->UnslottedPets.end(),
-                        [petNumber](PetStable::PetInfo const& p) { return p.PetNumber == petNumber; }),
-                    stable->UnslottedPets.end());
-            }
-        }
+            online->DeletePet(petNumber);
 
         Field* fields    = result->Fetch();
         uint32 entry     = fields[0].Get<uint32>();
@@ -268,7 +243,6 @@ public:
                     activePet->SetName(newName);
                     // Bump the name timestamp so nearby clients re-query and drop their cached pet name.
                     activePet->SetUInt32Value(UNIT_FIELD_PET_NAME_TIMESTAMP, uint32(GameTime::GetGameTime().count()));
-                    activePet->RemoveByteFlag(UNIT_FIELD_BYTES_2, 2, UNIT_CAN_BE_RENAMED);
                     if (online->GetGroup())
                         online->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_NAME);
                 }

@@ -72,6 +72,9 @@
 #include "OutdoorPvP.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
+#include "PetIdentity.h"
+#include "PetLog.h"
+#include "PetMovement.h"
 #include "PetitionMgr.h"
 #include "PetPackets.h"
 #include "PlayerAppearanceOverride.h"
@@ -10007,7 +10010,10 @@ Pet* Player::SummonPet(uint32 entry, float x, float y, float z, float ang, PetTy
             pet->SetDuration(duration);
 
         // Generate a new name for the newly summoned ghoul
-        if (pet->IsPetGhoul())
+        // DarkChaos: unless its owner gave it one
+        DarkChaos::PetIdentity const* identity =
+            DarkChaos::GetPetIdentity(this, pet->GetCharmInfo()->GetPetNumber(), pet->GetEntry());
+        if (pet->IsPetGhoul() && !(identity && identity->HasFlag(DarkChaos::PET_IDENTITY_FLAG_NAMED)))
         {
             std::string new_name = sObjectMgr->GeneratePetNameLocale(entry, GetSession()->GetSessionDbLocaleIndex());
             if (!new_name.empty())
@@ -10055,7 +10061,9 @@ Pet* Player::SummonPet(uint32 entry, float x, float y, float z, float ang, PetTy
 
     if (petType == SUMMON_PET)
     {
-        if (pet->GetCreatureTemplate()->type == CREATURE_TYPE_DEMON || pet->GetCreatureTemplate()->type == CREATURE_TYPE_UNDEAD)
+        // DarkChaos: also for the water elemental that stays, or it has no pet page and no name of its own
+        if (pet->GetCreatureTemplate()->type == CREATURE_TYPE_DEMON || pet->GetCreatureTemplate()->type == CREATURE_TYPE_UNDEAD ||
+            pet->IsPermanentPetFor(this))
         {
             pet->GetCharmInfo()->SetPetNumber(pet_number, true); // Show pet details tab (Shift+P) only for demons & undead
         }
@@ -10085,6 +10093,11 @@ Pet* Player::SummonPet(uint32 entry, float x, float y, float z, float ang, PetTy
     {
         pet->InitPetCreateSpells();
         pet->InitTalentForLevel();
+        // DarkChaos: passive on a stock server; like a new hunter pet (Unit::InitTamedPet). Only the first summon comes
+        // here, later ones load what the owner has chosen
+        pet->SetReactState(REACT_DEFENSIVE);
+        if (duration == 0ms)
+            sScriptMgr->OnPetCreated(this, pet, nullptr);
         pet->SavePetToDB(PET_SAVE_AS_CURRENT);
         PetSpellInitialize();
 
@@ -10114,7 +10127,7 @@ Pet* Player::SummonPet(uint32 entry, float x, float y, float z, float ang, PetTy
     return pet;
 }
 
-void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
+void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent, CharacterDatabaseTransaction trans)
 {
     if (!pet)
         pet = GetPet();
@@ -10161,7 +10174,7 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
             stmt->SetData(0, PET_SAVE_NOT_IN_SLOT);
             stmt->SetData(1, GetGUID().GetRawValue());
             stmt->SetData(2, m_petStable->CurrentPet->PetNumber);
-            CharacterDatabase.Execute(stmt);
+            CharacterDatabase.ExecuteOrAppend(trans, stmt);
 
             m_petStable->UnslottedPets.push_back(std::move(*m_petStable->CurrentPet));
             m_petStable->CurrentPet.reset();
@@ -10173,8 +10186,13 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
     {
         pet->CombatStop();
 
+        // DarkChaos: a pet that is gone and its line in the log belong together
+        bool const isReleaseAlone = mode == PET_SAVE_AS_DELETED && !trans;
+        if (isReleaseAlone)
+            trans = CharacterDatabase.BeginTransaction();
+
         // only if current pet in slot
-        pet->SavePetToDB(mode);
+        pet->SavePetToDB(mode, trans);
 
         if (m_petStable->CurrentPet && m_petStable->CurrentPet->PetNumber == pet->GetCharmInfo()->GetPetNumber())
         {
@@ -10184,10 +10202,17 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
                 m_petStable->CurrentPet.reset();
             }
             else if (mode == PET_SAVE_AS_DELETED)
+            {
+                pet->FillPetInfo(&*m_petStable->CurrentPet);
+                DarkChaos::LogReleasedPet(this, *m_petStable->CurrentPet, PET_SAVE_AS_CURRENT, trans);
                 m_petStable->CurrentPet.reset();
+            }
             // else if (stable slots) handled in opcode handlers due to required swaps
             // else (current pet) doesnt need to do anything
         }
+
+        if (isReleaseAlone)
+            CharacterDatabase.CommitTransaction(trans);
 
         SetMinion(pet, false);
 
@@ -15623,7 +15648,7 @@ void Player::TeleportControllableGuardiansToSelf()
             continue;
 
         CharmInfo* charmInfo = unit->GetCharmInfo();
-        if (!charmInfo || unit->IsWithinDist3d(this, GetMap()->GetVisibilityRange() - 5.0f))
+        if (!charmInfo || unit->IsWithinDist3d(this, DarkChaos::GetPetLeash(this) - 5.0f)) // DarkChaos: stock distance
             continue;
 
         unit->AttackStop();
@@ -17359,31 +17384,31 @@ void Player::_LoadPetStable(uint8 petStableSlots, PreparedQueryResult result)
         return;
 
     m_petStable = std::make_unique<PetStable>();
+
+    // DarkChaos: every slot is open. The number of bought slots only goes back to the database as it was, for a server
+    // without the bigger stable.
     m_petStable->MaxStabledPets = petStableSlots;
-
-    if (m_petStable->MaxStabledPets > MAX_PET_STABLES)
-    {
-        LOG_ERROR("entities.player", "Player::LoadFromDB: Player ({}) can't have more stable slots than {}, but has {} in DB",
-            GetGUID().ToString(), MAX_PET_STABLES, m_petStable->MaxStabledPets);
-
-        m_petStable->MaxStabledPets = MAX_PET_STABLES;
-    }
 
     //         0      1        2      3    4           5     6     7        8          9       10            11      12        13              14       15
     // SELECT id, entry, modelid, level, exp, Reactstate, slot, name, renamed, curhealth, curmana, curhappiness, abdata, savetime, CreatedBySpell, PetType FROM character_pet WHERE owner = ?
     if (result)
     {
+        std::vector<PetStable::LoadedPet> pets;
+        pets.reserve(result->GetRowCount());
+
         do
         {
             Field* fields = result->Fetch();
-            PetStable::PetInfo petInfo;
+            PetStable::LoadedPet& pet = pets.emplace_back();
+            pet.Slot = fields[6].Get<uint8>();
+
+            PetStable::PetInfo& petInfo = pet.Info;
             petInfo.PetNumber = fields[0].Get<uint32>();
             petInfo.CreatureId = fields[1].Get<uint32>();
             petInfo.DisplayId = fields[2].Get<uint32>();
             petInfo.Level = fields[3].Get<uint16>();
             petInfo.Experience = fields[4].Get<uint32>();
             petInfo.ReactState = ReactStates(fields[5].Get<uint8>());
-            PetSaveMode slot = PetSaveMode(fields[6].Get<uint8>());
             petInfo.Name = fields[7].Get<std::string>();
             petInfo.WasRenamed = fields[8].Get<bool>();
             petInfo.Health = fields[9].Get<uint32>();
@@ -17393,15 +17418,21 @@ void Player::_LoadPetStable(uint8 petStableSlots, PreparedQueryResult result)
             petInfo.LastSaveTime = fields[13].Get<uint32>();
             petInfo.CreatedBySpellId = fields[14].Get<uint32>();
             petInfo.Type = PetType(fields[15].Get<uint8>());
-
-            if (slot == PET_SAVE_AS_CURRENT)
-                m_petStable->CurrentPet = std::move(petInfo);
-            else if (slot >= PET_SAVE_FIRST_STABLE_SLOT && slot <= PET_SAVE_LAST_STABLE_SLOT)
-                m_petStable->StabledPets[slot - 1] = std::move(petInfo);
-            else if (slot == PET_SAVE_NOT_IN_SLOT)
-                m_petStable->UnslottedPets.push_back(std::move(petInfo));
-
         } while (result->NextRow());
+
+        // DarkChaos: no pet hides another one. Those that had no place of their own get one, in the database too.
+        for (PetStable::MovedPet const& moved : m_petStable->Fill(std::move(pets)))
+        {
+            CharacterDatabasePreparedStatement* stmt =
+                CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_SLOT_BY_ID);
+            stmt->SetData(0, moved.To);
+            stmt->SetData(1, GetGUID().GetCounter());
+            stmt->SetData(2, moved.PetNumber);
+            CharacterDatabase.Execute(stmt);
+
+            if (PetStable::PetInfo const* petInfo = m_petStable->FindPet(moved.PetNumber))
+                DarkChaos::LogPetEvent(this, DarkChaos::PetLogEvent::Repaired, *petInfo, moved.From, moved.To);
+        }
     }
 }
 

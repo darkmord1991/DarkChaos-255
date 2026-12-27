@@ -33,6 +33,15 @@ void AddSC_dc_worgoblin();                    // Races/dc_worgoblin.cpp
 void AddSC_dc_dark_iron();                    // Races/dc_dark_iron.cpp
 void AddSC_dc_races_28_31();                  // Races/dc_races_28_31.cpp
 void AddSC_dc_hunter_pet_abilities();         // Pets/dc_hunter_pet_abilities.cpp
+void AddSC_dc_pets();                         // Pets/dc_pets.cpp
+void AddSC_dc_pet_identity_scripts();         // Pets/dc_pet_identity_scripts.cpp
+void AddSC_dc_pet_feeding();                  // Pets/dc_pet_feeding.cpp
+void AddSC_dc_pet_bond();                     // Pets/dc_pet_bond.cpp
+void AddSC_dc_pet_intro();                    // Pets/dc_pet_intro.cpp
+void AddSC_dc_pet_abilities();                // Pets/dc_pet_abilities.cpp
+void AddSC_dc_pet_behaviour();                // Pets/dc_pet_behaviour.cpp
+void AddSC_dc_pet_wild_variants();            // Pets/dc_pet_wild_variants.cpp
+void AddSC_dc_pet_quests();                   // Pets/dc_pet_quests.cpp
 void AddSC_dc_login_announce();               // Progression/FirstStart/dc_login_announce.cpp
 void AddSC_ac_quest_npc_800009();             // AC/ac_quest_npc_800009.cpp
 void AddSC_flightmasters();                   // AC/ac_flightmasters.cpp
@@ -201,6 +210,8 @@ void AddDCNaxx40Scripts();                    // Naxx40/dc_naxx40_loader.cpp
 void AddDCShadowfangKeepCataScripts();        // ShadowfangKeepCata/dc_sfk_cata_loader.cpp
 void AddDCStratholmeScripts();                // StratholmeDC/dc_stratholme_loader.cpp
 void AddDCScholomanceScripts();               // ScholomanceDC/dc_scholomance_loader.cpp
+void AddDCGilneasCityScripts();               // GilneasCity/dc_gilneas_city_loader.cpp
+void AddDCScarletCitadelScripts();            // ScarletCitadel/dc_scarlet_citadel_loader.cpp
 
 void AddSC_instance_crescent_grove();         // CrescentGrove/instance_crescent_grove.cpp
 void AddSC_instance_emerald_sanctum();        // EmeraldSanctum/instance_emerald_sanctum.cpp
@@ -355,6 +366,7 @@ void AddSC_dc_challenge_modes_commandscript();
 void AddSC_dc_worldboss_commandscript();       // Commands/cs_dc_worldboss.cpp
 void AddSC_dc_collection_commands();          // Commands/cs_dc_collection.cpp
 void AddSC_dc_path_commandscript();           // Commands/cs_dc_path.cpp
+void AddSC_dc_pets_commandscript();           // Commands/cs_dc_pets.cpp
 
 // --- Guild housing ---
 void AddGuildHouseScripts();                  // GuildHousing/dc_guildhouse.cpp
@@ -443,6 +455,15 @@ void AddDCScripts()
     DC_LOAD(AddSC_dc_dark_iron);
     DC_LOAD(AddSC_dc_races_28_31);
     DC_LOAD(AddSC_dc_hunter_pet_abilities);
+    DC_LOAD(AddSC_dc_pets);
+    DC_LOAD(AddSC_dc_pet_identity_scripts);
+    DC_LOAD(AddSC_dc_pet_feeding);
+    DC_LOAD(AddSC_dc_pet_bond);
+    DC_LOAD(AddSC_dc_pet_intro);
+    DC_LOAD(AddSC_dc_pet_abilities);
+    DC_LOAD(AddSC_dc_pet_behaviour);
+    DC_LOAD(AddSC_dc_pet_wild_variants);
+    DC_LOAD(AddSC_dc_pet_quests);
     DC_LOAD(AddSC_dc_login_announce);
     DC_LOAD(AddSC_dc_teleporter);
 
@@ -607,6 +628,8 @@ void AddDCScripts()
     DC_LOAD(AddDCShadowfangKeepCataScripts);
     DC_LOAD(AddDCStratholmeScripts);
     DC_LOAD(AddDCScholomanceScripts);
+    DC_LOAD(AddDCGilneasCityScripts);
+    DC_LOAD(AddDCScarletCitadelScripts);
     DC_LOAD(AddSC_instance_crescent_grove);
     DC_LOAD(AddSC_instance_emerald_sanctum);
     DC_LOAD(AddSC_boss_timbermaw_hold);
@@ -774,6 +797,7 @@ void AddDCScripts()
     DC_LOAD(AddSC_dc_worldboss_commandscript);
     DC_LOAD(AddSC_dc_collection_commands);
     DC_LOAD(AddSC_dc_path_commandscript);
+    DC_LOAD(AddSC_dc_pets_commandscript);
 
     // Gameplay scenario test harness (.dca test run <file.json>); off unless DC.GameplayTest.Enable = 1.
     DC_LOAD(AddSC_dc_gameplay_test);

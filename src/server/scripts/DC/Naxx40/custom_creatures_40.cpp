@@ -38,7 +38,7 @@ public:
                 if (Player* player = who->ToPlayer())
                 {
                     if (Naxx40MeetsAttunement(player) && Naxx40PrepareRaidDifficulty(player, ShouldNotify(player)))
-                        player->TeleportTo(NaxxramasMapId, 3005.51f, -3434.64f, 304.195f, 6.2831f);
+                        Naxx40TeleportIn(player);
                 }
 
             }
@@ -90,18 +90,12 @@ public:
         uint32 timeSinceSpawn;
         bool haveSubmerged;
         bool haveCastSubmerge;
-        const uint32 SPELL_MIND_FLAY = 29407;
+        const uint32 SPELL_MIND_FLAY = 947095;
 
         void Reset() override
         {
             me->SetNoCallAssistance(true);
             me->SetUnitFlag(UNIT_FLAG_DISABLE_MOVE);
-        }
-
-        void KilledUnit(Unit* who) override
-        {
-            if (who->IsPlayer() && me->GetInstanceScript())
-                me->GetInstanceScript()->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
         }
 
         void MoveInLineOfSight(Unit* who) override
@@ -152,11 +146,7 @@ public:
             if (!me->IsNonMeleeSpellCast(false))
             {
                 if (me->GetDistance(me->GetVictim()) < 35.0f)
-                {
-                    int32 bp0 = 750; // damage
-                    int32 bp1 = -20; // movement speed
-                    me->CastCustomSpell(me->GetVictim(), SPELL_MIND_FLAY, &bp0, &bp1, 0, false, nullptr, nullptr, ObjectGuid::Empty);
-                }
+                    DoCastVictim(SPELL_MIND_FLAY);
                 else
                 {
                     DoStopAttack();

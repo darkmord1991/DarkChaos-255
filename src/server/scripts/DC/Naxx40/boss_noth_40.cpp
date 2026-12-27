@@ -18,6 +18,7 @@
 #include "CreatureScript.h"
 #include "ScriptedCreature.h"
 #include "naxx40_instance.h"
+#include "naxx40_raid_size.h"
 
 enum Says
 {
@@ -34,7 +35,7 @@ enum Says
 
 enum Spells
 {
-    SPELL_CURSE_OF_THE_PLAGUEBRINGER        = 29213,
+    SPELL_CURSE_OF_THE_PLAGUEBRINGER        = 947088,
     SPELL_CRIPPLE                           = 29212,
     SPELL_SUMMON_PLAGUED_WARRIORS           = 29237,
     SPELL_TELEPORT                          = 29216,   // see NOTE below: cast replaced by NearTeleportTo
@@ -168,6 +169,7 @@ public:
         void JustSummoned(Creature* summon) override
         {
             summons.Summon(summon);
+            Naxx40::ScaleHelperHealth(summon);
             summon->SetInCombatWithZone();
         }
 
@@ -188,7 +190,6 @@ public:
                 return;
 
             Talk(SAY_SLAY);
-            // instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
         }
 
         void UpdateAI(uint32 diff) override
@@ -210,7 +211,8 @@ public:
                 case EVENT_CURSE:
                     if (events.GetPhaseMask() == 0)
                     {
-                        me->CastCustomSpell(SPELL_CURSE_OF_THE_PLAGUEBRINGER, SPELLVALUE_MAX_TARGETS, 20, me, false);
+                        me->CastCustomSpell(SPELL_CURSE_OF_THE_PLAGUEBRINGER, SPELLVALUE_MAX_TARGETS,
+                            Naxx40::ByRaidSize(me, 5, 20), me, false);
                     }
                     events.Repeat(50s, 60s);
                     break;

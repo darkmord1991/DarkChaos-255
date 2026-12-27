@@ -59,6 +59,6 @@ ns.L = {
 
 	COPY_DIALOG_TITLE = "Press Ctrl+C to copy",
 
-	SLASH_HELP = "/talents - open the talent window; /talents spec | glyphs | classic | scale <0.5-1|auto> | replace | server | debug.",
+	SLASH_HELP = "/talents - open the talent window; /talents spec | pet | glyphs | classic | scale <0.5-1|auto> | replace | server | debug.",
 	SETTING_REPLACE = "Use the Dark Chaos talent window for the talent key and micro button",
 }

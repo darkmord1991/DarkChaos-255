@@ -17,7 +17,9 @@
 
 #include "Cell.h"
 #include "CellImpl.h"
+#include "Config.h"
 #include "GridNotifiers.h"
+#include "ObjectAccessor.h"
 #include "Pet.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
@@ -39,6 +41,7 @@
 
 enum HunterSpells
 {
+    SPELL_HUNTER_TAME_BEAST                         = 1515,
     SPELL_HUNTER_WYVERN_STING_DOT                   = 24131,
     SPELL_HUNTER_ASPECT_OF_THE_BEAST                = 13161,
     SPELL_HUNTER_ASPECT_OF_THE_BEAST_PET            = 61669,
@@ -983,6 +986,32 @@ class spell_hun_disengage : public SpellScript
     }
 };
 
+// DarkChaos: elite and rare beasts take longer to tame. In milliseconds, 0 for all others.
+static int32 GetTameTime(Unit const* target)
+{
+    static auto const getOption = [](char const* name, int32 seconds)
+    {
+        return std::clamp(sConfigMgr->GetOption<int32>(name, seconds), 0, 120) * IN_MILLISECONDS;
+    };
+    static int32 const elite = getOption("DC.Pets.TameSeconds.Elite", 30);
+    static int32 const rare = getOption("DC.Pets.TameSeconds.Rare", 30);
+    static int32 const rareElite = getOption("DC.Pets.TameSeconds.RareElite", 40);
+
+    Creature const* beast = target ? target->ToCreature() : nullptr;
+    switch (beast ? beast->GetCreatureTemplate()->rank : uint32(CREATURE_ELITE_NORMAL))
+    {
+        case CREATURE_ELITE_ELITE:
+            return elite;
+        case CREATURE_ELITE_RARE:
+            return rare;
+        case CREATURE_ELITE_RAREELITE:
+        case CREATURE_ELITE_WORLDBOSS:
+            return rareElite;
+        default:
+            return 0;
+    }
+}
+
 // 1515 - Tame Beast
 class spell_hun_tame_beast : public SpellScript
 {
@@ -1056,9 +1085,41 @@ class spell_hun_tame_beast : public SpellScript
         return SPELL_CAST_OK;
     }
 
+    // DarkChaos: the channel and both of its auras
+    void HandleBeforeCast()
+    {
+        if (int32 const time = GetTameTime(GetExplTargetUnit()))
+            GetSpell()->SetSpellValue(SPELLVALUE_AURA_DURATION,
+                int32(time * GetCaster()->GetFloatValue(UNIT_MOD_CAST_SPEED)));
+    }
+
     void Register() override
     {
         OnCheckCast += SpellCheckCastFn(spell_hun_tame_beast::CheckCast);
+        if (m_scriptSpellId == SPELL_HUNTER_TAME_BEAST)
+            BeforeCast += SpellCastFn(spell_hun_tame_beast::HandleBeforeCast);
+    }
+};
+
+// DarkChaos: 1515 - Tame Beast. The beast becomes a pet at the only tick of the aura, which has to come at its end. The
+// core shortens the time between ticks by the caster's haste after this.
+class spell_hun_tame_beast_aura : public AuraScript
+{
+    PrepareAuraScript(spell_hun_tame_beast_aura);
+
+    void CalcPeriodic(AuraEffect const* /*aurEff*/, bool& /*isPeriodic*/, int32& amplitude)
+    {
+        if (Unit const* caster = GetCaster())
+            if (int32 const time = GetTameTime(ObjectAccessor::GetUnit(*caster,
+                caster->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT))))
+                amplitude = time;
+    }
+
+    void Register() override
+    {
+        if (m_scriptSpellId == SPELL_HUNTER_TAME_BEAST)
+            DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(spell_hun_tame_beast_aura::CalcPeriodic, EFFECT_1,
+                SPELL_AURA_PERIODIC_TRIGGER_SPELL);
     }
 };
 
@@ -1700,7 +1761,7 @@ void AddSC_hunter_spell_scripts()
     RegisterSpellScript(spell_hun_readiness);
     RegisterSpellScript(spell_hun_scatter_shot);
     RegisterSpellScript(spell_hun_sniper_training);
-    RegisterSpellScript(spell_hun_tame_beast);
+    RegisterSpellAndAuraScriptPair(spell_hun_tame_beast, spell_hun_tame_beast_aura);
     RegisterSpellScript(spell_hun_viper_attack_speed);
     RegisterSpellScript(spell_hun_volley_trigger);
     RegisterSpellScript(spell_hun_lock_and_load);

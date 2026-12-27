@@ -36,7 +36,12 @@ enum PetType : uint8
     MAX_PET_TYPE                = 4
 };
 
-constexpr auto MAX_PET_STABLES = 4;
+constexpr auto MAX_PET_STABLES = 50;                         // DarkChaos: 4 on a stock server
+constexpr uint32 STOCK_PET_STABLES = 4;                      // what the client's own stable window can show
+
+// DarkChaos: a pet that was saved this short ago may still wait for the database. Loading it would miss its latest spells,
+// and deleting it could be overtaken by the save, which would bring its row back.
+constexpr uint32 PET_SAVE_SETTLE_SECONDS = 2;
 
 // stored in character_pet.slot
 enum PetSaveMode : int8
@@ -46,6 +51,22 @@ enum PetSaveMode : int8
     PET_SAVE_FIRST_STABLE_SLOT  =  1,
     PET_SAVE_LAST_STABLE_SLOT   =  MAX_PET_STABLES,          // last in DB stable slot index (including), all higher have same meaning as PET_SAVE_NOT_IN_SLOT
     PET_SAVE_NOT_IN_SLOT        =  100                       // for avoid conflict with stable size grow will use 100
+};
+
+// DarkChaos: the answer of the stable functions of Player. The addon protocol (PETS module) sends these numbers.
+enum class PetStableResult : uint8
+{
+    Ok          = 0,
+    NotAHunter  = 1,
+    TooLow      = 2,                                         // below the level at which the class gets its first pet
+    PutAway     = 3,                                         // dead, mounted, in a vehicle or teleporting
+    PetDead     = 4,                                         // the pet that would go into the stable has to be revived
+    NoPet       = 5,
+    NotFound    = 6,
+    NoFreeSlot  = 7,
+    Exotic      = 8,
+    Busy        = 9,                                         // stored a moment ago, its row may not be written yet
+    Failed      = 10
 };
 
 // Upper half of the mode word in SMSG_PET_SPELLS and SMSG_PET_MODE
@@ -242,15 +263,51 @@ public:
         bool WasRenamed = false;
     };
 
+    // DarkChaos: one row of character_pet, and a pet that got another slot than its row has
+    struct LoadedPet
+    {
+        uint8 Slot;
+        PetInfo Info;
+    };
+
+    struct MovedPet
+    {
+        uint32 PetNumber;
+        uint8 From;
+        uint8 To;
+    };
+
     Optional<PetInfo> CurrentPet;                                   // PET_SAVE_AS_CURRENT
     std::array<Optional<PetInfo>, MAX_PET_STABLES> StabledPets;     // PET_SAVE_FIRST_STABLE_SLOT - PET_SAVE_LAST_STABLE_SLOT
-    uint32 MaxStabledPets = 0;
+    uint32 MaxStabledPets = 0;                                      // DarkChaos: bought slots, only kept for the database
     std::vector<PetInfo> UnslottedPets;                             // PET_SAVE_NOT_IN_SLOT
 
+    // DarkChaos: also with more than one of them (all stable slots taken), so nobody tames a further pet then
     [[nodiscard]] PetInfo const* GetUnslottedHunterPet() const
     {
-        return UnslottedPets.size() == 1 && UnslottedPets[0].Type == HUNTER_PET ? &UnslottedPets[0] : nullptr;
+        for (PetInfo const& pet : UnslottedPets)
+            if (pet.Type == HUNTER_PET)
+                return &pet;
+
+        return nullptr;
     }
+
+    // DarkChaos: the hunter pet that is out, put away or dismissed
+    [[nodiscard]] PetInfo const* GetHunterPetOutsideStable() const;
+
+    // DarkChaos: index into StabledPets. The slot in the database is one higher.
+    [[nodiscard]] Optional<uint32> FindFreeSlot(uint32 slotCount) const;
+    [[nodiscard]] Optional<uint32> FindStabledPet(uint32 petNumber) const;
+    [[nodiscard]] uint32 GetStabledPetCount() const;
+
+    // DarkChaos: any pet of the owner, wherever it is
+    [[nodiscard]] PetInfo const* FindPet(uint32 petNumber) const;
+    bool ErasePet(uint32 petNumber);
+
+    // DarkChaos: puts the rows of the database in their places. No row hides another one: a second pet in the same
+    // slot, and a hunter pet that is neither the current nor the last dismissed one, goes to a free stable slot.
+    // Returns the pets whose row needs its new slot.
+    std::vector<MovedPet> Fill(std::vector<LoadedPet>&& pets);
 };
 
 /// The autocast on/off state a player set on one spell of one temporary pet.

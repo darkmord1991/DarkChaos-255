@@ -3446,6 +3446,13 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
     Pet* pet = owner->SummonPet(petentry, x, y, z, owner->GetOrientation(), SUMMON_PET);
     if (!pet)
     {
+        // DarkChaos: a known pet was loaded. Some are stored without their summon spell (see below), and such a demon
+        // did not come back after each ride (Player::CanResummonPet).
+        Pet* knownPet = owner->GetPet();
+        if (petentry && knownPet && knownPet->GetEntry() == petentry &&
+            !knownPet->GetUInt32Value(UNIT_CREATED_BY_SPELL))
+            knownPet->SetUInt32Value(UNIT_CREATED_BY_SPELL, m_spellInfo->Id);
+
         if (Pet* loadedPet = owner->GetPet())
             ExecuteLogEffectSummonObject(effIndex, loadedPet);
 
@@ -3473,6 +3480,10 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
     // in this function old pet is saved with current health eg. 20% and new one is loaded from db with same amount
     // pet should have full health
     pet->SetHealth(pet->GetMaxHealth());
+
+    // DarkChaos: SummonPet saved the new pet before its summon spell was set. Without a second save, a crash of the
+    // server before the next one leaves a pet without a spell.
+    pet->SavePetToDB(PET_SAVE_AS_CURRENT);
 
     ExecuteLogEffectSummonObject(effIndex, pet);
 }
@@ -4799,12 +4810,15 @@ void Spell::EffectFeedPet(SpellEffIndex effIndex)
 
     ExecuteLogEffectDestroyItem(effIndex, foodItem->GetEntry());
 
+    ItemTemplate const* food = foodItem->GetTemplate();
     uint32 count = 1;
     player->DestroyItemCount(foodItem, count, true);
     /// @todo: fix crash when a spell has two effects, both pointed at the same item target
 
     // Pets are always happy (see HAPPINESS_LEVEL_SIZE), so as in retail since 4.1 the food heals the pet for 50%
     // instead of casting the happiness effect (TriggerSpell 1539)
+    // DarkChaos: the bonus first, because it can be more health
+    sScriptMgr->OnPetFed(player, pet, food);
     HealInfo healInfo(unitCaster, pet, pet->CountPctFromMaxHealth(50), m_spellInfo, m_spellInfo->GetSchoolMask());
     unitCaster->HealBySpell(healInfo);
 }

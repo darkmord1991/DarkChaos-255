@@ -23,16 +23,15 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "naxx40_instance.h"
+#include "naxx40_raid_size.h"
 
 enum Spells
 {
-    SPELL_WEB_SPRAY                     = 29484,
-    SPELL_POISON_SHOCK                  = 28732,
+    SPELL_WEB_SPRAY                     = 947096,
+    SPELL_POISON_SHOCK                  = 947132, // copy of 28741; the script used to cast Widow's Embrace (28732)
     SPELL_NECROTIC_POISON               = 54121,
     SPELL_FRENZY                        = 54123,
-    SPELL_WEB_WRAP_STUN                 = 28622,
-    SPELL_WEB_WRAP_SUMMON               = 28627,
-    SPELL_WEB_WRAP_KILL_WEBS            = 52512,
+    SPELL_WEB_WRAP_STUN                 = 947076,
     SPELL_WEB_WRAP_PACIFY_5             = 28618 // 5 seconds pacify silence
 };
 
@@ -47,12 +46,22 @@ enum Events
     EVENT_WEB_WRAP_APPLY_STUN           = 7
 };
 
+enum Misc
+{
+    DATA_COCOON_HATCHES                 = 1
+};
+
 enum Emotes
 {
     EMOTE_SPIDERS                       = 0,
     EMOTE_WEB_WRAP                      = 1,
-    EMOTE_WEB_SPRAY                     = 2
+    EMOTE_WEB_SPRAY                     = 2,
+    EMOTE_COCOON_HATCHES                = 3
 };
+
+// A cocoon that nobody opens lets spiderlings out after this time, and again each time it passes.
+constexpr Milliseconds COCOON_HATCH_TIME = 20s;
+constexpr uint32 COCOON_SPIDERLINGS = 4;
 
 const Position PosWrap[7] =
 {
@@ -144,21 +153,32 @@ public:
             summons.Summon(cr);
         }
 
-        /* void KilledUnit(Unit* who) override
+        // A cocoon hatched: the spiderlings climb down from the web to the floor in front of it.
+        void SetGUID(ObjectGuid const& guid, int32 id) override
         {
-            if (who->IsPlayer())
-                instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
-        } */
+            Creature* cocoon = ObjectAccessor::GetCreature(*me, guid);
+            if (id != DATA_COCOON_HATCHES || !cocoon)
+                return;
 
-        void JustDied(Unit*  killer) override
-        {
-            BossAI::JustDied(killer);
+            Position const center(3486.6f, -3890.6f, 291.8f);
+            float const angle = cocoon->GetAngle(&center);
+            float const x = cocoon->GetPositionX() + 15.0f * std::cos(angle);
+            float const y = cocoon->GetPositionY() + 15.0f * std::sin(angle);
+            float const z = me->GetMap()->GetHeight(me->GetPhaseMask(), x, y, cocoon->GetPositionZ(), true, 60.0f);
+            Position const floor = z > INVALID_HEIGHT ? Position(x, y, z + 0.5f, angle) : me->GetPosition();
+
+            for (uint32 i = 0; i < COCOON_SPIDERLINGS; ++i)
+                me->SummonCreature(NPC_MAEXXNA_SPIDERLING_40, floor);
         }
 
         void DoCastWebWrap()
         {
+            // One player in a small raid, two from 15, three from 30.
+            uint32 const raidSize = Naxx40::RaidSize(me);
+            uint32 const wrapCount = raidSize < 15 ? 1 : raidSize < 30 ? 2 : 3;
+
             std::list<Unit*> candidates;
-            SelectTargetList(candidates, RAID_MODE(1, 2, 2, 2), SelectTargetMethod::Random, 0, WebTargetSelector(me));
+            SelectTargetList(candidates, wrapCount, SelectTargetMethod::Random, 0, WebTargetSelector(me));
 
             std::vector<uint32> positions {0, 1, 2, 3, 4, 5, 6};
             Acore::Containers::RandomShuffle(positions);
@@ -166,7 +186,7 @@ public:
             if (candidates.empty())
                 return;
 
-            for (int i = 0; i < RAID_MODE(1, 2, 2, 2); i++)
+            for (uint32 i = 0; i < wrapCount; ++i)
             {
                 if (candidates.empty())
                     break;
@@ -284,75 +304,87 @@ public:
     {
         explicit boss_maexxna_webwrap_40AI(Creature* c) : NullCreatureAI(c) { }
 
-        ObjectGuid victimGUID;
-
         void IsSummonedBy(WorldObject* summoner) override
         {
             if (!summoner)
                 return;
-            victimGUID = summoner->GetGUID();
+
+            _victimGUID = summoner->GetGUID();
+
+            _scheduler.Schedule(COCOON_HATCH_TIME, [this](TaskContext context)
+            {
+                Creature* maexxna = me->GetInstanceScript()->GetCreature(DATA_MAEXXNA_BOSS);
+                Player* victim = ObjectAccessor::GetPlayer(*me, _victimGUID);
+                if (!maexxna || !victim)
+                    return;
+
+                maexxna->AI()->Talk(EMOTE_COCOON_HATCHES, victim);
+                maexxna->AI()->SetGUID(me->GetGUID(), DATA_COCOON_HATCHES);
+                context.Repeat(COCOON_HATCH_TIME);
+            });
         }
 
         void JustDied(Unit* /*killer*/) override
         {
-            if (victimGUID)
-            {
-                if (Unit* victim = ObjectAccessor::GetUnit(*me, victimGUID))
-                {
-                    if (victim->IsAlive())
-                    {
-                        victim->RemoveAurasDueToSpell(SPELL_WEB_WRAP_STUN);
-                        victim->RemoveAurasDueToSpell(SPELL_WEB_WRAP_SUMMON_40);
-                    }
-                }
-            }
+            FreeVictim();
         }
 
-        void UpdateAI(uint32 /*diff*/) override
+        void UpdateAI(uint32 diff) override
         {
-            if (victimGUID)
+            if (!me->IsAlive() || !_victimGUID)
+                return;
+
+            // The cocoon falls apart when the player in it has died, and nobody stays wrapped once the fight is over.
+            Unit* victim = ObjectAccessor::GetUnit(*me, _victimGUID);
+            if (!victim || !victim->IsAlive()
+                || me->GetInstanceScript()->GetBossState(BOSS_MAEXXNA) != IN_PROGRESS)
             {
-                if (Unit* victim = ObjectAccessor::GetUnit(*me, victimGUID))
-                {
-                    if (!victim->IsAlive())
-                    {
-                        me->CastSpell(me, SPELL_WEB_WRAP_KILL_WEBS, true);
-                    }
-                }
+                FreeVictim();
+                me->DespawnOrUnsummon();
+                return;
             }
+
+            _scheduler.Update(diff);
         }
+
+    private:
+        void FreeVictim()
+        {
+            if (Unit* victim = ObjectAccessor::GetUnit(*me, _victimGUID))
+                if (victim->IsAlive())
+                {
+                    victim->RemoveAurasDueToSpell(SPELL_WEB_WRAP_STUN);
+                    victim->RemoveAurasDueToSpell(SPELL_WEB_WRAP_SUMMON_40);
+                }
+            _victimGUID.Clear();
+        }
+
+        TaskScheduler _scheduler;
+        ObjectGuid _victimGUID;
     };
 };
 
-class spell_web_wrap_damage : public AuraScript
+// 947076 - Web Wrap
+class spell_naxx40_web_wrap_aura : public AuraScript
 {
-public:
-    PrepareAuraScript(spell_web_wrap_damage);
+    PrepareAuraScript(spell_naxx40_web_wrap_aura);
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo({ SPELL_WEB_WRAP_SUMMON_40 });
     }
 
+    // By then the player hangs in the web, and the cocoon others can hit appears around them.
     void OnPeriodic(AuraEffect const* aurEff)
     {
-        if (GetCaster()->GetMap()->GetDifficulty() == RAID_DIFFICULTY_10MAN_HEROIC)
-        {
-            AuraEffect* eff = const_cast<AuraEffect*>(aurEff);
-            eff->SetAmount(static_cast<int32>(urand(657, 843)));
-        }
         if (aurEff->GetTickNumber() == 2)
-        {
-            if (GetCaster()->GetMap()->GetDifficulty() == RAID_DIFFICULTY_10MAN_HEROIC)
-                GetTarget()->CastSpell(GetTarget(), SPELL_WEB_WRAP_SUMMON_40, true);
-            else
-                GetTarget()->CastSpell(GetTarget(), SPELL_WEB_WRAP_SUMMON, true);
-        }
+            GetTarget()->CastSpell(GetTarget(), SPELL_WEB_WRAP_SUMMON_40, true);
     }
 
     void Register() override
     {
-        OnEffectPeriodic += AuraEffectPeriodicFn(spell_web_wrap_damage::OnPeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DAMAGE);
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_naxx40_web_wrap_aura::OnPeriodic, EFFECT_1,
+            SPELL_AURA_PERIODIC_DAMAGE);
     }
 };
 
@@ -360,5 +392,5 @@ void AddSC_boss_maexxna_40()
 {
     new boss_maexxna_40();
     new boss_maexxna_webwrap_40();
-    RegisterSpellScript(spell_web_wrap_damage);
+    RegisterSpellScript(spell_naxx40_web_wrap_aura);
 }

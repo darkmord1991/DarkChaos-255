@@ -3172,6 +3172,14 @@ void Creature::GetRespawnPosition(float& x, float& y, float& z, float* ori, floa
 
 CreatureMovementData const& Creature::GetMovementTemplate() const
 {
+    // DarkChaos: every pet walks and swims. As a flyer, a bird went straight through walls when its way was not
+    // complete, and a beast that only swims or flies in the wild found no way on the ground.
+    if (IsPet())
+    {
+        static CreatureMovementData const petMovement;
+        return petMovement;
+    }
+
     if (CreatureMovementData const* movementOverride = sObjectMgr->GetCreatureMovementOverride(m_spawnId))
         return *movementOverride;
 

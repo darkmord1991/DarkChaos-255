@@ -674,6 +674,9 @@ struct boss_nefarians_end : public BossAI
                     if (events.IsInPhase(PHASE_ONE))
                     {
                         DoCastSelf(SPELL_SHADOW_OF_COWARDICE);
+                        // His template carries CREATURE_FLAG_EXTRA_CANNOT_ENTER_COMBAT, so nobody can pull him out of the
+                        // air. Without this he never fights, and phase two never starts.
+                        me->SetIsCombatDisallowed(false);
                         DoZoneInCombat();
                         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, FRAME_INDEX_NEFARIAN);
                         events.ScheduleEvent(EVENT_ENGAGE_PLAYERS, 2s, 0, PHASE_ONE);
@@ -1229,6 +1232,7 @@ struct npc_nefarians_end_chromatic_prototype : public PassiveAI
                     _events.ScheduleEvent(EVENT_READY_PROTOTYPE, 5s);
                     break;
                 case EVENT_READY_PROTOTYPE:
+                    me->SetIsCombatDisallowed(false); // same template flag as Nefarian
                     DoZoneInCombat();
                     _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, FRAME_INDEX_CHROMATIC_PROTOTYPE);
                     DoCastSelf(SPELL_READY_UNARMED);

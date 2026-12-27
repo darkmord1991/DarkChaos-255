@@ -474,7 +474,7 @@ struct npc_bwd_dwarven_spirit : public ScriptedAI
                     _events.Repeat(19s, 23s);
                     break;
                 case EVENT_THUNDERCLAP:
-                    if (me->GetVictim()->IsWithinMeleeRange(me))
+                    if (me->IsWithinMeleeRange(me->GetVictim()))
                     {
                         DoCastAOE(SPELL_THUNDERCLAP);
                         _events.Repeat(6s, 8s);

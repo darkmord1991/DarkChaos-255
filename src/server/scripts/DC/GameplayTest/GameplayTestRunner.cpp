@@ -27,6 +27,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Pet.h"
 #include "Player.h"
 #include "QuestDef.h"
 #include "SpellHistory.h"
@@ -36,6 +37,7 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "DC/CollectionSystem/CollectionGrant.h"
+#include "DC/Pets/dc_pet_quests.h"
 #include "DC/Professions/dc_professions.h"
 #include "DC/Progression/FirstStart/dc_firststart_learnspells.h"
 #include "DC/Progression/Prestige/dc_prestige_api.h"
@@ -1305,6 +1307,14 @@ namespace DC::GameplayTest
             }
             player->CombatStop(true);
 
+            // It is no object of the run, and would stay for three minutes
+            if (Creature* lured = DCPets::GetLuredBeast(player))
+                lured->DespawnOrUnsummon();
+
+            if (actor.petsTouched)
+                CleanupNote(run, "pets of " + actor.id, true,
+                    Acore::StringFormat("{} deleted", DeletePets(player)));
+
             if (run.cleanup.removeAuras)
                 for (uint32 spell : actor.addedAuras)
                     player->RemoveAurasDueToSpell(spell);
@@ -1846,6 +1856,20 @@ namespace DC::GameplayTest
     {
         if (Player* player = ResolvePlayer(run, ref))
             return player;
+
+        if (ref.ends_with(PET_REFERENCE))
+        {
+            // A pet that is still loading has neither its spells nor its auras yet and stands still.
+            Player* owner = ResolvePlayer(run, ref.substr(0, ref.size() - PET_REFERENCE.size()));
+            Pet* pet = owner ? owner->GetPet() : nullptr;
+            return pet && pet->IsInWorld() && !pet->isBeingLoaded() ? pet : nullptr;
+        }
+
+        if (ref.ends_with(LURED_REFERENCE))
+        {
+            Player* hunter = ResolvePlayer(run, ref.substr(0, ref.size() - LURED_REFERENCE.size()));
+            return hunter ? DCPets::GetLuredBeast(hunter) : nullptr;
+        }
 
         SpawnRecord* spawn = FindSpawn(run, ref);
         if (!spawn || spawn->gameObject)

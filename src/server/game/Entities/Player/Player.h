@@ -899,6 +899,7 @@ enum PlayerLoginQueryIndex
     PLAYER_LOGIN_QUERY_LOAD_PET_SLOTS                    = 37,
     PLAYER_LOGIN_QUERY_LOAD_OFFLINE_ACHIEVEMENTS_UPDATES = 38,
     PLAYER_LOGIN_QUERY_LOAD_PET_AUTOCAST                 = 39,
+    PLAYER_LOGIN_QUERY_LOAD_DC_PET_IDENTITIES            = 40,      // DarkChaos
     MAX_PLAYER_LOGIN_QUERY
 };
 
@@ -1292,11 +1293,22 @@ public:
 
     [[nodiscard]] Pet* GetPet() const;
     Pet* SummonPet(uint32 entry, float x, float y, float z, float ang, PetType petType, Milliseconds duration = 0ms, uint32 healthPct = 0);
-    void RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent = false);
+    void RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent = false, CharacterDatabaseTransaction trans = nullptr);
     bool CanPetResurrect();
     bool IsExistPet();
     Pet* CreatePet(Creature* creatureTarget, uint32 spellID = 0);
     Pet* CreatePet(uint32 creatureEntry, uint32 spellID = 0);
+
+    // DarkChaos: the hunter's stable, for the stock window, the addon, bots and game masters (PlayerPetStable.cpp).
+    // Every call is one transaction and leaves each pet with a place of its own. Whether the player stands at a stable
+    // master is asked by the caller.
+    PetStableResult StorePetInStable(uint32 slotCount = MAX_PET_STABLES);
+    PetStableResult TakePetFromStable(uint32 petNumber, bool calledAsFavourite = false);
+    // Writes a stabled pet of its own without summoning it. CreatureId and Level are needed, look and name are chosen
+    // if they are missing. Returns the pet number, 0 without a free slot.
+    uint32 AddPetToStable(PetStable::PetInfo pet);
+    // Deletes a pet for good, wherever it is. False if the player has no such pet.
+    bool DeletePet(uint32 petNumber);
 
     [[nodiscard]] uint32 GetPhaseMaskForSpawn() const;                // used for proper set phase for DB at GM-mode creature/GO spawn
 

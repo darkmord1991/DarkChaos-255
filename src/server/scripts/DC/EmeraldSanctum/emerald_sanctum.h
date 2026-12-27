@@ -22,6 +22,8 @@
 #define DEF_EMERALD_SANCTUM_H
 
 #include "CreatureAIImpl.h"
+#include "Unit.h"
+#include <algorithm>
 
 #define EmeraldSanctumScriptName "instance_emerald_sanctum"
 #define EMSADataHeader "EMSA"
@@ -51,6 +53,15 @@ enum EMSACreatureIds
 uint32 const POOL_WAKENER_PARENT = 300009;
 uint32 const POOL_WAKENER_FIRST  = 300010;
 uint32 const WAKENER_COUNT       = 4;
+
+// The dragons keep their classic spells, whose own amounts (about 1,000) belong to level 60. The scripts size them off the
+// caster's melee swing instead, as in Timbermaw Hold: a new DamageModifier moves the spells too, and so does a Mythic aura.
+inline int32 EmeraldSanctumScaledDamage(Unit const* caster, float fractionOfMelee)
+{
+    float const average =
+        (caster->GetFloatValue(UNIT_FIELD_MINDAMAGE) + caster->GetFloatValue(UNIT_FIELD_MAXDAMAGE)) * 0.5f;
+    return std::max<int32>(1, int32(average * fractionOfMelee));
+}
 
 template <class AI, class T>
 inline AI* GetEmeraldSanctumAI(T* obj)

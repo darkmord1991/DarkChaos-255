@@ -94,6 +94,7 @@ enum InnerSanctumEvents
 float const AmberRadius             = 6.0f;
 float const BloodRadius             = 5.0f;
 float const BloodRadiusForBots      = 15.0f;
+float const WatchRadius             = 60.0f;
 uint32 const MaxIchors              = 4;
 
 // What the fighters of these rooms have in common.
@@ -335,6 +336,11 @@ struct npc_soo_blood_of_yshaarj : public NullCreatureAI
         MakeProp(me);
     }
 
+    void Reset() override
+    {
+        _risen = 0;
+    }
+
     void JustSummoned(Creature* summon) override
     {
         _ichors.Summon(summon);
@@ -362,7 +368,7 @@ struct npc_soo_blood_of_yshaarj : public NullCreatureAI
 
         bool isStoodIn = false;
         bool isWatched = false;
-        for (Player* player : GetFighters(me->GetMap(), me->GetPosition(), 60.0f))
+        for (Player* player : GetFighters(me->GetMap(), me->GetPosition(), WatchRadius))
         {
             if (std::abs(player->GetPositionZ() - me->GetPositionZ()) > 15.0f)
                 continue;
@@ -375,8 +381,10 @@ struct npc_soo_blood_of_yshaarj : public NullCreatureAI
                 me->AddAura(SPELL_BLOOD_OF_YSHAARJ, player);
         }
 
+        // Bots pull every Ichor back to their camp and never come to the pool: for them alone it dries up by itself.
         _stoodIn = isStoodIn ? _stoodIn + 1 : 0;
-        if (_stoodIn >= 5)
+        if (_stoodIn >= 5
+            || (_risen >= MaxIchors && isWatched && !HasHuman(me->GetMap(), me->GetPosition(), WatchRadius)))
         {
             // Those that have risen already stay.
             HideLook(me, SPELL_BLOOD_OF_YSHAARJ_POOL);
@@ -389,7 +397,10 @@ struct npc_soo_blood_of_yshaarj : public NullCreatureAI
         {
             _riseTime = 0;
             if (_ichors.size() < MaxIchors)
+            {
+                ++_risen;
                 DoCastSelf(SPELL_SUMMON_ICHOR, true);
+            }
         }
     }
 
@@ -398,6 +409,7 @@ private:
     uint32 _timer = 0;
     uint32 _stoodIn = 0;
     uint32 _riseTime = 0;
+    uint32 _risen = 0;
 };
 
 // 73415 - Ichor of Y'Shaarj: its death strengthens those near it.

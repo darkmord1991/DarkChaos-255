@@ -199,6 +199,7 @@ Modules\Experience.lua
 Modules\Tooltips.lua
 Modules\Tooltips_Items.lua
 Modules\Tooltips_Spells.lua
+Modules\Tooltips_PetTraits.lua
 Modules\Tooltips_Units.lua
 Modules\Tooltips_Settings.lua
 Modules\Automation.lua
@@ -236,6 +237,7 @@ Modules\Cooldowns.lua
 Modules\Mail.lua
 
 # UI Overhauls
+Modules\ActionBars_PetBar.lua
 Modules\ActionBars.lua
 Modules\Minimap.lua
 Modules\Navigation.lua

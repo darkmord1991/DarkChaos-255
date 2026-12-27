@@ -19,8 +19,8 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
-#include "SpellScript.h"
 #include "naxx40_instance.h"
+#include "naxx40_raid_size.h"
 
 enum Yells
 {
@@ -35,6 +35,9 @@ enum Yells
     EMOTE_PHASE_TWO                         = 13,
     SAY_SUMMON_MINIONS                      = 14,
     SAY_SPECIAL                             = 15,
+    SAY_CALL_SHADE                          = 21,
+
+    EMOTE_SHADE_RISES                       = 0,
 
     EMOTE_GUARDIAN_FLEE                     = 0,
     EMOTE_GUARDIAN_APPEAR                   = 1
@@ -42,22 +45,31 @@ enum Yells
 
 enum Spells
 {
-    // Kel'Thzuad
-    SPELL_FROST_BOLT_SINGLE                 = 28478,
-    SPELL_FROST_BOLT_MULTI                  = 28479,
-    SPELL_SHADOW_FISURE                     = 27810,
-    SPELL_VOID_BLAST                        = 27812,
-    SPELL_DETONATE_MANA                     = 27819,
-    SPELL_MANA_DETONATION_DAMAGE            = 27820,
-    SPELL_FROST_BLAST                       = 27808,
-    SPELL_CHAINS_OF_KELTHUZAD               = 28410, // 28408 script effect
-    SPELL_BERSERK                           = 28498,
+    // Kel'Thuzad
+    SPELL_FROST_BOLT_SINGLE                 = 947066,
+    SPELL_FROST_BOLT_MULTI                  = 947067,
+    SPELL_SHADOW_FISSURE                    = 947130,
+    SPELL_DETONATE_MANA                     = 27819, // as much damage as the victim has mana: core script
+    SPELL_FROST_BLAST                       = 27808, // by the victims' health: core script
+    SPELL_CHAINS_OF_KELTHUZAD               = 28410,
+    SPELL_BERSERK                           = 947068,
     SPELL_KELTHUZAD_CHANNEL                 = 29423,
 
     // Minions
     SPELL_FRENZY                            = 28468,
     SPELL_MORTAL_WOUND                      = 28467,
-    SPELL_BLOOD_TAP                         = 28470
+    SPELL_BLOOD_TAP                         = 28470,
+
+    // Shades of the four wings, each with the attack that made its owner known
+    SPELL_SHADE_VISUAL                      = 22650,
+    SPELL_SHADE_ANUBREKHAN_IMPALE           = 947077,
+    SPELL_SHADE_FAERLINA_VOLLEY             = 947081,
+    SPELL_SHADE_NOTH_CURSE                  = 947088,
+    SPELL_SHADE_HEIGAN_FEVER                = 947099,
+    SPELL_SHADE_PATCHWERK_STRIKE            = 947111,
+    SPELL_SHADE_THADDIUS_LIGHTNING          = 947037,
+    SPELL_SHADE_RAZUVIOUS_SHOUT             = 947113,
+    SPELL_SHADE_MOGRAINE_SHADOW             = 947082
 };
 
 enum Misc
@@ -82,7 +94,7 @@ enum Event
     EVENT_P3_LICH_KING_SAY                  = 9,
     EVENT_SHADOW_FISSURE                    = 10,
     EVENT_FROST_BLAST                       = 11,
-    // EVENT_CHAINS                         = 12,
+    EVENT_CHAINS                            = 12,
     EVENT_SUMMON_GUARDIAN_OF_ICECROWN       = 13,
     EVENT_FLOOR_CHANGE                      = 14,
     EVENT_ENRAGE                            = 15,
@@ -91,7 +103,20 @@ enum Event
     // Minions
     EVENT_MINION_FRENZY                     = 17,
     EVENT_MINION_MORTAL_WOUND               = 18,
-    EVENT_MINION_BLOOD_TAP                  = 19
+    EVENT_MINION_BLOOD_TAP                  = 19,
+
+    // Last phase
+    EVENT_CALL_SHADE                        = 20,
+    EVENT_SHADE_ATTACK                      = 21
+};
+
+// Which two bosses a wing may send, one of them comes.
+uint32 const ShadesOfWings[4][2] =
+{
+    { NPC_SHADE_ANUBREKHAN_40, NPC_SHADE_FAERLINA_40  },
+    { NPC_SHADE_NOTH_40,       NPC_SHADE_HEIGAN_40    },
+    { NPC_SHADE_PATCHWERK_40,  NPC_SHADE_THADDIUS_40  },
+    { NPC_SHADE_RAZUVIOUS_40,  NPC_SHADE_MOGRAINE_40  }
 };
 
 const Position SummonGroups[12] =
@@ -141,11 +166,7 @@ public:
 
         EventMap events;
         SummonList summons;
-
-        float NormalizeOrientation(float o)
-        {
-            return std::fmod(o, 2.0f * static_cast<float>(M_PI)); // Only positive values will be passed
-        }
+        std::vector<uint32> shades;
 
         void SpawnHelpers_40()
         {
@@ -161,12 +182,15 @@ public:
             me->SummonCreature(NPC_SOLDIER_OF_THE_FROZEN_WASTES_40, 3654.36f, -5090.51f, 143.48f, 6.09, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000); // ske behind left
             me->SummonCreature(NPC_SOLDIER_OF_THE_FROZEN_WASTES_40, 3653.35f, -5095.91f, 143.41f, 6.09, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000); // ske right right
 
-            // 6 rooms, 8 soldiers, 3 abominations and 1 weaver in each room | middle positions in table starts from 6
+            // 6 rooms, 3 to 8 soldiers, 1 to 3 abominations and 1 weaver in each room | middle positions in table
+            // starts from 6
+            uint32 const soldiers = Naxx40::ByRaidSize(me, 3, 8);
+            uint32 const abominations = Naxx40::ByRaidSize(me, 1, 3);
             for (uint8 i = 6; i < 12; ++i)
             {
-                for (uint8 j = 0; j < 8; ++j)
+                for (uint8 j = 0; j < soldiers; ++j)
                 {
-                    float angle = M_PI * 2 / 8 * j;
+                    float angle = M_PI * 2 / soldiers * j;
                     me->SummonCreature(NPC_SOLDIER_OF_THE_FROZEN_WASTES_40, SummonGroups[i].GetPositionX() + 6 * cos(angle), SummonGroups[i].GetPositionY() + 6 * std::sin(angle), SummonGroups[i].GetPositionZ(), SummonGroups[i].GetOrientation(), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 20000);
                 }
             }
@@ -174,6 +198,10 @@ public:
             {
                 for (uint8 j = 1; j < 4; ++j)
                 {
+                    // the one in the middle always comes, then the left, then the right one
+                    if ((j == 1 && abominations < 2) || (j == 3 && abominations < 3))
+                        continue;
+
                     float dist = j == 2 ? 0.0f : 8.0f; // second in middle
                     float angle = SummonGroups[i].GetOrientation() + M_PI * 2 / 4 * j;
                     me->SummonCreature(NPC_UNSTOPPABLE_ABOMINATION_40, SummonGroups[i].GetPositionX() + dist * cos(angle), SummonGroups[i].GetPositionY() + dist * std::sin(angle), SummonGroups[i].GetPositionZ(), SummonGroups[i].GetOrientation(), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 20000);
@@ -209,6 +237,7 @@ public:
             BossAI::Reset();
             events.Reset();
             summons.DespawnAll();
+            shades.clear();
             me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_DISABLE_MOVE);
             me->SetReactState(REACT_AGGRESSIVE);
             if (GameObject* go = instance->GetGameObject(DATA_KELTHUZAD_FLOOR))
@@ -248,6 +277,9 @@ public:
         void JustDied(Unit*  killer) override
         {
             BossAI::JustDied(killer);
+            for (auto const& wing : ShadesOfWings)
+                for (uint32 shade : wing)
+                    summons.DespawnEntry(shade);
             summons.DoAction(ACTION_GUARDIANS_OFF);
             if (Creature* guardian = summons.GetCreatureWithEntry(NPC_GUARDIAN_OF_ICECROWN_40))
             {
@@ -285,9 +317,21 @@ public:
             }
         }
 
+        // He carries the flag "hard reset": after a lost fight he is taken away and comes back 20 seconds later. The core
+        // then asks for his helpers with this function, and BossAI would only look at its own, empty list.
+        void SummonedCreatureDespawnAll() override
+        {
+            summons.DespawnAll();
+        }
+
         void JustSummoned(Creature* cr) override
         {
             summons.Summon(cr);
+            // The shadow fissure is only a spell with a place.
+            if (cr->GetEntry() == NPC_SHADOW_FISSURE_40)
+                return;
+
+            Naxx40::ScaleHelperHealth(cr);
             if (!cr->IsInCombat())
             {
                 cr->GetMotionMaster()->MoveRandom(5);
@@ -325,15 +369,15 @@ public:
                     break;
                 case EVENT_SUMMON_SOLDIER:
                     SummonHelper(NPC_SOLDIER_OF_THE_FROZEN_WASTES_40, 1);
-                    events.Repeat(3100ms);
+                    events.Repeat(Milliseconds(Naxx40::ByRaidSize(me, 5000, 3100)));
                     break;
                 case EVENT_SUMMON_UNSTOPPABLE_ABOMINATION:
                     SummonHelper(NPC_UNSTOPPABLE_ABOMINATION_40, 1);
-                    events.Repeat(18s + 500ms);
+                    events.Repeat(Milliseconds(Naxx40::ByRaidSize(me, 28000, 18500)));
                     break;
                 case EVENT_SUMMON_SOUL_WEAVER:
                     SummonHelper(NPC_SOUL_WEAVER_40, 1);
-                    events.Repeat(30s);
+                    events.Repeat(Seconds(Naxx40::ByRaidSize(me, 45, 30)));
                     break;
                 case EVENT_PHASE_2:
                     Talk(EMOTE_PHASE_TWO);
@@ -344,19 +388,21 @@ public:
                     me->GetMotionMaster()->MoveChase(me->GetVictim());
                     me->RemoveAura(SPELL_KELTHUZAD_CHANNEL);
                     me->SetReactState(REACT_AGGRESSIVE);
-                    events.ScheduleEvent(EVENT_FROST_BOLT_SINGLE, 2s, 10s);
+                    events.ScheduleEvent(EVENT_FROST_BOLT_SINGLE, 4s, 10s);
                     events.ScheduleEvent(EVENT_FROST_BOLT_MULTI, 15s, 30s);
                     events.ScheduleEvent(EVENT_DETONATE_MANA, 30s);
                     events.ScheduleEvent(EVENT_PHASE_3, 1s);
                     events.ScheduleEvent(EVENT_SHADOW_FISSURE, 25s);
                     events.ScheduleEvent(EVENT_FROST_BLAST, 45s);
+                    events.ScheduleEvent(EVENT_CHAINS, 90s);
                     break;
                 case EVENT_ENRAGE:
                     me->CastSpell(me, SPELL_BERSERK, true);
                     break;
                 case EVENT_FROST_BOLT_SINGLE:
+                    // It takes two thirds of a tank, so there has to be time to heal before the next one.
                     me->CastSpell(me->GetVictim(), SPELL_FROST_BOLT_SINGLE, false);
-                    events.Repeat(2s, 10s);
+                    events.Repeat(4s, 10s);
                     break;
                 case EVENT_FROST_BOLT_MULTI:
                     me->CastSpell(me, SPELL_FROST_BOLT_MULTI, false);
@@ -365,29 +411,36 @@ public:
                 case EVENT_SHADOW_FISSURE:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 100.0f, true))
                     {
-                        me->CastSpell(target, SPELL_SHADOW_FISURE, false);
+                        me->CastSpell(target, SPELL_SHADOW_FISSURE, false);
                     }
                     events.Repeat(25s);
                     break;
                 case EVENT_FROST_BLAST:
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, RAID_MODE(1, 0, 0, 0), 0, true))
+                    // a small raid has nobody to take over from a frozen tank
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, Naxx40::RaidSize(me) < 25 ? 1 : 0, 0,
+                        true))
                     {
-                        me->CastSpell(target, SPELL_FROST_BLAST, false);
+                        // It takes all health in 4 s. Three healers, one of them frozen, save two players, and nobody who
+                        // is hit by a volley on top of it (bot raid of 2026-12-26).
+                        me->CastCustomSpell(SPELL_FROST_BLAST, SPELLVALUE_MAX_TARGETS, Naxx40::ByRaidSize(me, 2, 12),
+                            target, false);
+                        events.RescheduleEvent(EVENT_FROST_BOLT_MULTI, 7s, 22s);
                         Talk(SAY_FROST_BLAST);
                     }
                     events.Repeat(45s);
                     break;
-                /* case EVENT_CHAINS:
-                    for (uint8 i = 0; i < 3; ++i)
-                    {
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 1, 200, true, true, -SPELL_CHAINS_OF_KELTHUZAD))
+                case EVENT_CHAINS:
+                    // Ten players cannot spare one, let alone two.
+                    for (uint32 i = 0; i < (Naxx40::RaidSize(me) < 25 ? 0 : Naxx40::ByRaidSize(me, 1, 3)); ++i)
+                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 1, 200, true, true,
+                            -SPELL_CHAINS_OF_KELTHUZAD))
                         {
                             me->CastSpell(target, SPELL_CHAINS_OF_KELTHUZAD, true);
-                            Talk(SAY_CHAIN);
+                            if (!i)
+                                Talk(SAY_CHAIN);
                         }
-                    }
                     events.Repeat(90s);
-                    break; */
+                    break;
                 case EVENT_DETONATE_MANA:
                     {
                         std::vector<Unit*> unitList;
@@ -438,9 +491,15 @@ public:
                     if (Creature* cr = instance->GetCreature(DATA_LICH_KING_BOSS))
                         cr->AI()->Talk(SAY_ANSWER_REQUEST);
 
-                    for (uint8 i = 0 ; i < RAID_MODE(2, 4, 4, 4); ++i)
+                    // The shades come on top. Two tanks can hold him, one guardian and a shade, not more.
+                    for (uint32 i = 0; i < Naxx40::ByRaidSize(me, 1, 4); ++i)
                         events.ScheduleEvent(EVENT_SUMMON_GUARDIAN_OF_ICECROWN, Milliseconds(10000 + (i * 5000)));
 
+                    // One shade of every wing, in any order.
+                    for (auto const& wing : ShadesOfWings)
+                        shades.push_back(wing[urand(0, 1)]);
+                    Acore::Containers::RandomShuffle(shades);
+                    events.ScheduleEvent(EVENT_CALL_SHADE, 25s);
                     break;
                 }
                 case EVENT_SUMMON_GUARDIAN_OF_ICECROWN:
@@ -449,6 +508,16 @@ public:
                         cr->AI()->Talk(EMOTE_GUARDIAN_APPEAR);
                         cr->AI()->AttackStart(me->GetVictim());
                     }
+                    break;
+                case EVENT_CALL_SHADE:
+                    if (shades.empty())
+                        break;
+
+                    Talk(SAY_CALL_SHADE);
+                    me->SummonCreature(shades.back(), SpawnPool[RAND(0, 1, 3, 4)], TEMPSUMMON_CORPSE_TIMED_DESPAWN,
+                        10000);
+                    shades.pop_back();
+                    events.Repeat(40s);
                     break;
             }
             if (!me->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE))
@@ -606,72 +675,97 @@ public:
     };
 };
 
-class spell_kelthuzad_frost_blast : public SpellScript
+// 351110 to 351117 - the shade of a boss from one of the wings
+class npc_kelthuzad_shade_40 : public CreatureScript
 {
-    PrepareSpellScript(spell_kelthuzad_frost_blast);
+public:
+    npc_kelthuzad_shade_40() : CreatureScript("npc_kelthuzad_shade_40") { }
 
-    bool Validate(SpellInfo const* /*spell*/) override
+    CreatureAI* GetAI(Creature* creature) const override
     {
-        return ValidateSpellInfo({ SPELL_FROST_BLAST });
+        return GetNaxxramasAI<npc_kelthuzad_shade_40AI>(creature);
     }
 
-    void FilterTargets(std::list<WorldObject*>& targets)
+    struct npc_kelthuzad_shade_40AI : public ScriptedAI
     {
-        Unit* caster = GetCaster();
-        if (!caster || !caster->ToCreature())
-            return;
+        explicit npc_kelthuzad_shade_40AI(Creature* creature) : ScriptedAI(creature) { }
 
-        std::list<WorldObject*> tmplist;
-        for (auto& target : targets)
+        void Reset() override
         {
-            if (!target->ToUnit()->HasAura(SPELL_FROST_BLAST))
+            events.Reset();
+            DoCastSelf(SPELL_SHADE_VISUAL, true);
+        }
+
+        void IsSummonedBy(WorldObject* /*summoner*/) override
+        {
+            Talk(EMOTE_SHADE_RISES);
+            me->SetInCombatWithZone();
+        }
+
+        void JustEngagedWith(Unit* /*who*/) override
+        {
+            events.ScheduleEvent(EVENT_SHADE_ATTACK, 6s);
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            if (!UpdateVictim())
+                return;
+
+            events.Update(diff);
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+
+            if (events.ExecuteEvent() == EVENT_SHADE_ATTACK)
+                events.Repeat(Attack());
+
+            DoMeleeAttackIfReady();
+        }
+
+    private:
+        // The attack of this shade's owner, and the time until the next one
+        Seconds Attack()
+        {
+            switch (me->GetEntry())
             {
-                tmplist.push_back(target);
+                case NPC_SHADE_ANUBREKHAN_40:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 60.0f, true))
+                        DoCast(target, SPELL_SHADE_ANUBREKHAN_IMPALE);
+                    return 12s;
+                case NPC_SHADE_FAERLINA_40:
+                    me->CastCustomSpell(SPELL_SHADE_FAERLINA_VOLLEY, SPELLVALUE_MAX_TARGETS,
+                        Naxx40::ByRaidSize(me, 3, 8), me, false);
+                    return 14s;
+                case NPC_SHADE_NOTH_40:
+                    me->CastCustomSpell(SPELL_SHADE_NOTH_CURSE, SPELLVALUE_MAX_TARGETS,
+                        Naxx40::ByRaidSize(me, 2, 8), me, false);
+                    return 25s;
+                case NPC_SHADE_HEIGAN_40:
+                    DoCastSelf(SPELL_SHADE_HEIGAN_FEVER);
+                    return 25s;
+                case NPC_SHADE_PATCHWERK_40:
+                    DoCastVictim(SPELL_SHADE_PATCHWERK_STRIKE);
+                    return 8s;
+                case NPC_SHADE_THADDIUS_40:
+                    me->CastCustomSpell(SPELL_SHADE_THADDIUS_LIGHTNING, SPELLVALUE_MAX_TARGETS,
+                        Naxx40::ByRaidSize(me, 3, 10), me->GetVictim(), false);
+                    return 9s;
+                case NPC_SHADE_RAZUVIOUS_40:
+                    DoCastAOE(SPELL_SHADE_RAZUVIOUS_SHOUT);
+                    return 20s;
+                default:
+                    DoCastVictim(SPELL_SHADE_MOGRAINE_SHADOW);
+                    return 12s;
             }
         }
-        targets.clear();
-        for (auto& itr : tmplist)
-        {
-            targets.push_back(itr);
-        }
-    }
 
-    void Register() override
-    {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_kelthuzad_frost_blast::FilterTargets, EFFECT_ALL, TARGET_UNIT_DEST_AREA_ENEMY);
-    }
-};
-
-class spell_kelthuzad_detonate_mana_aura : public AuraScript
-{
-    PrepareAuraScript(spell_kelthuzad_detonate_mana_aura);
-
-    bool Validate(SpellInfo const* /*spell*/) override
-    {
-        return ValidateSpellInfo({ SPELL_MANA_DETONATION_DAMAGE });
-    }
-
-    void HandleScript(AuraEffect const* aurEff)
-    {
-        PreventDefaultAction();
-        Unit* target = GetTarget();
-        if (auto mana = int32(target->GetMaxPower(POWER_MANA) / 10))
-        {
-            mana = target->ModifyPower(POWER_MANA, -mana);
-            target->CastCustomSpell(SPELL_MANA_DETONATION_DAMAGE, SPELLVALUE_BASE_POINT0, -mana * 10, target, true, nullptr, aurEff);
-        }
-    }
-
-    void Register() override
-    {
-        OnEffectPeriodic += AuraEffectPeriodicFn(spell_kelthuzad_detonate_mana_aura::HandleScript, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
-    }
+        EventMap events;
+    };
 };
 
 void AddSC_boss_kelthuzad_40()
 {
     new boss_kelthuzad_40();
     new boss_kelthuzad_minion_40();
-    // RegisterSpellScript(spell_kelthuzad_frost_blast);
-    // RegisterSpellScript(spell_kelthuzad_detonate_mana_aura);
+    new npc_kelthuzad_shade_40();
 }

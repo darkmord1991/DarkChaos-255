@@ -64,6 +64,12 @@ namespace DC::GameplayTest
     // (DC/CrossSystem/PhaseLayers.h); 100 stays clear of that range.
     constexpr uint32 PHASE_LAYER_GAMEPLAY_TEST = 100;
 
+    // "<actor>.pet" stands for the pet that actor has out. A dot is no part of an identifier.
+    constexpr std::string_view PET_REFERENCE = ".pet";
+
+    // "<actor>.lured" is the beast that came to the lure of this hunter's quest (go_dc_pet_lure)
+    constexpr std::string_view LURED_REFERENCE = ".lured";
+
     constexpr uint32 SCENARIO_SCHEMA = 1;
     constexpr uint32 REPORT_SCHEMA = 1;
     constexpr uint32 MAX_STEPS = 500;
@@ -274,6 +280,7 @@ namespace DC::GameplayTest
         std::vector<uint32> originalTitles;     // PLAYER__FIELD_KNOWN_TITLES words: titles the run grants go again
         std::set<uint32> originalMails;         // mail ids held at capture: cleanup deletes the run's letters
         bool mailTouched = false;               // an order step or clear_mail ran on this actor
+        bool petsTouched = false;               // pet_create ran: cleanup deletes the actor's pets
         bool ordersTouched = false;             // an order step ran: cleanup discards the actor's open orders
     };
 
@@ -438,6 +445,10 @@ namespace DC::GameplayTest
     // The mail ids the player holds now (not deleted).
     std::set<uint32> MailIds(Player const* player);
 
+    // Deletes every pet of a lab character: the one that is out, the one it can call and those in the stable. For
+    // headless actors only. Shared by the pet_create step and cleanup.
+    uint32 DeletePets(Player* player);
+
     class Runner
     {
     public:
@@ -519,6 +530,8 @@ namespace DC::GameplayTest
         Outcome StepSpawn(Run& run, JsonValue const& step, StepRecord& record, bool gameObject);
         Outcome StepDespawn(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepKill(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepTalk(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepUseObject(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepRevive(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepAcceptResurrect(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepSetHealth(Run& run, JsonValue const& step, StepRecord& record);
@@ -532,6 +545,16 @@ namespace DC::GameplayTest
         Outcome StepForceMasterwork(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepForceKit(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepClearMail(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepResetAchievements(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepPetCreate(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepPetTame(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepPetDismiss(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepPetCall(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepPetAttack(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepPetStable(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepPetTraits(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepPetAutocast(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepPetFeed(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepWait(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepSnapshot(Run& run, JsonValue const& step, StepRecord& record);
 

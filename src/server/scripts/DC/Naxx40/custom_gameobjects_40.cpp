@@ -94,6 +94,11 @@ bool Naxx40PrepareRaidDifficulty(Player* player, bool notify)
     return true;
 }
 
+bool Naxx40TeleportIn(Player* player)
+{
+    return player->TeleportTo(MAP_NAXX, NAXX40_ENTRANCE[0], NAXX40_ENTRANCE[1], NAXX40_ENTRANCE[2], NAXX40_ENTRANCE[3]);
+}
+
 class gobject_naxx40_tele : public GameObjectScript
 {
 public:
@@ -111,14 +116,8 @@ public:
 
     bool OnGossipHello(Player* player, GameObject* /*go*/) override
     {
-        bool meetLevelRequirement = player->GetLevel() >= 51;
-        if (!meetLevelRequirement)
-        {
-            ChatHandler(player->GetSession()).PSendSysMessage("You must be level 51+, in a Raid group, and be attuned to Naxxramas to enter.");
-            return true;
-        }
-
-        bool meetTeleportSkipRequirement = (player->GetQuestStatus(NAXX40_ENTRANCE_FLAG) == QUEST_STATUS_REWARDED) || !sVanillaNaxxramas->requireNaxxStrath;
+        bool meetTeleportSkipRequirement = !sVanillaNaxxramas->requireNaxxStrath ||
+            player->GetQuestStatus(NAXX40_ENTRANCE_FLAG) == QUEST_STATUS_REWARDED;
         if (!meetTeleportSkipRequirement)
         {
             ChatHandler(player->GetSession()).PSendSysMessage("You do not meet the requirements to use the skip.");
@@ -127,15 +126,14 @@ public:
 
         if (!Naxx40MeetsAttunement(player))
         {
-            ChatHandler(player->GetSession()).PSendSysMessage("You must be level 51+, in a Raid group, and be attuned to Naxxramas to enter.");
+            ChatHandler(player->GetSession()).PSendSysMessage("You must be attuned to Naxxramas to enter.");
             return true;
         }
 
         if (!Naxx40PrepareRaidDifficulty(player, true))
             return true;
 
-        player->TeleportTo(MAP_NAXX, 3005.51f, -3434.64f, 304.195f, 6.2831f);
-
+        Naxx40TeleportIn(player);
         return true;
     }
 };

@@ -17,9 +17,12 @@
 
 #include "CreatureScript.h"
 #include "ScriptedCreature.h"
-#include "naxx40_instance.h"
+#include "SpellAuraEffects.h"
 #include "SpellInfo.h"
-#include "naxx40_progression_stub.h"
+#include "SpellScript.h"
+#include "SpellScriptLoader.h"
+#include "naxx40_instance.h"
+#include "naxx40_raid_size.h"
 
 enum Says
 {
@@ -35,18 +38,21 @@ enum Says
 enum Spells
 {
     SPELL_UNBALANCING_STRIKE        = 26613,
-    SPELL_DISRUPTING_SHOUT          = 55543, // 29107
-    SPELL_MANA_BURN                 = 26046, // Alternative for Disrupting shout.
-    SPELL_JAGGED_KNIFE              = 55550,
+    SPELL_DISRUPTING_SHOUT          = 947113,
+    SPELL_JAGGED_KNIFE              = 947114,
     SPELL_HOPELESS                  = 29125,
-    SPELL_TAUNT                     = 29060
+    SPELL_TAUNT                     = 29060,
+
+    // Crystals
+    SPELL_FORCE_OBEDIENCE           = 947121,
+    SPELL_OBEDIENCE_CHAINS          = 55520
 };
 
 enum Events
 {
     EVENT_UNBALANCING_STRIKE        = 1,
     EVENT_DISRUPTING_SHOUT          = 2,
-    // EVENT_JAGGED_KNIFE           = 3
+    EVENT_JAGGED_KNIFE              = 3
 };
 
 enum NPCs
@@ -69,6 +75,26 @@ enum Misc
     POINT_DEATH_KNIGHT              = 0,
 };
 
+// His blows are meant for his own students. Each student has a crystal at the east wall: whoever touches it steers the
+// student for 90 seconds, lets him taunt his teacher and hide behind Bone Barrier. No priest needed.
+constexpr uint32 MAX_STUDENTS = 4;
+
+Position const studentPositions[MAX_STUDENTS] =
+{
+    { 2762.23f, -3085.07f, 267.685f, 1.95f },
+    { 2778.56f, -3113.74f, 267.685f, 5.28f },
+    { 2782.45f, -3088.03f, 267.685f, 0.75f },
+    { 2758.24f, -3110.97f, 267.685f, 3.94f }
+};
+
+Position const crystalPositions[MAX_STUDENTS] =
+{
+    { 2798.43f, -3088.71f, 267.768f, 3.14f },
+    { 2798.35f, -3110.24f, 267.768f, 3.14f },
+    { 2798.40f, -3095.90f, 267.768f, 3.14f },
+    { 2798.40f, -3103.10f, 267.768f, 3.14f }
+};
+
 class boss_razuvious_40 : public CreatureScript
 {
 public:
@@ -86,12 +112,32 @@ public:
         EventMap events;
         SummonList summons;
 
-        void SpawnHelpers_40()
+        // Two students and two crystals for a small raid, three from 20 players, four from 30. Looked at again while he
+        // waits, so that the right number stands there when the raid has arrived.
+        void AdjustStudents()
         {
-            me->SummonCreature(NPC_DEATH_KNIGHT_UNDERSTUDY_40, 2762.23f, -3085.07f, 267.685f, 1.95f);
-            me->SummonCreature(NPC_DEATH_KNIGHT_UNDERSTUDY_40, 2758.24f, -3110.97f, 267.685f, 3.94f);
-            me->SummonCreature(NPC_DEATH_KNIGHT_UNDERSTUDY_40, 2782.45f, -3088.03f, 267.685f, 0.75f);
-            me->SummonCreature(NPC_DEATH_KNIGHT_UNDERSTUDY_40, 2778.56f, -3113.74f, 267.685f, 5.28f);
+            uint32 const raidSize = Naxx40::RaidSize(me);
+            uint32 const wanted = raidSize < 20 ? 2 : raidSize < 30 ? 3 : MAX_STUDENTS;
+            for (uint32 i = 0; i < MAX_STUDENTS; ++i)
+            {
+                Place(_students[i], NPC_DEATH_KNIGHT_UNDERSTUDY_40, studentPositions[i], i < wanted);
+                Place(_crystals[i], NPC_OBEDIENCE_CRYSTAL_40, crystalPositions[i], i < wanted);
+            }
+        }
+
+        void Place(ObjectGuid& guid, uint32 entry, Position const& position, bool wanted)
+        {
+            Creature* creature = ObjectAccessor::GetCreature(*me, guid);
+            if (wanted && !creature)
+            {
+                if (Creature* summoned = me->SummonCreature(entry, position))
+                    guid = summoned->GetGUID();
+            }
+            else if (!wanted && creature)
+            {
+                guid.Clear();
+                creature->DespawnOrUnsummon();
+            }
         }
 
         void JustSummoned(Creature* cr) override
@@ -99,12 +145,22 @@ public:
             summons.Summon(cr);
         }
 
+        void SummonedCreatureDespawn(Creature* cr) override
+        {
+            summons.Despawn(cr);
+        }
+
         void Reset() override
         {
             BossAI::Reset();
             summons.DespawnAll();
             events.Reset();
-            SpawnHelpers_40();
+            for (ObjectGuid& guid : _students)
+                guid.Clear();
+            for (ObjectGuid& guid : _crystals)
+                guid.Clear();
+            AdjustStudents();
+            _lookAgain = 5s;
             ScheduleRP();
         }
 
@@ -176,7 +232,7 @@ public:
 
         void ScheduleRP()
         {
-            _rpBuddyGUID = Acore::Containers::SelectRandomContainerElement(summons);
+            _rpBuddyGUID = _students[urand(0, 1)];
             scheduler.Schedule(60s, 80s, GROUP_OOC_RP, [this](TaskContext context)
             {
                 if (_rpBuddyGUID)
@@ -204,9 +260,6 @@ public:
         {
             if (roll_chance_i(30))
                 Talk(SAY_SLAY);
-
-            /* if (who->IsPlayer())
-                instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1); */
         }
 
         void DamageTaken(Unit* who, uint32& damage, DamageEffectType, SpellSchoolMask) override
@@ -240,14 +293,23 @@ public:
             Talk(SAY_AGGRO);
             events.ScheduleEvent(EVENT_UNBALANCING_STRIKE, 30s);
             events.ScheduleEvent(EVENT_DISRUPTING_SHOUT, 15s);
-            // events.ScheduleEvent(EVENT_JAGGED_KNIFE, 10s); // wrath only
-            summons.DoZoneInCombat();
+            events.ScheduleEvent(EVENT_JAGGED_KNIFE, 10s);
+            summons.DoZoneInCombat(NPC_DEATH_KNIGHT_UNDERSTUDY_40);
         }
 
         void UpdateAI(uint32 diff) override
         {
             if (!me->IsInCombat())
+            {
                 scheduler.Update(diff);
+
+                _lookAgain -= Milliseconds(diff);
+                if (_lookAgain <= 0ms)
+                {
+                    _lookAgain = 5s;
+                    AdjustStudents();
+                }
+            }
 
             if (!UpdateVictim())
                 return;
@@ -263,29 +325,23 @@ public:
                     events.Repeat(30s);
                     break;
                 case EVENT_DISRUPTING_SHOUT:
-                    if (sIndividualProgression->doableNaxx40Bosses)
-                    {
-                        me->CastSpell(me, SPELL_DISRUPTING_SHOUT, false);
-                    }
-                    else
-                    {
-                        me->CastSpell(me, SPELL_MANA_BURN, false);
-                    }
+                    DoCastAOE(SPELL_DISRUPTING_SHOUT);
                     events.Repeat(25s);
                     break;
-                /* case EVENT_JAGGED_KNIFE:
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 45.0f))
-                    {
-                        me->CastSpell(target, SPELL_JAGGED_KNIFE, false);
-                    }
-                    events.Repeat(10s);
-                    break; */
+                case EVENT_JAGGED_KNIFE:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 45.0f, true))
+                        DoCast(target, SPELL_JAGGED_KNIFE);
+                    events.Repeat(Seconds(Naxx40::ByRaidSize(me, 20, 10)));
+                    break;
             }
             DoMeleeAttackIfReady();
         }
 
     private:
         ObjectGuid _rpBuddyGUID;
+        ObjectGuid _students[MAX_STUDENTS];
+        ObjectGuid _crystals[MAX_STUDENTS];
+        Milliseconds _lookAgain{5s};
     };
 };
 
@@ -350,12 +406,6 @@ public:
             }
         }
 
-        /* void KilledUnit(Unit* who) override
-        {
-            if (who->IsPlayer())
-                me->GetInstanceScript()->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
-        } */
-
         void JustEngagedWith(Unit* who) override
         {
             scheduler.CancelGroup(GROUP_OOC_RP);
@@ -365,6 +415,15 @@ public:
                 creature->SetInCombatWithZone();
                 creature->AI()->AttackStart(who);
             }
+        }
+
+        // A crystal can start the fight: the student belongs to a player from then on, the teacher does not like it.
+        void OnCharmed(bool apply) override
+        {
+            if (apply && !me->IsEngaged())
+                JustEngagedWith(me->GetCharmer());
+
+            ScriptedAI::OnCharmed(apply);
         }
 
         void UpdateAI(uint32 diff) override
@@ -382,8 +441,69 @@ public:
     };
 };
 
+// 947121 - Force Obedience: the nearest student nobody steers yet
+class spell_naxx40_force_obedience : public SpellScript
+{
+    PrepareSpellScript(spell_naxx40_force_obedience);
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject* target)
+        {
+            Unit* unit = target->ToUnit();
+            return !unit || unit->IsCharmed() || !unit->IsAlive();
+        });
+        if (targets.size() <= 1)
+            return;
+
+        targets.sort(Acore::ObjectDistanceOrderPred(GetCaster()));
+        targets.resize(1);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_naxx40_force_obedience::FilterTargets,
+            EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
+    }
+};
+
+class spell_naxx40_force_obedience_aura : public AuraScript
+{
+    PrepareAuraScript(spell_naxx40_force_obedience_aura);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_OBEDIENCE_CHAINS });
+    }
+
+    void AfterApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        if (!caster || target->GetCharmerGUID() != caster->GetGUID())
+            return;
+
+        if (Creature* crystal = caster->FindNearestCreature(NPC_OBEDIENCE_CRYSTAL_40, 50.0f))
+            crystal->CastSpell(target, SPELL_OBEDIENCE_CHAINS, true);
+    }
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_OBEDIENCE_CHAINS);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_naxx40_force_obedience_aura::AfterApply, EFFECT_0,
+            SPELL_AURA_MOD_POSSESS, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_naxx40_force_obedience_aura::AfterRemove, EFFECT_0,
+            SPELL_AURA_MOD_POSSESS, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 void AddSC_boss_razuvious_40()
 {
     new boss_razuvious_40();
     new boss_razuvious_minion_40();
+    RegisterSpellAndAuraScriptPair(spell_naxx40_force_obedience, spell_naxx40_force_obedience_aura);
 }

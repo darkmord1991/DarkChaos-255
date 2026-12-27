@@ -14,24 +14,6 @@
 #ifndef DC_GAMEPLAY_TEST_SESSION_H
 #define DC_GAMEPLAY_TEST_SESSION_H
 
-#include "DataMap.h"
-#include "Player.h"
-
-namespace DC::GameplayTest
-{
-    constexpr char const* TEST_ACTOR_KEY = "dc_gameplay_test_actor";
-
-    struct TestActorMark : public DataMap::Base { };
-
-    inline void MarkGameplayTestActor(Player* player)
-    {
-        player->CustomData.Set(TEST_ACTOR_KEY, new TestActorMark());
-    }
-
-    inline bool IsGameplayTestActor(Player const* player)
-    {
-        return player && player->CustomData.Get<TestActorMark>(TEST_ACTOR_KEY);
-    }
-}
+#include "GameplayTestActor.h" // in the game library, the core asks for the mark too
 
 #endif // DC_GAMEPLAY_TEST_SESSION_H

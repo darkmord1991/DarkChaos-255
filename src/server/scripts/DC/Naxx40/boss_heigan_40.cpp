@@ -38,13 +38,11 @@ enum Says
 
 enum Spells
 {
-    // SPELL_DISRUPTION             = 29310,
-    SPELL_DECREPIT_FEVER            = 29998,
-    SPELL_PLAGUE_CLOUD              = 29350,
+    SPELL_DISRUPTION                = 947112,
+    SPELL_DECREPIT_FEVER            = 947099,
+    SPELL_PLAGUE_CLOUD              = 947093,
     SPELL_TELEPORT_SELF             = 30211,  // see NOTE below: cast replaced by NearTeleportTo
-
-    SPELL_TELEPORT_PLAYERS          = 29273, // updated target in db
-    SPELL_SUMMON_PLAYER             = 25104,
+    SPELL_SUMMON_PLAYER             = 25104
 };
 
 // [DC] These self-teleports used to be `me->CastSpell(me, SPELL_TELEPORT*, ...)`.
@@ -67,8 +65,7 @@ enum Events
     EVENT_ERUPT_SECTION             = 3,
     EVENT_SWITCH_PHASE              = 4,
     EVENT_SAFETY_DANCE              = 5,
-    EVENT_PLAGUE_CLOUD              = 6,
-    EVENT_TELEPORT_PLAYER           = 7
+    EVENT_PLAGUE_CLOUD              = 6
 };
 
 enum Misc
@@ -77,30 +74,7 @@ enum Misc
     PHASE_FAST_DANCE                = 1
 };
 
-const Position EyeStalkPositions[20] =
-{
-    { 2761.28f, -3765.37f, 275.08f, 1.24f },
-    { 2770.17f, -3782.11f, 275.08f, 1.33f },
-    { 2798.11f, -3788.94f, 275.08f, 2.35f },
-    { 2797.91f, -3776.86f, 275.08f, 2.25f },
-    { 2792.06f, -3762.52f, 275.08f, 2.9f, },
-    { 2789.87f, -3752.15f, 275.08f, 2.74f },
-    { 2804.21f, -3757.96f, 275.08f, 3.9f },
-    { 2821.16f, -3759.75f, 275.08f, 4.47f },
-    { 2834.64f, -3751.23f, 275.08f, 4.27f },
-    { 2843.54f, -3768.08f, 275.08f, 3.06f },
-    { 2862.4f,  -3758.3f,  275.08f, 4.8f },
-    { 2877.8f,  -3762.46f, 275.08f, 4.8f },
-    { 2894.11f, -3757.89f, 275.08f, 4.56f },
-    { 2895.25f, -3779.5f,  275.08f, 2.4f },
-    { 2881.59f, -3782.22f, 275.08f, 2.79f },
-    { 2867.2f,  -3778.21f, 275.08f, 3.01f },
-    { 2851.39f, -3776.54f, 275.08f, 2.69f },
-    { 2846.16f, -3789.13f, 275.08f, 1.79f },
-    { 2830.09f, -3776.49f, 275.08f, 0.94f },
-    { 2813.34f, -3780.97f, 275.08f, 1.84f },
-};
-
+// The old script also sent three players into the tunnel behind the closed door, where they died: that is gone.
 class boss_heigan_40 : public CreatureScript
 {
 public:
@@ -120,8 +94,6 @@ public:
         bool _moveRight{true};
         TaskScheduler _eruptionScheduler;
 
-        GuidList portedPlayersThisPhase;
-
         void Reset() override
         {
             BossAI::Reset();
@@ -129,8 +101,6 @@ public:
             _currentSection = 3;
             _moveRight = true;
             _eruptionScheduler.CancelAll();
-            portedPlayersThisPhase.clear();
-            KillPlayersInTheTunnel();
         }
 
         void KilledUnit(Unit* who) override
@@ -139,7 +109,6 @@ public:
                 return;
 
             Talk(SAY_SLAY);
-            // instance->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
         }
 
         void JustDied(Unit*  killer) override
@@ -170,18 +139,8 @@ public:
                 me->SetReactState(REACT_AGGRESSIVE);
                 DoZoneInCombat();
 
-                ScheduleTimedEvent(12s, 15s, [&] {
-                    // DoCastSelf(SPELL_SPELL_DISRUPTION);
-                    me->CastCustomSpell(SPELL_DISRUPTION_40, SPELLVALUE_RADIUS_MOD, 2500, me, false); // 25yd
-                }, 10s);
-                ScheduleTimedEvent(17s, [&] {
-                    // DoCastSelf(SPELL_DECREPIT_FEVER);
-                    int32 bp1 = 499;
-                    me->CastCustomSpell(me, SPELL_DECREPIT_FEVER, 0, &bp1, 0, false, nullptr, nullptr, ObjectGuid::Empty);
-                }, 22s, 25s);
-                ScheduleTimedEvent(40s, [&] {
-                    DoEventTeleportPlayer(); // this currently kills the players that get teleported and was not set to repeat, so setting repeat timer really high.
-                }, 600s);
+                ScheduleTimedEvent(12s, 15s, [&] { DoCastSelf(SPELL_DISRUPTION); }, 10s);
+                ScheduleTimedEvent(17s, [&] { DoCastSelf(SPELL_DECREPIT_FEVER); }, 22s, 25s);
 
                 _eruptionScheduler.Schedule(15s, [this](TaskContext context){
                     instance->SetData(DATA_HEIGAN_ERUPTION, _currentSection);
@@ -196,8 +155,6 @@ public:
                 }).Schedule(90s, [this](TaskContext /*context*/) {
                     StartFightPhase(PHASE_FAST_DANCE);
                 });
-
-                portedPlayersThisPhase.clear(); // currently pointless because players that got teleported are dead and the teleport event only happens once
             }
             else // if (phase == PHASE_FAST_DANCE)
             {
@@ -241,52 +198,6 @@ public:
             return true;
         }
 
-        void KillPlayersInTheTunnel()
-        {
-            // hackfix: kill everyone in the tunnel
-            Map::PlayerList const& PlayerList = me->GetMap()->GetPlayers();
-            for (auto const& itr : PlayerList)
-                if (Player* player = itr.GetSource())
-                    if (player->IsAlive() && !player->IsGameMaster())
-                        if (player->GetPositionY() <= -3735.0f)
-                            player->KillSelf();
-        }
-
-        void DoEventTeleportPlayer()
-        {
-            std::list<Unit*> candidates;
-            SelectTargetList(candidates, 3, SelectTargetMethod::Random, 0, [&](Unit* target)
-            {
-                if (!target->IsPlayer()) // never target nonplayers (pets, guardians, etc.)
-                    return false;
-                if (!target->IsAlive())
-                    return false;
-                if (me->GetVictim() == target) // never target tank
-                    return false;
-                // skip players who already have been teleported this phase
-                if (std::find(portedPlayersThisPhase.begin(), portedPlayersThisPhase.end(), target->GetGUID()) != portedPlayersThisPhase.end())
-                    return false;
-                return true;
-            });
-
-            if (candidates.empty())
-                return;
-
-            for (int i = 0; i < 3 ; i++)
-            {
-                if (candidates.empty())
-                    break;
-                auto itr = candidates.begin();
-                if (candidates.size() > 1)
-                    std::advance(itr, urand(0, candidates.size() - 1));
-                Unit *target = *itr;
-                candidates.erase(itr);
-                portedPlayersThisPhase.push_back(target->GetGUID());
-                DoModifyThreatByPercent(target, -99); // prevent heigan chasing and resetting
-                target->CastSpell(target, SPELL_TELEPORT_PLAYERS, true);
-            }
-        }
-
         void UpdateAI(uint32 diff) override
         {
             if (!IsInRoom(me))
@@ -302,6 +213,11 @@ public:
             }
 
             _eruptionScheduler.Update(diff);
+
+            // Both lines were missing: he never swung at anybody, and Decrepit Fever, Disruption and the Plague Cloud
+            // of the fast dance never came.
+            scheduler.Update(diff);
+            DoMeleeAttackIfReady();
         }
     };
 };

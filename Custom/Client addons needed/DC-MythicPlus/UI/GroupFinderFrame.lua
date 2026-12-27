@@ -121,6 +121,7 @@ local LFG_ICON_BY_MAP = {
     -- derive to an existing key, so each is mapped: copies of a stock instance take its stock icon;
     -- crescentgrove (retail lfgicon-everbloom) and emeraldsanctum (retail lfgicon-emeralddream) ship in
     -- patch-5, timbermawhold (retail lfgicon-darkheartthicket) since 2026-11-17.
+    [815] = "shadowfangkeep",   [816] = "scarletmonastery", -- Gilneas City has no icon of its own in any client
     [819] = "timbermawhold",    [820] = "blackfathomdeeps", [821] = "stratholme",
     [822] = "scholomance",      [823] = "crescentgrove",    [824] = "emeraldsanctum",
     [825] = "shadowfangkeep",   [2875] = "karazhan",
@@ -182,7 +183,7 @@ GF.ERAS = {
 -- shows up under Wrath of the Lich King. Some Cataclysm ids are not ported yet and listed ahead.
 local ERA_MAPS = {
     [2] = { 249 }, -- Onyxia's Lair: Classic in Map.dbc, but this is the level 80 version
-    [7] = { 819, 820, 821, 822, 823, 824 },
+    [7] = { 815, 816, 819, 820, 821, 822, 823, 824 },
     [3] = { 643, 644, 645, 657, 669, 670, 671, 720, 725, 754, 755, 757, 825, 859, 938, 939, 940, 967 },
     [4] = { 959, 960, 961, 962, 994, 996, 1001, 1004, 1007, 1008, 1009, 1011, 1098, 1136 },
     [5] = { 1456, 1458, 1466, 1477, 1492, 1493, 1501, 1516, 1520, 1530, 1544, 1571, 1648, 1651, 1676, 1677,

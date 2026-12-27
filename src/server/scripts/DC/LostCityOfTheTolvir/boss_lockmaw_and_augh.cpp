@@ -288,6 +288,7 @@ struct boss_augh : public BossAI
                 events.ScheduleEvent(EVENT_MOVE_HOME_POS, 1s);
                 break;
             case ACTION_AUGH_ATTACKABLE:
+                me->SetIsCombatDisallowed(false); // his template carries CREATURE_FLAG_EXTRA_CANNOT_ENTER_COMBAT
                 me->SetReactState(REACT_AGGRESSIVE);
                 me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
                 break;
@@ -330,6 +331,7 @@ struct boss_augh : public BossAI
                     events.ScheduleEvent(EVENT_TALK_TAUNT_1, 15s, 0, PHASE_INTRO);
                     break;
                 case EVENT_MAKE_ATTACKABLE:
+                    me->SetIsCombatDisallowed(false);
                     me->SetReactState(REACT_AGGRESSIVE);
                     me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
                     break;

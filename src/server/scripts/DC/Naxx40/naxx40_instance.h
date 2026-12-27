@@ -59,6 +59,7 @@ enum NaxxramasData
     DATA_SAPPHIRON_BOSS             = 110,
     DATA_KELTHUZAD_BOSS             = 111,
     DATA_LICH_KING_BOSS             = 112,
+    DATA_MAEXXNA_BOSS               = 113,
 
     DATA_LOATHEB_PORTAL             = 200,
     DATA_MAEXXNA_PORTAL             = 201,
@@ -296,8 +297,9 @@ enum NaxxramasEvent
 
 enum NaxxramasMisc
 {
-    SPELL_ERUPTION                  = 29371,
+    SPELL_ERUPTION                  = 947094,
     SPELL_EXPLODE                   = 28433,
+    SPELL_EXPLODE_160               = 947058, // the same on map 2921
     SPELL_THE_FOUR_HORSEMAN_CREDIT  = 59450,
 
     ACTION_SAPPHIRON_BIRTH          = 1,

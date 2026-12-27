@@ -27,7 +27,10 @@
 #include "InstanceScript.h"
 #include "Log.h"
 #include "ObjectMgr.h"
+#include "PetIdentity.h"
 #include "PetPackets.h"
+#include "PetSpellKinds.h"
+#include "PetState.h"
 #include "Player.h"
 #include "QueryHolder.h"
 #include "ScriptMgr.h"
@@ -208,6 +211,10 @@ std::pair<PetStable::PetInfo const*, PetSaveMode> Pet::GetLoadPetInfo(PetStable 
         if (stable.CurrentPet)
             return { &stable.CurrentPet.value(), PET_SAVE_AS_CURRENT };
 
+        // DarkChaos: a hunter can own a permanent summoned pet as well, Call Pet means the beast
+        if (PetStable::PetInfo const* pet = stable.GetUnslottedHunterPet())
+            return { pet, PET_SAVE_NOT_IN_SLOT };
+
         if (!stable.UnslottedPets.empty())
             return { &stable.UnslottedPets.front(), PET_SAVE_NOT_IN_SLOT };
     }
@@ -293,10 +300,9 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
         return true;
     }
 
-    if (getPetType() == HUNTER_PET || GetCreatureTemplate()->type == CREATURE_TYPE_DEMON || GetCreatureTemplate()->type == CREATURE_TYPE_UNDEAD)
-        GetCharmInfo()->SetPetNumber(petInfo->PetNumber, IsPermanentPetFor(owner)); // Show pet details tab (Shift+P) only for hunter pets, demons or undead
-    else
-        GetCharmInfo()->SetPetNumber(petInfo->PetNumber, false);
+    // Show pet details tab (Shift+P) only for the pets that stay: hunter pets, demons, undead, and in DarkChaos the
+    // water elemental of a mage with the glyph for it
+    GetCharmInfo()->SetPetNumber(petInfo->PetNumber, IsPermanentPetFor(owner));
 
     SetDisplayId(petInfo->DisplayId);
     SetNativeDisplayId(petInfo->DisplayId);
@@ -314,7 +320,8 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
         case HUNTER_PET:
             SetUInt32Value(UNIT_FIELD_BYTES_0, 0x02020100); // class = warrior, gender = none, power = focus
             SetSheath(SHEATH_STATE_MELEE);
-            SetByteFlag(UNIT_FIELD_BYTES_2, 2, petInfo->WasRenamed ? UNIT_CAN_BE_ABANDONED : UNIT_CAN_BE_RENAMED | UNIT_CAN_BE_ABANDONED);
+            // DarkChaos: a hunter pet can be renamed at any time, not only once
+            SetByteFlag(UNIT_FIELD_BYTES_2, 2, UNIT_CAN_BE_RENAMED | UNIT_CAN_BE_ABANDONED);
 
             ReplaceAllUnitFlags(UNIT_FLAG_PLAYER_CONTROLLED);
                                                             // this enables popup window (pet abandon, cancel)
@@ -416,14 +423,15 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
         owner->ToPlayer()->SetLastPetNumber(petInfo->PetNumber);
 
     owner->GetSession()->AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(std::make_shared<PetLoadQueryHolder>(ownerid, petInfo->PetNumber)))
-        .AfterComplete([this, owner, session = owner->GetSession(), isTemporarySummon, current, lastSaveTime = petInfo->LastSaveTime, savedhealth = petInfo->Health, savedmana = petInfo->Mana, healthPct, fullMana]
+        .AfterComplete([this, owner, session = owner->GetSession(), petNumber = petInfo->PetNumber, isTemporarySummon, current, lastSaveTime = petInfo->LastSaveTime, savedhealth = petInfo->Health, savedmana = petInfo->Mana, healthPct, fullMana, startMs = getMSTime()]
         (SQLQueryHolderBase const& holder)
     {
         if (session->GetPlayer() != owner || owner->GetPet() != this)
             return;
 
         // passing previous checks ensure that 'this' is still valid
-        if (m_removed)
+        // DarkChaos: but it can be another pet at the same address, if the owner changed pets while this load waited
+        if (m_removed || m_charmInfo->GetPetNumber() != petNumber)
             return;
 
         InitTalentForLevel(); // set original talents points before spell loading
@@ -444,6 +452,9 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
 
             CastPetAuras(current);
         }
+
+        // Before the saved health is set below: a script may change the maximum
+        sScriptMgr->OnPetLoaded(this);
 
         CleanupActionBar();                                     // remove unknown spells from action bar after load
 
@@ -496,12 +507,14 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
         LoadTemplateImmunities(0);
         //LoadMechanicTemplateImmunity();
         m_loading = false;
+        DarkChaos::PetCounters::CountLoad(getMSTimeDiff(startMs, getMSTime()), session->IsBot());
     });
 
     return true;
 }
 
-void Pet::SavePetToDB(PetSaveMode mode)
+// DarkChaos: everything goes into one transaction, the caller's if it brings one. The caller commits its own.
+void Pet::SavePetToDB(PetSaveMode mode, CharacterDatabaseTransaction trans /*= nullptr*/)
 {
     // not save not player pets
     if (!GetOwnerGUID().IsPlayer())
@@ -517,14 +530,19 @@ void Pet::SavePetToDB(PetSaveMode mode)
     if (m_loading)
     {
         if (mode == PET_SAVE_AS_DELETED)
-            DeleteFromDB(m_charmInfo->GetPetNumber());
+        {
+            if (trans)
+                DeleteFromDB(m_charmInfo->GetPetNumber(), trans);
+            else
+                DeleteFromDB(m_charmInfo->GetPetNumber());
+        }
         else if (mode > PET_SAVE_AS_CURRENT)
         {
             CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_SLOT_BY_ID);
             stmt->SetData(0, uint8(mode));
             stmt->SetData(1, GetOwnerGUID().GetCounter());
             stmt->SetData(2, m_charmInfo->GetPetNumber());
-            CharacterDatabase.Execute(stmt);
+            CharacterDatabase.ExecuteOrAppend(trans, stmt);
         }
 
         return;
@@ -545,7 +563,10 @@ void Pet::SavePetToDB(PetSaveMode mode)
     uint32 curhealth = GetHealth();
     uint32 curmana = GetPower(POWER_MANA);
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    bool const ownTransaction = !trans;
+    if (ownTransaction)
+        trans = CharacterDatabase.BeginTransaction();
+
     // save auras before possibly removing them
     _SaveAuras(trans);
 
@@ -555,30 +576,22 @@ void Pet::SavePetToDB(PetSaveMode mode)
 
     _SaveSpells(trans);
     GetSpellHistory()->SaveToDB<Pet>(trans);
-    CharacterDatabase.CommitTransaction(trans);
 
     // current/stable/not_in_slot
     if (mode >= PET_SAVE_AS_CURRENT)
     {
         ObjectGuid::LowType ownerLowGUID = GetOwnerGUID().GetCounter();
-        trans = CharacterDatabase.BeginTransaction();
         // remove current data
 
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_PET_BY_ID);
         stmt->SetData(0, m_charmInfo->GetPetNumber());
         trans->Append(stmt);
 
-        // prevent existence another hunter pet in PET_SAVE_AS_CURRENT and PET_SAVE_NOT_IN_SLOT
-        if (getPetType() == HUNTER_PET && (mode == PET_SAVE_AS_CURRENT || mode > PET_SAVE_LAST_STABLE_SLOT))
-        {
-            stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_PET_BY_SLOT);
-            stmt->SetData(0, ownerLowGUID);
-            stmt->SetData(1, uint8(PET_SAVE_AS_CURRENT));
-            stmt->SetData(2, uint8(PET_SAVE_LAST_STABLE_SLOT));
-            trans->Append(stmt);
-        }
-        // other pets keep their rows when unsummoned, so only move them out of the current slot
-        else if (mode == PET_SAVE_AS_CURRENT)
+        // Other pets keep their rows, so only move them out of the current slot.
+        // DarkChaos: also the pets of a hunter. The stock server deletes every other row in the current slot or not in
+        // a stable slot here, and several database threads do not keep the order of the statements: a pet on its way
+        // into the stable was still in the current slot and gone. Player::_LoadPetStable gives such a pet a slot.
+        if (mode == PET_SAVE_AS_CURRENT)
         {
             stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_SLOT_BY_SLOT_EXCLUDE_ID);
             stmt->SetData(0, uint8(PET_SAVE_NOT_IN_SLOT));
@@ -620,20 +633,27 @@ void Pet::SavePetToDB(PetSaveMode mode)
         stmt->SetData(16, actionBar);
 
         trans->Append(stmt);
-        CharacterDatabase.CommitTransaction(trans);
     }
     // delete
     else
     {
         RemoveAllAuras();
-        DeleteFromDB(m_charmInfo->GetPetNumber());
+        DeleteFromDB(m_charmInfo->GetPetNumber(), trans);
     }
+
+    if (ownTransaction)
+        CharacterDatabase.CommitTransaction(trans);
 }
 
 void Pet::DeleteFromDB(ObjectGuid::LowType guidlow)
 {
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    DeleteFromDB(guidlow, trans);
+    CharacterDatabase.CommitTransaction(trans);
+}
 
+void Pet::DeleteFromDB(ObjectGuid::LowType guidlow, CharacterDatabaseTransaction trans)
+{
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_PET_BY_ID);
     stmt->SetData(0, guidlow);
     trans->Append(stmt);
@@ -653,8 +673,6 @@ void Pet::DeleteFromDB(ObjectGuid::LowType guidlow)
     stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PET_SPELL_COOLDOWNS);
     stmt->SetData(0, guidlow);
     trans->Append(stmt);
-
-    CharacterDatabase.CommitTransaction(trans);
 }
 
 void Pet::setDeathState(DeathState s, bool /*despawn = false*/)                       // overwrite virtual Creature::setDeathState and Unit::setDeathState
@@ -706,6 +724,10 @@ void Pet::Update(uint32 diff)
                 if (!owner || (!IsWithinDistInMap(owner, GetMap()->GetVisibilityRange()) && !isPossessed()) || (isControlled() && !owner->GetPetGUID()))
                     //if (!owner || (!IsWithinDistInMap(owner, GetMap()->GetVisibilityDistance()) && (owner->GetCharmGUID() && (owner->GetCharmGUID() != GetGUID()))) || (isControlled() && !owner->GetPetGUID()))
                 {
+                    if (owner && owner->GetPetGUID() == GetGUID())
+                        DarkChaos::PetCounters::Count(DarkChaos::PetCounter::RemovedForDistance,
+                            DarkChaos::IsBotPet(this));
+
                     Remove(PET_SAVE_NOT_IN_SLOT, true);
                     return;
                 }
@@ -963,7 +985,10 @@ void Pet::GivePetLevel(uint8 level)
     }
 
     InitStatsForLevel(level);
-    InitLevelupSpellsForLevel();
+    // DarkChaos: a hunter pet that is still loading learns after its saved spells are there (LoadPetFromDB). Before
+    // them, a new rank would not know whether the old one was on autocast.
+    if (!m_loading || getPetType() != HUNTER_PET)
+        InitLevelupSpellsForLevel();
     InitTalentForLevel();
 }
 
@@ -990,7 +1015,12 @@ bool Pet::CreateBaseAtCreature(Creature* creature)
         return false;
     }
 
-    SetDisplayId(creature->GetDisplayId());
+    // DarkChaos: the look you tame is the look you keep. The native display is what the database stores, and the one
+    // chosen from the template above is random when a beast has several. A creature under a transform (Polymorph, ...)
+    // gives its own look, not the one of the spell.
+    uint32 const displayId = creature->getTransForm() ? creature->GetNativeDisplayId() : creature->GetDisplayId();
+    SetDisplayId(displayId);
+    SetNativeDisplayId(displayId);
 
     UpdatePositionData();
 
@@ -1114,7 +1144,9 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
     SetAttackTime(OFF_ATTACK, attackTime);
     SetAttackTime(RANGED_ATTACK, BASE_ATTACK_TIME);
 
-    SetFloatValue(UNIT_MOD_CAST_SPEED, 1.0f);
+    // DarkChaos: it is 1 since the creature was made. A pet that gains a level keeps what its auras did to it.
+    if (GetFloatValue(UNIT_MOD_CAST_SPEED) <= 0.0f)
+        SetFloatValue(UNIT_MOD_CAST_SPEED, 1.0f);
 
     // scale
     SetObjectScale(GetNativeObjectScale());
@@ -1482,6 +1514,11 @@ bool Pet::HaveInDiet(ItemTemplate const* item) const
     if (!item->FoodType)
         return false;
 
+    // DarkChaos: also what this pet likes best, which its family may not eat
+    if (DarkChaos::PetTraits const* traits = DarkChaos::GetPetTraits(this))
+        if (traits->FavouriteFood == item->FoodType)
+            return true;
+
     CreatureTemplate const* cInfo = GetCreatureTemplate();
     if (!cInfo)
         return false;
@@ -1749,7 +1786,7 @@ bool Pet::addSpell(uint32 spellId, ActiveStates active /*= ACT_DECIDE*/, PetSpel
     if (active == ACT_DECIDE)                               // active was not used before, so we save it's autocast/passive state here
     {
         if (spellInfo->IsAutocastable())
-            newspell.active = ACT_ENABLED;
+            newspell.active = DarkChaos::StartsOnAutocast(this, spellInfo) ? ACT_ENABLED : ACT_DISABLED; // DarkChaos
         else
             newspell.active = ACT_PASSIVE;
     }
@@ -1921,10 +1958,14 @@ bool Pet::removeSpell(uint32 spell_id, bool learn_prev, bool clear_ab)
     if (itr->second.state == PETSPELL_REMOVED)
         return false;
 
+    bool const wasOnAutocast = itr->second.active == ACT_ENABLED;
+
     if (itr->second.state == PETSPELL_NEW)
         m_spells.erase(itr);
     else
         itr->second.state = PETSPELL_REMOVED;
+
+    std::erase(m_autospells, spell_id);                     // DarkChaos: or the pet goes on casting it
 
     RemoveAurasDueToSpell(spell_id);
 
@@ -1943,7 +1984,10 @@ bool Pet::removeSpell(uint32 spell_id, bool learn_prev, bool clear_ab)
     if (learn_prev)
     {
         if (uint32 prev_id = sSpellMgr->GetPrevSpellInChain (spell_id))
+        {
             learnSpell(prev_id);
+            DarkChaos::KeepAutocastOfRank(this, prev_id, wasOnAutocast);
+        }
         else
             learn_prev = false;
     }
@@ -2200,6 +2244,10 @@ void Pet::ToggleAutocast(SpellInfo const* spellInfo, bool apply)
     {
         if (autospellItr == m_autospells.end())
         {
+            // DarkChaos: of each kind only one. While loading the saved state comes first, see OnPetLoaded
+            if (!m_loading)
+                DarkChaos::TurnOffOthersOfKind(this, spellInfo);
+
             m_autospells.push_back(spellInfo->Id);
 
             if (itr->second.active != ACT_ENABLED)
@@ -2412,6 +2460,20 @@ void Pet::FillPetInfo(PetStable::PetInfo* petInfo) const
 Player* Pet::GetOwner() const
 {
     return m_owner;
+}
+
+void Pet::SetObjectScale(float scale)
+{
+    Guardian::SetObjectScale(scale * _sizeFactor);
+}
+
+void Pet::SetSizeFactor(float factor)
+{
+    if (_sizeFactor == factor)
+        return;
+
+    _sizeFactor = factor;
+    RecalculateObjectScale();
 }
 
 void Pet::SetActionsDisabled(bool disable)

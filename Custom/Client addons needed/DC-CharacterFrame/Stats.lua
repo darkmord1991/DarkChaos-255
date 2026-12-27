@@ -344,11 +344,10 @@ local function CreateHeader(content, title, key)
     return hdr
 end
 
-local function CreateRow(content, index)
-    local row = CreateFrame("Frame", "DCCharacterStatRow" .. index, content, "StatFrameTemplate")
+local function CreateRow(content, name)
+    local row = CreateFrame("Frame", name, content, "StatFrameTemplate")
     row:SetWidth(CONTENT_W)
     row:SetHeight(ROW_H)
-    local name = row:GetName()
     local label = _G[name .. "Label"]
     label:ClearAllPoints()
     label:SetPoint("LEFT", row, "LEFT", 8, 0)
@@ -369,6 +368,10 @@ local function CreateRow(content, index)
     hl:SetAlpha(0.3)
     return row
 end
+
+-- The pet page has the same look
+DCCF.CreateStatHeader = CreateHeader
+DCCF.CreateStatRow = CreateRow
 
 function DCCF:BuildStatsPane(parent)
     local pane = CreateFrame("Frame", "DCCharacterStatsPane", parent)
@@ -432,7 +435,7 @@ function DCCF:BuildStatsPane(parent)
         local entry = { def = cat, header = CreateHeader(content, cat.title, cat.key), rows = {} }
         for _, stat in ipairs(cat.stats) do
             rowIndex = rowIndex + 1
-            local row = CreateRow(content, rowIndex)
+            local row = CreateRow(content, "DCCharacterStatRow" .. rowIndex)
             row.statKind = stat[1]
             row.statArg = stat[2]
             table.insert(entry.rows, row)

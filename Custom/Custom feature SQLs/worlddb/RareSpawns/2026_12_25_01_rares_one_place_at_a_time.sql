@@ -1,0 +1,197 @@
+-- =============================================================================
+-- Rares: one place at a time (order of 2026-12-25)
+-- =============================================================================
+-- 41 rares stood at two to seven places AT ONCE: their spawn points came in without a pool. The old-world originals
+-- of the rares on maps 751 to 753 are in such pools, the imported copies lost them. The rare markers know one place
+-- per rare, so the others never had a marker.
+--
+--   1. One pool per rare, at most one of its places at a time, drawn anew after each death (as pools 133000101-112).
+--   2. 25 of them came back after 5 minutes (the import's default): now one hour. All other times stay.
+--   3. Warbringer Mox'na and Majestic Elderhorn are away on their world quest day (events 237 and 245). The core
+--      switches a pool through game_event_pool; rows per spawn would bring back all places after such a day.
+--
+-- Not in here: Champion of the Black Flame (73171), three that walk together on purpose.
+-- Works from the next server start. Can be run twice. Undo: the file of the same name with _undo.
+-- =============================================================================
+
+-- ---------------------------------------------------------------- 1. pools
+DELETE FROM `pool_template` WHERE `entry` BETWEEN 133000201 AND 133000241;
+INSERT INTO `pool_template` (`entry`, `max_limit`, `description`) VALUES
+(133000201, 1, 'DC Rare: Scarlet Judge (3601837) - Cataclysm Eastern Kingdoms'),
+(133000202, 1, 'DC Rare: Scarlet Executioner (3601841) - Cataclysm Eastern Kingdoms'),
+(133000203, 1, 'DC Rare: Scarlet Smith (3601885) - Cataclysm Eastern Kingdoms'),
+(133000204, 1, 'DC Rare: Lost Soul (4101531) - Cataclysm Eastern Kingdoms'),
+(133000205, 1, 'DC Rare: Warleader Krazzilak (4208199) - Uldum and Tanaris'),
+(133000206, 1, 'DC Rare: Omgorn the Lost (4208201) - Uldum and Tanaris'),
+(133000207, 1, 'DC Rare: Kregg Keelhaul (4208203) - Uldum and Tanaris'),
+(133000208, 1, 'DC Rare: Haarka the Ravenous (4208205) - Uldum and Tanaris'),
+(133000209, 1, 'DC Rare: Gosh-Haldir (4302476) - Twilight Highlands and neighbours'),
+(133000210, 1, 'DC Rare: Shadowforge Commander (4302744) - Twilight Highlands and neighbours'),
+(133000211, 1, 'DC Rare: Barricade (4302749) - Twilight Highlands and neighbours'),
+(133000212, 1, 'DC Rare: Rumbler (4302752) - Twilight Highlands and neighbours'),
+(133000213, 1, 'DC Rare: Broken Tooth (4302850) - Twilight Highlands and neighbours'),
+(133000214, 1, 'DC Rare: Zaricotl (4302931) - Twilight Highlands and neighbours'),
+(133000215, 1, 'DC Rare: Rekk''tilac (4308277) - Twilight Highlands and neighbours'),
+(133000216, 1, 'DC Rare: Faulty War Golem (4308279) - Twilight Highlands and neighbours'),
+(133000217, 1, 'DC Rare: Scald (4308281) - Twilight Highlands and neighbours'),
+(133000218, 1, 'DC Rare: Highlord Mastrogonde (4308282) - Twilight Highlands and neighbours'),
+(133000219, 1, 'DC Rare: Slave Master Blackheart (4308283) - Twilight Highlands and neighbours'),
+(133000220, 1, 'DC Rare: The Behemoth (4308924) - Twilight Highlands and neighbours'),
+(133000221, 1, 'DC Rare: Thauris Balgarr (4308978) - Twilight Highlands and neighbours'),
+(133000222, 1, 'DC Rare: Gruklash (4308979) - Twilight Highlands and neighbours'),
+(133000223, 1, 'DC Rare: Malfunctioning Reaver (4308981) - Twilight Highlands and neighbours'),
+(133000224, 1, 'DC Rare: Hahk''Zor (4309602) - Twilight Highlands and neighbours'),
+(133000225, 1, 'DC Rare: Gorgon''och (4309604) - Twilight Highlands and neighbours'),
+(133000226, 1, 'DC Rare: Deathmaw (4310077) - Twilight Highlands and neighbours'),
+(133000227, 1, 'DC Rare: Terrorspark (4310078) - Twilight Highlands and neighbours'),
+(133000228, 1, 'DC Rare: 7:XT (4314224) - Twilight Highlands and neighbours'),
+(133000229, 1, 'DC Rare: Lord Condar (4314268) - Twilight Highlands and neighbours'),
+(133000230, 1, 'DC Rare: Karr the Darkener (50347) - Pandaria'),
+(133000231, 1, 'DC Rare: Krol the Blade (50356) - Pandaria'),
+(133000232, 1, 'DC Rare: Zandalari Warscout (69768) - Pandaria'),
+(133000233, 1, 'DC Rare: Great Turtle Furyshell (73161) - Pandaria'),
+(133000234, 1, 'DC Rare: Zandalari Warscout (2269768) - Pandaria'),
+(133000235, 1, 'DC Rare: Warbringer Mox''na (90164) - Broken Isles'),
+(133000236, 1, 'DC Rare: Deathguard Adams (92626) - Broken Isles'),
+(133000237, 1, 'DC Rare: Apothecary Perez (92634) - Broken Isles'),
+(133000238, 1, 'DC Rare: Urgev the Flayer (93401) - Broken Isles'),
+(133000239, 1, 'DC Rare: Majestic Elderhorn (96410) - Broken Isles'),
+(133000240, 1, 'DC Rare: Coura, Mistress of Arcana (108255) - Broken Isles'),
+(133000241, 1, 'DC Rare: Myonix (110340) - Broken Isles');
+
+DELETE FROM `pool_creature` WHERE `pool_entry` BETWEEN 133000201 AND 133000241;
+INSERT INTO `pool_creature` (`guid`, `pool_entry`, `chance`, `description`) VALUES
+(13013917, 133000201, 0, 'Scarlet Judge, place 1'),
+(13013918, 133000201, 0, 'Scarlet Judge, place 2'),
+(13013921, 133000202, 0, 'Scarlet Executioner, place 1'),
+(13013922, 133000202, 0, 'Scarlet Executioner, place 2'),
+(13013955, 133000203, 0, 'Scarlet Smith, place 1'),
+(13013956, 133000203, 0, 'Scarlet Smith, place 2'),
+(16719485, 133000204, 0, 'Lost Soul, place 1'),
+(16719686, 133000204, 0, 'Lost Soul, place 2'),
+(16719690, 133000204, 0, 'Lost Soul, place 3'),
+(10061333, 133000205, 0, 'Warleader Krazzilak, place 1'),
+(10061334, 133000205, 0, 'Warleader Krazzilak, place 2'),
+(10061336, 133000206, 0, 'Omgorn the Lost, place 1'),
+(10061337, 133000206, 0, 'Omgorn the Lost, place 2'),
+(10061339, 133000207, 0, 'Kregg Keelhaul, place 1'),
+(10061340, 133000207, 0, 'Kregg Keelhaul, place 2'),
+(10061342, 133000208, 0, 'Haarka the Ravenous, place 1'),
+(10061343, 133000208, 0, 'Haarka the Ravenous, place 2'),
+(14018769, 133000209, 0, 'Gosh-Haldir, place 1'),
+(14018770, 133000209, 0, 'Gosh-Haldir, place 2'),
+(14021717, 133000210, 0, 'Shadowforge Commander, place 1'),
+(14021718, 133000210, 0, 'Shadowforge Commander, place 2'),
+(14021719, 133000210, 0, 'Shadowforge Commander, place 3'),
+(14021720, 133000210, 0, 'Shadowforge Commander, place 4'),
+(14021732, 133000211, 0, 'Barricade, place 1'),
+(14021733, 133000211, 0, 'Barricade, place 2'),
+(14021740, 133000212, 0, 'Rumbler, place 1'),
+(14021741, 133000212, 0, 'Rumbler, place 2'),
+(14021742, 133000212, 0, 'Rumbler, place 3'),
+(14021743, 133000212, 0, 'Rumbler, place 4'),
+(14021933, 133000213, 0, 'Broken Tooth, place 1'),
+(14021935, 133000213, 0, 'Broken Tooth, place 2'),
+(14023271, 133000214, 0, 'Zaricotl, place 1'),
+(14023273, 133000214, 0, 'Zaricotl, place 2'),
+(14061369, 133000215, 0, 'Rekk''tilac, place 1'),
+(14061371, 133000215, 0, 'Rekk''tilac, place 2'),
+(14061375, 133000216, 0, 'Faulty War Golem, place 1'),
+(14061377, 133000216, 0, 'Faulty War Golem, place 2'),
+(14061378, 133000216, 0, 'Faulty War Golem, place 3'),
+(14061379, 133000216, 0, 'Faulty War Golem, place 4'),
+(14061381, 133000217, 0, 'Scald, place 1'),
+(14061382, 133000217, 0, 'Scald, place 2'),
+(14061383, 133000218, 0, 'Highlord Mastrogonde, place 1'),
+(14061384, 133000218, 0, 'Highlord Mastrogonde, place 2'),
+(14061385, 133000218, 0, 'Highlord Mastrogonde, place 3'),
+(14061386, 133000218, 0, 'Highlord Mastrogonde, place 4'),
+(14061387, 133000219, 0, 'Slave Master Blackheart, place 1'),
+(14061388, 133000219, 0, 'Slave Master Blackheart, place 2'),
+(14061389, 133000219, 0, 'Slave Master Blackheart, place 3'),
+(14061390, 133000219, 0, 'Slave Master Blackheart, place 4'),
+(14061391, 133000219, 0, 'Slave Master Blackheart, place 5'),
+(14065161, 133000220, 0, 'The Behemoth, place 1'),
+(14065162, 133000220, 0, 'The Behemoth, place 2'),
+(14065163, 133000220, 0, 'The Behemoth, place 3'),
+(14065164, 133000220, 0, 'The Behemoth, place 4'),
+(14065165, 133000220, 0, 'The Behemoth, place 5'),
+(14065552, 133000221, 0, 'Thauris Balgarr, place 1'),
+(14065553, 133000221, 0, 'Thauris Balgarr, place 2'),
+(14065554, 133000221, 0, 'Thauris Balgarr, place 3'),
+(14065555, 133000221, 0, 'Thauris Balgarr, place 4'),
+(14065557, 133000221, 0, 'Thauris Balgarr, place 5'),
+(14065558, 133000221, 0, 'Thauris Balgarr, place 6'),
+(14065559, 133000221, 0, 'Thauris Balgarr, place 7'),
+(14065565, 133000222, 0, 'Gruklash, place 1'),
+(14065567, 133000222, 0, 'Gruklash, place 2'),
+(14065570, 133000223, 0, 'Malfunctioning Reaver, place 1'),
+(14065571, 133000223, 0, 'Malfunctioning Reaver, place 2'),
+(14065572, 133000223, 0, 'Malfunctioning Reaver, place 3'),
+(14067032, 133000224, 0, 'Hahk''Zor, place 1'),
+(14067033, 133000224, 0, 'Hahk''Zor, place 2'),
+(14067034, 133000224, 0, 'Hahk''Zor, place 3'),
+(14067035, 133000224, 0, 'Hahk''Zor, place 4'),
+(14067036, 133000225, 0, 'Gorgon''och, place 1'),
+(14067037, 133000225, 0, 'Gorgon''och, place 2'),
+(14067038, 133000225, 0, 'Gorgon''och, place 3'),
+(14067039, 133000225, 0, 'Gorgon''och, place 4'),
+(14067040, 133000225, 0, 'Gorgon''och, place 5'),
+(14068439, 133000226, 0, 'Deathmaw, place 1'),
+(14068440, 133000226, 0, 'Deathmaw, place 2'),
+(14068442, 133000227, 0, 'Terrorspark, place 1'),
+(14068443, 133000227, 0, 'Terrorspark, place 2'),
+(14068444, 133000227, 0, 'Terrorspark, place 3'),
+(14077528, 133000228, 0, '7:XT, place 1'),
+(14077533, 133000228, 0, '7:XT, place 2'),
+(14077581, 133000229, 0, 'Lord Condar, place 1'),
+(14077584, 133000229, 0, 'Lord Condar, place 2'),
+(4426808, 133000230, 0, 'Karr the Darkener, place 1'),
+(4427366, 133000230, 0, 'Karr the Darkener, place 2'),
+(4426822, 133000231, 0, 'Krol the Blade, place 1'),
+(4427059, 133000231, 0, 'Krol the Blade, place 2'),
+(4224523, 133000232, 0, 'Zandalari Warscout, place 1'),
+(4224535, 133000232, 0, 'Zandalari Warscout, place 2'),
+(4437055, 133000233, 0, 'Great Turtle Furyshell, place 1'),
+(4437116, 133000233, 0, 'Great Turtle Furyshell, place 2'),
+(4224526, 133000234, 0, 'Zandalari Warscout, place 1'),
+(4224528, 133000234, 0, 'Zandalari Warscout, place 2'),
+(5722363, 133000235, 0, 'Warbringer Mox''na, place 1'),
+(5723356, 133000235, 0, 'Warbringer Mox''na, place 2'),
+(5744798, 133000235, 0, 'Warbringer Mox''na, place 3'),
+(5736354, 133000236, 0, 'Deathguard Adams, place 1'),
+(5741672, 133000236, 0, 'Deathguard Adams, place 2'),
+(5736358, 133000237, 0, 'Apothecary Perez, place 1'),
+(5741662, 133000237, 0, 'Apothecary Perez, place 2'),
+(5734225, 133000238, 0, 'Urgev the Flayer, place 1'),
+(5734312, 133000238, 0, 'Urgev the Flayer, place 2'),
+(5725931, 133000239, 0, 'Majestic Elderhorn, place 1'),
+(5741056, 133000239, 0, 'Majestic Elderhorn, place 2'),
+(5740916, 133000240, 0, 'Coura, Mistress of Arcana, place 1'),
+(5744788, 133000240, 0, 'Coura, Mistress of Arcana, place 2'),
+(5728784, 133000241, 0, 'Myonix, place 1'),
+(5728918, 133000241, 0, 'Myonix, place 2');
+
+-- ---------------------------------------------------------------- 2. an hour in place of five minutes
+UPDATE `creature` SET `spawntimesecs` = 3600 WHERE `id` IN (
+  3601837, 4208199, 4208201, 4208203, 4208205, 4302476, 4302744, 4302749, 4302752, 4302850, 4302931, 4308277,
+  4308279, 4308281, 4308282, 4308283, 4308978, 4308979, 4308981, 4309602, 4309604, 4310077, 4310078, 4314224,
+  4314268)
+  AND `guid` IN (
+  13013917, 13013918, 10061333, 10061334, 10061336, 10061337, 10061339, 10061340, 10061342, 10061343,
+  14018769, 14018770, 14021717, 14021718, 14021719, 14021720, 14021732, 14021733, 14021740, 14021741,
+  14021742, 14021743, 14021933, 14021935, 14023271, 14023273, 14061369, 14061371, 14061375, 14061377,
+  14061378, 14061379, 14061381, 14061382, 14061383, 14061384, 14061385, 14061386, 14061387, 14061388,
+  14061389, 14061390, 14061391, 14065552, 14065553, 14065554, 14065555, 14065557, 14065558, 14065559,
+  14065565, 14065567, 14065570, 14065571, 14065572, 14067032, 14067033, 14067034, 14067035, 14067036,
+  14067037, 14067038, 14067039, 14067040, 14068439, 14068440, 14068442, 14068443, 14068444, 14077528,
+  14077533, 14077581, 14077584)
+  AND `spawntimesecs` = 300;
+
+-- ---------------------------------------------------------------- 3. away on their world quest day, as a pool
+DELETE FROM `game_event_creature` WHERE `eventEntry` IN (-237, -245) AND `guid` IN (5722363, 5723356, 5725931, 5741056, 5744798);
+
+DELETE FROM `game_event_pool` WHERE `pool_entry` IN (133000235, 133000239);
+INSERT INTO `game_event_pool` (`eventEntry`, `pool_entry`) VALUES
+(-237, 133000235),
+(-245, 133000239);

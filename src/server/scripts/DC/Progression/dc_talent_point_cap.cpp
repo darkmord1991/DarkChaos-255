@@ -18,9 +18,13 @@
  * Mastery's 4 stay on top. Playerbot pet templates stop at 20 points; a cap of
  * 20 keeps every bot pet's spent points valid (16 would reset the pets of
  * hunters without Beast Mastery, which the templates filled to 20).
+ *
+ * A hunter pet with the highest bond level (Pets/dc_pet_bond.cpp) has one point
+ * more, on top of the cap and also without one.
  */
 
 #include "Config.h"
+#include "DC/Pets/dc_pet_bond.h"
 #include "Pet.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -68,19 +72,23 @@ public:
         { PETHOOK_ON_CALCULATE_MAX_TALENT_POINTS_FOR_LEVEL }) { }
 
     // `points` arrives as the level part plus the owner's SPELL_AURA_MOD_PET_TALENT_POINTS (Beast Mastery).
-    void OnCalculateMaxTalentPointsForLevel(Pet* pet, uint8 /*level*/, uint8& points) override
+    void OnCalculateMaxTalentPointsForLevel(Pet* pet, uint8 level, uint8& points) override
     {
-        uint32 maxPoints = s_maxPetTalentPoints;
-        if (!maxPoints || !pet)
+        if (!pet)
             return;
 
         int32 bonus = 0;
         if (Unit* owner = pet->GetOwner())
             bonus = owner->GetTotalAuraModifier(SPELL_AURA_MOD_PET_TALENT_POINTS);
 
-        int32 levelPoints = int32(points) - bonus;
-        if (levelPoints > int32(maxPoints))
+        uint32 const maxPoints = s_maxPetTalentPoints;
+        int32 const levelPoints = int32(points) - bonus;
+        if (maxPoints && levelPoints > int32(maxPoints))
             points = uint8(std::clamp<int32>(int32(maxPoints) + bonus, 0, 255));
+
+        // Talents start at pet level 20. A pet can be below that with a full bond, after a prestige of its owner.
+        if (level >= 20 && points < 255)
+            points += DCPets::GetBondTalentPoints(pet);
     }
 };
 
