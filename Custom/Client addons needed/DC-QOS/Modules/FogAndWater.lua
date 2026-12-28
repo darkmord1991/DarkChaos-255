@@ -65,6 +65,11 @@ local FOG_SUNLIT_CVAR = "dcVolumetricFogSunlit"
 -- under its model, so the Reach slider only matters for the haze
 local FOG_FOREVER_CVAR = "dcVolumetricFogForever"
 local FOG_REACH_CVAR = "dcVolumetricFogDistance"
+-- How thick WoW Forever's own fog is where a zone has it (the Eastern Kingdoms, Kalimdor, map 751): 1 as authored,
+-- which hides much of Stormwind and Elwynn. It needs that model, as the Reach slider needs the haze
+local FOG_FOREVER_DENSITY_SLIDER = {
+    key = "dcVolumetricFogForeverDensity", label = "WoW Forever's fog", min = 0, max = 2, step = 0.05, format = Percent,
+}
 -- WoW Forever's sun, ambient and sky colours for the zones of map 751 (the native client overrides its light tables)
 local LIGHT_CVAR = "dcForeverLight"
 
@@ -95,8 +100,8 @@ local WATER_SLIDERS = {
     { key = "dcWaterLamps", label = "Lamps and fires", min = 0, max = 2, step = 0.05, format = Percent },
 }
 
-local CVARS = { FOG_SLIDER.key, FOG_SHAFTS_CVAR, FOG_SUNLIT_CVAR, FOG_FOREVER_CVAR, LIGHT_CVAR,
-    WATER_CVAR, WATER_PBR_CVAR, WATER_SHADOWS_CVAR, OCEAN_CVAR, MAGMA_CVAR }
+local CVARS = { FOG_SLIDER.key, FOG_SHAFTS_CVAR, FOG_SUNLIT_CVAR, FOG_FOREVER_CVAR, FOG_FOREVER_DENSITY_SLIDER.key,
+    LIGHT_CVAR, WATER_CVAR, WATER_PBR_CVAR, WATER_SHADOWS_CVAR, OCEAN_CVAR, MAGMA_CVAR }
 for _, list in ipairs({ FOG_DETAIL_SLIDERS, WATER_SLIDERS }) do
     for _, info in ipairs(list) do
         table.insert(CVARS, info.key)
@@ -136,6 +141,10 @@ local function UpdateAvailability()
         end
         if sliders[FOG_REACH_CVAR] and Exists(FOG_FOREVER_CVAR) then
             addon:SetVideoControlEnabled(sliders[FOG_REACH_CVAR], fogOn and ReadNumber(FOG_FOREVER_CVAR) == 0)
+        end
+        if sliders[FOG_FOREVER_DENSITY_SLIDER.key] then
+            addon:SetVideoControlEnabled(sliders[FOG_FOREVER_DENSITY_SLIDER.key],
+                fogOn and ReadNumber(FOG_FOREVER_CVAR) ~= 0)
         end
         if available then
             fogNote:SetText("Mist along the ground and haze in the distance, lit by the zone's fog colour, the sun (with shafts where the sun's shadows fall) and nearby lamps.")
@@ -222,6 +231,13 @@ function FogAndWater.CreateSettings(parent)
             y = y - 30
             addon:CreateVideoNote(parent, y + 6, "Its sun haze, horizon and near fog for each zone and time of day. Off: the earlier haze and ground mist, whose reach the Reach slider sets.")
             y = y - 34
+            if Exists(FOG_FOREVER_DENSITY_SLIDER.key) then
+                y = y - 14
+                CreateCVarSlider(parent, 1, y, FOG_FOREVER_DENSITY_SLIDER)
+                y = y - 34
+                addon:CreateVideoNote(parent, y, "How thick that fog is in the zones of the Eastern Kingdoms and Kalimdor. 100% is as thick as in WoW Forever.")
+                y = y - 28
+            end
         end
         y = y - 10
     end

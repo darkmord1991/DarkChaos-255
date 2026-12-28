@@ -81,6 +81,7 @@ local POST_DEFAULTS = {
     dcVolumetricFogForever = "1",
     dcForeverLight = "1",
     dcVolumetricFogForeverBrightness = "0.85",
+    dcVolumetricFogForeverDensity = "0.35",
     dcWater = "0",
     dcWaterWaves = "1",
     dcWaterFoam = "1",
@@ -1319,6 +1320,10 @@ if hasFog then
         "Cataclysm's lava and slime are ticked and live")
     ok(PageText("FogAndWater", "Mist along the ground") ~= nil, "the fog's note says what it does")
     ok(CLIENT.cvars.dcVolumetricFogTemporal == "0.85", "opening it wrote nothing back")
+    ok(Label("dcVolumetricFogForeverDensity") == "WoW Forever's fog: 35%", Label("dcVolumetricFogForeverDensity"))
+    ok(Control("dcVolumetricFogForeverDensity").High:GetText() == "200%", "its scale ends at twice as thick")
+    ok(CLIENT.cvars.dcVolumetricFogForeverDensity == "0.35", "and opening the page left it alone")
+    ok(PageText("FogAndWater", "Eastern Kingdoms and Kalimdor") ~= nil, "its note says where it counts")
 
     section("fog quality off greys out its details")
     ok(Control("dcVolumetricFogDensity"):GetAlpha() == 0.5 and not Control("dcVolumetricFogDensity"):IsMouseEnabled(),
@@ -1345,8 +1350,16 @@ if hasFog then
     ok(Control("dcVolumetricFogForever"):GetAlpha() == 1, "and live while the fog is on")
     ok(Control("dcVolumetricFogDistance"):GetAlpha() == 0.5 and not Control("dcVolumetricFogDistance"):IsMouseEnabled(),
         "its own range makes the Reach slider moot")
+    ok(Control("dcVolumetricFogForeverDensity"):GetAlpha() == 1 and Control("dcVolumetricFogForeverDensity"):IsMouseEnabled(),
+        "how thick it is can be set")
+    Control("dcVolumetricFogForeverDensity"):SetValue(0.61)
+    ok(CLIENT.cvars.dcVolumetricFogForeverDensity == "0.6" and Label("dcVolumetricFogForeverDensity") == "WoW Forever's fog: 60%",
+        "it applies as it moves, on the step: " .. tostring(CLIENT.cvars.dcVolumetricFogForeverDensity))
+    ok(CLIENT.cvars.dcVolumetricFogDensity == "1", "the density of all fog stays")
     Tick(Control("dcVolumetricFogForever"))
     ok(CLIENT.cvars.dcVolumetricFogForever == "0", "unticking goes back to the haze and mist at once")
+    ok(Control("dcVolumetricFogForeverDensity"):GetAlpha() == 0.5
+        and not Control("dcVolumetricFogForeverDensity"):IsMouseEnabled(), "and its thickness waits")
     ok(Control("dcVolumetricFogDistance"):GetAlpha() == 1, "and the Reach slider wakes")
     ok(PageText("FogAndWater", "earlier haze and ground mist") ~= nil, "the note says what off means")
     ok(VideoOptionsFrameApply:IsEnabled(), "Apply wakes up")
@@ -1374,6 +1387,8 @@ if hasFog then
     ok(CLIENT.cvars.dcVolumetricFog == "0" and CLIENT.cvars.dcVolumetricFogMist == "1"
         and CLIENT.cvars.dcVolumetricFogShafts == "1", "the fog is back: " .. tostring(CLIENT.cvars.dcVolumetricFog))
     ok(CLIENT.cvars.dcVolumetricFogForever == "1", "WoW Forever's model too")
+    ok(CLIENT.cvars.dcVolumetricFogForeverDensity == "0.35", "and how thick it is: "
+        .. tostring(CLIENT.cvars.dcVolumetricFogForeverDensity))
     ok(CLIENT.cvars.dcWater == "0" and CLIENT.cvars.dcWaterReflections == "1" and CLIENT.cvars.dcWaterPbr == "1",
         "the water too")
     ok(CLIENT.cvars.dcVolumetricFogHorizon == "0.9" and CLIENT.cvars.dcWaterPbrSky == "0.6"
@@ -1392,6 +1407,7 @@ if hasFog then
     ok(Control("dcVolumetricFog"):GetAlpha() == 0.5 and not Control("dcVolumetricFog"):IsMouseEnabled(),
         "the fog's quality greys out")
     ok(Control("dcVolumetricFogDensity"):GetAlpha() == 0.5, "and its details")
+    ok(Control("dcVolumetricFogForeverDensity"):GetAlpha() == 0.5, "and WoW Forever's thickness")
     local note = PageText("FogAndWater", "Unavailable on this device")
     ok(note ~= nil and note:find("multisampling", 1, true) and note:find("Resolution", 1, true),
         "the note names multisampling and where to turn it off")

@@ -9,6 +9,7 @@ MISSING_CVARS = { dcContactShadows = true, dcContactShadowsLength = true, dcCont
     dcVolumetricFog = true, dcVolumetricFogDensity = true, dcVolumetricFogMist = true, dcVolumetricFogSun = true,
     dcVolumetricFogLights = true, dcVolumetricFogShafts = true, dcVolumetricFogTemporal = true,
     dcVolumetricFogDistance = true, dcVolumetricFogForever = true, dcForeverLight = true, dcVolumetricFogForeverBrightness = true,
+    dcVolumetricFogForeverDensity = true,
     dcWater = true, dcWaterWaves = true, dcWaterFoam = true, dcWaterReflections = true, dcWaterWakes = true,
     dcWaterPbr = true, dcWaterPbrBrightness = true, dcWaterPbrMirror = true,
     dcWaterPbrShore = true, dcWaterLamps = true, dcLiquidMagma = true,
