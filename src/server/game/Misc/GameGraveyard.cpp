@@ -22,6 +22,7 @@
 #include "MapMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include <algorithm>
 
 Graveyard* Graveyard::instance()
 {
@@ -106,22 +107,20 @@ GraveyardStruct const* Graveyard::GetClosestGraveyard(Player* player, TeamId tea
     }
 
     WorldLocation loc = player->GetWorldLocation();
-
-    if (nearCorpse)
-    {
-        loc = player->GetCorpseLocation();
-    }
-
-    uint32 mapId = loc.GetMapId();
-    float  x     = loc.GetPositionX();
-    float  y     = loc.GetPositionY();
-    float  z     = loc.GetPositionZ();
-
     uint32 zoneId = 0;
     uint32 areaId = 0;
-    player->GetZoneAndAreaId(zoneId, areaId);
 
-    return GetClosestGraveyard(mapId, x, y, z, teamId, areaId, zoneId);
+    if (nearCorpse && player->HasCorpse())
+    {
+        loc = player->GetCorpseLocation();
+        sMapMgr->GetZoneAndAreaId(player->GetPhaseMask(), zoneId, areaId,
+            loc.GetMapId(), loc.GetPositionX(), loc.GetPositionY(), loc.GetPositionZ());
+    }
+    else
+        player->GetZoneAndAreaId(zoneId, areaId);
+
+    return GetClosestGraveyard(loc.GetMapId(), loc.GetPositionX(), loc.GetPositionY(), loc.GetPositionZ(),
+        teamId, areaId, zoneId);
 }
 
 GraveyardStruct const* Graveyard::GetClosestGraveyard(uint32 mapId, float x, float y, float z, TeamId teamId,
@@ -147,36 +146,9 @@ GraveyardStruct const* Graveyard::GetClosestGraveyard(uint32 mapId, float x, flo
     // Fetch the graveyards linked to the areaId first, presumably the closer ones.
     GraveyardMapBounds range = GraveyardStore.equal_range(areaId);
 
-    // No graveyards linked to the area, search zone.
-    if (range.first == range.second)
-    {
+    // No friendly or neutral graveyards linked to the area, search zone.
+    if (std::none_of(range.first, range.second, [teamId](auto const& link) { return link.second.IsNeutralOrFriendlyToTeam(teamId); }))
         range = GraveyardStore.equal_range(zoneId);
-    }
-    else // Found a graveyard linked to the area, check if it's a valid one.
-    {
-        // An area normally carries one graveyard per faction. Only testing the
-        // first entry of the bucket meant whichever faction happened to be
-        // ordered second was thrown back to the zone search even though its own
-        // graveyard was sitting right there. For a battleground whose area
-        // hangs off a world zone (DC's Hinterland BG is area 6738 under zone 47)
-        // that zone search resolves to graveyards on the world map, and
-        // repopping there drops the player out of the battleground entirely.
-        bool anyFriendly = false;
-        for (auto itr = range.first; itr != range.second; ++itr)
-        {
-            if (itr->second.IsNeutralOrFriendlyToTeam(teamId))
-            {
-                anyFriendly = true;
-                break;
-            }
-        }
-
-        if (!anyFriendly)
-        {
-            // Nothing in the area is usable by this team, search zone.
-            range = GraveyardStore.equal_range(zoneId);
-        }
-    }
 
     MapEntry const* map = sMapStore.LookupEntry(mapId);
 

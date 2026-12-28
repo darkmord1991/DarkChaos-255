@@ -27,6 +27,7 @@
  * 14_cata_itemset_script_bindings.sql.
  */
 
+#include "ObjectAccessor.h"
 #include "ScriptMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
@@ -371,6 +372,46 @@ namespace
         }
     };
 
+    // -------------------------------------------------------------------------
+    // Druid T15 Feral 2P (138352) and Feral Rage (146874): the combo point goes to the target that was hit, never to
+    // the druid. The 100 ms keep the finishing move that triggered it from using up the new combo point at once.
+    // AzerothCore removed this script (spell_gen_proc_not_self) on 2026-12-28, ours is the copy; same name, so the
+    // rows in `spell_script_names` stay as they are.
+    // -------------------------------------------------------------------------
+    class ItemSetProcOnTarget : public AuraScript
+    {
+        PrepareAuraScript(ItemSetProcOnTarget);
+
+        bool CheckProc(ProcEventInfo& eventInfo)
+        {
+            return eventInfo.GetActor() != eventInfo.GetActionTarget();
+        }
+
+        void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+        {
+            PreventDefaultAction();
+
+            Unit* caster = GetCaster();
+            Unit* procTarget = eventInfo.GetActionTarget();
+            if (!caster || !procTarget)
+                return;
+
+            ObjectGuid const targetGuid = procTarget->GetGUID();
+            uint32 const spellId = aurEff->GetSpellInfo()->Effects[aurEff->GetEffIndex()].TriggerSpell;
+            caster->m_Events.AddEventAtOffset([caster, targetGuid, spellId]()
+            {
+                if (Unit* target = ObjectAccessor::GetUnit(*caster, targetGuid))
+                    caster->CastSpell(target, spellId, true);
+            }, 100ms);
+        }
+
+        void Register() override
+        {
+            DoCheckProc += AuraCheckProcFn(ItemSetProcOnTarget::CheckProc);
+            OnEffectProc += AuraEffectProcFn(ItemSetProcOnTarget::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+        }
+    };
+
     // RegisterSpellScriptWithArgs is a macro, so a templated type written inline
     // would be split on its own commas. Alias each instantiation first.
     using DruidT12Feral2P  = ItemSetFireDot<SPELL_FIERY_CLAWS, SPELLFAMILY_DRUID, 0x0000A800, 0x00000440, 0>;
@@ -413,4 +454,5 @@ void AddSC_dc_cata_itemset_bonuses()
     RegisterSpellScript(spell_dc_dk_t13_blood_2p);
     RegisterSpellScriptWithArgs(DruidT12Resto4P, "spell_dc_druid_t12_resto_4p");
     RegisterSpellScriptWithArgs(PaladinT12Holy4P, "spell_dc_paladin_t12_holy_4p");
+    RegisterSpellScriptWithArgs(ItemSetProcOnTarget, "spell_gen_proc_not_self");
 }

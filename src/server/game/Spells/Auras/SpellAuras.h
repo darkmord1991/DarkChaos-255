@@ -94,6 +94,7 @@ public:
 
 class Aura
 {
+    friend class AuraEffect;
     friend Aura* Unit::_TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8 effMask, Unit* caster, int32* baseAmount, Item* castItem, ObjectGuid casterGUID, bool noPeriodicReset);
 public:
     typedef std::map<ObjectGuid, AuraApplication*> ApplicationMap;
@@ -136,19 +137,6 @@ public:
 
     void UpdateOwner(uint32 diff, WorldObject* owner);
     void Update(uint32 diff, Unit* caster);
-
-    // AuraEffect calls this whenever its periodic flag is set, so the aura knows without touching its effects
-    // whether one of them ticks (UpdateOwner skips the per-tick work of auras without one, see there)
-    void _SetEffectPeriodic(uint8 effIndex, bool periodic)
-    {
-        if (periodic)
-        {
-            m_periodicEffectMask |= uint8(1 << effIndex);
-            _WakeUp();
-        }
-        else
-            m_periodicEffectMask &= uint8(~(1 << effIndex));
-    }
 
     // Idle auras, see Unit::_UpdateSpells. An aura can be idle when it has nothing to do between two target map
     // updates. Whoever gives an aura something to do on every tick has to call _WakeUp.
@@ -202,6 +190,7 @@ public:
     bool IsRemovedOnShapeLost(Unit* target) const;
     bool CanBeSaved() const;
     bool IsRemoved() const { return m_isRemoved; }
+    [[nodiscard]] bool IsChanneled() const { return Channeled; }
     bool CanBeSentToClient() const;
     // Single cast aura helpers
     bool IsSingleTarget() const {return m_isSingleTarget; }
@@ -293,6 +282,17 @@ public:
 
 private:
     void _DeleteRemovedApplications();
+    void _SetPeriodicEffect(uint8 effIndex, bool isPeriodic)
+    {
+        ASSERT(effIndex < MAX_SPELL_EFFECTS);
+        if (isPeriodic)
+        {
+            PeriodicEffectMask |= (uint8(1) << effIndex);
+            _WakeUp();
+        }
+        else
+            PeriodicEffectMask &= ~(uint8(1) << effIndex);
+    }
 
 protected:
     SpellInfo const* const m_spellInfo;
@@ -311,15 +311,17 @@ protected:
     uint8 const m_casterLevel;                          // Aura level (store caster level for correct show level dep amount)
     uint8 m_procCharges;                                // Aura charges (0 for infinite)
     uint8 m_stackAmount;                                // Aura stack amount
-    uint8 m_periodicEffectMask;                         // effects whose m_isPeriodic is set, see _SetEffectPeriodic
-
-    AuraEffect* m_effects[3];
-    ApplicationMap m_applications;
+    uint8 PeriodicEffectMask;                           // Bitmask of effects with m_isPeriodic == true
 
     bool m_isRemoved: 1;
     bool m_isSingleTarget: 1;                       // true if it's a single target spell and registered at caster - can change at spell steal for example
     bool m_isUsingCharges: 1;
-    bool m_isIdle: 1;                               // the owner skips this aura between two full passes
+    bool Channeled: 1;
+    bool HasRemovedApplications: 1;
+    bool m_isIdle: 1;                               // DarkChaos: the owner skips this aura between two full passes
+
+    AuraEffect* m_effects[3];
+    ApplicationMap m_applications;
 
     TimePoint m_procCooldown;
 
