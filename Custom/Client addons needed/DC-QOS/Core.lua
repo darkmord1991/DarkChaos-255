@@ -207,6 +207,7 @@ addon.defaults = {
         showRightBar1 = true,
         showRightBar2 = true,
         petBar = true,
+        petBarSort = true,
         customAnchor = { point = "BOTTOM", relPoint = "BOTTOM", x = 0, y = 40 },
     },
 

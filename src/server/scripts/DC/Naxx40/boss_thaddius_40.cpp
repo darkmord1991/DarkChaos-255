@@ -394,6 +394,13 @@ public:
             }
         }
 
+        // Nobody outside the room: after a lost fight he would walk through the whole raid to whoever stands up at the
+        // entrance (seen in the bot raid of 2026-12-27).
+        bool CanAIAttack(Unit const* target) const override
+        {
+            return target->GetExactDist2d(&me->GetHomePosition()) < 150.0f;
+        }
+
         void EnterEvadeMode(EvadeReason why) override
         {
             me->SetControlled(false, UNIT_STATE_STUNNED);
@@ -442,6 +449,11 @@ public:
             {
                 if (!me->IsAlive())
                 {
+                    // Death alone does not end the engagement. Still engaged, he would stand up without a new pull:
+                    // with the health for 40 players (DC.RaidFlex scales at the pull) and without his timed spells.
+                    if (IsEngaged())
+                        EngagementOver();
+
                     me->Respawn();
                     me->SetInCombatWithZone();
                     Talk(me->GetEntry() == NPC_STALAGG_40 ? EMOTE_STAL_REVIVE : EMOTE_FEUG_REVIVE);
@@ -511,7 +523,9 @@ public:
                     events.Repeat(19s);
                     break;
                 case EVENT_MINION_STATIC_FIELD:
-                    me->CastSpell(me, SPELL_STATIC_FIELD, false);
+                    // Half of the raid stands in it for the whole fight, in a small raid with a single healer.
+                    me->CastCustomSpell(SPELL_STATIC_FIELD, SPELLVALUE_BASE_POINT0,
+                        Naxx40::ByRaidSize(me, 5000, 8000), me);
                     events.Repeat(3s);
                     break;
                 case EVENT_MINION_MAGNETIC_PULL:

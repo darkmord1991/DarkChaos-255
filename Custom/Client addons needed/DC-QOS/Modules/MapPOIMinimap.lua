@@ -188,6 +188,7 @@ local function HidePinsFrom(startIndex)
             if poiInfo then
                 poiInfo.name = nil
                 poiInfo.label = nil
+                poiInfo.labelColor = nil
                 poiInfo.distanceYards = nil
             end
             pin:Hide()
@@ -276,7 +277,12 @@ local function OnPinEnter(self)
     GameTooltip:ClearLines()
     GameTooltip:AddLine(poi.name or poi.label or "Point of Interest", 1.0, 0.84, 0.22)
     if poi.label then
-        GameTooltip:AddLine(poi.label, 0.88, 0.88, 0.88)
+        local color = poi.labelColor
+        if color then
+            GameTooltip:AddLine(poi.label, color[1], color[2], color[3])
+        else
+            GameTooltip:AddLine(poi.label, 0.88, 0.88, 0.88)
+        end
     end
     if poi.distanceYards then
         GameTooltip:AddLine(string.format("%d yards away", math.floor(poi.distanceYards + 0.5)),
@@ -327,13 +333,13 @@ end
 -- Keyed on the TYPE, not on the texture path: teleporter, dungeon and raid all
 -- draw the same portal art and differ only in tint, so keying on the path let a
 -- recycled pin keep the previous type's colour -- a dungeon entrance rendered in
--- teleporter purple.
-local function ApplyPinIcon(pin, poiType, typeInfo)
+-- teleporter purple. Flight masters also differ by faction (`side`).
+local function ApplyPinIcon(pin, poiType, typeInfo, side, sideInfo)
     local desired = typeInfo and (typeInfo.minimapIcon or typeInfo.worldIcon)
     if not desired then
         return
     end
-    if pin.appliedIcon == poiType then
+    if pin.appliedIcon == poiType and pin.appliedSide == side then
         return
     end
 
@@ -346,7 +352,7 @@ local function ApplyPinIcon(pin, poiType, typeInfo)
         pin.Icon:SetTexCoord(0, 1, 0, 1)
     end
 
-    local color = typeInfo.iconColor
+    local color = sideInfo and sideInfo.iconColor or typeInfo.iconColor
     if type(color) == "table" then
         pin.Icon:SetVertexColor(color[1] or 1, color[2] or 1, color[3] or 1, color[4] or 1)
     else
@@ -354,6 +360,7 @@ local function ApplyPinIcon(pin, poiType, typeInfo)
     end
 
     pin.appliedIcon = poiType
+    pin.appliedSide = side
 end
 
 -- Whether a POI may show on the minimap right now. Static type opt-outs are
@@ -609,13 +616,16 @@ local function Reposition()
                     poiInfo = {}
                     pin.poiData = poiInfo
                 end
+                local side = entry.poi.side
+                local sideInfo = side and poiData.GetSideInfo and poiData:GetSideInfo(side)
                 poiInfo.name = entry.poi.name
-                poiInfo.label = entry.typeInfo.label
+                poiInfo.label = sideInfo and sideInfo.label or entry.typeInfo.label
+                poiInfo.labelColor = sideInfo and sideInfo.iconColor
                 poiInfo.distanceYards = distanceYards
 
                 -- Size, mouse and icon only change with the settings or the
                 -- POI a pin shows, so they are set on a change, not each pass.
-                ApplyPinIcon(pin, entry.poiType, entry.typeInfo)
+                ApplyPinIcon(pin, entry.poiType, entry.typeInfo, side, sideInfo)
                 if pin.appliedSize ~= pinSize then
                     pin.appliedSize = pinSize
                     pin:SetSize(pinSize, pinSize)

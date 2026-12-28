@@ -8,9 +8,10 @@
     character frame keeps working. This addon restyles the frames in place:
     retail nine-slice chrome, re-anchored equipment slots, a sidebar with
     Stats / Titles / Equipment Sets / Upgrades panes and a synced outfit
-    dropdown. For the other tabs (Pet, Reputation, Skills, Currency), whose art
-    is baked into their own 384x512 textures, the frame switches back to the
-    stock geometry.
+    dropdown. For the other tabs (Companions, Mounts, Reputation, Skills,
+    Currency), whose art is baked into their own 384x512 textures, the frame
+    switches back to the stock geometry. The bottom tab "Pets" leads to the pet
+    page of the sidebar while a pet is out.
 
     Files:
       Core.lua     - namespace, art tables, saved settings, mode switching, init
@@ -277,6 +278,7 @@ end
 
 local DEFAULTS = {
     sidebar = 1,               -- last selected sidebar pane
+    characterSidebar = 1,      -- the last one that is not the pet page
     collapsedStats = nil,      -- category key -> true (nil = class defaults)
     selectedOutfitId = 0,      -- last chosen outfit in the dropdown
     showSlotItemLevel = true,  -- item level badge on equipment slots
@@ -424,6 +426,73 @@ function DCCF:UpdateMode()
 end
 
 -- ---------------------------------------------------------------------------
+-- The bottom tab "Pets". The stock page behind it is an older, shorter version of the pet page in the sidebar
+-- (Pet.lua), so with a pet out the tab leads there. Companions and mounts keep their stock pages.
+-- ---------------------------------------------------------------------------
+
+local TAB_CHARACTER, TAB_PETS = 1, 2
+
+function DCCF:IsPetPageOpen()
+    return self.petSidebar ~= nil and self.currentSidebar == self.petSidebar and PaperDollFrame:IsVisible() and true
+        or false
+end
+
+function DCCF:ShowPetPage()
+    self.db.sidebar = self.petSidebar
+    CharacterFrame_ShowSubFrame("PaperDollFrame")
+end
+
+-- 2 = companions, 3 = mounts
+function DCCF:ShowCompanions(tab)
+    PetPaperDollFrame_SetTab(tab)
+    self.wantsCompanions = true
+    CharacterFrame_ShowSubFrame("PetPaperDollFrame")
+    self.wantsCompanions = nil
+end
+
+-- Both pages are part of PaperDollFrame; the bottom tab that is lit says which one is open
+function DCCF:SyncBottomTab()
+    if not self.petSidebar or not PaperDollFrame:IsShown() then
+        return
+    end
+    local tab = self.currentSidebar == self.petSidebar and TAB_PETS or TAB_CHARACTER
+    if PanelTemplates_GetSelectedTab(CharacterFrame) ~= tab then
+        self.isSyncing = true
+        PanelTemplates_SetTab(CharacterFrame, tab)
+        self.isSyncing = nil
+    end
+end
+
+-- The first thing ToggleCharacter does, for a click on a tab as for a key, before any page changes
+local function OnSetTab(frame, id)
+    if frame ~= CharacterFrame or DCCF.isSyncing or not DCCF.petSidebar then
+        return
+    end
+    DCCF.petPageWasOpen = DCCF:IsPetPageOpen()
+    if id == TAB_CHARACTER and DCCF.db.sidebar == DCCF.petSidebar then
+        DCCF.db.sidebar = DCCF.db.characterSidebar
+        -- Otherwise ToggleCharacter takes the pet page for the character's and closes the window
+        if DCCF.petPageWasOpen then
+            PaperDollFrame:Hide()
+        end
+    end
+end
+
+local function OnShowSubFrame(name)
+    local wasOpen = DCCF.petPageWasOpen
+    DCCF.petPageWasOpen = nil
+    if name == "PetPaperDollFrame" and DCCF.petSidebar and HasPetUI() and not DCCF.wantsCompanions then
+        DCCF:ShowPetPage()
+        -- The key was pressed a second time
+        if wasOpen then
+            HideUIPanel(CharacterFrame)
+        end
+        return
+    end
+    DCCF:UpdateMode()
+end
+
+-- ---------------------------------------------------------------------------
 -- Refresh entry points (called by Chrome / events)
 -- ---------------------------------------------------------------------------
 
@@ -460,8 +529,13 @@ local function Initialize()
     DCCF:BuildDragHandle()
 
     -- Tab switches inside the frame.
-    hooksecurefunc("CharacterFrame_ShowSubFrame", function()
-        DCCF:UpdateMode()
+    hooksecurefunc("CharacterFrame_ShowSubFrame", OnShowSubFrame)
+    hooksecurefunc("PanelTemplates_SetTab", OnSetTab)
+    -- "Pet" above the companions and mounts
+    hooksecurefunc("PetPaperDollFrame_SetTab", function(id)
+        if id == 1 and DCCF.petSidebar and HasPetUI() and PetPaperDollFrame:IsVisible() then
+            DCCF:ShowPetPage()
+        end
     end)
     CharacterFrame:HookScript("OnShow", function()
         DCCF:UpdateMode()

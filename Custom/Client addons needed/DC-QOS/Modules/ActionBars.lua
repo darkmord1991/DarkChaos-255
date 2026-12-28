@@ -671,6 +671,16 @@ function ActionBars.CreateSettings(parent)
         addon:SetSetting("actionBars.petBar", self:GetChecked())
         addon.PetBar.SetEnabled(self:GetChecked())
     end)
+    yOffset = yOffset - 22
+
+    local petBarSort = addon:CreateCheckbox(parent)
+    petBarSort:SetPoint("TOPLEFT", 16, yOffset)
+    petBarSort.Text:SetText("Sort the pet's spells (attacks, threat, protection, movement)")
+    petBarSort:SetChecked(settings.petBarSort ~= false)
+    petBarSort:SetScript("OnClick", function(self)
+        addon:SetSetting("actionBars.petBarSort", self:GetChecked())
+        addon.PetBar.Sort()
+    end)
 end
 
 addon:RegisterModule("ActionBars", ActionBars)

@@ -132,6 +132,7 @@ namespace DC::GameplayTest
                 { "pet_attack",        { { "target" } } },
                 { "pet_stable_give",   { { "entry" } } },
                 { "pet_stable_store",  { {} } },
+                { "pet_stable_open",   { {} } },
                 { "pet_stable_take",   { { "stable" } } },
                 { "pet_stable_release", { { "stable" } } },
                 { "pet_favourite",     { { "stable" } } },
@@ -145,6 +146,7 @@ namespace DC::GameplayTest
                 { "pet_set_name",      { { "name" } } },
                 { "pet_set_glow",      { { "enabled" } } },
                 { "pet_spend_talents", { {} } },
+                { "pet_learn_talent",  { { "talent" } } },
                 { "wait",              { {} } },
                 { "assert",            { { "metric" } } },
                 { "snapshot",          { { "metric", "save_as" } } },
@@ -180,7 +182,7 @@ namespace DC::GameplayTest
                 { "mail_items", "item" }, { "mail_money", "" },
                 { "orders_open", "" }, { "order_open", "order" }, { "masterworks", "" }, { "prof_week", "board" },
                 { "log_count", "" }, { "threat", "target" },
-                { "pets_stabled", "" }, { "pets_dismissed", "" }, { "pet_rows", "" },
+                { "pets_stabled", "" }, { "pets_dismissed", "" }, { "pets_without_traits", "" }, { "pet_rows", "" },
                 { "pet_nature", "" }, { "pet_quirk", "" }, { "pet_quirk2", "" }, { "pet_size_pct", "" },
                 { "pet_food", "" }, { "pet_bond", "" }, { "pet_bond_level", "" }, { "pet_kills", "" },
                 { "pet_talent_points", "" }, { "pet_talents_spent", "" }, { "pet_named", "name" },
@@ -188,6 +190,7 @@ namespace DC::GameplayTest
                 { "pet_stance", "" },
                 { "pet_identity_rows", "" }, { "scale", "" }, { "weapon_damage", "" }, { "attack_time_ms", "" },
                 { "cast_speed", "" }, { "damage_taken_pct", "school" }, { "melee_crit_pct", "" },
+                { "spell_mod", "spell" },
             };
             return metrics;
         }
@@ -1355,6 +1358,18 @@ namespace DC::GameplayTest
                 unit->GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, 1 << school));
         }
 
+        // What talents and items make of "base" for a spell of this unit ("op" is a SpellModOp)
+        if (metric == "spell_mod")
+        {
+            uint32 const op = spec.GetUInt("op");
+            if (op >= MAX_SPELLMOD)
+                return MetricError("\"op\" must be a spell modifier");
+            float value = float(spec.GetNumber("base"));
+            if (Player* modOwner = unit->GetSpellModOwner())
+                modOwner->ApplySpellMod(spec.GetUInt("spell"), SpellModOp(op), value);
+            return MetricOk(value);
+        }
+
         // What only the owner reads in the chat, for all players together
         if (metric == "pet_lines")
             return MetricOk(DCPets::GetLineCount(DCPets::PetMood(spec.GetUInt("mood"))));
@@ -1534,6 +1549,21 @@ namespace DC::GameplayTest
             if (!stable)
                 return MetricOk(0);
             return MetricOk(metric == "pets_stabled" ? stable->GetStabledPetCount() : stable->UnslottedPets.size());
+        }
+
+        // Of the pets in the stable
+        if (metric == "pets_without_traits")
+        {
+            PetStable const* stable = player->GetPetStable();
+            if (!stable)
+                return MetricOk(0);
+            return MetricOk(std::count_if(stable->StabledPets.begin(), stable->StabledPets.end(),
+                [player](Optional<PetStable::PetInfo> const& pet)
+                {
+                    DarkChaos::PetIdentity const* identity = pet ? DarkChaos::GetPetIdentity(player, *pet) : nullptr;
+                    return pet && (!identity || !identity->Nature || !identity->Quirk1 || !identity->SizePct ||
+                        !identity->FavouriteFood);
+                }));
         }
 
         // What the database has. Writes are asynchronous, so ask with "within_ms".
@@ -1909,7 +1939,8 @@ namespace DC::GameplayTest
         if (action.rfind("pet_stable_", 0) == 0 || action == "pet_favourite" || action == "pet_call_favourite")
             return StepPetStable(run, step, record);
         if (action == "pet_set" || action == "pet_reroll" || action == "pet_as_bot" || action == "pet_move_to" ||
-            action == "pet_set_name" || action == "pet_set_glow" || action == "pet_spend_talents")
+            action == "pet_set_name" || action == "pet_set_glow" || action == "pet_spend_talents" ||
+            action == "pet_learn_talent")
             return StepPetTraits(run, step, record);
         if (action == "pet_autocast")
             return StepPetAutocast(run, step, record);
@@ -3343,8 +3374,10 @@ namespace DC::GameplayTest
             uint32 const petNumber = slot && stable && stable->StabledPets[slot - 1] ?
                 stable->StabledPets[slot - 1]->PetNumber : 0;
 
-            uint32 code;
-            if (record.action == "pet_stable_give")
+            uint32 code = uint32(PetStableResult::Ok);
+            if (record.action == "pet_stable_open")
+                DCPets::RollForStable(player);
+            else if (record.action == "pet_stable_give")
             {
                 PetStable::PetInfo pet;
                 pet.CreatureId = step.GetUInt("entry");
@@ -3433,6 +3466,27 @@ namespace DC::GameplayTest
 
             record.values.Set("spent", pet->m_usedTalentCount);
             return points ? StepFail(record, Acore::StringFormat("{} points are left", points)) : Outcome::Pass;
+        }
+
+        if (record.action == "pet_learn_talent")
+        {
+            // Both ranks of one talent, or a refusal ("refused": true), as the talent of another family has to be
+            uint32 const talentId = step.GetUInt("talent");
+            TalentEntry const* talent = sTalentStore.LookupEntry(talentId);
+            if (!talent)
+                return StepError(record, Acore::StringFormat("there is no talent {}", talentId));
+
+            uint32 known = 0;
+            for (uint32 rank = 0; rank < MAX_PET_TALENT_RANK; ++rank)
+                if (talent->RankID[rank])
+                {
+                    player->LearnPetTalent(pet->GetGUID(), talentId, rank);
+                    known += pet->HasSpell(talent->RankID[rank]) ? rank + 1 : 0;
+                }
+
+            record.values.Set("known", known);
+            return (known > 0) != step.GetBool("refused", false) ? Outcome::Pass :
+                StepFail(record, known ? "the pet learned it" : "the pet did not learn it");
         }
 
         if (record.action == "pet_reroll" || record.action == "pet_set_name" || record.action == "pet_set_glow")

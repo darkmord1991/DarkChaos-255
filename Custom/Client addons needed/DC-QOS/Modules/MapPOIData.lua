@@ -119,6 +119,32 @@ MapPOIData.TYPES = {
     },
 }
 
+-- Which team a flight master flies (`f` from the server). The tint multiplies the
+-- silver Tracking boot, which turns it into that colour, and replaces the type's
+-- colours on both maps.
+MapPOIData.SIDES = {
+    A = {
+        label = "Alliance Flight Master",
+        iconColor = { 0.50, 0.74, 1.0, 1.0 },
+        borderColor = { 0.20, 0.45, 1.0, 0.90 },
+    },
+    H = {
+        label = "Horde Flight Master",
+        iconColor = { 1.0, 0.44, 0.36, 1.0 },
+        borderColor = { 0.95, 0.15, 0.10, 0.90 },
+    },
+    N = {
+        label = "Neutral Flight Master",
+        iconColor = { 1.0, 0.90, 0.28, 1.0 },
+        borderColor = { 0.95, 0.75, 0.10, 0.90 },
+    },
+}
+
+-- nil for every POI that is not a flight master (and from a server without `f`).
+function MapPOIData:GetSideInfo(side)
+    return side and self.SIDES[side] or nil
+end
+
 -- Per-type visibility is shared by both renderers, so toggling a marker type
 -- affects the world map and the minimap together.
 function MapPOIData:IsTypeEnabled(poiType)
@@ -174,7 +200,7 @@ function MapPOIData:GetTypeKeys()
 end
 
 local state = {
-    list = {},             -- array of { type, name, map, x, y, z, taxiNode, zone }
+    list = {},             -- array of { type, name, map, x, y, z, taxiNode, side, zone }
     byType = {},           -- type -> array of POIs (same tables as list)
     requested = false,     -- we have kicked off a sync
     requestedAt = 0,       -- when its last page was asked for
@@ -342,6 +368,8 @@ local function OnPOIResponse(data)
                 z = tonumber(raw.z),
                 -- Flight POIs only; absent when the server matched no taxi node.
                 taxiNode = tonumber(raw.k),
+                -- Flight POIs only: a key of MapPOIData.SIDES.
+                side = raw.f,
                 -- The zone whose map page it belongs on; absent = the smallest page there.
                 zone = tonumber(raw.a),
             }

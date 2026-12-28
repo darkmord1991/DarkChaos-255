@@ -14,6 +14,7 @@
 #include "dc_pet_abilities.h"
 #include "Chat.h"
 #include "Config.h"
+#include "DCBalanceReference.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
 #include "Pet.h"
@@ -185,7 +186,12 @@ void DCPets::LoadAbilityData()
 
 uint32 DCPets::GetBeastSpell(Pet const* pet)
 {
-    auto const itr = pet->getPetType() == HUNTER_PET ? beastSpells.find(pet->GetEntry()) : beastSpells.end();
+    return pet->getPetType() == HUNTER_PET ? GetBeastSpellOfEntry(pet->GetEntry()) : 0;
+}
+
+uint32 DCPets::GetBeastSpellOfEntry(uint32 entry)
+{
+    auto const itr = beastSpells.find(entry);
     return itr != beastSpells.end() ? itr->second : 0;
 }
 
@@ -220,13 +226,41 @@ void DCPets::TeachBeastSpell(Pet* pet)
 
 uint32 DCPets::GetSecondAbility(Pet const* pet)
 {
-    uint32 const family = pet->getPetType() == HUNTER_PET ? pet->GetCreatureTemplate()->family : 0;
+    return pet->getPetType() == HUNTER_PET ? GetSecondAbilityOfFamily(pet->GetCreatureTemplate()->family) : 0;
+}
+
+uint32 DCPets::GetSecondAbilityOfFamily(uint32 family)
+{
     if (PetLevelupSpellSet const* spells = family ? sSpellMgr->GetPetLevelupSpellList(family) : nullptr)
         for (auto const& [level, spellId] : *spells)
             if (spellId >= SPELL_SECOND_ABILITY_FIRST && spellId <= SPELL_SECOND_ABILITY_LAST)
                 return spellId;
 
     return 0;
+}
+
+std::vector<uint32> DCPets::GetDamageInText(uint32 spellId, uint8 level)
+{
+    std::vector<uint32> amounts;
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+    if (!spellInfo)
+        return amounts;
+
+    // As in SpellEffectInfo::CalcValue, which needs a pet that is out
+    int32 const levels = std::max(0, std::min<int32>(level, 80) - int32(spellInfo->SpellLevel));
+    float const growth = std::max(1.0f, DarkChaos::BalanceReference::GuardianSpellGrowth(level, false));
+    for (SpellEffectInfo const& effect : spellInfo->Effects)
+    {
+        bool const isPeriodic = effect.IsAura(SPELL_AURA_PERIODIC_DAMAGE);
+        if (!isPeriodic && effect.Effect != SPELL_EFFECT_SCHOOL_DAMAGE && effect.Effect != SPELL_EFFECT_HEALTH_LEECH &&
+            !effect.IsAura(SPELL_AURA_DAMAGE_SHIELD))
+            continue;
+
+        int32 const amount = effect.BasePoints + effect.DieSides + int32(levels * effect.RealPointsPerLevel);
+        amounts.push_back(uint32(std::max(0.0f, amount * growth)) * (isPeriodic ? spellInfo->GetMaxTicks() : 1));
+    }
+
+    return amounts;
 }
 
 void DCPets::KeepOneOfAKind(Player* owner, Pet* pet)

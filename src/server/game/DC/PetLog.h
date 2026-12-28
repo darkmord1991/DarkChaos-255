@@ -3,6 +3,7 @@
 
 #include "DatabaseEnvFwd.h"
 #include "Define.h"
+#include "ObjectGuid.h"
 #include "PetDefines.h"
 
 class Player;
@@ -36,6 +37,9 @@ namespace DarkChaos
     // then the identity goes.
     AC_GAME_API void LogReleasedPet(Player* player, PetStable::PetInfo const& pet, uint8 fromSlot,
         CharacterDatabaseTransaction trans = nullptr);
+
+    // The same for a pet whose owner is offline: reads the pet from the database, so call it before the pet is deleted
+    AC_GAME_API void LogReleasedOfflinePet(ObjectGuid::LowType owner, uint32 petNumber);
 
     AC_GAME_API char const* GetPetLogEventName(PetLogEvent event);
 

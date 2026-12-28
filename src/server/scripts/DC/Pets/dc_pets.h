@@ -16,6 +16,10 @@ namespace DCPets
     uint32 GivePetToStable(Player* player, PetStable::PetInfo pet, DarkChaos::PetIdentity identity,
         DarkChaos::PetLogEvent event);
 
+    // Before the stable window shows them: a temperament, quirks and all for every hunter pet that is not out and has none
+    // yet. That is what came straight into the stable, or was there before pets had this.
+    void RollForStable(Player* player);
+
     // What a request of the stable window can end with. 0-10 are the values of PetStableResult; the addon has a text for
     // each number, so none may change its meaning.
     enum StableAnswer : uint32

@@ -74,7 +74,7 @@ class spell_dc_pet_quirk_conditional : public AuraScript
     {
         canBeRecalculated = true;
         if (!IsMet())
-            amount = -amount;
+            amount = 0;
     }
 
     void HandlePeriodic(AuraEffect const* /*aurEff*/)

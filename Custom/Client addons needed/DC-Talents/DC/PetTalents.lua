@@ -16,6 +16,15 @@ local UI = ns.UI
 
 local CONFIG_PET = ns.Traits.CONFIG_PET
 
+-- The floor of retail's stable, one picture per kind of pet, widened by _tools/dc-talents/pet_art.py. By the tree ids of
+-- DC/Traits.lua, 2000 + TalentTab.dbc.
+local TREE_ART = { [2409] = "dc-pet-art-tenacity", [2410] = "dc-pet-art-ferocity", [2411] = "dc-pet-art-cunning" }
+for _, tree in ipairs({ "Tenacity", "Ferocity", "Cunning" }) do
+	ns.Atlas.Register("dc-pet-art-" .. tree:lower(), "Interface\\AddOns\\DC-Talents\\Textures\\PetArt-" .. tree, 1612, 774)
+end
+-- The spot of light in these pictures, from their bottom left corner
+local LIGHT_X, LIGHT_Y = 1151, 190
+
 ns.XML.RegisterTemplate("DCTalentsPetFrameTemplate", {
 	tag = "Frame",
 	attr = { name = "DCTalentsPetFrameTemplate", inherits = "TalentFrameBaseTemplate", mixin = "DCPetTalentsFrameMixin", virtual = "true" },
@@ -44,6 +53,21 @@ function DCPetTalentsFrameMixin:OnLoad()
 	self.Background = self:CreateTexture(nil, "BACKGROUND")
 	self.Background:SetAllPoints()
 	self.Background:SetColorTexture(0.035, 0.035, 0.045, 1)
+
+	-- The look of the talents tab: the picture above retail's bottom bar (1612 x 774 + 1612 x 82 = the page)
+	self.BottomBar = self:CreateTexture(nil, "BORDER")
+	self.BottomBar:SetPoint("BOTTOM")
+	ns.Atlas.Apply(self.BottomBar, "talents-background-bottombar", true)
+	self.Art = self:CreateTexture(nil, "BORDER")
+	self.Art:SetPoint("BOTTOM", self.BottomBar, "TOP")
+	self.Art:Hide()
+
+	-- The pet itself stands in the light, behind the talents
+	self.PetModel = CreateFrame("PlayerModel", nil, self)
+	self.PetModel:SetSize(660, 590)
+	self.PetModel:SetPoint("BOTTOM", self.Art, "BOTTOMLEFT", LIGHT_X + 45, LIGHT_Y - 150)
+	self.PetModel:SetFrameLevel(self:GetFrameLevel())
+	self.PetModel:Hide()
 
 	self.TreeName = self:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge2")
 	self.TreeName:SetPoint("TOP", self, "TOP", 0, -24)
@@ -77,6 +101,7 @@ end
 
 -- The pet can change while the window is closed: rebuild the tree whenever the tab shows.
 function DCPetTalentsFrameMixin:OnShow()
+	self.shownPet = nil		-- a hidden model forgets what it showed
 	self:Reload()
 	TalentFrameBaseMixin.OnShow(self)
 	self:UpdateDCState()
@@ -148,9 +173,31 @@ end
 function DCPetTalentsFrameMixin:TryRefundToNode()
 end
 
+-- Loaded when the tab is opened with a pet of that tree, not before
+function DCPetTalentsFrameMixin:UpdateArt()
+	local art = TREE_ART[ns.Traits.GetPetTreeID() or 0]
+	if art ~= self.shownArt then
+		self.shownArt = art
+		self.Art:SetShown(art ~= nil and ns.Atlas.Apply(self.Art, art, true))
+	end
+	local pet = art and G.UnitGUID("pet")
+	if pet ~= self.shownPet then
+		self.shownPet = pet
+		self.PetModel:SetShown(pet ~= nil)
+		if pet then
+			self.PetModel:ClearModel()
+			self.PetModel:SetUnit("pet")
+			self.PetModel:SetPosition(0, 0, 0)
+		end
+	end
+end
+
 function DCPetTalentsFrameMixin:UpdateDCState()
 	if not self.PointsText then
 		return
+	end
+	if self:IsVisible() then
+		self:UpdateArt()
 	end
 	local hasTree = self:GetTalentTreeID() ~= nil
 	local configID = self:GetConfigID()

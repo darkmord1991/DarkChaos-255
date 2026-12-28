@@ -8173,6 +8173,22 @@ bool Spell::CanAutoCast(Unit* target)
                     if (!unitCaster->GetOwner() || unitCaster->GetOwner()->GetHealthPct() > 75.0f)
                         return false;
                     break;
+                case 970813: // DarkChaos: Oiled Feathers, Soothing Waters and Nature's Grace - only when there is
+                case 970814: // something to take off the pet (tools/pets/gen_pet_new_families.py)
+                case 970815:
+                {
+                    DispelChargesList dispelList;
+                    uint32 const dispelMask = SpellInfo::GetDispelMask(DISPEL_MAGIC) |
+                        SpellInfo::GetDispelMask(DISPEL_DISEASE) | SpellInfo::GetDispelMask(DISPEL_POISON);
+                    target->GetDispellableAuraList(unitCaster, dispelMask, dispelList, m_spellInfo);
+                    if (dispelList.empty())
+                        return false;
+                    break;
+                }
+                case 970820: // DarkChaos: Surface Trot - damage ends it, so not in a fight
+                    if (unitCaster->IsInCombat())
+                        return false;
+                    break;
                 case 53480: // Roar of Sacrifice - target must be in combat and at or below 30% health
                     if (!target->IsInCombat() || target->GetHealthPct() > 30.0f)
                         return false;

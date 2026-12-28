@@ -345,10 +345,11 @@ public:
             Unit* victim = me->GetVictim();
             if (victim && me->IsWithinDistInMap(victim, CASTER_RANGE) && me->IsValidAttackTarget(victim))
                 // Only one player can stand here in a small raid, and no healer reaches him.
-                me->CastCustomSpell(_data.bolt, SPELLVALUE_BASE_POINT0, Naxx40::ByRaidSize(me, 13000, 24000), victim);
+                me->CastCustomSpell(_data.bolt, SPELLVALUE_BASE_POINT0, Naxx40::ByRaidSize(me, 8000, 24000), victim);
             else
             {
-                DoCastAOE(_data.punishment);
+                // A small raid has nobody to spare: it gets the time to send somebody else.
+                me->CastCustomSpell(_data.punishment, SPELLVALUE_BASE_POINT0, Naxx40::ByRaidSize(me, 13000, 20000));
                 Talk(EMOTE_RAGECAST);
             }
         }

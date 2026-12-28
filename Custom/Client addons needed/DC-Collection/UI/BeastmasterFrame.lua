@@ -54,6 +54,9 @@ local CUSTOM_ENTRY_FLOOR = 100000
 
 local FILTER_FAMILY_ALL = "__ALL__"
 
+-- As in GetRarityColor below. The menu only offers those that the catalog has.
+local RARITY_NAMES = { [0] = "Poor", [1] = "Common", [2] = "Uncommon", [3] = "Rare", [4] = "Epic", [5] = "Legendary" }
+
 -- Mirrors UI/Wardrobe/WardrobeCore.lua's EXPANSION_FILTERS (Wardrobe.WOTLK_MAX_ITEM_ID)
 -- so the two tabs read the same, matching Beastmaster's own displayId-based boundary.
 local EXPANSION_FILTERS = {
@@ -99,6 +102,13 @@ local function GetRarityColor(rarity)
     }
     local c = colors[rarity or 1] or colors[1]
     return c.r, c.g, c.b
+end
+
+-- The name of a rarity in its color, as the names in the list have it.
+local function GetRarityText(rarity)
+    local r, g, b = GetRarityColor(rarity)
+    local function Byte(v) return math.floor(v * 255 + 0.5) end
+    return string.format("|cff%02x%02x%02x%s|r", Byte(r), Byte(g), Byte(b), RARITY_NAMES[rarity] or tostring(rarity))
 end
 
 local function Notify(msg, isError)
@@ -202,18 +212,18 @@ function Beastmaster:CreatePetList(parent)
 end
 
 -- ============================================================================
--- FAMILY / EXPANSION FILTER ROW
+-- FAMILY / EXPANSION / RARITY FILTER ROW
 -- ============================================================================
 
 function Beastmaster:CreateFilterRow(listFrame)
     -- Stacked (not side-by-side): the list panel is only LIST_WIDTH (280px) wide, and
     -- Blizzard's UIDropDownMenuTemplate chrome is significantly wider than the value
-    -- passed to UIDropDownMenu_SetWidth, so two dropdowns side by side would overlap
+    -- passed to UIDropDownMenu_SetWidth, so dropdowns side by side would overlap
     -- or clip in a panel this narrow.
     local row = CreateFrame("Frame", nil, listFrame)
     row:SetPoint("TOPLEFT", listFrame, "TOPLEFT", 5, -26)
     row:SetPoint("TOPRIGHT", listFrame, "TOPRIGHT", -5, -26)
-    row:SetHeight(70) -- two stock UIDropDownMenuTemplate frames (~32px tall each) stacked, + gap
+    row:SetHeight(99) -- three stock UIDropDownMenuTemplate frames (~32px tall each) stacked, + gap
 
     local familyDropdown = CreateFrame("Frame", "DCBeastmasterFamilyDropdown", row, "UIDropDownMenuTemplate")
     familyDropdown:SetPoint("TOPLEFT", row, "TOPLEFT", -16, 0)
@@ -304,6 +314,37 @@ function Beastmaster:CreateFilterRow(listFrame)
     row.expansionDropdown = expansionDropdown
     self.selectedExpansionFilter = self.selectedExpansionFilter or "all"
 
+    local rarityDropdown = CreateFrame("Frame", "DCBeastmasterRarityDropdown", row, "UIDropDownMenuTemplate")
+    rarityDropdown:SetPoint("TOPLEFT", expansionDropdown, "BOTTOMLEFT", 0, 3)
+    UIDropDownMenu_SetWidth(rarityDropdown, LIST_WIDTH - 60)
+    UIDropDownMenu_SetText(rarityDropdown, "Rarity: All")
+
+    -- rarity: a number, or nil for all of them
+    local function PickRarity(rarity)
+        Beastmaster.selectedRarityFilter = rarity
+        UIDropDownMenu_SetText(rarityDropdown, "Rarity: " .. (rarity and GetRarityText(rarity) or "All"))
+        CloseDropDownMenus()
+        Beastmaster:UpdateList()
+    end
+
+    UIDropDownMenu_Initialize(rarityDropdown, function(self, level)
+        local info = UIDropDownMenu_CreateInfo()
+        info.text = "All"
+        info.checked = Beastmaster.selectedRarityFilter == nil
+        info.func = function() PickRarity(nil) end
+        UIDropDownMenu_AddButton(info, level)
+
+        for _, rarity in ipairs(Beastmaster:GetAvailableRarities()) do
+            info = UIDropDownMenu_CreateInfo()
+            info.text = GetRarityText(rarity)
+            info.checked = Beastmaster.selectedRarityFilter == rarity
+            info.func = function() PickRarity(rarity) end
+            UIDropDownMenu_AddButton(info, level)
+        end
+    end)
+
+    row.rarityDropdown = rarityDropdown
+
     listFrame.filterRow = row
 end
 
@@ -324,8 +365,27 @@ function Beastmaster:GetAvailableFamilies()
     return families
 end
 
--- True when `pet` passes the currently selected family + expansion filters.
+-- The rarities of the current catalog, the most common one first.
+function Beastmaster:GetAvailableRarities()
+    local seen = {}
+    local rarities = {}
+    for _, p in ipairs(self.catalog or {}) do
+        local rarity = p.rarity or 1
+        if not seen[rarity] then
+            seen[rarity] = true
+            rarities[#rarities + 1] = rarity
+        end
+    end
+    table.sort(rarities)
+    return rarities
+end
+
+-- True when `pet` passes the currently selected family + expansion + rarity filters.
 function Beastmaster:PetPassesFilters(pet)
+    if self.selectedRarityFilter and (pet.rarity or 1) ~= self.selectedRarityFilter then
+        return false
+    end
+
     local familyFilter = self.selectedFamilyFilter
     if familyFilter and familyFilter ~= FILTER_FAMILY_ALL then
         if (pet.familyName or "") ~= familyFilter then
@@ -482,6 +542,25 @@ end
 -- LIST POPULATION
 -- ============================================================================
 
+-- The picture of the animal itself, else the icon of its family (Data/BeastmasterIcons.lua)
+local ICONS_PER_ROW, ICONS_PER_TEXTURE = 16, 256
+
+function Beastmaster:SetPetIcon(texture, pet)
+    local place = DC.BeastmasterIcons and DC.BeastmasterIcons[tonumber(pet.displayId) or 0]
+    if place then
+        local at = (place - 1) % ICONS_PER_TEXTURE
+        local column, row = at % ICONS_PER_ROW, math.floor(at / ICONS_PER_ROW)
+        texture:SetTexture("Interface\\AddOns\\DC-Collection\\Textures\\PetIcons" ..
+            (math.floor((place - 1) / ICONS_PER_TEXTURE) + 1))
+        texture:SetTexCoord(column / ICONS_PER_ROW, (column + 1) / ICONS_PER_ROW,
+            row / ICONS_PER_ROW, (row + 1) / ICONS_PER_ROW)
+        return
+    end
+    local family = DC.BeastmasterFamilyIcons and DC.BeastmasterFamilyIcons[tonumber(pet.family) or 0]
+    texture:SetTexture("Interface\\Icons\\" .. (family or "Ability_Hunter_BeastCall"))
+    texture:SetTexCoord(0, 1, 0, 1)
+end
+
 function Beastmaster:CreatePetButton(parent, index)
     local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(parent:GetWidth() - 10, BUTTON_HEIGHT)
@@ -608,6 +687,7 @@ function Beastmaster:RefreshList()
         btn:Show()
 
         btn.petData = pet
+        self:SetPetIcon(btn.icon, pet)
         btn.name:SetText(pet.name or "Unknown")
 
         local r, g, b = GetRarityColor(pet.rarity)
@@ -645,6 +725,7 @@ function Beastmaster:SelectPet(petData)
     local model = self.frame.modelFrame.model
     local animBar = self.frame.modelFrame.animBar
 
+    self:SetPetIcon(infoFrame.icon, petData)
     infoFrame.name:SetText(petData.name or "Unknown")
     local r, g, b = GetRarityColor(petData.rarity)
     infoFrame.name:SetTextColor(r, g, b)

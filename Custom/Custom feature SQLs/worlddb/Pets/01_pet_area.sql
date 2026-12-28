@@ -46,7 +46,7 @@ INSERT INTO `creature_template_model` (`CreatureID`, `Idx`, `CreatureDisplayID`,
 (880025, 0, 42178, 1, 1);
 
 -- Pet food: a cheap and a good one of each kind
-DELETE FROM `npc_vendor` WHERE `entry` = 880002;
+DELETE FROM `npc_vendor` WHERE `entry` = 880002 AND `slot` < 12;
 INSERT INTO `npc_vendor` (`entry`, `slot`, `item`, `maxcount`, `incrtime`, `ExtendedCost`) VALUES
 (880002, 0, 117, 0, 0, 0), -- meat
 (880002, 1, 787, 0, 0, 0), -- fish

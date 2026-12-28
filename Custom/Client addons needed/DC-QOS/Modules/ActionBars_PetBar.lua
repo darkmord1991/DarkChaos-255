@@ -3,9 +3,14 @@
 -- ============================================================
 -- The stock pet bar has four places for spells, and a pet can know more. Six more buttons on the right of the same row
 -- take the rest: left click casts, right click switches autocast, spells are dragged in from the pet spellbook or the
--- stock pet bar. They are children of the stock bar, so they show and hide with it, in combat too, and its stone frame
--- grows with them. Where the row has no room, because only the right one of the two upper bars is on, they stand above
--- the pet bar.
+-- stock pet bar. They are children of the stock bar, so they show and hide with it, in combat too. Where the row has no
+-- room, because only the right one of the two upper bars is on, they stand above the pet bar.
+--
+-- The spells of both stand side by side and sorted: orders, stances, then attacks, threat, protection, movement. Only
+-- the places of the buttons change, what the server keeps for the stock bar stays as it is. "Sort the pet's spells" on
+-- the settings page switches that off, and every button has the place it has in the stock bar.
+--
+-- The stone frame is drawn here in the length the row needs, also where stock hides its own because another bar is on.
 --
 -- The buttons are protected: what they cast, and whether they show, can only be changed out of combat. A hunter, death
 -- knight or mage gets the same pet back in a fight, but a warlock can summon another demon. Warlock buttons therefore
@@ -23,6 +28,7 @@ local NUM_BUTTONS = 6
 local BUTTON_SIZE = 30
 local CELL = 38                 -- a button and the gap to the next
 local STOCK_CELLS = 10
+local FIRST_SPELL, LAST_SPELL = 4, 7    -- the stock buttons for spells. 1 to 3 are orders, 8 to 10 the stances
 local ROW_HEIGHT = 42           -- from the pet bar to a row above it
 local UPDATE_DELAY = 0.1
 local TINT_INTERVAL = 0.2
@@ -52,7 +58,31 @@ local FRAME_TEXTURE = "Interface\\PetActionBar\\UI-PetBar"
 local FRAME_HEIGHT = 44
 local FRAME_ROWS = { { 0.015625, 0.359375 }, { 0.375, 0.71875 } }
 local LEFT_END, FIRST_CELL, MIDDLE_CELL = { 0, 32, 1 }, { 32, 70, 1 }, { 70, 108, 1 }
+local SIXTH_CELL = { 70, 107, 1 }       -- the one after it stands a pixel closer
 local LAST_CELL, RIGHT_END = { 117, 155, 2 }, { 155, 184, 2 }
+
+-- What a spell is for. The rest are attacks beside the basic one. Demons, ghoul and elemental included.
+local BASIC, SPECIAL, THREAT, PROTECTION, MOVEMENT = 1, 2, 3, 4, 5
+local KINDS = {
+    [BASIC] = { "Bite", "Claw", "Smack", "Firebolt", "Lash of Pain", "Shadow Bite", "Cleave", "Waterbolt" },
+    [THREAT] = { "Growl", "Menacing Roar", "Taunt", "Cower", "Torment", "Suffering", "Anguish", "Soothing Kiss" },
+    [PROTECTION] = {
+        "Furious Howl", "Shell Shield", "Serenity Dust", "Defense Matrix", "Feather Flurry", "Pack Howl", "Shell Wall",
+        "Elemental Skin", "Soothing Dust", "Call of the Alpha", "Living Bulwark", "Wild Frenzy", "Wild Shell", "Rabid",
+        "Call of the Wild", "Roar of Recovery", "Roar of Sacrifice", "Lick Your Wounds", "Last Stand", "Bullheaded",
+        "Intervene", "Heart of the Phoenix", "Carrion Feeder", "Bad Attitude", "Fire Shield", "Blood Pact",
+        "Fel Intelligence", "Consume Shadows", "Sacrifice", "Huddle",
+    },
+    [MOVEMENT] = {
+        "Dash", "Dive", "Charge", "Swoop", "Warp", "Prowl", "Leap", "Intercept", "Phase Shift", "Lesser Invisibility",
+    },
+}
+local kindOf = {}
+for kind, names in pairs(KINDS) do
+    for _, name in ipairs(names) do
+        kindOf[name] = kind
+    end
+end
 
 local buttons = {}
 local moveTo
@@ -62,6 +92,9 @@ local bookOrder = {}            -- the same names in spellbook order
 local stockSpells = {}          -- place on the stock bar -> spell name at the last update
 local class, grid, held, pending, queued, lastHunterKey
 local placed                    -- where the buttons stand: "left" (Move To on the left), "right" or "above"
+local spots = {}                -- button -> its cell in the row, and in spotAbove whether that is the row above
+local spotAbove = {}
+local standsAt = {}             -- button -> cell and row it was last put to
 local framePieces = {}
 local enabled, wanted = false, false
 local keyTries = 0
@@ -204,8 +237,8 @@ end
 -- ============================================================
 
 -- The left edge of a place, from that of the pet bar. 1 to 10 are the stock buttons, whose seventh is a pixel closer.
-local function CellX(cell)
-    return 36 + (cell - 1) * CELL - (cell > 6 and placed ~= "above" and 1 or 0)
+local function CellX(cell, above)
+    return 36 + (cell - 1) * CELL - (cell > 6 and not above and 1 or 0)
 end
 
 local function IsRowFree(from, to)
@@ -241,11 +274,83 @@ local function FindPlacement()
     return IsRowFree(STOCK_CELLS + 1, STOCK_CELLS + NUM_BUTTONS + 1) and "right" or "above"
 end
 
-local function CellOf(index)
-    if placed == "above" then
-        return index
+local function IsSorted()
+    local settings = addon.settings.actionBars
+    return not settings or settings.petBarSort ~= false
+end
+
+local function StockButton(slot)
+    return _G["PetActionButton" .. slot]
+end
+
+-- The ten buttons for spells in the order they stand in: by kind, then as in the spellbook. Empty ones come last, they
+-- only show while a spell is dragged.
+local function SortSpellButtons()
+    local list, rank = {}, {}
+    local layout = ButtonLayout()
+    if class == "WARLOCK" then
+        layout = CurrentLayout()
     end
-    return placed == "left" and index > NUM_BUTTONS and 0 or STOCK_CELLS + index
+    local function Add(button, name)
+        list[#list + 1] = button
+        rank[button] = (name and (kindOf[name] or SPECIAL) * 1000 + (bookSlots[name] or 999) or 100000) + #list / 100
+    end
+    for slot = FIRST_SPELL, LAST_SPELL do
+        Add(StockButton(slot), StockSpell(slot))
+    end
+    for index, button in ipairs(buttons) do
+        Add(button, layout and layout.slots[index])
+    end
+    table.sort(list, function(a, b) return rank[a] < rank[b] end)
+    return list
+end
+
+local function FindSpots(sorted)
+    wipe(spots)
+    wipe(spotAbove)
+    local function Set(button, cell, above)
+        spots[button], spotAbove[button] = cell, above
+    end
+    if sorted then
+        for slot = LAST_SPELL + 1, STOCK_CELLS do
+            Set(StockButton(slot), slot - LAST_SPELL + FIRST_SPELL - 1)
+        end
+        local first = STOCK_CELLS - (LAST_SPELL - FIRST_SPELL)
+        for i, button in ipairs(SortSpellButtons()) do
+            local cell = first + i - 1
+            if placed == "above" and cell > STOCK_CELLS then
+                Set(button, cell - STOCK_CELLS, true)
+            else
+                Set(button, cell)
+            end
+        end
+    else
+        for slot = FIRST_SPELL, STOCK_CELLS do
+            Set(StockButton(slot), slot)
+        end
+        for index, button in ipairs(buttons) do
+            Set(button, placed == "above" and index or STOCK_CELLS + index, placed == "above")
+        end
+    end
+    if placed == "above" then
+        Set(moveTo, NUM_BUTTONS + 1, true)
+    else
+        Set(moveTo, placed == "left" and 0 or STOCK_CELLS + NUM_BUTTONS + 1)
+    end
+end
+
+-- Out of combat only, only what moved
+local function MoveButtons(sorted)
+    FindSpots(sorted)
+    for button, cell in pairs(spots) do
+        local above = spotAbove[button]
+        local spot = above and cell + 100 or cell
+        if standsAt[button] ~= spot then
+            standsAt[button] = spot
+            button:ClearAllPoints()
+            button:SetPoint("BOTTOMLEFT", PetActionBarFrame, "BOTTOMLEFT", CellX(cell, above), above and ROW_HEIGHT + 2 or 2)
+        end
+    end
 end
 
 -- Out of combat only. While the stock bar slides in or out it is not where it will be.
@@ -256,16 +361,8 @@ local function PlaceButtons()
     end
     PetBar.seenX, PetBar.seenY = PetActionBarFrame:GetLeft(), PetActionBarFrame:GetBottom()
     PetBar.seenRight = MultiBarBottomRight:IsVisible()
-    local now = FindPlacement()
-    if now == placed then
-        return
-    end
-    placed = now
-    for index, button in ipairs(row) do
-        button:ClearAllPoints()
-        button:SetPoint("BOTTOMLEFT", PetBar.bar, "BOTTOMLEFT", CellX(CellOf(index)),
-            placed == "above" and ROW_HEIGHT + 2 or 2)
-    end
+    placed = FindPlacement()
+    MoveButtons(IsSorted())
 end
 
 local function CutTexture(texture, piece)
@@ -274,33 +371,32 @@ local function CutTexture(texture, piece)
     texture:SetTexCoord(piece[1] / 256, piece[2] / 256, row[1], row[2])
 end
 
--- The stock halves of the frame, without the ends that other cells follow
-local function CutStockFrame(cutLeft, cutRight)
-    CutTexture(SlidingActionBarTexture0, { cutLeft and 70 or 0, 256, 1 })
-    SlidingActionBarTexture0:SetPoint("TOPLEFT", PetActionBarFrame, "TOPLEFT", cutLeft and 70 or 0, 0)
-    CutTexture(SlidingActionBarTexture1, { 0, cutRight and 117 or 184, 2 })
+-- The frame of the stock bar, which this one replaces. Stock shows and hides it, but leaves its alpha alone.
+local function ShowStockFrame(shown)
+    SlidingActionBarTexture0:SetAlpha(shown and 1 or 0)
+    SlidingActionBarTexture1:SetAlpha(shown and 1 or 0)
 end
 
--- From the first to the last place in use. Stock hides its frame while the left one of the two upper bars is on, and
--- this follows it.
+-- The pet bar's ten cells and what stands beside them, and a second frame around the row above.
 local function DrawFrame()
-    local from, to
-    if placed and SlidingActionBarTexture0:IsShown() then
-        for index, button in ipairs(row) do
-            if button:IsShown() then
-                local cell = CellOf(index)
-                from, to = math.min(from or cell, cell), math.max(to or cell, cell)
+    local from, to, last = 1, STOCK_CELLS, 0
+    for button, cell in pairs(spots) do
+        if button:IsShown() then
+            if spotAbove[button] then
+                last = math.max(last, cell)
+            else
+                from, to = math.min(from, cell), math.max(to, cell)
             end
         end
     end
-    local key = from and placed .. from .. ":" .. to or ""
+    local key = from .. ":" .. to .. ":" .. last
     if PetBar.frameKey == key then
         return
     end
     PetBar.frameKey = key
 
     local used = 0
-    local function Put(piece, x)
+    local function Put(piece, x, above)
         used = used + 1
         local texture = framePieces[used]
         if not texture then
@@ -310,37 +406,21 @@ local function DrawFrame()
             framePieces[used] = texture
         end
         CutTexture(texture, piece)
-        texture:SetPoint("TOPLEFT", PetBar.bar, "TOPLEFT", x, placed == "above" and ROW_HEIGHT or 0)
+        texture:SetPoint("TOPLEFT", PetBar.bar, "TOPLEFT", x, above and ROW_HEIGHT or 0)
         texture:Show()
     end
-    -- The cells first..last, with the ends of the frame where these are its ends
-    local function PutCells(first, last, atStart, atEnd)
-        for cell = first, last do
-            local piece = MIDDLE_CELL
-            if cell == first and atStart then
-                piece = FIRST_CELL
-                Put(LEFT_END, CellX(cell) - 36)
-            elseif cell == last and atEnd then
-                piece = LAST_CELL
-            end
-            Put(piece, CellX(cell) - 4)
+    local function PutRow(first, final, above)
+        Put(LEFT_END, CellX(first, above) - 36, above)
+        for cell = first, final do
+            local piece = cell == final and LAST_CELL or cell == first and FIRST_CELL
+                or cell == 6 and not above and SIXTH_CELL or MIDDLE_CELL
+            Put(piece, CellX(cell, above) - 4, above)
         end
-        if atEnd then
-            Put(RIGHT_END, CellX(last) + 34)
-        end
+        Put(RIGHT_END, CellX(final, above) + 34, above)
     end
-
-    local cutLeft = from and placed ~= "above" and from < 1
-    local cutRight = from and placed ~= "above" and to > STOCK_CELLS
-    CutStockFrame(cutLeft, cutRight)
-    if from and placed == "above" then
-        PutCells(1, to, true, true)
-    end
-    if cutLeft then
-        PutCells(from, 1, true, false)
-    end
-    if cutRight then
-        PutCells(STOCK_CELLS, to, false, true)
+    PutRow(from, to)
+    if last > 0 then
+        PutRow(1, last, true)
     end
     for i = used + 1, #framePieces do
         framePieces[i]:Hide()
@@ -760,11 +840,19 @@ function PetBar.SetEnabled(on)
             CreateBar()
         end
         PetBar.bar:Show()
+        ShowStockFrame(false)
         Update()
     else
         PetBar.events:UnregisterAllEvents()
         PetBar.bar:Hide()
-        PetBar.frameKey = nil
-        CutStockFrame(false, false)
+        MoveButtons(false)
+        ShowStockFrame(true)
+    end
+end
+
+-- After the setting has changed
+function PetBar.Sort()
+    if enabled then
+        Update()
     end
 end

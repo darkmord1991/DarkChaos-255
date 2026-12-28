@@ -6,6 +6,15 @@ AzerothCore is a C++ MMORPG server emulator for World of Warcraft 3.3.5a (WotLK)
 
 - **Do not configure or build unless explicitly asked.** Builds are slow and rarely needed for code changes.
 - **Never edit SQL files outside `data/sql/updates/pending_db_*/` unless explicitly requested. ** `data/sql/base/`, `data/sql/archive/`, and `data/sql/updates/db_*/` are immutable.
+- **Clean up after yourself.** When an action or test is finished, remove what you created for it: backup copies
+  (`*.bak`, `*.pre-*`, `before/` folders), temp files and helper scripts, scratch client copies, test databases,
+  build trees, test data you put into a database, and processes you started.
+  - Only your own. Ask before deleting anything that the user or another session created.
+  - Keep a backup that is still the only way back, i.e. the change is not yet verified (it waits for a restart, a
+    build or the user's look). Say where it is, and delete it once the change is verified.
+  - Never follow junctions while deleting, and never change attributes of hardlinked files (scratch clients share
+    them with the real clients).
+  - End with a short list of what you removed and what you kept.
 
 ## Build
 

@@ -8,7 +8,7 @@
  *
  * It also tells what the temperament and the quirks of a pet are (pet page, tooltips), of the own pet the bond and the
  * trophies too, and takes the requests for the Temperament Tonic, a name and the glow. The client knows names, icons and
- * texts from the spells, so only their ids are sent.
+ * texts from the spells, so only their ids are sent, and the damage in the texts, which grows with the level of the pet.
  *
  * The moves themselves are Player::StorePetInStable, TakePetFromStable and DeletePet (PlayerPetStable.cpp), the same
  * ones the client's own stable window uses. The rules for favourites are in DC/Pets/dc_pets.cpp, those for the traits
@@ -30,8 +30,10 @@
 #include "PetIdentity.h"
 #include "Player.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <cstdlib>
 #include <set>
+#include <vector>
 
 namespace DCAddon
 {
@@ -44,6 +46,8 @@ namespace Pets
     constexpr uint32 REQUEST_BURST = 10;
     constexpr uint32 REQUESTS_PER_SECOND = 1;
     constexpr uint32 TRAIT_REQUESTS_PER_SECOND = 3;
+
+    constexpr uint8 SECOND_ABILITY_LEVEL = 100;
 
     // SMSG_STABLE, flags of a pet
     enum PetFlags : uint32
@@ -101,8 +105,25 @@ namespace Pets
         reply.Send(player);
     }
 
+    static JsonValue ToArray(std::vector<uint32> const& numbers)
+    {
+        JsonValue array;
+        array.SetArray();
+        for (uint32 number : numbers)
+            array.Push(JsonValue(number));
+        return array;
+    }
+
+    // A pet that is too young for it sees what it will have
+    static std::vector<uint32> GetSecondAbilityDamage(uint32 spell, uint8 petLevel)
+    {
+        return DCPets::GetDamageInText(spell, std::max(petLevel, SECOND_ABILITY_LEVEL));
+    }
+
     static void SendStable(Player* player, bool isAtStableMaster)
     {
+        DCPets::RollForStable(player);
+
         JsonValue pets;
         pets.SetArray();
         std::set<uint32> families;
@@ -127,13 +148,14 @@ namespace Pets
             if (pet ? !pet->IsAlive() : !info.Health)
                 flags |= PET_FLAG_DEAD;
 
+            uint8 const level = pet ? pet->GetLevel() : info.Level;
             JsonValue entry;
             entry.SetArray();
             entry.Push(JsonValue(info.PetNumber));
             entry.Push(JsonValue(slot));
             entry.Push(JsonValue(info.CreatureId));
             entry.Push(JsonValue(info.DisplayId));
-            entry.Push(JsonValue(uint32(pet ? pet->GetLevel() : info.Level)));
+            entry.Push(JsonValue(uint32(level)));
             entry.Push(JsonValue(creatureInfo->family));
             entry.Push(JsonValue(flags));
             entry.Push(JsonValue(info.Name));
@@ -146,6 +168,11 @@ namespace Pets
                 entry.Push(JsonValue(uint32(identity->FavouriteFood)));
                 entry.Push(JsonValue(hasBond ? uint32(identity->BondLevel) : 0));
                 entry.Push(JsonValue(DCPets::GetVariantSpell(identity->Variant)));
+                uint32 const beastSpell = DCPets::GetBeastSpellOfEntry(info.CreatureId);
+                entry.Push(JsonValue(beastSpell));
+                entry.Push(ToArray(DCPets::GetDamageInText(beastSpell, level)));
+                entry.Push(ToArray(GetSecondAbilityDamage(DCPets::GetSecondAbilityOfFamily(creatureInfo->family),
+                    level)));
             }
             pets.Push(entry);
             families.insert(creatureInfo->family);
@@ -176,6 +203,8 @@ namespace Pets
             entry.Push(JsonValue(family));
             entry.Push(JsonValue(name && *name ? name : ""));
             entry.Push(JsonValue(familyEntry->petTalentType));
+            entry.Push(JsonValue(DCPets::GetCompanionSpellOfFamily(family)));
+            entry.Push(JsonValue(DCPets::GetSecondAbilityOfFamily(family)));
             familyNames.Push(entry);
         }
 
@@ -303,7 +332,9 @@ namespace Pets
         reply.Set("b", uint32(traits.BondLevel));
         reply.Set("f", uint32(traits.FavouriteFood));
         reply.Set("c", pet ? DCPets::GetCompanionSpell(pet) : 0);
-        reply.Set("a", pet ? DCPets::GetSecondAbility(pet) : 0);
+        uint32 const secondAbility = pet ? DCPets::GetSecondAbility(pet) : 0;
+        reply.Set("a", secondAbility);
+        reply.Set("ad", ToArray(GetSecondAbilityDamage(secondAbility, pet ? pet->GetLevel() : 0)));
         reply.Set("w", pet ? DCPets::GetBeastSpell(pet) : 0);
         reply.Set("v", DCPets::GetVariantSpell(traits.Variant));
         if (known && DCPets::IsBondEnabled() && pet->GetOwner() == player)

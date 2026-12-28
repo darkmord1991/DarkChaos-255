@@ -542,14 +542,17 @@ local function GetVisibleMarkers(currentMapId)
                     local poi = pois[i]
                     local normX, normY = PlaceWorldPoint(poi.map, poi.x, poi.y, poi.z, poi.zone)
                     if normX and normY then
+                        -- Flight masters: the faction's colours and name.
+                        local side = poiData.GetSideInfo and poiData:GetSideInfo(poi.side)
                         markers[#markers + 1] = {
                             category = "poi",
                             poiType = poiType,
-                            poiLabel = typeInfo.label,
+                            poiLabel = side and side.label or typeInfo.label,
+                            poiLabelColor = side and side.iconColor,
                             poiIcon = typeInfo.worldIcon,
                             poiTexCoord = typeInfo.texCoord,
-                            poiBorderColor = typeInfo.borderColor,
-                            poiIconColor = typeInfo.iconColor,
+                            poiBorderColor = side and side.borderColor or typeInfo.borderColor,
+                            poiIconColor = side and side.iconColor or typeInfo.iconColor,
                             mapId = currentMapId,
                             x = normX,
                             y = normY,
@@ -652,7 +655,12 @@ local function OnMarkerEnter(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:ClearLines()
     GameTooltip:AddLine(FormatQuestLabel(marker.title, marker.level), 1.0, 0.84, 0.22)
-    GameTooltip:AddLine(GetMarkerKindLabel(marker), 0.88, 0.88, 0.88)
+    local kindColor = marker.poiLabelColor
+    if kindColor then
+        GameTooltip:AddLine(GetMarkerKindLabel(marker), kindColor[1], kindColor[2], kindColor[3])
+    else
+        GameTooltip:AddLine(GetMarkerKindLabel(marker), 0.88, 0.88, 0.88)
+    end
 
     if tonumber(marker.areaCount) and marker.areaCount > 1 then
         GameTooltip:AddLine(string.format("Area of %d locations", marker.areaCount), 0.66, 0.78, 0.66)

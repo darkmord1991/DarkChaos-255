@@ -1,10 +1,10 @@
 --[[
     DC-CharacterFrame / Stats.lua
     =============================
-    Sidebar pane 1: retail-style character stats. An "Item Level" block at
-    the top, then collapsible categories (Attributes, Melee, Ranged, Spell,
-    Defenses, Resistances). The rows are StatFrameTemplate frames so every
-    value and tooltip comes straight from the stock PaperDollFrame_Set*
+    Sidebar pane 1: retail-style character stats. An "Item Level" block and
+    the resistances at the top, then collapsible categories (Attributes,
+    Melee, Ranged, Spell, Defenses). The rows are StatFrameTemplate frames so
+    every value and tooltip comes straight from the stock PaperDollFrame_Set*
     functions - nothing is recomputed here except the item level.
 ]]
 
@@ -44,8 +44,6 @@ local CATEGORIES = {
     { key = "defense", title = PLAYERSTAT_DEFENSES or "Defenses",
       stats = { { "armor" }, { "defense" }, { "dodge" }, { "parry" }, { "block" }, { "blockvalue" },
                 { "avoidance" }, { "resilience" } } },
-    { key = "resist", title = RESISTANCES or "Resistances",
-      stats = { { "resist", 2 }, { "resist", 3 }, { "resist", 4 }, { "resist", 5 }, { "resist", 6 } } },
 }
 
 -- ---------------------------------------------------------------------------
@@ -131,22 +129,32 @@ local function DefaultTooltip(row)
     PaperDollStatTooltip(row, "player")
 end
 
--- Own resistance row: the stock version writes into the fixed MagicResFrame
--- widgets that the retail layout no longer shows.
-local function SetResistanceRow(row, school)
-    local base, resistance, positive, negative = UnitResistance("player", school)
-    local label = _G["SPELL_SCHOOL" .. school .. "_CAP"] or ("School " .. school)
-    _G[row:GetName() .. "Label"]:SetText(string.format(STAT_FORMAT or "%s:", label))
-    local text = _G[row:GetName() .. "StatText"]
+-- ---------------------------------------------------------------------------
+-- Resistances: the five icons of the stock window, side by side. The pet page has them as well.
+-- ---------------------------------------------------------------------------
+
+-- School, and where its icon is in the stock texture (PaperDollFrame.xml)
+local RESISTANCE_ICONS = {
+    { 6, 0.2265625, 0.33984375 },
+    { 2, 0, 0.11328125 },
+    { 3, 0.11328125, 0.2265625 },
+    { 4, 0.33984375, 0.453125 },
+    { 5, 0.453125, 0.56640625 },
+}
+local RESISTANCE_W, RESISTANCE_H, RESISTANCE_GAP = 32, 29, 4
+
+local function SetResistance(icon, unit)
+    local school = icon.school
+    local base, resistance, positive, negative = UnitResistance(unit, school)
     if math.abs(negative) > positive then
-        text:SetText(RED_FONT_COLOR_CODE .. resistance .. FONT_COLOR_CODE_CLOSE)
+        icon.text:SetText(RED_FONT_COLOR_CODE .. resistance .. FONT_COLOR_CODE_CLOSE)
     elseif math.abs(negative) == positive then
-        text:SetText(resistance)
+        icon.text:SetText(resistance)
     else
-        text:SetText(GREEN_FONT_COLOR_CODE .. resistance .. FONT_COLOR_CODE_CLOSE)
+        icon.text:SetText(GREEN_FONT_COLOR_CODE .. resistance .. FONT_COLOR_CODE_CLOSE)
     end
 
-    local name = _G["RESISTANCE" .. school .. "_NAME"] or label
+    local name = _G["RESISTANCE" .. school .. "_NAME"] or ("School " .. school)
     local tooltip = string.format(PAPERDOLLFRAME_TOOLTIP_FORMAT or "%s", name) .. " " .. resistance
     if positive ~= 0 or negative ~= 0 then
         tooltip = tooltip .. " ( " .. HIGHLIGHT_FONT_COLOR_CODE .. base
@@ -158,10 +166,10 @@ local function SetResistanceRow(row, school)
         end
         tooltip = tooltip .. FONT_COLOR_CODE_CLOSE .. " )"
     end
-    row.tooltip = HIGHLIGHT_FONT_COLOR_CODE .. tooltip .. FONT_COLOR_CODE_CLOSE
+    icon.tooltip = tooltip
 
-    local unitLevel = math.max(UnitLevel("player"), 20)
-    local ratio = resistance / unitLevel
+    local level = math.max(UnitLevel(unit) or 0, 20)
+    local ratio = resistance / level
     local quality
     if ratio > 5 then
         quality = RESISTANCE_EXCELLENT
@@ -176,8 +184,48 @@ local function SetResistanceRow(row, school)
     else
         quality = RESISTANCE_NONE
     end
-    row.tooltip2 = string.format(RESISTANCE_TOOLTIP_SUBTEXT or "%s %d %s",
-        _G["RESISTANCE_TYPE" .. school] or label, unitLevel, quality or "")
+    icon.tooltip2 = string.format(RESISTANCE_TOOLTIP_SUBTEXT or "%s %d %s",
+        _G["RESISTANCE_TYPE" .. school] or name, level, quality or "")
+end
+
+function DCCF.CreateResistances(parent, name)
+    local strip = CreateFrame("Frame", name, parent)
+    strip:SetWidth(#RESISTANCE_ICONS * RESISTANCE_W + (#RESISTANCE_ICONS - 1) * RESISTANCE_GAP)
+    strip:SetHeight(RESISTANCE_H)
+    strip.icons = {}
+    for i, def in ipairs(RESISTANCE_ICONS) do
+        local icon = CreateFrame("Frame", nil, strip)
+        icon:SetWidth(RESISTANCE_W)
+        icon:SetHeight(RESISTANCE_H)
+        icon:SetPoint("LEFT", (i - 1) * (RESISTANCE_W + RESISTANCE_GAP), 0)
+        icon:EnableMouse(true)
+        icon.school = def[1]
+        local texture = icon:CreateTexture(nil, "BACKGROUND")
+        texture:SetTexture("Interface\\PaperDollInfoFrame\\UI-Character-ResistanceIcons")
+        texture:SetTexCoord(0, 1, def[2], def[3])
+        texture:SetAllPoints(icon)
+        icon.text = icon:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        icon.text:SetPoint("BOTTOM", 1, 3)
+        icon:SetScript("OnEnter", function(self)
+            if self.tooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(self.tooltip, 1, 1, 1)
+                GameTooltip:AddLine(self.tooltip2, 1, 0.82, 0, true)
+                GameTooltip:Show()
+            end
+        end)
+        icon:SetScript("OnLeave", function()
+            GameTooltip:Hide()
+        end)
+        strip.icons[i] = icon
+    end
+    return strip
+end
+
+function DCCF.UpdateResistances(strip, unit)
+    for _, icon in ipairs(strip.icons) do
+        SetResistance(icon, unit)
+    end
 end
 
 local SETTERS = {
@@ -216,7 +264,6 @@ local SETTERS = {
     parry = function(row) PaperDollFrame_SetParry(row) end,
     block = function(row) PaperDollFrame_SetBlock(row) end,
     resilience = function(row) PaperDollFrame_SetResilience(row) end,
-    resist = SetResistanceRow,
     hit = SetHitRow,
     hastepct = SetHastePctRow,
     arp = SetArmorPenRow,
@@ -230,7 +277,7 @@ local SETTERS = {
 -- Collapsed state. Everything starts expanded like retail; a category only
 -- collapses when the player clicks its header, and that choice is saved.
 -- Layout version 2 dropped the old per-class defaults (which collapsed e.g.
--- Ranged/Spell/Resistances for rogues and looked like empty categories).
+-- Ranged/Spell for rogues and looked like empty categories).
 -- ---------------------------------------------------------------------------
 
 local STATS_LAYOUT_VERSION = 2
@@ -427,6 +474,8 @@ function DCCF:BuildStatsPane(parent)
     end)
     pane.ilvlFrame = ilvlFrame
     pane.ilvlValue = value
+    -- Above everything that can scroll away
+    pane.resistances = self.CreateResistances(content, "DCCharacterResistances")
 
     -- Category headers and their rows.
     local rowIndex = 0
@@ -461,7 +510,10 @@ function DCCF:LayoutStats()
     y = y - HDR_H
     pane.ilvlFrame:ClearAllPoints()
     pane.ilvlFrame:SetPoint("TOP", content, "TOP", 0, y)
-    y = y - ILVL_H
+    y = y - ILVL_H - 2
+    pane.resistances:ClearAllPoints()
+    pane.resistances:SetPoint("TOP", content, "TOP", 0, y)
+    y = y - RESISTANCE_H - 2
 
     for _, entry in ipairs(pane.categories) do
         local hdr = entry.header
@@ -504,6 +556,7 @@ function DCCF:UpdateStats()
         return
     end
     self:UpdateItemLevelDisplay()
+    self.UpdateResistances(pane.resistances, "player")
     local collapsed = Collapsed()
     for _, entry in ipairs(pane.categories) do
         if not collapsed[entry.def.key] then

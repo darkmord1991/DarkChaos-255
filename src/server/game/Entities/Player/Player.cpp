@@ -76,6 +76,7 @@
 #include "OutdoorPvP.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
+#include "PetFamilyTalents.h"
 #include "PetIdentity.h"
 #include "PetLog.h"
 #include "PetMovement.h"
@@ -15615,6 +15616,10 @@ void Player::LearnPetTalent(ObjectGuid petGuid, uint32 talentId, uint32 talentRa
 
     // prevent learn talent for different family (cheating)
     if (!((1 << pet_family->petTalentType) & talentTabInfo->petTalentMask))
+        return;
+
+    // DarkChaos: the talent of another family of the same tree
+    if (!DarkChaos::PetFamilyTalents::IsForFamily(talentId, ci->family))
         return;
 
     if (!IsPetTalentAvailableForFamily(talentInfo, pet_family))

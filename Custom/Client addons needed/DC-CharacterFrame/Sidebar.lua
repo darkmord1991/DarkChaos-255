@@ -167,6 +167,9 @@ function DCCF:SelectSidebar(index, silent)
     end
     -- Kept although the page may not be usable now: a pet that is away comes back
     self.db.sidebar = index
+    if index ~= self.petSidebar then
+        self.db.characterSidebar = index
+    end
     if def.IsActive and not def.IsActive() and index ~= 1 then
         index = 1
         def = self.sidebars[1]
@@ -182,6 +185,7 @@ function DCCF:SelectSidebar(index, silent)
         PlaySound("igMainMenuOptionCheckBoxOff")
     end
     self:UpdateSidebarTabs()
+    self:SyncBottomTab()
     if def.onShow then
         def.onShow(self.sidebarPanes[index])
     end

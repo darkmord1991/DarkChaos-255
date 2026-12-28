@@ -638,6 +638,11 @@ public:
                         break;
                     case DONE:
                     {
+                        // A saved raid is being read: the talk is over long ago, and storing it now would save the
+                        // raid before the states of Sapphiron and Kel'Thuzad are read, so both kills were lost.
+                        if (GetBossState(BOSS_SAPPHIRON) == TO_BE_DECIDED)
+                            break;
+
                         if (GetPersistentData(PERSISTENT_DATA_KELTHUZAD_DIALOG))
                             break;
 

@@ -51,6 +51,10 @@ enum Spells
 // At 75, 50 and 25 percent he stops, sews on a part from the slabs around him and fights on with one more attack.
 constexpr Milliseconds SEWING_TIME = 4s;
 
+// The Hateful Strike before armor, for 10 and for 40 players. A small raid has one tank to take them all.
+constexpr uint32 STRIKE_SMALL_RAID = 110000;
+constexpr uint32 STRIKE_LARGE_RAID = 160000;
+
 class boss_patchwerk_40 : public CreatureScript
 {
 public:
@@ -109,34 +113,46 @@ public:
         }
 
     private:
-        // Strikes whoever has the most health among the two next on his threat list that stand in melee range.
+        // Strikes the healthiest tank in melee range who does not hold him. Without a second tank it is whoever has
+        // more health of the two next on his threat list, and if nobody else stands there, the one who holds him.
         void HatefulStrike()
         {
             // A copy: adding threat below reorders the live list.
             auto const threatList = me->GetThreatMgr().GetModifiableThreatList();
-            std::vector<Unit*> inReach;
+            Unit* holder = nullptr;
+            Unit* tank = nullptr;
+            Unit* next = nullptr;
+            uint32 inReach = 0;
             uint32 place = 0;
             for (ThreatReference const* ref : threatList)
             {
                 Unit* target = ref->GetVictim();
-                if (inReach.size() < 3 && me->IsWithinMeleeRange(target))
-                    inReach.push_back(target);
-
                 if (place++ < 3)
                     me->AddThreat(target, 500.0f);
+
+                if (!me->IsWithinMeleeRange(target))
+                    continue;
+
+                if (!inReach++)
+                {
+                    holder = target;
+                    continue;
+                }
+
+                if (inReach <= 3 && (!next || target->GetHealth() > next->GetHealth()))
+                    next = target;
+
+                Player* player = target->ToPlayer();
+                if (player && player->HasTankSpec() && (!tank || target->GetHealth() > tank->GetHealth()))
+                    tank = target;
             }
 
-            if (inReach.empty())
+            Unit* target = tank ? tank : next ? next : holder;
+            if (!target)
                 return;
 
-            Unit* target = inReach.front();
-            if (inReach.size() > 1)
-                target = *std::max_element(inReach.begin() + 1, inReach.end(), [](Unit const* a, Unit const* b)
-                {
-                    return a->GetHealth() < b->GetHealth();
-                });
-
-            DoCast(target, SPELL_HATEFUL_STRIKE);
+            me->CastCustomSpell(SPELL_HATEFUL_STRIKE, SPELLVALUE_BASE_POINT0,
+                Naxx40::ByRaidSize(me, STRIKE_SMALL_RAID, STRIKE_LARGE_RAID), target, false);
         }
 
         void SewOnPart()

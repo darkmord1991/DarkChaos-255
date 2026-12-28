@@ -1353,8 +1353,10 @@ void Map::RemovePlayerFromMap(Player* player, bool remove)
 
     player->GetThreatMgr().RemoveMeFromThreatLists(); // pussywizard: multithreading crashfix
 
+    // AddPlayerToMap counts a player right after it put them in the grid. Ask for the grid and not for IsInWorld: at a
+    // logout CleanupsBeforeDelete has taken them out of the world before this.
     // One thread at a time adds and removes a map's players; the check only keeps a missed add from wrapping around.
-    if (player->IsInWorld() && player->GetSession() && !player->GetSession()->IsBot() && _realPlayerCount.load())
+    if (player->IsInGrid() && player->GetSession() && !player->GetSession()->IsBot() && _realPlayerCount.load())
         --_realPlayerCount;
 
     player->RemoveFromWorld();

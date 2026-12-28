@@ -13295,6 +13295,8 @@ world\generic\goblin\passivedoodads\wallcot\goblin_horde_wallcot_01.m2	=
 world\generic\hearthstone\hearthstone_gameboard.m2	=
 world\generic\horde\chest\hordechest_01.m2	8000:2 8002:2
 world\generic\human\passive doodads\banners\gilneasbanner01.m2	=
+world\generic\human\passive doodads\banners\gilneasbanner02.m2	=
+world\generic\human\passive doodads\banners\gilneasbannerlong.m2	=
 world\generic\human\passive doodads\banners\shpsailbanner01.m2	=
 world\generic\human\passive doodads\banners\stromgardkingbanner.m2	=
 world\generic\human\passive doodads\books\book_dwarf_darkiron_burned_01.m2	000e:2

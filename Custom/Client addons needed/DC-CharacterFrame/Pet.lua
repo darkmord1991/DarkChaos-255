@@ -2,7 +2,7 @@
     DC-CharacterFrame / Pet.lua
     ===========================
     Sidebar pane 5: the pet that is out, of any class. While the pane is open, the pet stands in the place of the
-    character on the left side, as in WoW Forever.
+    character on the left side, as in WoW Forever. The bottom tab "Pets" leads here as well (Core.lua).
 
     What the pet is (temperament, quirks, size, favorite food, bond, trophies) comes from the server
     (AddonExtension/dc_addon_pets.cpp), most of it as spell ids; names, icons and texts are those of the spells. The
@@ -21,9 +21,10 @@ local CLASS_ICONS = {
     MAGE = "Spell_Frost_SummonWaterElemental_2",
 }
 
--- The bonus of a meal, and of the favorite food (tools/pets/gen_pet_feeding.py)
+-- The bonus of a meal, of the favorite food (tools/pets/gen_pet_feeding.py) and of a dish (gen_pet_dishes.py)
 local FIRST_FED, LAST_FED = 970161, 970166
 local FIRST_FAVOURITE, LAST_FAVOURITE = 970171, 970176
+local FIRST_DISH, LAST_DISH = 970221, 970240
 local FEED_PET = 6991
 
 -- tools/pets/gen_pet_abilities.py: the ability of its kind, and the first signature of a rare beast
@@ -75,6 +76,7 @@ function Page:OnTraits(data)
         quirk2 = tonumber(data.q2) or 0, size = tonumber(data.s) or 100,
         food = tonumber(data.f) or 0, companion = tonumber(data.c) or 0, bond = tonumber(data.b) or 0,
         ability = tonumber(data.a) or 0, beast = tonumber(data.w) or 0, variant = tonumber(data.v) or 0,
+        abilityDamage = DCCF.ReadDamage(data.ad),
     }
     -- A server without a bond, or with it turned off, sends no "own"
     if type(data.own) == "table" then
@@ -252,7 +254,7 @@ local function GetFedBonus()
         if not name then
             return
         elseif spell and (spell >= FIRST_FED and spell <= LAST_FED or
-            spell >= FIRST_FAVOURITE and spell <= LAST_FAVOURITE) then
+            spell >= FIRST_FAVOURITE and spell <= LAST_FAVOURITE or spell >= FIRST_DISH and spell <= LAST_DISH) then
             return i, icon, math.max(0, (expires or 0) - GetTime())
         end
     end
@@ -266,7 +268,11 @@ local function ShowFoodTooltip()
         GameTooltip:SetText("Not fed", 1, 1, 1)
         GameTooltip:AddLine("Feed your pet to give it a bonus for an hour. Each kind of food gives another one.",
             1, 0.82, 0, true)
+        GameTooltip:AddLine("Po Fullbasket in Thunderpaw Refuge also sells special dishes, which every pet eats.",
+            1, 0.82, 0, true)
     end
+    GameTooltip:AddLine("Only one food effect can be active at a time. A new meal takes the place of the last one.",
+        1, 1, 1, true)
     if traits and DCCF.DescribeFood(traits.food) then
         GameTooltip:AddDoubleLine("Favorite food:", DCCF.DescribeFood(traits.food), 1, 0.82, 0, 0.1, 1, 0.1)
     end
@@ -344,18 +350,19 @@ local function ShowBondTooltip()
 end
 
 -- The tooltip of the pet's own spellbook where it has the spell: that one knows the pet's level, a link does not
-local function SetPetSpell(spell)
+local function SetPetSpell(spell, damage)
     for slot = 1, HasPetSpells() or 0 do
         if (GetSpellLink(slot, BOOKTYPE_PET) or ""):find("spell:" .. spell .. "|", 1, true) then
             GameTooltip:SetSpell(slot, BOOKTYPE_PET)
             return
         end
     end
-    GameTooltip:SetHyperlink("spell:" .. spell)
+    DCCF.SetPetSpellTooltip(spell, damage)
 end
 
 local function ShowAbilityTooltip(self)
-    SetPetSpell(self.spell)
+    local traits = Page:GetTraits()
+    SetPetSpell(self.spell, traits and traits.abilityDamage)
     if (UnitLevel("pet") or 0) < ABILITY_LEVEL then
         GameTooltip:AddLine(string.format("Your pet learns this at level %d.", ABILITY_LEVEL), 1, 0.1, 0.1, true)
     end
@@ -464,6 +471,21 @@ local function BuildLeftSide()
     end)
     side.bond:Hide()
 
+    -- The three tabs of the stock pet window, in the place of the character's level and guild
+    side.tabs = {}
+    for i, text in ipairs({ PET or "Pet", COMPANIONS or "Companions", MOUNTS or "Mounts" }) do
+        local tab = CreateFrame("Button", "DCCFPetTab" .. i, side, "TabButtonTemplate")
+        tab:SetText(text)
+        PanelTemplates_TabResize(tab, 8)
+        if i == 1 then PanelTemplates_SelectTab(tab) else PanelTemplates_DeselectTab(tab) end
+        tab:SetScript("OnClick", function()
+            PlaySound("igMainMenuOptionCheckBoxOn")
+            DCCF:ShowCompanions(i)
+        end)
+        side.tabs[i] = tab
+    end
+    side.tabs[1]:SetPoint("BOTTOMLEFT", side, "TOPLEFT", 66, -1)
+
     -- Only beasts have talents and a stable
     if class == "HUNTER" then
         side.stable = CreateButton(side, "DCCFPetStable", "Stable", 110, function()
@@ -544,6 +566,32 @@ function Page:RefreshIcons()
     end
 end
 
+-- As on the stock page: a tab only for what the player has, and none where there is nothing to choose
+function Page:RefreshTabs()
+    local tabs = self.side.tabs
+    local hasTab = { true, GetNumCompanions("CRITTER") > 0, GetNumCompanions("MOUNT") > 0 }
+    hasTab[1] = hasTab[2] or hasTab[3]
+    local last
+    for i, tab in ipairs(tabs) do
+        if hasTab[i] then
+            if last then
+                tab:ClearAllPoints()
+                tab:SetPoint("LEFT", last, "RIGHT", 0, 0)
+            end
+            last = tab
+            tab:Show()
+        else
+            tab:Hide()
+        end
+    end
+    self:SetHeaderShown(not hasTab[1])
+end
+
+function Page:SetHeaderShown(isShown)
+    CharacterLevelText:SetAlpha(isShown and 1 or 0)
+    CharacterGuildText:SetAlpha(isShown and 1 or 0)
+end
+
 function Page:RefreshBond()
     local side, traits, bond = self.side, self.traits, self:GetBond()
     local name = UnitName("pet") or ""
@@ -601,6 +649,7 @@ function Page:RefreshLeftSide()
     end
     self:RefreshBond()
     self:RefreshIcons()
+    self:RefreshTabs()
 end
 
 -- ---------------------------------------------------------------------------
@@ -717,6 +766,8 @@ local function BuildPane(parent)
         end
         pane.stats[i] = row
     end
+    pane.resistances = DCCF.CreateResistances(pane, "DCCFPetResistances")
+    pane.resistances:SetPoint("TOP", pane.stats[#STATS], "BOTTOM", 0, -3)
 
     Page.side = BuildLeftSide()
     pane:SetScript("OnShow", function()
@@ -728,6 +779,7 @@ local function BuildPane(parent)
     end)
     pane:SetScript("OnHide", function()
         Page.side:Hide()
+        Page:SetHeaderShown(true)
         CharacterModelFrame:Show()
         StaticPopup_Hide("DCCF_PET_TONIC")
         StaticPopup_Hide("DCCF_PET_NAME")
@@ -768,6 +820,7 @@ function Page:Refresh()
         row:SetScript("OnEnter", PaperDollStatTooltip)
         STATS[i](row)
     end
+    DCCF.UpdateResistances(pane.resistances, "pet")
 end
 
 -- ---------------------------------------------------------------------------
@@ -788,6 +841,7 @@ tabIndex = DCCF:RegisterSidebar({
     disabledTooltip = "You have no pet with you.",
     onShow = function() Page:Refresh() end,
 })
+DCCF.petSidebar = tabIndex
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")

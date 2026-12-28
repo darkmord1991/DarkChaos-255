@@ -33,6 +33,9 @@ namespace DCPets
     // Teaches the pet its passives and sets its size. A pet of a player that never rolled does it now.
     void ApplyIdentity(Player* owner, Pet* pet);
 
+    // The same roll for a pet that is not out. It gets its passives when it appears.
+    void RollInStable(Player* owner, PetStable::PetInfo const& info);
+
     // Gives the pet that is out exactly these (.dcpet set, tests). 0 is none; the pet rolls it when it next appears. Only
     // hunter pets have a favourite food.
     bool SetTraits(Player* owner, Pet* pet, DarkChaos::PetTraits const& traits);

@@ -5,6 +5,9 @@
  * A temperament and a quirk are passive spells. The pet learns them each time it appears, as PETSPELL_FAMILY like its
  * family passives, so nothing of it is saved with the pet: dc_pet_identity has the numbers, and a bot's pet does not
  * even need those.
+ *
+ * What a pet is like is rolled when it first appears, or before that for one that stands in the stable, so its hunter
+ * can see it there.
  */
 
 #include "dc_pet_identity.h"
@@ -19,6 +22,7 @@
 #include "GameTime.h"
 #include "Log.h"
 #include "MotionMaster.h"
+#include "ObjectMgr.h"
 #include "PathGenerator.h"
 #include "Pet.h"
 #include "PetLog.h"
@@ -82,10 +86,12 @@ namespace
     }
 
     // CreatureFamily.dbc petFoodMask, 0 for pets that cannot be fed and when food gives no bonus
-    uint32 GetDiet(Pet const* pet)
+    uint32 GetDiet(PetType type, uint32 entry)
     {
-        CreatureFamilyEntry const* family = pet->getPetType() == HUNTER_PET && DCPets::HasFoodBonus() ?
-            sCreatureFamilyStore.LookupEntry(pet->GetCreatureTemplate()->family) : nullptr;
+        CreatureTemplate const* creatureInfo =
+            type == HUNTER_PET && DCPets::HasFoodBonus() ? sObjectMgr->GetCreatureTemplate(entry) : nullptr;
+        CreatureFamilyEntry const* family =
+            creatureInfo ? sCreatureFamilyStore.LookupEntry(creatureInfo->family) : nullptr;
         return family ? family->petFoodMask : 0;
     }
 
@@ -105,7 +111,8 @@ namespace
             traits.Quirk2 = PetRolls::PickQuirk(quirks, StableRoll(draw, SALT_RARITY2), StableRoll(draw, SALT_QUIRK2),
                 traits.Quirk1);
         traits.SizePct = PetRolls::GetSizePct(StableRoll(seed, SALT_SIZE));
-        traits.FavouriteFood = PetRolls::PickFavouriteFood(GetDiet(pet), StableRoll(seed, SALT_FOOD));
+        traits.FavouriteFood = PetRolls::PickFavouriteFood(GetDiet(pet->getPetType(), pet->GetEntry()),
+            StableRoll(seed, SALT_FOOD));
         return traits;
     }
 
@@ -128,7 +135,7 @@ namespace
     }
 
     // True if something had never been rolled
-    bool RollMissing(PetIdentity& identity, Pet const* pet)
+    bool RollMissing(PetIdentity& identity, PetType type)
     {
         bool rolled = false;
         if (!identity.Nature)
@@ -156,7 +163,7 @@ namespace
             rolled = true;
         }
 
-        if (uint32 const diet = identity.FavouriteFood ? 0 : GetDiet(pet))
+        if (uint32 const diet = identity.FavouriteFood ? 0 : GetDiet(type, identity.Entry))
             if ((identity.FavouriteFood = PetRolls::PickFavouriteFood(diet, rand32())))
                 rolled = true;
 
@@ -231,12 +238,12 @@ namespace
         return GetOrCreatePetIdentity(owner, info, PetOrigin::Before);
     }
 
-    void LogTraits(char const* what, Player const* owner, Pet* pet, PetIdentity const& identity)
+    void LogTraits(char const* what, Player const* owner, uint32 petNumber, PetIdentity const& identity)
     {
         LOG_INFO("dc.pets.identity",
             "{} ({}): pet {} (creature {}) {}: temperament {}, quirks {} and {}, size {}%, favourite food {}, "
             "variant {}",
-            owner->GetName(), owner->GetGUID().ToString(), pet->GetCharmInfo()->GetPetNumber(), pet->GetEntry(), what,
+            owner->GetName(), owner->GetGUID().ToString(), petNumber, identity.Entry, what,
             identity.Nature, identity.Quirk1, identity.Quirk2, identity.SizePct, identity.FavouriteFood,
             identity.Variant);
     }
@@ -332,10 +339,11 @@ void DCPets::ApplyIdentity(Player* owner, Pet* pet)
         return;
 
     PetIdentity const before = *identity;
-    if (RollMissing(*identity, pet))
+    if (RollMissing(*identity, pet->getPetType()))
     {
-        SavePetTraits(owner, pet->GetCharmInfo()->GetPetNumber(), *identity);
-        LogTraits("rolled", owner, pet, *identity);
+        uint32 const petNumber = pet->GetCharmInfo()->GetPetNumber();
+        SavePetTraits(owner, petNumber, *identity);
+        LogTraits("rolled", owner, petNumber, *identity);
     }
 
     Apply(owner, pet, ToTraits(*identity));
@@ -350,6 +358,16 @@ void DCPets::ApplyIdentity(Player* owner, Pet* pet)
         ChatHandler(owner->GetSession()).SendSysMessage(
             Acore::StringFormat("{} has a favorite food. {}", pet->GetName(),
                 DescribeFavouriteFood(identity->FavouriteFood)));
+}
+
+void DCPets::RollInStable(Player* owner, PetStable::PetInfo const& info)
+{
+    PetIdentity* identity = isEnabled ? GetOrCreatePetIdentity(owner, info, PetOrigin::Before) : nullptr;
+    if (!identity || !RollMissing(*identity, info.Type))
+        return;
+
+    SavePetTraits(owner, info.PetNumber, *identity);
+    LogTraits("rolled in the stable", owner, info.PetNumber, *identity);
 }
 
 bool DCPets::SetTraits(Player* owner, Pet* pet, PetTraits const& traits)
@@ -376,7 +394,7 @@ bool DCPets::SetTraits(Player* owner, Pet* pet, PetTraits const& traits)
 
     identity->FavouriteFood = traits.FavouriteFood;
     SetPetIdentity(owner, pet->GetCharmInfo()->GetPetNumber(), PetIdentity(*identity));
-    LogTraits("set by command", owner, pet, *identity);
+    LogTraits("set by command", owner, pet->GetCharmInfo()->GetPetNumber(), *identity);
     Apply(owner, pet, ToTraits(*identity));
     ApplyBond(owner, pet);
     owner->PetSpellInitialize();
@@ -419,7 +437,7 @@ uint32 DCPets::Reroll(Player* owner)
         identity->Quirk2 = RollQuirk(identity->Quirk1, oldQuirk2);
 
     SavePetTraits(owner, pet->GetCharmInfo()->GetPetNumber(), *identity);
-    LogTraits("rerolled", owner, pet, *identity);
+    LogTraits("rerolled", owner, pet->GetCharmInfo()->GetPetNumber(), *identity);
 
     PetStable::PetInfo info;
     pet->FillPetInfo(&info);

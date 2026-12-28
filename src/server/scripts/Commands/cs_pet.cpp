@@ -24,6 +24,7 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
+#include "PetLog.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "SpellInfo.h"
@@ -151,6 +152,8 @@ public:
         // DarkChaos: takes it out of the world and out of the stable in memory, and writes the pet log
         if (Player* online = owner.GetConnectedPlayer())
             online->DeletePet(petNumber);
+        else
+            DarkChaos::LogReleasedOfflinePet(ownerGuid.GetCounter(), petNumber);
 
         Field* fields    = result->Fetch();
         uint32 entry     = fields[0].Get<uint32>();

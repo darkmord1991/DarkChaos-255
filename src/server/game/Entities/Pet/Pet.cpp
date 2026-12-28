@@ -27,6 +27,7 @@
 #include "InstanceScript.h"
 #include "Log.h"
 #include "ObjectMgr.h"
+#include "PetDishes.h"
 #include "PetIdentity.h"
 #include "PetPackets.h"
 #include "PetSpellKinds.h"
@@ -1511,6 +1512,10 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
 
 bool Pet::HaveInDiet(ItemTemplate const* item) const
 {
+    // DarkChaos: a special dish is for pets of every diet. In arenas it gives nothing, so it is not wasted there.
+    if (DarkChaos::PetDishes::GetSpell(*item))
+        return getPetType() == HUNTER_PET && !GetMap()->IsBattleArena();
+
     if (!item->FoodType)
         return false;
 

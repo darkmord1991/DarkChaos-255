@@ -9,6 +9,8 @@
  *  - Stone Armor (160049, Quilen): "When falling below 40% health, the Quilen's skin will change to
  *    stone". The passive procs Stone Armor (160048) on damage taken and spell_proc holds its 120 sec
  *    cooldown, but a proc entry has no health condition, so the threshold (effect 1) is checked here.
+ *    Gruff, Niuzao's Fortitude, Ancient Hide and Hardy (970816-970819, tools/pets/gen_pet_new_families.py)
+ *    are built the same way and use the same script.
  */
 
 #include "ScriptMgr.h"

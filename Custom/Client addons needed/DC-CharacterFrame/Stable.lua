@@ -16,13 +16,15 @@ local Stable = { pets = {}, byId = {}, bySlot = {}, families = {}, known = false
 DCCF.Stable = Stable
 
 local FIRST_REQUEST_DELAY = 6       -- seconds after the login: the handshake of DC-AddonProtocol comes first
-local ANSWER_TIMEOUT = 2            -- seconds after which the buttons work again without an answer
+local ANSWER_TIMEOUT = 2            -- seconds after which the buttons work again without an answer, and after which
+                                    -- the client's own window opens for a visit before the first list
 
-local WIDTH, HEIGHT = 676, 432
+local WIDTH, HEIGHT = 676, 472
 local LEFT_WIDTH = 216
 local NUM_SLOTS, SLOTS_PER_ROW = 50, 10
 local MAX_FAVOURITES = 8            -- as many as fit beside each other; the server allows no more
 local SLOT_SIZE, SLOT_STEP = 37, 43
+local TRAIT_H = 30
 
 -- Where a pet is
 local SLOT_ACTIVE, SLOT_DISMISSED = 0, 100
@@ -46,8 +48,17 @@ local ICONS = {
     [42] = "Ability_Hunter_Pet_Worm", [43] = "Ability_Hunter_Pet_Rhino", [44] = "Ability_Hunter_Pet_Wasp",
     [45] = "Ability_Hunter_Pet_CoreHound", [46] = "Ability_Druid_PrimalPrecision", [50] = "inv_misc_monstertail_07",
     [52] = "inv_jewelry_necklace_22", [55] = "ability_hunter_pet_spider", [56] = "Ability_Hunter_Pet_Devilsaur",
-    [57] = "Ability_Hunter_Pet_Vulture", [58] = "INV_Misc_EngGizmos_27", [59] = "Ability_Hunter_Pet_Dog",
+    [57] = "Ability_Hunter_Pet_Vulture", [58] = "INV_Misc_EngGizmos_27", [59] = "Ability_Mount_QuilenMount",
     [60] = "Ability_Hunter_Pet_Ravager",
+    -- tools/pets/gen_pet_new_families.py
+    [61] = "Ability_Hunter_AspectOfTheMonkey", [62] = "INV_Misc_MonsterSpiderCarapace_01",
+    [63] = "INV_Misc_MonsterHead_02", [64] = "INV_Feather_14", [65] = "Ability_Shaman_WaterShield",
+    [66] = "INV_Pet_Mouse", [67] = "Ability_Mount_MountainRam", [68] = "Spell_Nature_StoneSkinTotem",
+    [69] = "INV_Misc_MonsterFang_02", [70] = "INV_Misc_MonsterHorn_04", [71] = "INV_Misc_MonsterScales_15", [72] = "INV_Misc_Foot_Kodo",
+    [73] = "INV_Misc_MonsterScales_17", [74] = "INV_Misc_MonsterScales_13", [75] = "Spell_Nature_InsectSwarm",
+    [76] = "INV_Misc_Shell_02", [77] = "INV_Misc_Foot_Centaur", [78] = "Ability_Mount_RidingHorse",
+    [79] = "Ability_Mount_Mammoth_Brown", [80] = "INV_Misc_Head_Dragon_Green",
+    [81] = "INV_Misc_MonsterTail_03",
 }
 local DEFAULT_ICON = "Ability_Hunter_BeastCall"
 
@@ -147,30 +158,108 @@ function DCCF.SetFittingText(line, text, width)
     line:SetWidth(width)
 end
 
--- "Hardy, Loud (Runt)", or nothing for a pet that has not been out since pets have a temperament. The name of a wild
--- variant stands in the place of its size.
-local function DescribeTraits(pet)
-    local names = {}
-    for _, spell in ipairs({ pet.nature, pet.quirk1, pet.quirk2 }) do
-        local name = spell ~= 0 and GetSpellInfo(spell)
-        if name then
-            table.insert(names, name)
+-- The name of a wild variant stands in the place of its size
+local function DescribeSize(pet)
+    return DCCF.GetPetVariantName(pet.variant) or DCCF.DescribePetSize(pet.size)
+end
+
+-- "Tenacity, Giant" or "Tenacity, size 104%"; without a size for a pet that has not been out since pets have one
+local function DescribeKind(pet)
+    local family = Stable.families[pet.family]
+    local tree = family and family.tree or ""
+    if pet.nature == 0 then
+        return tree
+    end
+    local size = DescribeSize(pet)
+    return tree .. ", " .. (string.find(size, "%", 1, true) and "size " or "") .. size
+end
+
+-- What a spell does, as its tooltip says it: the client has no function for the text alone. Name, for some spells costs
+-- and range, the text, which is the longest of them. { text = , lines = { { left, right } } }; without a text while the
+-- client does not know the spell.
+local reader, knownSpells = nil, {}
+
+local function ReadSpell(spell)
+    if knownSpells[spell] then
+        return knownSpells[spell]
+    end
+    if not reader then
+        reader = CreateFrame("GameTooltip", "DCCFSpellReader", UIParent, "GameTooltipTemplate")
+    end
+    reader:SetOwner(UIParent, "ANCHOR_NONE")
+    reader:SetHyperlink("spell:" .. spell)
+    local known = { text = "", lines = {} }
+    for i = 1, reader:NumLines() do
+        local left, right = _G["DCCFSpellReaderTextLeft" .. i], _G["DCCFSpellReaderTextRight" .. i]
+        local line = left:GetText() or ""
+        known.lines[i] = { line, right and right:IsShown() and right:GetText() or nil }
+        if i > 1 and #line > #known.text then
+            known.text = line
         end
     end
-    if #names == 0 then
-        return ""
+    reader:Hide()
+    if known.text ~= "" then
+        knownSpells[spell] = known
     end
-    return string.format("%s (%s)", table.concat(names, ", "),
-        DCCF.GetPetVariantName(pet.variant) or DCCF.DescribePetSize(pet.size))
+    return known
+end
+
+-- The damage in the text of a pet's ability grows with the pet, and the client only knows it for the pet that is out:
+-- for the others it has the amounts the spell starts with. The server sends the real ones in the order of the text.
+-- They are the numbers that are no percentage, distance or time.
+local NO_DAMAGE = { yard = true, yards = true, sec = true, min = true }
+
+local function PutDamage(text, damage)
+    local at = 0
+    return (string.gsub(text, "(%d+)(%%?)( ?)(%a*)", function(number, percent, space, word)
+        if percent == "" and not NO_DAMAGE[word] then
+            at = at + 1
+            number = damage[at] or number
+        end
+        return number .. percent .. space .. word
+    end))
+end
+
+function DCCF.GetSpellText(spell, damage)
+    local text = ReadSpell(spell).text
+    return damage and PutDamage(text, damage) or text
+end
+
+-- The tooltip of a pet's spell, with the damage the server sent for it, if any
+function DCCF.SetPetSpellTooltip(spell, damage)
+    local known = damage and #damage > 0 and ReadSpell(spell)
+    if not known or known.text == "" then
+        GameTooltip:SetHyperlink("spell:" .. spell)
+        return
+    end
+    GameTooltip:SetText(known.lines[1][1], 1, 1, 1)
+    for i = 2, #known.lines do
+        local left, right = known.lines[i][1], known.lines[i][2]
+        if left == known.text then
+            GameTooltip:AddLine(PutDamage(left, damage), 1, 0.82, 0, true)
+        elseif right then
+            GameTooltip:AddDoubleLine(left, right, 1, 1, 1, 1, 1, 1)
+        else
+            GameTooltip:AddLine(left, 1, 1, 1)
+        end
+    end
+end
+
+function DCCF.ReadDamage(list)
+    local damage = {}
+    for i, amount in ipairs(type(list) == "table" and list or {}) do
+        damage[i] = tonumber(amount)
+    end
+    return damage
 end
 
 local function IsWithOwner(pet)
     return pet.slot == SLOT_ACTIVE or pet.slot == SLOT_DISMISSED
 end
 
--- { v, at, max, maxFav, cd, f = { { family, name, tree } },
+-- { v, at, max, maxFav, cd, f = { { family, name, tree, companion, ability } },
 --   p = { { id, slot, entry, display, level, family, flags, name, nature, quirk1, quirk2, size, food,
---         bond, variant } } }
+--         bond, variant, beast, { damage of beast }, { damage of the family's ability } } } }
 function Stable:OnList(data)
     if type(data) ~= "table" or type(data.p) ~= "table" then
         return
@@ -178,14 +267,18 @@ function Stable:OnList(data)
 
     self.pets, self.byId, self.bySlot, self.active = {}, {}, {}, nil
     for _, family in ipairs(type(data.f) == "table" and data.f or {}) do
-        self.families[Number(family[1])] = { name = tostring(family[2] or ""), tree = TREES[tonumber(family[3])] }
+        self.families[Number(family[1])] = {
+            name = tostring(family[2] or ""), tree = TREES[tonumber(family[3])],
+            companion = Number(family[4]), ability = Number(family[5]),
+        }
     end
     for _, row in ipairs(data.p) do
         local pet = {
             id = Number(row[1]), slot = Number(row[2]), entry = Number(row[3]), display = Number(row[4]),
             level = Number(row[5]), family = Number(row[6]), flags = Number(row[7]), name = tostring(row[8] or ""),
             nature = Number(row[9]), quirk1 = Number(row[10]), quirk2 = Number(row[11]), size = Number(row[12]),
-            food = Number(row[13]), bond = Number(row[14]), variant = Number(row[15]),
+            food = Number(row[13]), bond = Number(row[14]), variant = Number(row[15]), beast = Number(row[16]),
+            beastDamage = DCCF.ReadDamage(row[17]), abilityDamage = DCCF.ReadDamage(row[18]),
         }
         table.insert(self.pets, pet)
         self.byId[pet.id] = pet
@@ -202,12 +295,18 @@ function Stable:OnList(data)
     self.maxFavourites = Number(data.maxFav)
     self:SetCooldown(data.cd)
     self.waitingSince = nil
-    self:ReplaceStockWindow()
 
     if not self.byId[self.selected or 0] then
         self.selected = nil
     end
     self:Refresh()
+
+    -- The hunter stands at the stable master already
+    local npc = self.visit
+    self.visit = nil
+    if npc then
+        self:Open(npc)
+    end
 end
 
 function Stable:SetCooldown(seconds)
@@ -343,13 +442,20 @@ local function ShowPetTooltip(slot)
     GameTooltip:AddDoubleLine("Level " .. pet.level .. " " .. Stable:FamilyName(pet), family and family.tree or " ",
         1, 0.82, 0, 1, 0.82, 0)
     if pet.nature ~= 0 then
-        GameTooltip:AddLine(DescribeTraits(pet), 1, 1, 1, true)
+        GameTooltip:AddDoubleLine("Size:", DescribeSize(pet), 1, 0.82, 0, 1, 1, 1)
     end
     if pet.bond > 0 then
-        GameTooltip:AddLine("Bond level " .. pet.bond, 1, 1, 1)
+        GameTooltip:AddDoubleLine("Bond level:", pet.bond, 1, 0.82, 0, 1, 1, 1)
     end
     if DCCF.DescribeFood(pet.food) then
-        GameTooltip:AddLine("Favorite food: " .. DCCF.DescribeFood(pet.food), 1, 1, 1)
+        GameTooltip:AddDoubleLine("Favorite food:", DCCF.DescribeFood(pet.food), 1, 0.82, 0, 1, 1, 1)
+    end
+    for _, spell in ipairs({ pet.nature, pet.quirk1, pet.quirk2, family and family.companion or 0, pet.beast }) do
+        local name = spell ~= 0 and GetSpellInfo(spell)
+        if name then
+            GameTooltip:AddLine(string.format("|cffffffff%s:|r %s", name,
+                DCCF.GetSpellText(spell, spell == pet.beast and pet.beastDamage or nil)), 1, 0.82, 0, true)
+        end
     end
     if Has(pet, IS_DEAD) then
         GameTooltip:AddLine("Dead", 1, 0.1, 0.1)
@@ -450,6 +556,69 @@ local function CreateInset(parent, name)
     return inset
 end
 
+local function ShowSpellTooltip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    DCCF.SetPetSpellTooltip(self.spell, self.damage)
+    if self.note then
+        GameTooltip:AddLine(self.note, 0.1, 1, 0.1, true)
+    end
+    GameTooltip:Show()
+end
+
+local function HideTooltip()
+    GameTooltip:Hide()
+end
+
+-- Icon, name and kind, as on the pet page
+local function CreateTraitRow(parent, name)
+    local row = CreateFrame("Button", name, parent)
+    row:SetWidth(LEFT_WIDTH - 16)
+    row:SetHeight(TRAIT_H)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetWidth(26)
+    row.icon:SetHeight(26)
+    row.icon:SetPoint("LEFT", 14, 0)
+    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, -1)
+    row.kind = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    row.kind:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, 1)
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    row:SetScript("OnEnter", ShowSpellTooltip)
+    row:SetScript("OnLeave", HideTooltip)
+    row:Hide()
+    return row
+end
+
+local function CreateSpellIcon(model, name)
+    local icon = CreateFrame("Button", name, model)
+    icon:SetWidth(26)
+    icon:SetHeight(26)
+    icon:SetFrameLevel(model:GetFrameLevel() + 2)
+    icon.icon = icon:CreateTexture(nil, "ARTWORK")
+    icon.icon:SetAllPoints(icon)
+    icon:SetScript("OnEnter", ShowSpellTooltip)
+    icon:SetScript("OnLeave", HideTooltip)
+    icon:Hide()
+    return icon
+end
+
+local function ShowSpell(button, spell, damage)
+    local name, icon, _
+    if (spell or 0) ~= 0 then
+        name, _, icon = GetSpellInfo(spell)
+    end
+    if not name then
+        button:Hide()
+        return
+    end
+    button.spell, button.damage = spell, damage
+    button.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+    if button.name then
+        button.name:SetText(name)
+    end
+    button:Show()
+end
+
 -- Left side: the pet that is selected.
 local function BuildDetails(parent)
     local inset = CreateInset(parent, "DCCFStableDetails")
@@ -459,7 +628,7 @@ local function BuildDetails(parent)
     -- Not a DressUpModel: that one paints a summoned beast white
     local model = CreateFrame("PlayerModel", "DCCFStableModel", inset)
     model:SetPoint("TOPLEFT", 6, -6)
-    model:SetPoint("BOTTOMRIGHT", -6, 146)
+    model:SetPoint("BOTTOMRIGHT", -6, 206)
     model:EnableMouse(true)
     DCCF.EnableModelDrag(model)
     inset.model = model
@@ -475,9 +644,24 @@ local function BuildDetails(parent)
     inset.kind:SetPoint("TOP", inset.name, "BOTTOM", 0, -3)
     inset.note = inset:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     inset.note:SetPoint("TOP", inset.kind, "BOTTOM", 0, -3)
-    inset.traits = inset:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    inset.traits:SetPoint("TOP", inset.note, "BOTTOM", 0, -3)
-    inset.traits:SetWidth(LEFT_WIDTH - 20)
+
+    -- What it is: temperament and quirks. On the model as on the pet page: what its hunter has from it, and what it can.
+    inset.traits = {}
+    for i, name in ipairs({ "DCCFStableNature", "DCCFStableQuirk1", "DCCFStableQuirk2" }) do
+        local row = CreateTraitRow(inset, name)
+        row:SetPoint("TOP", inset, "BOTTOM", 0, 152 - (i - 1) * TRAIT_H)
+        row.kind:SetText(i == 1 and "Temperament" or "Quirk")
+        inset.traits[i] = row
+    end
+    inset.companion = CreateSpellIcon(model, "DCCFStableCompanion")
+    inset.companion:SetPoint("TOPLEFT", 4, -4)
+    inset.companion.note = "You have this while the pet is with you."
+    inset.ability = CreateSpellIcon(model, "DCCFStableAbility")
+    inset.ability:SetPoint("TOPRIGHT", -4, -4)
+    inset.ability.note = "Its kind learns this at level 100."
+    inset.beast = CreateSpellIcon(model, "DCCFStableBeastSpell")
+    inset.beast:SetPoint("TOPRIGHT", -4, -34)
+    inset.beast.note = "It knows this from the wild."
 
     inset.release = CreateButton(inset, "DCCFStableRelease", 96)
     inset.release:SetPoint("BOTTOMLEFT", 6, 8)
@@ -511,24 +695,24 @@ local function BuildSlots(parent)
         return label
     end
 
-    Label("With you", 16, -10)
+    Label("With you", 16, -14)
     inset.active = CreateSlot(inset, "DCCFStableActive")
-    inset.active:SetPoint("TOPLEFT", 16, -26)
+    inset.active:SetPoint("TOPLEFT", 16, -30)
 
-    Label("Favorites", 16 + 2 * SLOT_STEP, -10)
+    Label("Favorites", 16 + 2 * SLOT_STEP, -14)
     inset.favourites = {}
     for i = 1, MAX_FAVOURITES do
         local slot = CreateSlot(inset, "DCCFStableFavourite" .. i)
-        slot:SetPoint("TOPLEFT", 16 + (1 + i) * SLOT_STEP, -26)
+        slot:SetPoint("TOPLEFT", 16 + (1 + i) * SLOT_STEP, -30)
         inset.favourites[i] = slot
     end
 
-    inset.count = Label("", 16, -80)
+    inset.count = Label("", 16, -92)
     inset.slots = {}
     for i = 1, NUM_SLOTS do
         local slot = CreateSlot(inset, "DCCFStableSlot" .. i)
         slot:SetPoint("TOPLEFT", 16 + (i - 1) % SLOTS_PER_ROW * SLOT_STEP,
-            -96 - math.floor((i - 1) / SLOTS_PER_ROW) * SLOT_STEP)
+            -108 - math.floor((i - 1) / SLOTS_PER_ROW) * SLOT_STEP)
         inset.slots[i] = slot
     end
 
@@ -723,17 +907,21 @@ function Stable:Refresh()
         details.kind:SetText(string.format("Level %d %s", pet.level, self:FamilyName(pet)) ..
             (pet.bond > 0 and ", bond " .. pet.bond or ""))
         details.note:SetText(Has(pet, IS_DEAD) and "|cffff2020Dead|r" or
-            Has(pet, NEEDS_MASTERY) and "|cffff2020Needs Beast Mastery|r" or family and family.tree or "")
-        details.traits:SetText(DescribeTraits(pet))
+            Has(pet, NEEDS_MASTERY) and "|cffff2020Needs Beast Mastery|r" or DescribeKind(pet))
+        ShowSpell(details.companion, family and family.companion)
+        ShowSpell(details.ability, family and family.ability, pet.abilityDamage)
+        ShowSpell(details.beast, pet.beast, pet.beastDamage)
         details.model:Show()
         ShowModel(details.model, pet)
     else
         details.name:SetText("No pets")
         details.kind:SetText("")
         details.note:SetText("")
-        details.traits:SetText("")
         details.model:Hide()
         details.model.shownId = nil
+    end
+    for i, spell in ipairs({ pet and pet.nature or 0, pet and pet.quirk1 or 0, pet and pet.quirk2 or 0 }) do
+        ShowSpell(details.traits[i], spell)
     end
     for _, button in ipairs({ details.move, details.favourite, details.release }) do
         if pet then button:Show() else button:Hide() end
@@ -768,10 +956,19 @@ function Stable:Toggle()
     end
 end
 
--- From the first answer on the client's own window stays closed. Its other events only fill that window.
+-- With a protocol to ask the server by, the client's own window does not open by itself. Its other events only fill it.
 function Stable:ReplaceStockWindow()
-    if PetStableFrame then
+    if protocol and PetStableFrame then
         PetStableFrame:UnregisterEvent("PET_STABLE_SHOW")
+    end
+end
+
+-- The server did not answer: better the client's own window than none
+function Stable:OpenStockWindow()
+    self.visit = nil
+    local onEvent = PetStableFrame and PetStableFrame:GetScript("OnEvent")
+    if onEvent then
+        onEvent(PetStableFrame, "PET_STABLE_SHOW")
     end
 end
 
@@ -790,6 +987,19 @@ local function Connect()
 end
 
 local events = CreateFrame("Frame")
+
+-- One at a time: a new one takes the place of the last
+local function After(seconds, action)
+    local left = seconds
+    events:SetScript("OnUpdate", function(self, elapsed)
+        left = left - elapsed
+        if left <= 0 then
+            self:SetScript("OnUpdate", nil)
+            action()
+        end
+    end)
+end
+
 events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function(self, event, unit)
     if event == "PLAYER_LOGIN" then
@@ -798,24 +1008,26 @@ events:SetScript("OnEvent", function(self, event, unit)
             return
         end
         Connect()
+        Stable:ReplaceStockWindow()
         self:RegisterEvent("PET_STABLE_SHOW")
         self:RegisterEvent("PET_STABLE_CLOSED")
         self:RegisterEvent("UNIT_PET")
-        self.left = FIRST_REQUEST_DELAY
-        self:SetScript("OnUpdate", function(timer, elapsed)
-            timer.left = timer.left - elapsed
-            if timer.left <= 0 then
-                timer:SetScript("OnUpdate", nil)
-                Stable:RequestList()
-            end
-        end)
+        After(FIRST_REQUEST_DELAY, function() Stable:RequestList() end)
     elseif event == "PET_STABLE_SHOW" then
         if Stable.known then
             Stable:Open(UnitGUID("npc"))
-        else
+        elseif protocol then
+            -- A visit right after the login: our window opens with the first list
+            Stable.visit = UnitGUID("npc") or ""
             Stable:RequestList()
+            After(ANSWER_TIMEOUT, function()
+                if Stable.visit then
+                    Stable:OpenStockWindow()
+                end
+            end)
         end
     elseif event == "PET_STABLE_CLOSED" then
+        Stable.visit = nil
         if frame and frame:IsShown() and Stable.npc ~= "" then
             frame:Hide()
         end

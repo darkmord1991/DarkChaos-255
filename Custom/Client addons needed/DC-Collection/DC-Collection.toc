@@ -32,6 +32,7 @@ Data\PetModelPaths.lua
 Data\MountModelPaths.lua
 Data\MountModelPathsStock.lua
 Data\BeastmasterModelPaths.lua
+Data\BeastmasterIcons.lua
 Modules\PetModule.lua
 Modules\TitleModule.lua
 Modules\ToyModule.lua

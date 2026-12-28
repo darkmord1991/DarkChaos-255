@@ -3,8 +3,8 @@
  * =======================
  *
  * What happens around the pets of players apart from the stable itself:
- *  - every new pet gets its identity row (characters.dc_pet_identity), and every pet that appears its temperament,
- *    quirks and size (dc_pet_identity.cpp),
+ *  - every new pet gets its identity row (characters.dc_pet_identity), and every pet that appears or stands in the
+ *    stable its temperament, quirks and size (dc_pet_identity.cpp),
  *  - a fed pet gets its bonus, and a hunter's pet the passive with which it helps its hunter (dc_pet_feeding.cpp),
  *  - the bond with its owner and its trophies grow (dc_pet_bond.cpp),
  *  - the introduction quests and the achievements for meals and bond (dc_pet_intro.cpp),
@@ -37,6 +37,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "Pet.h"
+#include "PetDishes.h"
 #include "PetSpellKinds.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -65,14 +66,41 @@ uint32 DCPets::GivePetToStable(Player* player, PetStable::PetInfo pet, DarkChaos
     PetStable::PetInfo const& info = *stable.StabledPets[index];
     if (DarkChaos::HasStoredPets(player))
     {
-        identity.Entry = info.CreatureId;
+        // First in memory: the roll writes the row, all of it at once
         identity.CreatedAt = uint32(GameTime::GetGameTime().count());
-        DarkChaos::SetPetIdentity(player, petNumber, identity);
+        identity.Entry = info.CreatureId;
+        identity.IsStored = false;
+        DarkChaos::PetIdentity& known = DarkChaos::NewPetIdentity(player, info, identity.Origin);
+        known = identity;
+        RollInStable(player, info);
+        if (!known.IsStored)
+            DarkChaos::SetPetIdentity(player, petNumber, identity);
     }
 
     DarkChaos::LogPetEvent(player, event, info, DarkChaos::PET_LOG_NOWHERE,
         uint8(PET_SAVE_FIRST_STABLE_SLOT + index));
     return petNumber;
+}
+
+void DCPets::RollForStable(Player* player)
+{
+    PetStable const* stable = player->GetPetStable();
+    if (!stable)
+        return;
+
+    auto const roll = [player](PetStable::PetInfo const& info)
+    {
+        if (info.Type == HUNTER_PET)
+            RollInStable(player, info);
+    };
+
+    if (stable->CurrentPet && !player->GetPet())
+        roll(*stable->CurrentPet);
+    for (Optional<PetStable::PetInfo> const& pet : stable->StabledPets)
+        if (pet)
+            roll(*pet);
+    for (PetStable::PetInfo const& pet : stable->UnslottedPets)
+        roll(pet);
 }
 
 uint32 DCPets::GetMaxFavourites()
@@ -273,11 +301,21 @@ namespace
         // Bots ask this as well, before they feed their pet
         bool CanFeedPet(Player* player, Pet* pet, ItemTemplate const* food) override
         {
+            if (uint32 const dishSpell = DarkChaos::PetDishes::GetSpell(*food))
+                return DCPets::CanEatDish(pet, dishSpell);
+
             return DCPets::CanFeed(player, pet, food->FoodType);
         }
 
         void OnPetFed(Player* player, Pet* pet, ItemTemplate const* food) override
         {
+            // The spell of a dish does all of this itself
+            if (uint32 const dishSpell = DarkChaos::PetDishes::GetSpell(*food))
+            {
+                player->CastSpell(player, dishSpell, true);
+                return;
+            }
+
             DCPets::Feed(player, pet, food->FoodType);
             DCPets::AddMeal(player, pet, food->FoodType);
             DCPets::CreditMeal(player, pet, food->FoodType);

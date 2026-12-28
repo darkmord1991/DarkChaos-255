@@ -50,11 +50,14 @@
  * (every mailbox is called "Mailbox"); both renderers already fall back to the
  * type label, which keeps the once-per-session payload down.
  *
- * Flight POIs additionally carry the TaxiNodes.dbc id they stand on, and
+ * Flight POIs additionally carry the TaxiNodes.dbc id learnt there, and
  * CMSG_REQUEST_KNOWN_TAXI answers with the subset this character has already
  * discovered. That is the only way the addon can tell the two apart: the client
  * marks an UNDISCOVERED flight point itself but exposes no taxi mask to Lua, so
  * the minimap layer waits for discovery before drawing its own pin.
+ *
+ * Flight POIs also say which team they fly ("f": A, H or N for neutral), which
+ * the addon shows as the colour of the pin (FlightSide).
  *
  * Copyright (C) 2026 Dark Chaos Development Team
  */
@@ -102,6 +105,14 @@ namespace MapPOIs
         constexpr char const* TELEPORTER = "teleporter";
         constexpr char const* DUNGEON    = "dungeon";
         constexpr char const* RAID       = "raid";
+    }
+
+    // Who a flight master flies. Must match MapPOIData.SIDES on the client.
+    namespace PoiSide
+    {
+        constexpr char const* ALLIANCE = "A";
+        constexpr char const* HORDE    = "H";
+        constexpr char const* NEUTRAL  = "N";
     }
 
     // Default label per type; a POI named exactly this is sent without a name.
@@ -250,6 +261,7 @@ namespace MapPOIs
         float z = 0.0f;
         uint32 hostileMask = 0;     // FactionTemplate hostile mask (0 = visible to everyone)
         uint32 taxiNode = 0;        // flight POIs: TaxiNodes.dbc id, 0 when unmatched
+        char const* side = nullptr; // flight POIs: PoiSide
         uint32 zone = 0;            // zone it stands in, picks the world map page (0 = smallest page there)
     };
 
@@ -328,8 +340,9 @@ namespace MapPOIs
         return nullptr;
     }
 
-    // Nearest TaxiNodes.dbc entry on the same map at ANY distance, or 0 when the
-    // map has no taxi node at all. distanceSq receives the squared 3D distance.
+    // Nearest TaxiNodes.dbc entry of any kind on the same map at ANY distance, or 0
+    // when the map has none. distanceSq receives the squared 3D distance. Only for
+    // the log of unmatched flight markers; FindTaxiNodeAt does the matching.
     static uint32 FindNearestTaxiNode(uint32 mapId, float x, float y, float z, float& distanceSq)
     {
         uint32 bestNode = 0;
@@ -356,18 +369,44 @@ namespace MapPOIs
         return bestNode;
     }
 
-    // TaxiNodes.dbc id a flight master serves, or 0 when nothing is close enough.
-    // The client cannot read its own taxi mask on 3.3.5, so this is what lets it
-    // tell a discovered flight point from an undiscovered one (see
+    // TaxiNodes.dbc id the team learns at a flight master, or 0 when it has none there.
+    // Picked like WorldSession::SendLearnNewTaxiNode does, which passes over nodes without
+    // a mount for the team and quest flight nodes; some of those stand closer to a master
+    // than its real node (Zim'Torga). The client cannot read its own taxi mask on 3.3.5,
+    // so this is what lets it tell a discovered flight point from an undiscovered one (see
     // HandleRequestKnownTaxi).
-    static uint32 FindTaxiNodeAt(uint32 mapId, float x, float y, float z)
+    static uint32 FindTaxiNodeAt(TeamId teamId, uint32 mapId, float x, float y, float z)
     {
-        float distanceSq = 0.0f;
-        uint32 const node = FindNearestTaxiNode(mapId, x, y, z, distanceSq);
-        if (!node || distanceSq >= TAXI_NODE_MATCH_RANGE * TAXI_NODE_MATCH_RANGE)
+        uint32 const id = sObjectMgr->GetNearestTaxiNode(x, y, z, mapId, teamId);
+        TaxiNodesEntry const* node = sTaxiNodesStore.LookupEntry(id);
+        if (!node)
             return 0;
 
-        return node;
+        float const dx = node->x - x;
+        float const dy = node->y - y;
+        float const dz = node->z - z;
+        return (dx * dx) + (dy * dy) + (dz * dz) < TAXI_NODE_MATCH_RANGE * TAXI_NODE_MATCH_RANGE ? id : 0;
+    }
+
+    // The faction template says whom most flight masters fly. A neutral one on a flight
+    // point with a mount for one team only (Grookin Hill) flies that team.
+    static char const* FlightSide(FactionTemplateEntry const* faction, uint32 allianceNode, uint32 hordeNode)
+    {
+        if (faction)
+        {
+            // Membership as well as hostility: the Wildhammer and the Taunka masters
+            // belong to one team without attacking the other.
+            uint32 const member = faction->ourMask | faction->friendlyMask;
+            bool const alliance = (member & FACTION_MASK_ALLIANCE) || (faction->hostileMask & FACTION_MASK_HORDE);
+            bool const horde = (member & FACTION_MASK_HORDE) || (faction->hostileMask & FACTION_MASK_ALLIANCE);
+            if (alliance != horde)
+                return alliance ? PoiSide::ALLIANCE : PoiSide::HORDE;
+        }
+
+        if (!allianceNode != !hordeNode)
+            return allianceNode ? PoiSide::ALLIANCE : PoiSide::HORDE;
+
+        return PoiSide::NEUTRAL;
     }
 
     static bool IsDuplicateOf(std::vector<MapPOI> const& pois, MapPOI const& candidate)
@@ -671,11 +710,23 @@ namespace MapPOIs
             poi.x = data.posX;
             poi.y = data.posY;
             poi.z = data.posZ;
-            if (FactionTemplateEntry const* faction = sFactionTemplateStore.LookupEntry(proto->faction))
+            FactionTemplateEntry const* faction = sFactionTemplateStore.LookupEntry(proto->faction);
+            if (faction)
                 poi.hostileMask = faction->hostileMask;
 
             if (std::strcmp(type, PoiType::FLIGHT) == 0)
-                poi.taxiNode = FindTaxiNodeAt(data.mapid, data.posX, data.posY, data.posZ);
+            {
+                uint32 const allianceNode = FindTaxiNodeAt(TEAM_ALLIANCE, data.mapid, data.posX, data.posY, data.posZ);
+                uint32 const hordeNode = FindTaxiNodeAt(TEAM_HORDE, data.mapid, data.posX, data.posY, data.posZ);
+                poi.side = FlightSide(faction, allianceNode, hordeNode);
+
+                // The node of the master's team; both teams share a neutral master's. A master
+                // without one takes the other team's, never learnt, so no minimap pin.
+                if (poi.side == PoiSide::HORDE)
+                    poi.taxiNode = hordeNode ? hordeNode : allianceNode;
+                else
+                    poi.taxiNode = allianceNode ? allianceNode : hordeNode;
+            }
 
             AddPOI(pois, std::move(poi));
         }
@@ -780,7 +831,7 @@ namespace MapPOIs
         if (!flightWithoutNode.empty())
         {
             LOG_WARN("dc.addon",
-                "MapPOI (MPOI): {} of {} flight markers matched no TaxiNodes.dbc entry within {} yards",
+                "MapPOI (MPOI): {} of {} flight markers matched no flight point of the taxi network within {} yards",
                 flightWithoutNode.size(), flightCount, TAXI_NODE_MATCH_RANGE);
 
             // Name each one: a bare count cannot tell a node sitting 80 yards off
@@ -851,6 +902,8 @@ namespace MapPOIs
             mix(static_cast<uint32>(static_cast<int32>(poi.z)));
             mix(poi.taxiNode);
             mix(poi.zone);
+            for (char const* ch = poi.side; ch && *ch; ++ch)
+                mix(static_cast<unsigned char>(*ch));
         }
 
         return hash;
@@ -981,6 +1034,8 @@ namespace MapPOIs
             obj.Set("z", JsonValue(static_cast<double>(poi->z)));
             if (poi->taxiNode)
                 obj.Set("k", JsonValue(poi->taxiNode));
+            if (poi->side)
+                obj.Set("f", JsonValue(poi->side));
             if (poi->zone)
                 obj.Set("a", JsonValue(poi->zone));
             arr.Push(obj);
