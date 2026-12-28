@@ -286,7 +286,7 @@ namespace DC::GameplayTest
     }
 
     // Any thread. No logging from here: it would come straight back in.
-    void LogCapture::Observe(LogLevel level, std::string const& type, std::string_view text)
+    void LogCapture::Observe(LogLevel level, std::string_view type, std::string_view text)
     {
         LogCapture& self = Instance();
 

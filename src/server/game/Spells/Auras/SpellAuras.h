@@ -77,7 +77,8 @@ public:
     void SetNeedClientUpdate()
     {
         _needClientUpdate = true;
-        _target->SetVisibleAurasNeedClientUpdate();
+        if (_slot < MAX_AURAS && _target->GetVisibleAura(_slot) == this)
+            _target->SetVisibleAuraUpdate(_slot);
     }
     bool IsNeedClientUpdate() const { return _needClientUpdate;}
     // Flags as the client reads them (also in party aura lists): there AFLAG_POSITIVE means "can be cancelled"

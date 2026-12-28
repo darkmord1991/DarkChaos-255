@@ -242,7 +242,7 @@ static bool CannotReactTo(Creature const* c, Unit const* u)
 
     if (type == &typeid(SmartAI))
     {
-        if (static_cast<SmartAI*>(ai)->GetScript()->HasLineOfSightEvent())
+        if (static_cast<SmartAI*>(ai)->GetScript()->HasLOSEvent())
             return false;
 
         if (c->GetVictim())

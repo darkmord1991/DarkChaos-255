@@ -282,7 +282,7 @@ enum BFLeaveReason
     //BF_LEAVE_REASON_UNK1      = 0x00000002, (not used)
     //BF_LEAVE_REASON_UNK2      = 0x00000004, (not used)
     BF_LEAVE_REASON_EXITED    = 0x00000008,
-    BF_LEAVE_REASON_LOW_LEVEL = 0x00000010,
+    BF_LEAVE_REASON_LOW_LEVEL = 10,
 };
 
 enum ChatRestrictionType
@@ -776,7 +776,7 @@ public:                                                 // opcodes handlers
     void HandlePlayerLoginOpcode(WorldPacket& recvPacket);
     void HandleCharEnum(PreparedQueryResult result);
     void HandlePlayerLoginFromDB(LoginQueryHolder const& holder);
-    void HandlePlayerLoginToCharInWorld(Player* pCurrChar);
+    void HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSession* oldSession = nullptr);
     void HandlePlayerLoginToCharOutOfWorld(Player* pCurrChar);
     void HandleCharFactionOrRaceChange(WorldPacket& recvData);
     void HandleCharFactionOrRaceChangeCallback(std::shared_ptr<CharacterFactionChangeInfo> factionChangeInfo, PreparedQueryResult result);
@@ -1172,6 +1172,7 @@ public:                                                 // opcodes handlers
     void SendBfInvitePlayerToQueue(uint32 battleId, bool warmup);
     void SendBfQueueInviteResponse(uint32 battleId, uint32 zoneId, bool accepted, bool warmup, bool loggingIn);
     void SendBfEntered(uint32 battleId);
+    void SendBfEjectPending(uint32 battleId, bool remote = false);
     void SendBfLeaveMessage(uint32 battleId, BFLeaveReason reason = BF_LEAVE_REASON_EXITED);
     void HandleBfQueueInviteResponse(WorldPacket& recvData);
     void HandleBfEntryInviteResponse(WorldPacket& recvData);

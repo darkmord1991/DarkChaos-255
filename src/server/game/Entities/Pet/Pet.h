@@ -22,6 +22,7 @@
 #include "DatabaseEnvFwd.h"
 #include "PetDefines.h"
 #include "TemporarySummon.h"
+#include <memory>
 
 // Hunter pets are always fully happy (no decay, no death penalty), as in retail since 4.1.
 // Happiness is still a power so the client keeps showing the Happy state and its +25% damage.
@@ -157,6 +158,10 @@ public:
     void ResetSentPartyAuras() { _sentPartyAuras.fill(PARTY_MEMBER_AURA_UNKNOWN); }
 
     DeclinedName const* GetDeclinedNames() const { return m_declinedname.get(); }
+    void SetDeclinedNames(DeclinedName const* names)
+    {
+        m_declinedname = names ? std::make_unique<DeclinedName>(*names) : nullptr;
+    }
 
     bool m_removed; // prevent overwrite pet state in DB at next Pet::Update if pet already removed(saved)
 

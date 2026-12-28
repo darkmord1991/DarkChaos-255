@@ -20,6 +20,7 @@
 #include "DBCFileLoader.h"
 #include "DBCfmt.h"
 #include "Errors.h"
+#include "IteratorPair.h"
 #include "LFGMgr.h"
 #include "Log.h"
 #include "RaceMgr.h"
@@ -35,8 +36,6 @@ typedef std::map<uint16, uint32> AreaFlagByAreaID;
 typedef std::map<uint32, uint32> AreaFlagByMapID;
 typedef std::tuple<int16, int8, int32> WMOAreaTableKey;
 typedef std::map<WMOAreaTableKey, WMOAreaTableEntry const*> WMOAreaInfoByTripple;
-
-typedef std::multimap<uint32, CharSectionsEntry const*> CharSectionsMap;
 
 DBCStorage <AreaTableEntry> sAreaTableStore(AreaTableEntryfmt);
 DBCStorage <AreaGroupEntry> sAreaGroupStore(AreaGroupEntryfmt);
@@ -54,11 +53,13 @@ DBCStorage <AuctionHouseEntry> sAuctionHouseStore(AuctionHouseEntryfmt);
 DBCStorage <BankBagSlotPricesEntry> sBankBagSlotPricesStore(BankBagSlotPricesEntryfmt);
 DBCStorage <BattlemasterListEntry> sBattlemasterListStore(BattlemasterListEntryfmt);
 DBCStorage <BarberShopStyleEntry> sBarberShopStyleStore(BarberShopStyleEntryfmt);
+DBCStorage <CharacterFacialHairStylesEntry> sCharacterFacialHairStylesStore(CharacterFacialHairStylesfmt);
+CharFacialHairMap sCharFacialHairMap;
 DBCStorage <CharStartOutfitEntry> sCharStartOutfitStore(CharStartOutfitEntryfmt);
 std::map<uint32, CharStartOutfitEntry const*> sCharStartOutfitMap;
 
 DBCStorage <CharSectionsEntry> sCharSectionsStore(CharSectionsEntryfmt);
-CharSectionsMap sCharSectionMap;
+CharSectionMap sCharSectionMap;
 
 DBCStorage <CharTitlesEntry> sCharTitlesStore(CharTitlesEntryfmt);
 DBCStorage <ChatChannelsEntry> sChatChannelsStore(ChatChannelsEntryfmt);
@@ -300,6 +301,7 @@ void LoadDBCStores(std::string const& dataPath)
     LOAD_DBC(sBankBagSlotPricesStore,               "BankBagSlotPrices.dbc",                "bankbagslotprices_dbc");
     LOAD_DBC(sBattlemasterListStore,                "BattlemasterList.dbc",                 "battlemasterlist_dbc");
     LOAD_DBC(sBarberShopStyleStore,                 "BarberShopStyle.dbc",                  "barbershopstyle_dbc");
+    LOAD_DBC(sCharacterFacialHairStylesStore,       "CharacterFacialHairStyles.dbc",        nullptr);
     LOAD_DBC(sCharStartOutfitStore,                 "CharStartOutfit.dbc",                  "charstartoutfit_dbc");
     LOAD_DBC(sCharSectionsStore,                    "CharSections.dbc",                     "charsections_dbc");
     LOAD_DBC(sCharTitlesStore,                      "CharTitles.dbc",                       "chartitles_dbc");
@@ -427,9 +429,14 @@ void LoadDBCStores(std::string const& dataPath)
     for (CharStartOutfitEntry const* outfit : sCharStartOutfitStore)
         sCharStartOutfitMap[outfit->Race | (outfit->Class << 8) | (outfit->Gender << 16)] = outfit;
 
-    for (CharSectionsEntry const* charSection : sCharSectionsStore)
-        if (charSection->RaceID && ((1 << (charSection->RaceID - 1)) & sRaceMgr->GetPlayableRaceMask()) != 0) //ignore Nonplayable races
-            sCharSectionMap.insert({ charSection->BaseSection | (charSection->SexID << 8) | (charSection->RaceID << 16), charSection });
+    // DarkChaos: the playable races come from the race manager, which knows the added ones
+    for (CharacterFacialHairStylesEntry const* entry : sCharacterFacialHairStylesStore)
+        if (entry->RaceID && ((1 << (entry->RaceID - 1)) & sRaceMgr->GetPlayableRaceMask()) != 0)
+            sCharFacialHairMap.insert({ entry->RaceID | (entry->SexID << 8) | (entry->VariationID << 16), entry });
+
+    for (CharSectionsEntry const* entry : sCharSectionsStore)
+        if (entry->RaceID && ((1 << (entry->RaceID - 1)) & sRaceMgr->GetPlayableRaceMask()) != 0)
+            sCharSectionMap.insert({ entry->BaseSection | (entry->SexID << 8) | (entry->RaceID << 16), entry });
 
     for (FactionEntry const* faction : sFactionStore)
     {
@@ -952,13 +959,23 @@ CharStartOutfitEntry const* GetCharStartOutfitEntry(uint8 race, uint8 class_, ui
     return itr->second;
 }
 
-CharSectionsEntry const* GetCharSectionEntry(uint8 race, CharSectionType genType, uint8 gender, uint8 type, uint8 color)
+CharacterFacialHairStylesEntry const* GetCharFacialHairEntry(uint8 race, uint8 gender, uint8 facialHairID)
 {
-    std::pair<CharSectionsMap::const_iterator, CharSectionsMap::const_iterator> eqr = sCharSectionMap.equal_range(uint32(genType) | uint32(gender << 8) | uint32(race << 16));
-    for (CharSectionsMap::const_iterator itr = eqr.first; itr != eqr.second; ++itr)
+    auto itr = sCharFacialHairMap.find(uint32(race) | (uint32(gender) << 8) | (uint32(facialHairID) << 16));
+    if (itr == sCharFacialHairMap.end())
+        return nullptr;
+
+    return itr->second;
+}
+
+CharSectionsEntry const* GetCharSectionEntry(uint8 race, CharSectionType genType, uint8 gender, uint8 type,
+                                             uint8 color)
+{
+    uint32 const key = uint32(genType) | (uint32(gender) << 8) | (uint32(race) << 16);
+    for (auto const& section : Acore::Containers::MapEqualRange(sCharSectionMap, key))
     {
-        if (itr->second->VariationIndex == type && itr->second->ColorIndex == color)
-            return itr->second;
+        if (section.second->VariationIndex == type && section.second->ColorIndex == color)
+            return section.second;
     }
 
     return nullptr;

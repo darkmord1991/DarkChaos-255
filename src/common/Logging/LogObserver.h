@@ -20,7 +20,6 @@
 
 #include "Define.h"
 #include "LogCommon.h"
-#include <string>
 #include <string_view>
 
 // DarkChaos: one observer may watch every message that passed Log::ShouldLog (LOG_* macros; GM command audit
@@ -32,7 +31,7 @@
 // log lines to a test run.
 namespace Acore::Logging
 {
-    using ObserverFn = void(*)(LogLevel level, std::string const& type, std::string_view text);
+    using ObserverFn = void(*)(LogLevel level, std::string_view type, std::string_view text);
 
     // nullptr removes the observer. A thread that is already inside the old observer still finishes its call,
     // so the observer has to stay callable for the life of the process.

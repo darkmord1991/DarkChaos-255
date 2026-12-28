@@ -23,7 +23,9 @@
 #include "Optional.h"
 #include "SharedDefines.h"
 #include <algorithm>
+#include <atomic>
 #include <map>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -181,7 +183,14 @@ private:
     CooldownStorageType::iterator EraseCooldown(CooldownStorageType::iterator itr)
     {
         UnlinkCategoryCooldown(itr->second);
+        ++_cooldownsDirtyGen;
         return _spellCooldowns.erase(itr);
+    }
+
+    [[nodiscard]] bool IsCooldownsDirty() const
+    {
+        uint64 const savedGen = _cooldownsSavedGen ? _cooldownsSavedGen->load(std::memory_order_acquire) : 0;
+        return _cooldownsDirtyGen != savedGen;
     }
 
     Unit* _owner;
@@ -193,6 +202,8 @@ private:
     CategoryCooldownStorageType _categoryCooldowns;
     Clock::time_point _schoolLockouts[MAX_SPELL_SCHOOL];
     GlobalCooldownStorageType _globalCooldowns;
+    uint64 _cooldownsDirtyGen{0};
+    std::shared_ptr<std::atomic<uint64>> _cooldownsSavedGen;
 
     template<class T>
     struct PersistenceHelper { };

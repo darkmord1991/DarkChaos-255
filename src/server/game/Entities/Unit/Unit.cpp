@@ -87,9 +87,11 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -4088,16 +4090,20 @@ void Unit::_UpdateSpells(uint32 time)
 {
     DarkChaos::TerrainActivityScope terrainActivity(DarkChaos::MapTickStats::ACT_SPELLS);
 
-    if (m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
-        _UpdateAutoRepeatSpell();
-
-    // remove finished spells from current pointers
-    for (uint32 i = 0; i < CURRENT_MAX_SPELL; ++i)
+    if (m_currentSpells[CURRENT_MELEE_SPELL] || m_currentSpells[CURRENT_GENERIC_SPELL] ||
+        m_currentSpells[CURRENT_CHANNELED_SPELL] || m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
     {
-        if (m_currentSpells[i] && m_currentSpells[i]->getState() == SPELL_STATE_FINISHED)
+        if (m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
+            _UpdateAutoRepeatSpell();
+
+        // remove finished spells from current pointers
+        for (uint32 i = 0; i < CURRENT_MAX_SPELL; ++i)
         {
-            m_currentSpells[i]->SetReferencedFromCurrent(false);
-            m_currentSpells[i] = nullptr;                      // remove pointer
+            if (m_currentSpells[i] && m_currentSpells[i]->getState() == SPELL_STATE_FINISHED)
+            {
+                m_currentSpells[i]->SetReferencedFromCurrent(false);
+                m_currentSpells[i] = nullptr;                      // remove pointer
+            }
         }
     }
 
@@ -4178,13 +4184,14 @@ void Unit::_UpdateSpells(uint32 time)
         i = FindActiveAura(m_idleOwnedAuras, i + 1);
     }
 
-    // Most ticks have no aura to send, and a look at each visible aura to find that out is expensive (cold memory)
-    if (m_visibleAurasNeedClientUpdate)
+    if (m_visibleAuras.HasDirty())
     {
-        m_visibleAurasNeedClientUpdate = false;
-        for (VisibleAuraMap::iterator itr = m_visibleAuras.begin(); itr != m_visibleAuras.end(); ++itr)
-            if (itr->second->IsNeedClientUpdate())
-                itr->second->ClientUpdate();
+        m_visibleAuras.ConsumeDirty([this](uint8 slot)
+        {
+            if (AuraApplication* aurApp = m_visibleAuras.Get(slot))
+                if (aurApp->IsNeedClientUpdate())
+                    aurApp->ClientUpdate();
+        });
     }
 
     _DeleteRemovedAuras();
@@ -4205,6 +4212,24 @@ void Unit::_UpdateSpells(uint32 time)
             ++itr;
         }
     }
+}
+
+void Unit::SetVisibleAura(uint8 slot, AuraApplication* aur)
+{
+    if (!aur)
+    {
+        RemoveVisibleAura(slot);
+        return;
+    }
+
+    m_visibleAuras.Set(slot, aur, aur->IsNeedClientUpdate());
+    UpdateAuraForGroup(slot);
+}
+
+void Unit::RemoveVisibleAura(uint8 slot)
+{
+    m_visibleAuras.Remove(slot);
+    UpdateAuraForGroup(slot);
 }
 
 void Unit::_UpdateAutoRepeatSpell()
@@ -10952,8 +10977,7 @@ void Unit::Mount(uint32 mount, uint32 VehicleId, uint32 creatureEntry)
                 data << uint32(VehicleId);
                 SendMessageToSet(&data, true);
 
-                data.Initialize(SMSG_ON_CANCEL_EXPECTED_RIDE_VEHICLE_AURA, 0);
-                player->SendDirectMessage(&data);
+                player->SendOnCancelExpectedVehicleRideAura();
 
                 // mounts can also have accessories
                 GetVehicleKit()->InstallAllAccessories(false);
@@ -12023,9 +12047,16 @@ Unit* Creature::SelectVictim()
     // threat list sorting etc.
 
     Unit* target = nullptr;
+    bool victimValidated = false;
 
     if (CanHaveThreatList())
-        target = m_threatManager.GetCurrentVictim();
+    {
+        // ThreatManager::GetCurrentVictim() already validates _IsTargetAcceptable() and CanCreatureAttack()
+        // via ThreatReference::ShouldBeOffline() unless AI callbacks ran after validation
+        bool ranAIUpdates = false;
+        target = m_threatManager.GetCurrentVictim(ranAIUpdates);
+        victimValidated = (target != nullptr) && !ranAIUpdates;
+    }
     else if (!HasReactState(REACT_PASSIVE))
     {
         // we have player pet probably
@@ -12052,7 +12083,7 @@ Unit* Creature::SelectVictim()
     else
         return nullptr;
 
-    if (target && _IsTargetAcceptable(target) && CanCreatureAttack(target))
+    if (target && (victimValidated || (_IsTargetAcceptable(target) && CanCreatureAttack(target))))
     {
         // The client turns a casting creature to its spell target, and leaves it as it is when that is itself
         Unit const* facingTarget = HasSpellFocus() ? ObjectAccessor::GetUnit(*this, GetTarget()) : target;
@@ -13105,6 +13136,9 @@ void Unit::UpdateCharmAI()
                 i_AI = new PetAI(ToCreature());
         }
     }
+
+    if (IsCreature())
+        ToCreature()->UpdateMoveInLineOfSightState();
 }
 
 CharmInfo* Unit::InitCharmInfo()
@@ -16295,8 +16329,7 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
         if (Battleground* bg = player->GetBattleground())
             bg->EventPlayerDroppedFlag(player);
 
-        WorldPacket data(SMSG_ON_CANCEL_EXPECTED_RIDE_VEHICLE_AURA, 0);
-        player->SendDirectMessage(&data);
+        player->SendOnCancelExpectedVehicleRideAura();
     }
 
     ASSERT(!m_vehicle);
@@ -16469,7 +16502,7 @@ void Unit::_ExitVehicle(Position const* exitPosition)
         }
 
         init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ());
-        init.SetFacing(vehicleBase->GetOrientation());
+        init.SetFacing(pos.GetOrientation());
         init.SetTransportExit();
         init.SetVehicleExitVoluntary(_vehicleExitVoluntary);
         init.Launch();

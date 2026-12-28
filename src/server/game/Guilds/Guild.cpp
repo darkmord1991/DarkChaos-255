@@ -1610,14 +1610,15 @@ void Guild::HandleLeaveMember(WorldSession* session)
     if (_IsLeader(player))
     {
         if (m_members.size() > 1)
+        {
             // Leader cannot leave if he is not the last member
             SendCommandResult(session, GUILD_COMMAND_QUIT, ERR_GUILD_LEADER_LEAVE);
-        else
-        {
-            // Guild is disbanded if leader leaves.
-            Disband();
-            disband = true;
+            return;
         }
+
+        // Guild is disbanded if leader leaves.
+        Disband();
+        disband = true;
     }
     else
     {
@@ -2028,7 +2029,7 @@ void Guild::SendMoneyInfo(WorldSession* session) const
     LOG_DEBUG("guild", "MSG_GUILD_BANK_MONEY_WITHDRAWN [{}] Money: {}", session->GetPlayerInfo(), amount);
 }
 
-void Guild::SendLoginInfo(WorldSession* session)
+void Guild::SendLoginInfo(WorldSession* session, bool reconnect /*= false*/)
 {
     WorldPackets::Guild::GuildEvent motd;
     motd.Type = GE_MOTD;
@@ -2037,9 +2038,12 @@ void Guild::SendLoginInfo(WorldSession* session)
 
     LOG_DEBUG("guild", "SMSG_GUILD_EVENT [{}] MOTD", session->GetPlayerInfo());
 
-    Player* player = session->GetPlayer();
-
     HandleRoster(session);
+
+    if (reconnect)
+        return;
+
+    Player* player = session->GetPlayer();
     _BroadcastEvent(GE_SIGNED_ON, player->GetGUID(), player->GetName());
 
     if (Member* member = GetMember(player->GetGUID()))

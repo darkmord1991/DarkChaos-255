@@ -145,7 +145,7 @@ namespace DC::GameplayTest
     private:
         LogCapture() = default;
 
-        static void Observe(LogLevel level, std::string const& type, std::string_view text);
+        static void Observe(LogLevel level, std::string_view type, std::string_view text);
 
         mutable std::mutex _lock;
         std::vector<CapturedLine> _lines;       // under _lock
