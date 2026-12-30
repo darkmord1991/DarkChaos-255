@@ -14,7 +14,7 @@ local ok, section, noNewErrors = T.ok, T.section, T.noNewErrors
 CLIENT.player.class = "HUNTER"
 CLIENT.player.level = 80
 -- A level 80 pet has 16 talent points (WotLK: level / 4 - 4).
-CLIENT.pet = { treeMask = 1, totalPoints = 16 }
+CLIENT.pet = { treeMask = 1, totalPoints = 16, family = 1 }	-- a wolf
 
 local petTabs = CLIENT.Tabs(true)
 ok(#petTabs == 1 and petTabs[1].name == "Ferocity", "the simulated pet has the Ferocity tree")
@@ -36,19 +36,25 @@ SIM.Run(0.3)
 local page = frame.PetFrame
 ok(page:IsVisible() and not frame.TalentsFrame:IsVisible(), "the pet page replaces the class talents")
 ok(frame.TitleContainer.TitleText:GetText() == L.PET_TITLE, "the title reads Pet Talents")
+ok(page.Art:IsVisible() and page.Art.__dcAtlas == "dc-pet-art-ferocity" and page.BottomBar:IsVisible(),
+	"a Ferocity pet has the stable of the Ferocity pets: " .. tostring(page.Art.__dcAtlas))
 noNewErrors("open the pet tab")
 
 section("pet tree")
-local missing, invisible = 0, 0
+local missing, invisible, foreign = 0, 0, 0
 for _, talentID in ipairs(petTabs[1].talents) do
 	local button = page:GetTalentButtonByNodeID(talentID)
-	if not button then
+	if not CLIENT.IsForPet(talentID) then
+		foreign = foreign + (button and 1 or 0)
+	elseif not button then
 		missing = missing + 1
 	elseif not button:IsVisible() then
 		invisible = invisible + 1
 	end
 end
 ok(missing == 0 and invisible == 0, ("every Ferocity talent has a visible button (%d missing, %d hidden)"):format(missing, invisible))
+ok(foreign == 0, ("no talent of another family (%d)"):format(foreign))
+ok(page:GetTalentButtonByNodeID(2301) ~= nil, "the wolf has the talent of the wolves")
 ok(page.TreeName:GetText() == "FEROCITY" and page.TreePoints:GetText() == "0", "the header reads FEROCITY / 0")
 ok(page.PointsText:GetText() == L.PET_POINTS_FORMAT:format(16), "16 pet talent points available")
 ok(not page.ApplyButton:IsEnabled() and not page.UndoButton:IsEnabled(), "Apply and Undo start disabled")
@@ -90,6 +96,37 @@ page.ApplyButton:Click("LeftButton")
 SIM.Run(1)
 ok(CLIENT.petRanks[pet1] == nil, "a learned pet talent can be refunded (free respec)")
 noNewErrors("pet refund")
+
+section("a pet of another family in the same tree")
+CLIENT.pet = { treeMask = 1, totalPoints = 16, family = 2 }	-- a cat
+CLIENT.petRanks, CLIENT.petPreview = {}, {}
+SIM.FireEvent("UNIT_PET", "player")
+SIM.Run(0.5)
+ok(page:GetTalentButtonByNodeID(2302) ~= nil, "the cat has the talent of the cats")
+ok(page:GetTalentButtonByNodeID(2301) == nil, "and no longer that of the wolves")
+noNewErrors("another family")
+
+section("a family that came after WotLK")
+CLIENT.pet = { treeMask = 1, totalPoints = 16, family = 78 }	-- a courser
+CLIENT.petRanks, CLIENT.petPreview = {}, {}
+SIM.FireEvent("UNIT_PET", "player")
+SIM.Run(0.5)
+ok(page:GetTalentButtonByNodeID(2378) ~= nil, "the courser has the talent of the coursers")
+ok(page:GetTalentButtonByNodeID(2302) == nil, "and not that of the cats")
+CLIENT.pet = { treeMask = 2, totalPoints = 16, family = 72 }	-- an ox
+SIM.FireEvent("UNIT_PET", "player")
+SIM.Run(0.5)
+ok(page:GetTalentButtonByNodeID(2359) ~= nil, "the ox has the talent of the quilen")
+ok(page:GetTalentButtonByNodeID(2378) == nil, "and not that of the coursers")
+CLIENT.pet = { treeMask = 2, totalPoints = 16, family = 69 }	-- a riverbeast
+SIM.FireEvent("UNIT_PET", "player")
+SIM.Run(0.5)
+ok(page:GetTalentButtonByNodeID(2363) ~= nil, "the riverbeast has the talent of the hydra")
+CLIENT.pet = { treeMask = 1, totalPoints = 16, family = 81 }	-- a whiptail
+SIM.FireEvent("UNIT_PET", "player")
+SIM.Run(0.5)
+ok(page:GetTalentButtonByNodeID(2381) ~= nil, "the whiptail has its own talent")
+noNewErrors("a new family")
 
 section("pet dismissed")
 CLIENT.pet = nil

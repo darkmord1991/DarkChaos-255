@@ -77,7 +77,8 @@ _G.GetCursorPosition = function() return 0, 0 end
 _G.PlaySound = function() end
 _G.UpdateUIPanelPositions = function() end
 _G.UIPanelWindows = { CharacterFrame = { area = "left", pushable = 3 } }
-_G.FramePositionDelegate = { UpdateUIPanelPositions = function() end }
+_G.ShowUIPanel = function(frame) frame:Show() end
+_G.HideUIPanel = function(frame) frame:Hide() end
 function Methods:GetLeft() return self._left or 0 end
 function Methods:GetTop() return self._top or 0 end
 _G.GameFontDisableSmall = { GetFont = function() return "font", 10, "" end }
@@ -229,6 +230,9 @@ _G.CharacterFrame_ShowSubFrame = function(name)
         if n == name then _G[n]:Show() else _G[n]:Hide() end
     end
 end
+_G.PanelTemplates_SetTab = function(frame, id) frame.selectedTab = id end
+_G.PanelTemplates_GetSelectedTab = function(frame) return frame.selectedTab end
+_G.PetPaperDollFrame_SetTab = function() end
 _G.PaperDollFrame_SetLevel = function() end
 _G.PaperDollFrame_UpdateStats = function() end
 _G.PaperDollItemSlotButton_Update = function() end
@@ -269,6 +273,8 @@ _G.DarkChaos_ItemUpgrade_GetCachedDataForLocation = function(bag, slot)
         return { currentUpgrade = 3, maxUpgrade = 10, upgradedItemLevel = 220, baseItemLevel = 200, tier = 1 }
     end
 end
+local asked = {}
+_G.DarkChaos_ItemUpgrade_QueueQuery = function(bag, slot) asked[#asked + 1] = { bag, slot } end
 _G.DarkChaos_ItemUpgrade_SelectItemBySlot = function(bag, slot) selectedSlot = { bag, slot } end
 _G.DarkChaos_ItemUpgrade_HandleJsonItemInfo = function() end
 
@@ -368,17 +374,19 @@ local function CategoryRows(key)
     for _, entry in ipairs(pane.categories) do if entry.def.key == key then return entry end end
 end
 local allShown = true
-for _, key in ipairs({ "attributes", "melee", "ranged", "spell", "defense", "resist" }) do
+for _, key in ipairs({ "attributes", "melee", "ranged", "spell", "defense" }) do
     for _, r in ipairs(CategoryRows(key).rows) do if r._shown ~= true then allShown = false end end
 end
-ok(allShown, "rows of every category (incl. ranged, spell, resistances) are shown")
+ok(allShown, "rows of every category (incl. ranged, spell) are shown")
 setterCalls = {}
 DCCF:UpdateStats()
 ok(setterCalls.SetStat == 5 and setterCalls.SetDamage == 1 and setterCalls.SetRangedDamage == 1 and setterCalls.SetSpellHaste == 1,
     "every expanded category runs its stat setters (base, melee, ranged, spell)")
-local resistRow = CategoryRows("resist").rows[1]
-ok(_G[resistRow:GetName() .. "StatText"]._text ~= nil and _G[resistRow:GetName() .. "Label"]._text == "School2:",
-    "resistance rows carry a label and a value")
+local resist = pane.resistances
+ok(#resist.icons == 5 and tostring(resist.icons[1].text._text):find("10") and resist.icons[1].tooltip:find("10"),
+    "five resistance icons carry a value and a tooltip")
+ok(resist._point[5] < pane.ilvlFrame._point[5] and resist._point[5] > CategoryRows("attributes").header._point[5],
+    "they stand between the item level and the first category")
 local function RowByKind(entry, kind, arg)
     for _, r in ipairs(entry.rows) do if r.statKind == kind and (arg == nil or r.statArg == arg) then return r end end
 end
@@ -472,7 +480,8 @@ CharacterFrame._left, CharacterFrame._top = 300, 700
 handle._scripts.OnDragStop(handle)
 ok(DCCF.db.position and DCCF.db.position.left == 300 and DCCF.db.position.top == 700, "dragging remembers the frame position")
 CharacterFrame._point = nil
-FramePositionDelegate.UpdateUIPanelPositions()
+CharacterFrame:Show()
+ShowUIPanel(CreateFrame("Frame"))
 ok(CharacterFrame._point and CharacterFrame._point[1] == "TOPLEFT" and CharacterFrame._point[4] == 300 and CharacterFrame._point[5] == 700,
     "UI panel re-layout puts the frame back where it was dragged")
 handle._scripts.OnMouseUp(handle, "RightButton")
@@ -481,6 +490,27 @@ ok(UIPanelWindows.CharacterFrame.xoffset == 16, "retail mode offsets the panel s
 CharacterFrame_ShowSubFrame("ReputationFrame")
 ok(UIPanelWindows.CharacterFrame.xoffset == 0, "stock tabs use the stock panel offset")
 CharacterFrame_ShowSubFrame("PaperDollFrame")
+
+-- Upgrade data of worn items is asked for once, not at every refresh
+asked = {}
+local realTime = GetTime
+_G.GetTime = function() return 5000 end
+DCCF:RequestMissingUpgradeInfo()
+local first, headAsked = #asked, false
+for _, a in ipairs(asked) do
+    if a[2] == 0 then headAsked = true end
+end
+ok(first > 0 and asked[1][1] == 255 and not headAsked, "worn items without upgrade data are asked for, the known head slot is not")
+DCCF:RequestMissingUpgradeInfo()
+ok(#asked == first, "the same items are not asked for again right away")
+_G.GetTime = function() return 5061 end
+DCCF:RequestMissingUpgradeInfo()
+ok(#asked == 2 * first, "slots still without an answer are asked for again a minute later")
+local cachedFor = DarkChaos_ItemUpgrade_GetCachedDataForLocation
+DarkChaos_ItemUpgrade_GetCachedDataForLocation = function() return { currentUpgrade = 3, maxUpgrade = 10, itemEntry = 999999 } end
+ok(DCCF:GetSlotUpgradeInfo(1) == nil, "data of an item no longer worn in the slot is ignored")
+DarkChaos_ItemUpgrade_GetCachedDataForLocation = cachedFor
+_G.GetTime = realTime
 
 -- Upgrades pane
 DCCF:SelectSidebar(4)

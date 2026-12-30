@@ -1,6 +1,8 @@
 --[[
-    The Path of Chaos (DC-Path) on the strict 3.3.5a client (talents_sim.lua + talents_client.lua),
-    against a fake PATH server module, plus the Shop Points side of DC-Collection's shop.
+    The Path of Chaos (DC-Progression's Path page; it shipped as the standalone DC-Path before) on
+    the strict 3.3.5a client (talents_sim.lua + talents_client.lua), against a fake PATH server
+    module, plus the Shop Points side of DC-Collection's shop. The window itself, the prestige
+    pages and the overview are test_progression.lua's.
 
     The wire contract is read from the server's own header, so an opcode that drifts between the
     two fails here rather than as a silent dead button.
@@ -34,10 +36,12 @@ local function Deliver(opcode, data)
     handlers["PATH_" .. opcode](data)
 end
 
+-- PATH's only: opening the window asks the prestige module (PRES) too, and opcodes repeat
+-- across modules.
 local function SentSince(mark, opcode)
     local list = {}
     for index = mark + 1, #sent do
-        if sent[index].opcode == opcode then
+        if sent[index].module == "PATH" and sent[index].opcode == opcode then
             list[#list + 1] = sent[index]
         end
     end
@@ -101,21 +105,21 @@ end
 section("load")
 
 ITEM_QUALITY_COLORS = ITEM_QUALITY_COLORS or {}
-DCPathDB = nil
+DCProgressionDB = nil
 
-local ns = SIM.LoadAddon("DC-Path")
+local ns = SIM.LoadAddon("DC-Progression")
 noNewErrors("the addon loads in TOC order")
 
 local Path = DCPath
 ok(type(Path) == "table", "DCPath exists")
 ok(type(SlashCmdList["DCPATH"]) == "function" and SLASH_DCPATH1 == "/path", "/path is registered")
-ok(rawget(_G, "DCPathFrame") == nil, "the window is not built at load")
+ok(rawget(_G, "DCProgressionFrame") == nil, "the window is not built at load")
 
 for _, name in ipairs({ "SMSG_CATALOG", "SMSG_CATALOG_CURRENT", "SMSG_STATE", "SMSG_TASK_UPDATE", "SMSG_CLAIM_RESULT" }) do
     ok(handlers["PATH_" .. Op[name]] ~= nil, name .. " has a handler")
 end
 
-SIM.FireEvent("ADDON_LOADED", "DC-Path")
+SIM.FireEvent("ADDON_LOADED", "DC-Progression")
 SIM.FireEvent("PLAYER_ENTERING_WORLD")
 ok(#sent == 0, "nothing is sent before the handshake had time to finish")
 SIM.Run(3)
@@ -164,7 +168,8 @@ ok(#Path.tasks == 0, "a book in transfer is not used yet")
 Deliver(Op.SMSG_CATALOG, page2)
 ok(#Path.tasks == 5 and #Path.categories == 2, "both pages make the book")
 ok(Path.revision == REV, "the revision is kept")
-ok(DCPathDB and DCPathDB.catalog and DCPathDB.catalog.revision == REV, "and saved for the next login")
+ok(DCProgressionDB and DCProgressionDB.pathCatalog and DCProgressionDB.pathCatalog.revision == REV,
+    "and saved for the next login")
 ok(Path.taskById[202].prev == 201 and Path.taskById[203].points == 1250, "the short wire keys are read")
 
 -- A restarted transfer must not leave the old pages in the book.
@@ -230,9 +235,11 @@ local mark = #sent
 SlashCmdList["DCPATH"]("")
 noNewErrors("the window opens")
 
-local frame = rawget(_G, "DCPathFrame")
-ok(frame and frame:IsShown(), "/path opens the window")
-ok(tContains(UISpecialFrames, "DCPathFrame"), "Escape closes it")
+local window = rawget(_G, "DCProgressionFrame")
+local frame = DCProgression:GetPage("path")
+ok(window and window:IsShown(), "/path opens the window")
+ok(frame and frame:IsVisible() and DCProgression.currentPage == "path", "on the Path page")
+ok(tContains(UISpecialFrames, "DCProgressionFrame"), "Escape closes it")
 ok(#SentSince(mark, Op.CMSG_GET_STATE) == 1, "opening asks for fresh state, which recounts the collection")
 ok(#SentSince(mark, Op.CMSG_GET_CATALOG) == 0, "and does not ask for a book it already has")
 
@@ -287,13 +294,15 @@ local function IndexOfRegion(owner, region)
     end
 end
 
-ok(frame.bg:GetTexture() == "Interface\\DC\\Shared\\FelLeather_512.tga", "the window wears the DC leather")
-ok(frame.bgTint:GetTexture() == "Color-0,0,0,0.6", "under the DC tint")
-ok(IndexOfRegion(frame, frame.bg) < IndexOfRegion(frame, frame.bgTint),
+ok(window.bg:GetTexture() == "Interface\\DC\\Shared\\FelLeather_512.tga", "the window wears the DC leather")
+ok(window.bgTint:GetTexture() == "Color-0,0,0,0.6", "under the DC tint")
+ok(IndexOfRegion(window, window.bg) < IndexOfRegion(window, window.bgTint),
     "the tint is created second, since the last texture created wins within a layer")
-ok(frame.border:GetParent() == frame
-    and frame.border:GetBackdrop().edgeFile == "Interface\\DialogFrame\\UI-DialogBox-Border",
+ok(window.border:GetParent() == window
+    and window.border:GetBackdrop().edgeFile == "Interface\\DialogFrame\\UI-DialogBox-Border",
     "the dialog border is its own frame, so the leather cannot cover it")
+ok(frame:GetParent() == window and frame:GetFrameLevel() < window.border:GetFrameLevel(),
+    "the page draws over the leather and under the border")
 
 -- Measured in the client's own font: the book's longest category name and task description. Text
 -- wider than its column wraps onto the line below it, which is how this window first shipped.
@@ -407,11 +416,11 @@ section("updates")
 Deliver(Op.SMSG_TASK_UPDATE, { points = 375, u = { { 202, 15, 0 } } })
 ok(select(1, Path:GetProgress(Path.taskById[202])) == 15, "a push moves progress")
 SIM.Run(1)
-ok(rawget(_G, "DCPathToast") == nil, "progress alone raises no toast")
+ok(rawget(_G, "DCProgressionToast") == nil, "progress alone raises no toast")
 
 Deliver(Op.SMSG_TASK_UPDATE, { points = 375, u = { { 202, 20, 1 } } })
 SIM.Run(1)
-local toast = rawget(_G, "DCPathToast")
+local toast = rawget(_G, "DCProgressionToast")
 ok(toast and toast:IsShown() and toast.text:GetText() == "Level 20", "completing a task raises a toast naming it")
 ok(toast:GetBackdrop().bgFile == "Interface\\DC\\Shared\\FelLeather_512.tga", "cut from the same leather as the window")
 SIM.Run(6)
@@ -440,7 +449,7 @@ ok(Path.points == 9000 and frame.points:GetText() == "9,000 Shop Points", "a bal
 
 section("second login")
 
-ok(DCPathDB.catalog.tasks[1].id == 101, "the saved book is in the readable form")
+ok(DCProgressionDB.pathCatalog.tasks[1].id == 101, "the saved book is in the readable form")
 
 -- A task whose prerequisite left the book must not stay locked: the server opens it too.
 Path:UseCatalog(REV, Path.categories, {
@@ -459,6 +468,90 @@ Path:UseCatalog(0, {}, {})
 Deliver(Op.SMSG_STATE, { enabled = false, points = 0, earned = 0, t = {} })
 noNewErrors("an empty, disabled book draws")
 ok(frame.empty:IsShown() and frame.empty:GetText():find("not available", 1, true) ~= nil, "the window says so")
+
+-- ----------------------------------------------------------------------------
+-- Prestige talent points: the feats in the book
+-- ----------------------------------------------------------------------------
+
+section("talent points")
+
+-- A book from a server that moved the prestige feats in: a task that pays Shop Points and talent
+-- points (Hardcore Legend), and Feats tasks that pay only talent points.
+Deliver(Op.SMSG_CATALOG, {
+    rev = REV + 1, page = 1, pages = 1,
+    c = {
+        { i = 3, n = "Prestige & Challenges", d = "Start over stronger, or never fall at all.", k = "Achievement_Level_70" },
+        { i = 10, n = "Feats", d = "Achievements that add prestige talent points to your account.",
+            k = "Achievement_Quests_Completed_08" },
+    },
+    t = {
+        { i = 321, c = 3, n = "Hardcore Legend", d = "Reach level 255 in Hardcore mode.",
+            k = "Ability_Warrior_DefensiveStance", y = 17, g = 1, v = 0, p = 2000, tp = 2 },
+        { i = 1017, c = 10, n = "Call of the Crusade (10 player)",
+            d = "Defeat every boss in the Trial of the Crusader in 10-player mode.",
+            k = "Achievement_Reputation_ArgentChampion", y = 17, g = 1, v = 0, p = 0, tp = 1 },
+        { i = 1029, c = 10, n = "Mount Master", d = "Obtain 100 mounts.", k = "Ability_Mount_RidingHorse", y = 17,
+            g = 1, v = 0, p = 0, tp = 1 },
+    },
+})
+-- The server marks a task with nothing to collect collected as it completes (flags 3).
+Deliver(Op.SMSG_STATE, { enabled = true, points = 100, earned = 100, t = { { 321, 1, 1 }, { 1017, 1, 3 } } })
+noNewErrors("a book with talent points")
+
+ok(Path:CarriesTalentPoints() and Path.taskById[321].talentPoints == 2 and Path.taskById[1029].talentPoints == 1,
+    "the book reads talent points (tp)")
+ok(Path:FeatCategory() == 10, "the feats are the category with the most talent tasks, not Hardcore Legend's")
+ok(not Path:HasClaimable(Path.taskById[1017]) and Path:HasClaimable(Path.taskById[321]),
+    "talent points alone are nothing to claim")
+local _, _, readyCount = Path:GetTotals()
+ok(readyCount == 1, "so only Hardcore Legend waits to be claimed")
+
+local function SelectBookCategory(categoryId)
+    for _, button in ipairs(frame.categoryButtons) do
+        if button:IsShown() and button.categoryId == categoryId then
+            button:Click()
+            return
+        end
+    end
+end
+
+SelectBookCategory(10)
+local featRow, otherFeat = Row(1017), Row(1029)
+ok(featRow and featRow.reward:GetText() == "+1 talent pt" and featRow.talent:GetText() == "",
+    "a feat names its talent point on the top line")
+ok(select(1, featRow.reward:GetTextColor()) < 0.9, "in the prestige purple, not the gold of Shop Points")
+ok(featRow.status:GetText() == "Complete" and featRow.check:IsShown() and not featRow.claim:IsShown(),
+    "a completed feat reads Complete, with nothing to claim")
+ok(otherFeat.status:GetText() == "" and not otherFeat.claim:IsShown(), "an open feat has no Claim button")
+ok(featRow.description:GetStringWidth() <= featRow.description:GetWidth(),
+    "the longest feat description fits its line")
+
+SIM.CallScript(featRow, "OnEnter")
+ok(SIM.TooltipText(GameTooltip):find("Adds 1 prestige talent point to your account", 1, true) ~= nil,
+    "the tooltip says what the feat adds")
+SIM.CallScript(featRow, "OnLeave")
+
+SelectBookCategory(3)
+local legendRow = Row(321)
+ok(legendRow.reward:GetText() == "2,000 pts" and legendRow.talent:GetText() == "+2 talent pts",
+    "a task paying both shows Shop Points and, under them, talent points")
+ok(select(1, legendRow.reward:GetTextColor()) == 1, "the Shop Points keep their gold")
+ok(legendRow.claim:IsShown(), "and can be claimed for its Shop Points")
+ok(not Overlaps(legendRow.talent, legendRow.description) and not Overlaps(legendRow.talent, legendRow.claim)
+    and not Overlaps(legendRow.talent, legendRow.reward) and not Overlaps(legendRow.talent, legendRow.name),
+    "the talent line keeps clear of the description, the reward and the Claim button")
+
+-- The reused row of a talent-only task must not keep the purple when it shows a Shop Points task.
+SelectBookCategory(10)
+SelectBookCategory(3)
+ok(select(1, Row(321).reward:GetTextColor()) == 1, "a reused row takes the gold back")
+
+Deliver(Op.SMSG_TASK_UPDATE, { points = 100, u = { { 1029, 1, 3 } } })
+SIM.Run(1)
+toast = rawget(_G, "DCProgressionToast")
+ok(toast:IsShown() and toast.title:GetText() == "Path of Chaos: +1 talent point" and toast.text:GetText() == "Mount Master",
+    "a completed feat's toast names its talent point")
+noNewErrors("talent points")
 
 -- ----------------------------------------------------------------------------
 -- The shop: Shop Points as a second way to pay

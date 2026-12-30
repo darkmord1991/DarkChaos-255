@@ -1,7 +1,5 @@
--- DC-Collection re-applies the last outfit at login (Core.lua MaybeApplyLastOutfitOnLogin). Slots the server
--- refuses (code 1002 with per-slot reasons) used to stay in the saved outfit, so every login sent them again and
--- printed "Transmog apply partial". HandleError now drops the refused slots from the saved outfit when the reply
--- answers the login re-apply, prints one plain note instead of an error, and leaves later refusals alone.
+-- DC-Collection used to apply the last loaded outfit again at every login, over looks changed since then. The
+-- server stores each slot's look itself, so a login must not change any: these checks fail if one is sent.
 -- Setup copied from test_collectionwave1.lua.
 dofile("wowsim.lua")
 local ROOT = [[K:\Dark-Chaos\DarkChaos-255-Master\Custom\Client addons needed\]]
@@ -108,6 +106,8 @@ local function Signal(channel)
     main._scripts.OnEvent(main, "DC_NATIVE_DATA", channel)
 end
 
+_G.UnitPopupButtons, _G.UnitPopupMenus = {}, {}
+local firstCollectionFrame = #created + 1
 for _, file in ipairs({ "Localization.lua", "Core.lua", "Cache.lua", "Protocol.lua" }) do
     dofile(ROOT .. [[DC-Collection\]] .. file)
 end
@@ -116,77 +116,65 @@ local DC = _G.DCCollection
 local clock = 100
 _G.GetTime = function() return clock end
 _G.GetInventoryItemID = function() return 12345 end
+_G.GetInventoryItemTexture = function() return "texture" end
 
 local printed = {}
 DC.Print = function(_, msg) printed[#printed + 1] = tostring(msg) end
 DC.IsProtocolReady = function() return true end
 DC.Wardrobe = nil
-local batches = {}
-DC.ApplyTransmogBatchByEquipmentSlot = function(_, entries) batches[#batches + 1] = entries end
 
-local function LoginReapply(slots)
-    DCCollectionCharDB = { lastAppliedOutfit = { name = "test", source = "wardrobe", slots = slots } }
-    DC.transmogState = {}
-    DC._pendingLoginOutfitApply = true
-    DC._loginOutfitApplied = nil
-    DC._loginOutfitApplyExpiresAt = clock + 30
-    DC:MaybeApplyLastOutfitOnLogin({})
+-- Every request DC-Collection sends, by opcode.
+local sent = {}
+DC.SendMessage = function(_, opcode, data) sent[#sent + 1] = { opcode = opcode, data = data }; return true end
+local function LookChanges()
+    local n = 0
+    for _, m in ipairs(sent) do
+        if m.opcode == DC.Opcodes.CMSG_SET_TRANSMOG or m.opcode == DC.Opcodes.CMSG_APPLY_TRANSMOG_PREVIEW then
+            n = n + 1
+        end
+    end
+    return n
 end
 
-local function Saved()
-    return DCCollectionCharDB.lastAppliedOutfit.slots
+local function Login()
+    local handlers = 0
+    for i = firstCollectionFrame, #created do
+        local frame = created[i]
+        if frame._events and frame._events.PLAYER_LOGIN and frame._scripts.OnEvent then
+            handlers = handlers + 1
+            frame._scripts.OnEvent(frame, "PLAYER_LOGIN")
+        end
+    end
+    return handlers
 end
 
-print("== the server refuses three slots of the login re-apply ==")
-LoginReapply({ ["0"] = 64429, ["3"] = 3265, ["5"] = 2125306, ["8"] = 2125356, ["16"] = 64480 })
-ok(#batches == 1 and #batches[1] == 5, "the saved outfit goes out as one batch of five slots")
-clock = clock + 1
-DC:HandleError({ error = "Transmog apply partial 2/5", code = 1002, perSlot = {
-    ["0"] = "applied", ["3"] = "no_compatible_variant", ["5"] = "not_unlocked", ["8"] = "no_compatible_variant",
-    ["16"] = "applied",
-} })
-local s = Saved()
-ok(s["0"] == 64429 and s["16"] == 64480, "applied slots stay in the saved outfit")
-ok(s["3"] == nil and s["5"] == nil and s["8"] == nil, "refused slots leave the saved outfit")
-ok(#printed == 1 and printed[1]:find("3 slot", 1, true) ~= nil, "one plain note names the count (" .. tostring(printed[1]) .. ")")
-ok(not printed[1]:find("Error", 1, true), "the login re-apply prints no error")
-
-print("== the next login sends only what still applies ==")
-batches, printed = {}, {}
+print("== a login leaves the look alone ==")
+DCCollectionCharDB = {
+    lastAppliedOutfit = { name = "old", source = "wardrobe", slots = { ["0"] = 64429, ["16"] = 64480 } },
+}
 DC.transmogState = {}
-DC._pendingLoginOutfitApply = true
-DC._loginOutfitApplied = nil
-DC._loginOutfitApplyExpiresAt = clock + 30
-DC:MaybeApplyLastOutfitOnLogin({})
-ok(#batches == 1 and #batches[1] == 2, "two slots are sent (" .. tostring(batches[1] and #batches[1]) .. ")")
+ok(Login() > 0, "DC-Collection handles PLAYER_LOGIN")
+ok(DCCollectionCharDB.lastAppliedOutfit == nil, "the outfit an older version remembered is removed")
+DC:HandleTransmogState({ state = { ["0"] = 111, ["16"] = 222 } })
+clock = clock + 5
+DC:HandleTransmogState({ state = { ["0"] = 111, ["16"] = 222 } })
+ok(LookChanges() == 0, "the state reply after a login sends no look (" .. LookChanges() .. ")")
+ok(tonumber(DC.transmogState["0"]) == 111, "the look is the one the server sent")
 
-print("== the same state as saved sends nothing ==")
-batches = {}
-DC._pendingLoginOutfitApply = true
-DC._loginOutfitApplied = nil
-DC._loginOutfitApplySentAt = nil
-DC:MaybeApplyLastOutfitOnLogin({ ["0"] = 64429, ["16"] = 64480 })
-ok(#batches == 0, "a matching transmog state skips the re-apply")
+print("== the player's own change still goes out, and is not remembered for the next login ==")
+sent = {}
+DC:ApplyTransmogBatchByEquipmentSlot({ { slot = 0, appearanceId = 5, clear = false } })
+for _, fn in ipairs({ "RequestSetTransmog", "RequestClearTransmog", "RequestSetTransmogByEquipmentSlot",
+    "RequestClearTransmogByEquipmentSlot" }) do
+    DC[fn](DC, 5, 6)
+end
+ok(LookChanges() == 5, "five requests, five messages (" .. LookChanges() .. ")")
+ok(DCCollectionCharDB.lastAppliedOutfit == nil, "nothing is stored for the next login")
 
-print("== an unrelated error in between does not use up the login marker ==")
-LoginReapply({ ["0"] = 1, ["3"] = 2 })
-clock = clock + 1
-DC:HandleError({ error = "Something else", code = 7 })
-DC:HandleError({ error = "Transmog apply partial 1/2", code = 1002, perSlot = { ["0"] = "applied", ["3"] = "no_compatible_variant" } })
-ok(Saved()["3"] == nil, "the refusal that follows still prunes slot 3")
-
-print("== a refusal the player causes afterwards is left alone ==")
+print("== a refused batch prints the normal error ==")
 printed = {}
 DC:HandleError({ error = "Transmog apply partial 0/1", code = 1002, perSlot = { ["0"] = "no_compatible_variant" } })
-ok(Saved()["0"] == 1, "the marker is spent: slot 0 stays")
-ok(#printed == 1 and printed[1]:find("Error", 1, true) ~= nil, "it prints the normal error")
-
-print("== a reply after the login window prunes nothing ==")
-LoginReapply({ ["0"] = 1, ["3"] = 2 })
-clock = clock + 20
-printed = {}
-DC:HandleError({ error = "Transmog apply partial 1/2", code = 1002, perSlot = { ["3"] = "no_compatible_variant" } })
-ok(Saved()["3"] == 2, "slot 3 stays when the reply comes 20 s later")
+ok(#printed == 1 and printed[1]:find("Error", 1, true) ~= nil, "one error line (" .. tostring(printed[1]) .. ")")
 
 print(string.format("RESULT: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

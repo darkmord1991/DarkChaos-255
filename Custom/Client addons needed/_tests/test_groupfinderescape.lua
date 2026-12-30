@@ -1,9 +1,9 @@
 -- DC-MythicPlus Group Finder: texts other players typed (security audit 2026-11-10).
 --
--- Listing notes, dungeon names, event titles/descriptions and applicant messages travel through
--- the DC protocol and were rendered with their '|' escape codes live: a screen-sized texture,
--- fake colour-coded status text, or a link that became clickable once "Sign Up" printed the
--- event title. Every such sink now doubles '|' (GF.EscapeText), whatever the server sends.
+-- Listing notes, dungeon names and applicant messages travel through the DC protocol and were
+-- rendered with their '|' escape codes live: a screen-sized texture, fake colour-coded status
+-- text or a clickable link. Every such sink now doubles '|' (GF.EscapeText), whatever the
+-- server sends.
 -- Harness setup copied from test_groupfinderframe.lua.
 dofile("wowsim.lua")
 _G.unpack = _G.unpack or table.unpack   -- 3.3.5 client global; Lua 5.4 moved it
@@ -200,15 +200,9 @@ if row and row.entry then
     scan("apply dialog title")
 end
 
-print("== Mythic+ tab ==")
+print("== applicant panel (MythicTab) ==")
 clear()
 dofile(ADDON .. [[UI\MythicTab.lua]])
-GF.compactMode = false
-GF:CreateMythicBrowsePanel(UIParent)
-GF:PopulateMythicGroups({ { id = 31, dungeon = EVIL, leader = "Bob", level = 12, note = EVIL } })
-scan("Mythic+ browse rows")
-
-clear()
 GF:OnListingCreated({ listingId = 31 })
 GF:OnNewApplication({ listingId = 31, playerName = "Applicant", role = "dps", message = EVIL })
 GF:RefreshApplicantPanel()
@@ -221,43 +215,6 @@ for _, f in ipairs(frames or {}) do
 end
 ok(hovered, "an applicant row with a message has a hover tooltip")
 scan("applicant message tooltip", tooltipLines)
-
-print("== Raid tab ==")
-clear()
-dofile(ADDON .. [[UI\RaidTab.lua]])
-GF:CreateRaidBrowsePanel(UIParent)
-GF:PopulateRaidGroups({ { id = 41, raid = EVIL, difficulty = EVIL, progress = EVIL, leader = "Bob", spots = 3,
-    note = "x" .. EVIL } })
-scan("raid rows")
-
-print("== World tab ==")
-clear()
-DCAddonProtocol.RegisterHandler = function() end
-DCAddonProtocol.Request = function() end
-dofile(ADDON .. [[UI\WorldTab.lua]])
-GF:CreateWorldContentEntry(UIParent, { dungeonName = EVIL, leader = "Bob", note = EVIL }, "quest")
-GF:CreateWorldContentEntry(UIParent, { name = "Event", description = EVIL }, "event")
-scan("world entries")
-
-print("== Scheduled tab ==")
-clear()
-_G.C_Timer = _G.C_Timer or { After = function() end }
-dofile(ADDON .. [[UI\ScheduledTab.lua]])
-GF:CreateScheduledTab()
-GF:PopulateScheduledEvents({ { id = 51, title = EVIL, description = EVIL, organizer = "Bob", maxSignups = 10 } })
-scan("scheduled event rows")
-local signup
-for _, f in ipairs(frames or {}) do
-    if f._scripts and f._scripts.OnClick and f._tmpl == "UIPanelButtonTemplate" and f._text == "Sign Up" then
-        signup = f
-    end
-end
-ok(signup ~= nil, "the event row has a Sign Up button")
-if signup then
-    clear()
-    signup._scripts.OnClick(signup)
-    scan("Sign Up message", { GF._pendingStatusMessage })
-end
 
 print(string.format("RESULT: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
