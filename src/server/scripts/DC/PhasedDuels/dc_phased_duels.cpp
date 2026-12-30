@@ -19,6 +19,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Map.h"
+#include "MapLayerMgr.h"
 #include "GameObject.h"
 #include "DBCStores.h"
 #include "SpellHistory.h"
@@ -701,6 +702,15 @@ namespace DCPhasedDuels
             !otherPlayer->IsInWorld())
         {
             error = "That duel is no longer available.";
+            return false;
+        }
+
+        // A spectator does not change the layer, but one who comes from another map arrives in the right one.
+        if (spectator->GetMapId() != watchedPlayer->GetMapId())
+            sMapLayerMgr->Follow(spectator, watchedPlayer);
+        else if (!spectator->IsInMap(watchedPlayer))
+        {
+            error = "That duel is on another layer of the map.";
             return false;
         }
 

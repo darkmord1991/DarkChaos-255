@@ -644,6 +644,13 @@ enum WorldStateSunsReachQuests
 
 void WorldState::AddSunsReachProgress(uint32 questId)
 {
+    // DarkChaos: the counters are plain numbers, and a new phase starts game events on several maps
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this, questId] { AddSunsReachProgress(questId); });
+        return;
+    }
+
     uint32 counter = 0;
     int32 otherCounter = -1;
     int32 worldState = 0;
@@ -1220,6 +1227,13 @@ enum WorldStateSunwellGateQuests
 
 void WorldState::AddSunwellGateProgress(uint32 questId)
 {
+    // DarkChaos: see AddSunsReachProgress
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this, questId] { AddSunwellGateProgress(questId); });
+        return;
+    }
+
     uint32 counter = 0;
     int32 worldState = 0;
     uint32 addedValue = 1;

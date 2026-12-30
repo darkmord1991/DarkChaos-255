@@ -125,7 +125,7 @@ class FlightPathMovementGenerator : public MovementGeneratorMedium< Player, Flig
         bool GetResetPos(Player*, float& x, float& y, float& z);
 
         void InitEndGridInfo();
-        void PreloadEndGrid();
+        void PreloadEndGrid(Player const* player);
 
     private:
 

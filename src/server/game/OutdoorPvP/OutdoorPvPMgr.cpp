@@ -17,9 +17,18 @@
 
 #include "OutdoorPvPMgr.h"
 #include "DisableMgr.h"
+#include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+
+// DarkChaos: an outdoor PvP has one state for the server and belongs to the first layer of its map. Nothing in the further
+// layers counts for it, and another map thread may change it.
+static bool IsInLayer(Player const* player)
+{
+    Map const* map = player->FindMap();
+    return map && map->IsLayer();
+}
 
 OutdoorPvPMgr::OutdoorPvPMgr()
 {
@@ -115,7 +124,7 @@ void OutdoorPvPMgr::AddZone(uint32 zoneid, OutdoorPvP* handle)
 void OutdoorPvPMgr::HandlePlayerEnterZone(Player* player, uint32 zoneid)
 {
     auto itr = m_OutdoorPvPMap.find(zoneid);
-    if (itr == m_OutdoorPvPMap.end())
+    if (itr == m_OutdoorPvPMap.end() || IsInLayer(player))
         return;
 
     std::lock_guard<std::mutex> guard(_lock); // pussywizard
@@ -130,7 +139,7 @@ void OutdoorPvPMgr::HandlePlayerEnterZone(Player* player, uint32 zoneid)
 void OutdoorPvPMgr::HandlePlayerLeaveZone(Player* player, uint32 zoneid)
 {
     auto itr = m_OutdoorPvPMap.find(zoneid);
-    if (itr == m_OutdoorPvPMap.end())
+    if (itr == m_OutdoorPvPMap.end() || IsInLayer(player))
         return;
 
     std::lock_guard<std::mutex> guard(_lock); // pussywizard
@@ -172,6 +181,9 @@ void OutdoorPvPMgr::Update(uint32 diff)
 
 bool OutdoorPvPMgr::HandleCustomSpell(Player* player, uint32 spellId, GameObject* go)
 {
+    if (IsInLayer(player))
+        return false;
+
     // pussywizard: no mutex because not affecting other players
     for (auto& itr : m_OutdoorPvPSet)
     {
@@ -197,6 +209,9 @@ ZoneScript* OutdoorPvPMgr::GetZoneScript(uint32 zoneId)
 
 bool OutdoorPvPMgr::HandleOpenGo(Player* player, GameObject* go)
 {
+    if (IsInLayer(player))
+        return false;
+
     std::lock_guard<std::mutex> guard(_lock); // pussywizard
 
     for (auto& itr : m_OutdoorPvPSet)
@@ -212,6 +227,9 @@ bool OutdoorPvPMgr::HandleOpenGo(Player* player, GameObject* go)
 
 void OutdoorPvPMgr::HandleGossipOption(Player* player, Creature* creature, uint32 gossipid)
 {
+    if (IsInLayer(player))
+        return;
+
     std::lock_guard<std::mutex> guard(_lock); // pussywizard
 
     for (auto& itr : m_OutdoorPvPSet)
@@ -225,6 +243,9 @@ void OutdoorPvPMgr::HandleGossipOption(Player* player, Creature* creature, uint3
 
 bool OutdoorPvPMgr::CanTalkTo(Player* player, Creature* creature, GossipMenuItems const& gso)
 {
+    if (IsInLayer(player))
+        return false;
+
     for (auto& itr : m_OutdoorPvPSet)
     {
         if (itr->CanTalkTo(player, creature, gso))
@@ -238,6 +259,9 @@ bool OutdoorPvPMgr::CanTalkTo(Player* player, Creature* creature, GossipMenuItem
 
 void OutdoorPvPMgr::HandleDropFlag(Player* player, uint32 spellId)
 {
+    if (IsInLayer(player))
+        return;
+
     // pussywizard: no mutex because not affecting other players
     for (auto& itr : m_OutdoorPvPSet)
     {
@@ -251,7 +275,7 @@ void OutdoorPvPMgr::HandleDropFlag(Player* player, uint32 spellId)
 void OutdoorPvPMgr::HandlePlayerResurrects(Player* player, uint32 zoneid)
 {
     auto itr = m_OutdoorPvPMap.find(zoneid);
-    if (itr == m_OutdoorPvPMap.end())
+    if (itr == m_OutdoorPvPMap.end() || IsInLayer(player))
         return;
 
     // pussywizard: no mutex because not affecting other players

@@ -131,6 +131,13 @@ public:
             }
         });
 
+        // DarkChaos: on the same map the ship of the own layer
+        if (transport && transport->GetMapId() == player->GetMapId())
+        {
+            Transport* own = player->GetMap()->GetTransport(transport->GetGUID());
+            transport = own ? own->ToMotionTransport() : nullptr;
+        }
+
         if (!transport)
         {
             handler->SendErrorMessage(LANG_INVALID_TARGET_COORD, pos.GetPositionX(), pos.GetPositionY(), transportMapId);

@@ -108,6 +108,7 @@ namespace DCAddon
         constexpr char const* PROFESSIONS   = "PROF";   // Professions 80-160 (recipe counter, weekly boards, titles)
         constexpr char const* WORLD_QUESTS  = "WQST";   // World quests (DC-WorldQuests: pins, fields, rewards)
         constexpr char const* PETS          = "PETS";   // Class pets (DC-CharacterFrame: the hunter's stable, favourites)
+        constexpr char const* LAYERS        = "LAYR";   // Layers of a continent (DC-QOS, DC-InfoBar; DC-GM: server load)
     }
 
     // ========================================================================
@@ -573,6 +574,31 @@ namespace DCAddon
             constexpr uint8 SMSG_CHOOSE           = 0x14; // {q, t, ch} finished, pick one
             constexpr uint8 SMSG_CHANGED          = 0x15; // {} the round changed, ask for the list again
             constexpr uint8 SMSG_ERROR            = 0x1F; // {q, e} text for the player
+        }
+
+        // Layers of a continent (see dc_addon_layers.cpp). Layers and their number count from 1 in every message.
+        namespace Layers
+        {
+            constexpr uint8 CMSG_WATCH            = 0x01; // {n} n: the client shows the changes itself; may be left out
+            constexpr uint8 CMSG_GO_NOW           = 0x02; // {} end the countdown
+            constexpr uint8 CMSG_GM_WATCH         = 0x03; // {i} seconds between two records; again within two minutes
+            constexpr uint8 CMSG_GM_STOP          = 0x04; // {}
+
+            // {m, n, l, o, x, c, to, r, b, t, g, e, why} map, its name, layer of the player, open layers, how many the
+            // map may have (1: no layers), c: the layer closes.
+            // Only while a change is coming: to, reason, what it waits for, countdown in ms, g: go now is allowed.
+            // e: "done" with the reason in why, or "off" when the change is not needed any more
+            constexpr uint8 SMSG_STATE            = 0x10;
+            constexpr uint8 SMSG_GO_RESULT        = 0x11; // {ok, b} b: what the change waits for now
+
+            // {m, l, i, dt, w, w95, p, b, e, a, ct, maps:[{m, n, x, o, c:{reason: changes}, l:[[players, bots, tick ms,
+            //  updates per second, guids used in percent, open]]}]}
+            // m, l: map and layer of the game master; i: interval in s, dt: ms since the last record;
+            // w, w95: world update, mean and 95th percentile in ms;
+            // p, b: players and bots online; e: layers are in use, a: they open and close by themselves;
+            // ct: ms spent on changes; c and ct since the last record
+            constexpr uint8 SMSG_GM_LOAD          = 0x12;
+            constexpr uint8 SMSG_GM_WARNINGS      = 0x13; // {w:[[seconds ago, text]], all} oldest first; all: every one
         }
 
         // Auto-quest popup opcodes (retail-style zone quest offers + remote turn-in;

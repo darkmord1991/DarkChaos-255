@@ -4,6 +4,8 @@
 #include "Common.h"
 #include "ObjectGuid.h"
 #include "GameTime.h"
+#include "MapLayer.h"
+#include <array>
 #include <vector>
 #include <string>
 
@@ -50,7 +52,7 @@ struct Hotspot
     float z = 0.0f;
     time_t spawnTime = 0;
     time_t expireTime = 0;
-    ObjectGuid gameObjectGuid;
+    std::array<ObjectGuid, DarkChaos::MapLayer::MAX_LAYERS> markerGuids;    // one marker per layer of the map
 
     bool IsActive() const
     {

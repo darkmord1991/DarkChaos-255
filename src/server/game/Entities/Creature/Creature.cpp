@@ -31,6 +31,7 @@
 #include "GroupMgr.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "MapLayerMgr.h"
 #include "MapReference.h"
 #include "MapTickStats.h"
 #include "MoveSpline.h"
@@ -1244,7 +1245,7 @@ bool Creature::Create(ObjectGuid::LowType guidlow, Map* map, uint32 phaseMask, u
             break;
         case CREATURE_ELITE_WORLDBOSS:
             // Xinef: Reduce corpse delay for bossess outside of instance
-            if (!GetInstanceId())
+            if (!GetMap()->Instanceable())
                 m_corpseDelay = sWorld->getIntConfig(CONFIG_CORPSE_DECAY_ELITE) * 2;
             else
                 m_corpseDelay = sWorld->getIntConfig(CONFIG_CORPSE_DECAY_WORLDBOSS);
@@ -1786,6 +1787,10 @@ bool Creature::LoadCreatureFromDB(ObjectGuid::LowType spawnId, Map* map, bool ad
     // Add to world
     uint32 entry = map->ChooseSpawnEntry(data, spawnId);
     if (!entry) // its spawn group left this spawn point out
+        return false;
+
+    // DarkChaos: a world boss and the like stands in the first layer of its map only.
+    if (map->IsLayer() && sMapLayerMgr->IsFirstLayerCreature(entry))
         return false;
 
     if (!Create(map->GenerateLowGuid<HighGuid::Unit>(), map, data->phaseMask, entry, 0, data->posX, data->posY, data->posZ, data->orientation, data))
@@ -2870,6 +2875,10 @@ bool Creature::CanCreatureAttack(Unit const* victim, bool skipDistCheck) const
         return false;
     }
 
+    // DarkChaos: the same for a player who has just come from another layer, where this creature may have been dead
+    if (victim->IsPlayer() && victim->ToPlayer()->HasLayerGrace() && !IsEngagedBy(victim))
+        return false;
+
     // if victim is in FD and we can't see that
     if (victim->HasUnitFlag2(UNIT_FLAG2_FEIGN_DEATH) && !CanIgnoreFeignDeath())
     {
@@ -3067,7 +3076,7 @@ void Creature::SendZoneUnderAttackMessage(Player* attacker)
     Map const* map = GetMap();
 
     // The open world is instance 0; concurrent battleground or dungeon copies get their own window.
-    if (!ConsumeZoneUnderAttackSlot(map->GetInstanceId(), GetAreaId(), victimTeam))
+    if (!ConsumeZoneUnderAttackSlot(DarkChaos::MapLayer::WithoutLayer(map->GetInstanceId()), GetAreaId(), victimTeam))
         return;
 
     WorldPacket data(SMSG_ZONE_UNDER_ATTACK, 4);

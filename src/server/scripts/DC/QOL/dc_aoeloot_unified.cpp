@@ -33,6 +33,7 @@
 #include "PathGenerator.h"
 #include "DC/CrossSystem/CrossSystemCommon.h"
 #include "ObjectGuid.h"
+#include "DC/RareSpawns/dc_rare_loot.h"
 #include "DC/dc_aoeloot_schema.h"
 #include "DC/AddonExtension/dc_addon_namespace.h"
 #include "DC/AddonExtension/dc_addon_utils.h"
@@ -813,6 +814,8 @@ static bool CanPlayerLootCorpse(Player* player, Creature* creature)
         }
     }
     if (!player->isAllowedToLoot(creature)) return false;
+    // The core keeps it closed, says why and hands out the quest items.
+    if (DarkChaos::RareLoot::IsLocked(player, creature)) return false;
     return true;
 }
 
@@ -913,6 +916,9 @@ static bool PerformAoELoot(Player* player, Creature* mainCreature, bool forceAut
     // The core's loot handlers refuse a fully play-time-restricted player; the looter
     // pet gets here without going through them.
     if (player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
+        return false;
+
+    if (!DarkChaos::RareLoot::Claim(player, mainCreature))
         return false;
 
     Loot* mainLoot = &mainCreature->loot;
@@ -1057,6 +1063,7 @@ static bool PerformAoELoot(Player* player, Creature* mainCreature, bool forceAut
     {
         Loot* loot = &corpse->loot;
         if (loot->isLooted()) continue;
+        if (!DarkChaos::RareLoot::Claim(player, corpse)) continue;
 
         bool touched = false;
         for (uint32 slot = 0; slot < loot->items.size(); ++slot)

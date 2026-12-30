@@ -2789,6 +2789,17 @@ ObjectGuid::LowType ObjectMgr::AddGOData(uint32 entry, uint32 mapId, float x, fl
         }
     }
 
+    // DarkChaos: a layer that has not loaded the grid spawns it from the data when it does
+    for (Map* layer : sMapMgr->GetLayers(mapId))
+    {
+        if (!layer->IsGridLoaded(x, y))
+            continue;
+
+        GameObject* go = IsGameObjectStaticTransport(data.id) ? new StaticTransport() : new GameObject();
+        if (!go->LoadGameObjectFromDB(spawnId, layer))
+            delete go;
+    }
+
     LOG_DEBUG("maps", "AddGOData: spawnId {} entry {} map {} x {} y {} z {} o {}", spawnId, entry, mapId, x, y, z, o);
 
     return spawnId;
@@ -2843,6 +2854,16 @@ ObjectGuid::LowType ObjectMgr::AddCreData(uint32 entry, uint32 mapId, float x, f
             delete creature;
             return 0;
         }
+    }
+
+    for (Map* layer : sMapMgr->GetLayers(mapId))
+    {
+        if (!layer->IsGridLoaded(x, y))
+            continue;
+
+        Creature* creature = new Creature();
+        if (!creature->LoadCreatureFromDB(spawnId, layer, true, true))
+            delete creature;
     }
 
     return spawnId;

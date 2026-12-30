@@ -26,6 +26,7 @@
 #include "GameTime.h"
 #include "InstanceSaveMgr.h"
 #include "Log.h"
+#include "MapLayerMgr.h"
 #include "MapMgr.h"
 #include "MathUtil.h"
 #include "ObjectMgr.h"
@@ -164,6 +165,7 @@ void WorldSession::HandleMoveWorldportAck()
 
     GetPlayer()->ResetMap();
     GetPlayer()->SetMap(newMap);
+    MapLayerMgr::BoardOwnShip(GetPlayer()); // DarkChaos: a corpse or an order may lead away from the layer of the ship
 
     GetPlayer()->UpdatePositionData();
 

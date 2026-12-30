@@ -23,6 +23,7 @@
 class Player;
 class GameObject;
 class Creature;
+class WorldObject;
 class ZoneScript;
 struct GossipMenuItems;
 
@@ -48,6 +49,9 @@ public:
     // return assigned battlefield
     Battlefield* GetBattlefieldToZoneId(uint32 zoneId);
     Battlefield* GetBattlefieldByBattleId(uint32 battleId);
+    // DarkChaos: the battlefield of the zone where object stands. A battle is fought in the first layer of its map, the
+    // further layers have none.
+    Battlefield* GetBattlefieldFor(WorldObject const* object);
 
     // True iff the most recent Wintergrasp battle ended with the keep captured.
     [[nodiscard]] bool IsWintergraspAttackerVictory();

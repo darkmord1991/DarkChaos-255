@@ -29,7 +29,7 @@ namespace
     {
         "DealDamage", "AddAura", "AddThreat", "SetMinion", "SetCharmedBy", "EnterVehicle", "KnockbackFrom",
         "StopMoving", "AddToMap", "RemoveFromMap", "StoreItem", "QuestCredit", "LootRollVote", "GroupMembers",
-        "SpawnLists"
+        "SpawnLists", "LayerChoice"
     };
 
     // Every way to a place is written once, told apart by its innermost frames. A place that reports all the time gets a
@@ -50,7 +50,7 @@ namespace
 
     std::string MapName(Map const* map)
     {
-        return map ? Acore::StringFormat("{}:{}", map->GetId(), map->GetInstanceId()) : "none";
+        return map ? DarkChaos::MapLayer::Name(map->GetId(), map->GetInstanceId()) : "none";
     }
 
     struct CallStack

@@ -247,6 +247,7 @@ void AddSC_dc_paged_collection_vendor_qol();   // QOL/dc_paged_collection_vendor
 
 // --- Rare respawn announcer (maps 750 / 37) ---
 void AddSC_dc_rare_spawn_announce();          // RareSpawns/dc_rare_spawn_announce.cpp
+void AddSC_dc_rare_loot();                    // RareSpawns/dc_rare_loot.cpp
 
 // --- Hotspots system ---
 void AddSC_ac_hotspots();                     // Hotspot/ac_hotspots.cpp
@@ -365,6 +366,7 @@ void AddSC_dc_accountwide_commandscript();    // Commands/cs_dc_accountwide.cpp
 void AddSC_dc_addons_commandscript();         // Commands/cs_dc_addons.cpp
 void AddSC_dc_dungeonquests_commandscript();  // Commands/cs_dc_dungeonquests.cpp
 void AddSC_dc_hinterland_bg_commandscript();  // Commands/cs_dc_hinterland_bg.cpp
+void AddSC_dc_layer_commandscript();          // Commands/cs_dc_layer.cpp
 void AddSC_dc_mythic_plus_commandscript();    // Commands/cs_dc_mythic_plus.cpp
 void AddSC_dc_seasonal_rewards_commandscript();
 // Commands/cs_dc_seasonal_rewards.cpp
@@ -676,6 +678,7 @@ void AddDCScripts()
 
     LogSection("Rare Respawn Announcer");
     DC_LOAD(AddSC_dc_rare_spawn_announce);
+    DC_LOAD(AddSC_dc_rare_loot);
 
     LogSection("Hotspots System");
     // AddSC_ac_hotspots also registers hotspot command handlers.
@@ -809,6 +812,7 @@ void AddDCScripts()
     DC_LOAD(AddSC_dc_addons_commandscript);
     DC_LOAD(AddSC_dc_dungeonquests_commandscript);
     DC_LOAD(AddSC_dc_hinterland_bg_commandscript);
+    DC_LOAD(AddSC_dc_layer_commandscript);
     DC_LOAD(AddSC_dc_mythic_plus_commandscript);
     DC_LOAD(AddSC_dc_seasonal_rewards_commandscript);
     DC_LOAD(AddSC_dc_prestige_commandscript);

@@ -39,6 +39,7 @@ namespace DarkChaos::MapThread
         LootRollVote,       // world thread only
         GroupMembers,       // world thread only
         SpawnLists,         // world thread only
+        LayerChoice,        // world thread only
 
         Count
     };
@@ -57,6 +58,12 @@ namespace DarkChaos::MapThread
 
     // True on a map worker thread, whether it updates a map or the dungeon finder.
     [[nodiscard]] inline bool IsWorker() { return Detail::OnWorker; }
+
+    // The map this worker updates, nullptr on every other thread.
+    [[nodiscard]] inline Map const* GetCurrentMap() { return Detail::CurrentMap; }
+
+    // False for a worker that asks another map than its own: the objects there may come and go at this moment.
+    [[nodiscard]] inline bool MayReadObjects(Map const* map) { return !Detail::OnWorker || map == Detail::CurrentMap; }
 
     // The map this worker updates, for the length of its update.
     class Scope

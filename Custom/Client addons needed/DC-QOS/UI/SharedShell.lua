@@ -397,6 +397,7 @@ end
 local toastContainer
 local toastPool = {}
 local activeToasts = {}
+local ownToasts = {}    -- of modules that draw them and take them away themselves; above the others
 
 local TOAST_COLORS = {
     info = { title = "Notice", color = { 0.35, 0.72, 1.0 }, bg = { 0.04, 0.08, 0.12, 0.92 } },
@@ -426,6 +427,13 @@ local function RelayoutToasts()
     local offsetY = 0
 
     toastContainer:SetScale(scale)
+
+    for _, toast in ipairs(ownToasts) do
+        toast:ClearAllPoints()
+        toast:SetPoint("TOP", toastContainer, "TOP", 0, -offsetY)
+        toast:Show()
+        offsetY = offsetY + toast:GetHeight() + 8
+    end
 
     for index, toast in ipairs(activeToasts) do
         if index <= maxVisible then
@@ -527,6 +535,29 @@ function addon:ShowToast(message, level, opts)
     end)
 
     table.insert(activeToasts, 1, toast)
+    RelayoutToasts()
+end
+
+-- A frame that a module draws itself, placed with the toasts until HideOwnToast. Showing it again after its height
+-- changed moves the ones below.
+function addon:ShowOwnToast(toast)
+    EnsureToastContainer()
+    if toast:GetParent() ~= toastContainer then
+        toast:SetParent(toastContainer)
+        table.insert(ownToasts, toast)
+    end
+    RelayoutToasts()
+end
+
+function addon:HideOwnToast(toast)
+    for index, own in ipairs(ownToasts) do
+        if own == toast then
+            table.remove(ownToasts, index)
+            break
+        end
+    end
+    toast:Hide()
+    toast:SetParent(UIParent)
     RelayoutToasts()
 end
 

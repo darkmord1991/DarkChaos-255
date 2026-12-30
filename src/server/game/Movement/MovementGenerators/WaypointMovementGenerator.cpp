@@ -21,6 +21,7 @@
 #include "CreatureGroups.h"
 #include "GameTime.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "ObjectMgr.h"
@@ -790,7 +791,7 @@ bool FlightPathMovementGenerator::DoUpdate(Player* player, uint32 /*diff*/)
 
             if (i_currentNode == _preloadTargetNode)
             {
-                PreloadEndGrid();
+                PreloadEndGrid(player);
             }
 
             i_currentNode += departureEvent ? 1 : 0;
@@ -861,19 +862,20 @@ void FlightPathMovementGenerator::InitEndGridInfo()
     _endGridY = i_path[nodeCount - 1]->y;
 }
 
-void FlightPathMovementGenerator::PreloadEndGrid()
+void FlightPathMovementGenerator::PreloadEndGrid(Player const* player)
 {
     // used to preload the final grid where the flightmaster is
-    Map* endMap = sMapMgr->FindBaseNonInstanceMap(_endMapId);
+    LOG_DEBUG("misc", "Preloading grid ({}, {}) for map {} at node index {}/{}", _endGridX, _endGridY, _endMapId, _preloadTargetNode, (uint32)(i_path.size() - 1));
+    if (player->GetMapId() == _endMapId)
+    {
+        player->GetMap()->LoadGrid(_endGridX, _endGridY);
+        return;
+    }
 
-    // Load the grid
-    if (endMap)
+    // DarkChaos: another map belongs to another thread
+    DarkChaos::MapThread::RunOnWorldThread([mapId = _endMapId, x = _endGridX, y = _endGridY]()
     {
-        LOG_DEBUG("misc", "Preloading grid ({}, {}) for map {} at node index {}/{}", _endGridX, _endGridY, _endMapId, _preloadTargetNode, (uint32)(i_path.size() - 1));
-        endMap->LoadGrid(_endGridX, _endGridY);
-    }
-    else
-    {
-        LOG_DEBUG("misc", "Unable to determine map to preload flightmaster grid");
-    }
+        if (Map* endMap = sMapMgr->FindBaseNonInstanceMap(mapId))
+            endMap->LoadGrid(x, y);
+    });
 }

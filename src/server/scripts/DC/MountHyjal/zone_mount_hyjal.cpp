@@ -423,6 +423,10 @@ public:
 
     void OnPlayerUpdateZone(Player* player, uint32 newZone, uint32 newArea) override
     {
+        // A player who changes the layer has been here all the time.
+        if (player->IsChangingLayer())
+            return;
+
         if (newZone == MOUNT_HYJAL_ZONEID && newArea == SCORCHED_PLAIN_AREAID && player->GetQuestStatus(AS_HYJAL_BURNS_QUESTID) == QUEST_STATUS_INCOMPLETE)
         {
             player->AreaExploredOrEventHappens(AS_HYJAL_BURNS_QUESTID);

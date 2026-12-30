@@ -1222,6 +1222,7 @@ public:
     void CleanupAfterTaxiFlight();
     void ContinueTaxiFlight();
     void SendTaxiNodeStatusMultiple();
+    void SendQuestGiverStatusMultiple();
     // mount_id can be used in scripting calls
 
     [[nodiscard]] bool IsCommentator() const { return HasPlayerFlag(PLAYER_FLAGS_COMMENTATOR); }
@@ -2325,6 +2326,18 @@ public:
 
     WorldLocation& GetTeleportDest() { return teleportStore_dest; }
     [[nodiscard]] uint32 GetTeleportDestInstanceId() const { return _teleportDestInstanceId; }
+
+    // DarkChaos: the layers of a continent (MapLayerMgr)
+    [[nodiscard]] bool IsChangingLayer() const { return _isChangingLayer; }
+    void SetChangingLayer(bool isChanging) { _isChangingLayer = isChanging; }
+
+    // A script needs the player on this layer, an escort for example. It calls this again as long as that is so.
+    void HoldLayer(Milliseconds duration);
+    [[nodiscard]] bool IsLayerHeld() const;
+
+    // Creatures leave a player alone who has just come from another layer.
+    void SetLayerGrace(Milliseconds duration);
+    [[nodiscard]] bool HasLayerGrace() const;
     [[nodiscard]] bool IsBeingTeleported() const { return mSemaphoreTeleport_Near != 0 || mSemaphoreTeleport_Far != 0; }
     [[nodiscard]] bool IsBeingTeleportedNear() const { return mSemaphoreTeleport_Near != 0; }
     [[nodiscard]] bool IsBeingTeleportedFar() const { return mSemaphoreTeleport_Far != 0; }
@@ -3153,7 +3166,6 @@ protected:
 
     RewardedQuestSet m_RewardedQuests;
     QuestStatusSaveMap m_RewardedQuestsSave;
-    void SendQuestGiverStatusMultiple();
 
     void ApplyHasteRatingMod(CombatRating cr, float val, bool apply);
     void UpdateEnchantingSkillValue();
@@ -3348,6 +3360,9 @@ private:
     WorldLocation teleportStore_dest;
     uint32 teleportStore_options;
     uint32 _teleportDestInstanceId;
+    bool _isChangingLayer = false;
+    Milliseconds _layerHoldEnd = 0ms;
+    Milliseconds _layerGraceEnd = 0ms;
     time_t mSemaphoreTeleport_Near;
     time_t mSemaphoreTeleport_Far;
 

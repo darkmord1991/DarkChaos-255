@@ -44,15 +44,25 @@ public:
     Map* CreateMap(uint32 mapId, Player* player);
     Map* FindMap(uint32 mapId, uint32 instanceId) const;
 
+    // DarkChaos: the layers of a continent (MapLayerMgr). GetLayers leaves out the first one, which is the base map.
+    // Layers are added on the world thread while no map is updated and stay until shutdown, so every thread may read.
+    [[nodiscard]] std::vector<Map*> const& GetLayers(uint32 mapId) const;
+    [[nodiscard]] std::vector<Map*> GetAllLayers(uint32 mapId) const;
+    [[nodiscard]] Map* FindLayer(uint32 mapId, uint32 layer) const;
+    Map* AddLayer(uint32 mapId);
+
     Map* FindBaseMap(uint32 mapId) const // pussywizard: need this public for movemaps (mmaps)
     {
         MapMapType::const_iterator iter = i_maps.find(mapId);
         return (iter == i_maps.end() ? nullptr : iter->second);
     }
 
+    // DarkChaos: a map thread asks its own map if that has this id, everybody else the base map.
+    [[nodiscard]] Map const* GetMapToAsk(uint32 mapid) const;
+
     [[nodiscard]] uint32 GetAreaId(uint32 phaseMask, uint32 mapid, float x, float y, float z) const
     {
-        Map const* m = const_cast<MapMgr*>(this)->CreateBaseMap(mapid);
+        Map const* m = GetMapToAsk(mapid);
         return m->GetAreaId(phaseMask, x, y, z);
     }
     [[nodiscard]] uint32 GetAreaId(uint32 phaseMask, uint32 mapid, Position const& pos) const { return GetAreaId(phaseMask, mapid, pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ()); }
@@ -60,7 +70,7 @@ public:
 
     [[nodiscard]] uint32 GetZoneId(uint32 phaseMask, uint32 mapid, float x, float y, float z) const
     {
-        Map const* m = const_cast<MapMgr*>(this)->CreateBaseMap(mapid);
+        Map const* m = GetMapToAsk(mapid);
         return m->GetZoneId(phaseMask, x, y, z);
     }
     [[nodiscard]] uint32 GetZoneId(uint32 phaseMask, uint32 mapid, Position const& pos) const { return GetZoneId(phaseMask, mapid, pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ()); }
@@ -68,7 +78,7 @@ public:
 
     void GetZoneAndAreaId(uint32 phaseMask, uint32& zoneid, uint32& areaid, uint32 mapid, float x, float y, float z)
     {
-        Map const* m = const_cast<MapMgr*>(this)->CreateBaseMap(mapid);
+        Map const* m = GetMapToAsk(mapid);
         m->GetZoneAndAreaId(phaseMask, zoneid, areaid, x, y, z);
     }
 
@@ -173,6 +183,7 @@ private:
 
     std::mutex Lock;
     MapMapType i_maps;
+    std::unordered_map<uint32 /*mapId*/, std::vector<Map*>> _layers;
     IntervalTimer i_timer[4]; // continents, bgs/arenas, instances, total from the beginning
     uint8 mapUpdateStep;
 
@@ -198,6 +209,10 @@ void MapMgr::DoForAllMaps(Worker&& worker)
         else
             worker(map);
     }
+
+    for (auto const& [mapId, layers] : _layers)
+        for (Map* layer : layers)
+            worker(layer);
 }
 
 template<typename Worker>
@@ -217,6 +232,9 @@ inline void MapMgr::DoForAllMapsWithMapId(uint32 mapId, Worker&& worker)
         }
         else
             worker(map);
+
+        for (Map* layer : GetLayers(mapId))
+            worker(layer);
     }
 }
 

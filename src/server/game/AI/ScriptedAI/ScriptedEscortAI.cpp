@@ -17,6 +17,7 @@
 
 #include "ScriptedEscortAI.h"
 #include "Group.h"
+#include "MapLayer.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 
@@ -296,6 +297,9 @@ void npc_escortAI::UpdateAI(uint32 diff)
         m_uiPlayerCheckTimer += diff;
         if (m_uiPlayerCheckTimer > 1000)
         {
+            if (Player* player = GetPlayerForEscort())
+                player->HoldLayer(DarkChaos::MapLayer::ESCORT_HOLD);
+
             if (DespawnAtFar && !IsPlayerOrGroupInRange())
             {
                 if (m_bCanInstantRespawn)

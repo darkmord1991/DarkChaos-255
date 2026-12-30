@@ -26,6 +26,8 @@
 #include "GameObjectAI.h"
 #include "GameObjectScript.h"
 #include "GameTime.h"
+#include "MapThread.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "PoolMgr.h"
@@ -334,18 +336,23 @@ public:
     {
         CloseGossipMenuFor(player);
 
-        Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
-        if (!wintergrasp)
-            return true;
-
-        if (wintergrasp->IsWarTime())
-            wintergrasp->InvitePlayerToWar(player);
-        else
+        // DarkChaos: the lists of the battlefield belong to the first layer of Northrend, and this may be another one
+        DarkChaos::MapThread::RunOnWorldThread([guid = player->GetGUID()]
         {
-            uint32 timer = wintergrasp->GetTimer() / 1000;
-            if (timer < 15 * MINUTE)
-                wintergrasp->InvitePlayerToQueue(player);
-        }
+            Player* volunteer = ObjectAccessor::FindPlayer(guid);
+            Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
+            if (!volunteer || !wintergrasp)
+                return;
+
+            if (wintergrasp->IsWarTime())
+                wintergrasp->InvitePlayerToWar(volunteer);
+            else
+            {
+                uint32 timer = wintergrasp->GetTimer() / 1000;
+                if (timer < 15 * MINUTE)
+                    wintergrasp->InvitePlayerToQueue(volunteer);
+            }
+        });
         return true;
     }
 

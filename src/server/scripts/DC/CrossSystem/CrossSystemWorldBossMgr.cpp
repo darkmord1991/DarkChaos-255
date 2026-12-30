@@ -10,6 +10,7 @@
 #include "GameTime.h"
 #include "Group.h"
 #include "Log.h"
+#include "MapLayerMgr.h"
 #include "ObjectAccessor.h"
 #include "World.h"
 #include "WorldConfig.h"
@@ -60,6 +61,14 @@ namespace DC
         }
     }
 
+    // World bosses exist in the first layer of a map only (CrossSystemWorldBossLayerScript). Their state has no lock,
+    // so a boss of another layer must not reach it in the moment before it is removed.
+    static bool IsInFurtherLayer(Creature const* boss)
+    {
+        Map const* map = boss->FindMap();
+        return map && map->IsLayer();
+    }
+
     WorldBossMgr* WorldBossMgr::Instance()
     {
         static WorldBossMgr instance;
@@ -101,6 +110,9 @@ namespace DC
         info.respawnCountdown = -1;
 
         _bossesByEntry[entry] = info;
+
+        // At the start, so before a further layer of its map can open.
+        sMapLayerMgr->AddFirstLayerCreature(entry);
 
         LOG_INFO("scripts.dc", "WorldBossMgr: Registered boss {} (entry={}, spawnId={}, zone={})",
                  displayName, entry, spawnId, zoneId);
@@ -171,7 +183,7 @@ namespace DC
 
     void WorldBossMgr::OnBossSpawned(Creature* boss)
     {
-        if (!boss)
+        if (!boss || IsInFurtherLayer(boss))
             return;
 
         auto* info = GetBossInfo(boss->GetEntry());
@@ -198,7 +210,7 @@ namespace DC
 
     void WorldBossMgr::OnBossEngaged(Creature* boss, Unit* who)
     {
-        if (!boss)
+        if (!boss || IsInFurtherLayer(boss))
             return;
 
         auto* info = GetBossInfo(boss->GetEntry());
@@ -224,7 +236,7 @@ namespace DC
 
     void WorldBossMgr::OnBossHPUpdate(Creature* boss, uint8 hpPct, uint8 threshold)
     {
-        if (!boss)
+        if (!boss || IsInFurtherLayer(boss))
             return;
 
         // Build update with threshold info (a few per fight; the boss bar shows the HP everywhere)
@@ -238,7 +250,7 @@ namespace DC
 
     void WorldBossMgr::OnBossDied(Creature* boss)
     {
-        if (!boss)
+        if (!boss || IsInFurtherLayer(boss))
             return;
 
         uint32 const entry = boss->GetEntry();
@@ -309,7 +321,7 @@ namespace DC
 
     void WorldBossMgr::OnBossDespawned(Creature* boss)
     {
-        if (!boss)
+        if (!boss || IsInFurtherLayer(boss))
             return;
 
         // Off rotation from now on, so the rotation's SetBossState does not push it a second time.
@@ -553,6 +565,19 @@ namespace DC
         return it->second.credited.count(player->GetGUID()) ? KillCredit::Credited : KillCredit::NotCredited;
     }
 
+    bool WorldBossMgr::IsRewardLocked(Player const* player, Creature const* boss) const
+    {
+        if (!_lockoutEnabled || !player || !boss || !_bossesByEntry.count(boss->GetEntry()))
+            return false;
+
+        // Whoever was locked before this kill is not on its record.
+        KillCredit const credit = GetKillCredit(player, boss->GetGUID());
+        if (credit != KillCredit::Unrecorded)
+            return credit == KillCredit::NotCredited;
+
+        return IsPlayerLockedOut(player, boss->GetEntry());
+    }
+
     void WorldBossMgr::ClearPlayerLockout(Player* player, uint32 entry)
     {
         if (!player)
@@ -613,7 +638,7 @@ namespace DC
 
     void WorldBossMgr::RestoreBossPhase(Creature* boss)
     {
-        if (!boss)
+        if (!boss || IsInFurtherLayer(boss))
             return;
 
         if (boss->GetPhaseMask() != PHASEMASK_NORMAL)

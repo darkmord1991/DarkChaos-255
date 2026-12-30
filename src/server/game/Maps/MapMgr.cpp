@@ -26,6 +26,9 @@
 #include "Language.h"
 #include "Log.h"
 #include "MapInstanced.h"
+#include "MapLayer.h"
+#include "MapLayerMgr.h"
+#include "MapThread.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -69,6 +72,18 @@ void MapMgr::InitializeVisibilityDistanceInfo()
 {
     for (MapMapType::iterator iter = i_maps.begin(); iter != i_maps.end(); ++iter)
         (*iter).second->InitVisibilityDistance();
+
+    for (auto const& [mapId, layers] : _layers)
+        for (Map* layer : layers)
+            layer->InitVisibilityDistance();
+}
+
+Map const* MapMgr::GetMapToAsk(uint32 mapid) const
+{
+    if (Map const* own = DarkChaos::MapThread::GetCurrentMap(); own && own->GetId() == mapid)
+        return own;
+
+    return const_cast<MapMgr*>(this)->CreateBaseMap(mapid);
 }
 
 Map* MapMgr::CreateBaseMap(uint32 id)
@@ -120,8 +135,52 @@ Map* MapMgr::CreateMap(uint32 id, Player* player)
 
     if (m && m->Instanceable())
         m = ((MapInstanced*)m)->CreateInstanceForPlayer(id, player);
+    else if (m)
+        m = sMapLayerMgr->SelectForArrival(m, player);
 
     return m;
+}
+
+std::vector<Map*> const& MapMgr::GetLayers(uint32 mapId) const
+{
+    static std::vector<Map*> const none;
+
+    auto const itr = _layers.find(mapId);
+    return itr != _layers.end() ? itr->second : none;
+}
+
+std::vector<Map*> MapMgr::GetAllLayers(uint32 mapId) const
+{
+    std::vector<Map*> maps;
+    if (Map* firstLayer = FindBaseNonInstanceMap(mapId))
+    {
+        maps.push_back(firstLayer);
+        maps.insert(maps.end(), GetLayers(mapId).begin(), GetLayers(mapId).end());
+    }
+
+    return maps;
+}
+
+Map* MapMgr::FindLayer(uint32 mapId, uint32 layer) const
+{
+    if (!layer)
+        return FindBaseNonInstanceMap(mapId);
+
+    std::vector<Map*> const& layers = GetLayers(mapId);
+    return layer <= layers.size() ? layers[layer - 1] : nullptr;
+}
+
+Map* MapMgr::AddLayer(uint32 mapId)
+{
+    Map* const baseMap = CreateBaseMap(mapId);
+    ASSERT(!baseMap->Instanceable());
+
+    std::vector<Map*>& layers = _layers[mapId];
+    uint32 const instanceId = DarkChaos::MapLayer::ToInstanceId(layers.size() + 1);
+    Map* layer = new Map(mapId, instanceId, REGULAR_DIFFICULTY, baseMap);
+    layers.push_back(layer);
+    layer->OnCreateMap();
+    return layer;
 }
 
 Map* MapMgr::FindMap(uint32 mapid, uint32 instanceId) const
@@ -131,7 +190,8 @@ Map* MapMgr::FindMap(uint32 mapid, uint32 instanceId) const
         return nullptr;
 
     if (!map->Instanceable())
-        return instanceId == 0 ? map : nullptr;
+        return !instanceId || DarkChaos::MapLayer::IsLayerId(instanceId) ?
+            FindLayer(mapid, DarkChaos::MapLayer::ToLayer(instanceId)) : nullptr;
 
     return ((MapInstanced*)map)->FindInstanceMap(instanceId);
 }
@@ -267,6 +327,13 @@ void MapMgr::Update(uint32 diff)
             mapUpdates.emplace_back(iter->second, uint32(full ? i_timer[mapUpdateStep].GetCurrent() : 0));
     }
 
+    // DarkChaos: a layer is updated in the step of the continents
+    bool const isContinentStep = mapUpdateStep == 0;
+    for (auto const& [mapId, layers] : _layers)
+        for (Map* layer : layers)
+            if (isContinentStep || layer->HasPartialUpdateWork())
+                mapUpdates.emplace_back(layer, uint32(isContinentStep ? i_timer[0].GetCurrent() : 0));
+
     // pussywizard: lfg compatibles update, schedule before maps so it is processed from the very beginning
     //if (mapUpdateStep == 0)
     {
@@ -315,6 +382,11 @@ void MapMgr::Update(uint32 diff)
                 iter->second->DelayedUpdate(uint32(i_timer[mapUpdateStep].GetCurrent()));
         }
 
+        if (isContinentStep)
+            for (auto const& [mapId, layers] : _layers)
+                for (Map* layer : layers)
+                    layer->DelayedUpdate(uint32(i_timer[0].GetCurrent()));
+
         i_timer[mapUpdateStep].SetCurrent(0);
         ++mapUpdateStep;
     }
@@ -354,6 +426,18 @@ bool MapMgr::IsValidMAP(uint32 mapid, bool startUp)
 
 void MapMgr::UnloadAll()
 {
+    // Before the base maps, whose terrain they use
+    for (auto const& [mapId, layers] : _layers)
+    {
+        for (Map* layer : layers)
+        {
+            layer->UnloadAll();
+            delete layer;
+        }
+    }
+
+    _layers.clear();
+
     for (MapMapType::iterator iter = i_maps.begin(); iter != i_maps.end();)
     {
         iter->second->UnloadAll();
@@ -439,9 +523,9 @@ uint32 MapMgr::GenerateInstanceId()
     uint32 newInstanceId = _nextInstanceId;
 
     // find the lowest available id starting from the current _nextInstanceId
-    while (_nextInstanceId < 0xFFFFFFFF && ++_nextInstanceId < _instanceIds.size() && _instanceIds[_nextInstanceId]);
+    while (_nextInstanceId < DarkChaos::MapLayer::INSTANCE_ID_BASE && ++_nextInstanceId < _instanceIds.size() && _instanceIds[_nextInstanceId]);
 
-    if (_nextInstanceId == 0xFFFFFFFF)
+    if (_nextInstanceId >= DarkChaos::MapLayer::INSTANCE_ID_BASE)
     {
         LOG_ERROR("server.worldserver", "Instance ID overflow!! Can't continue, shutting down server. ");
         World::StopNow(ERROR_EXIT_CODE);

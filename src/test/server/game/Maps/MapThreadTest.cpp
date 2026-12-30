@@ -179,6 +179,22 @@ TEST_F(MapThreadTest, GuardReportsWorkOnAnotherMap)
     EXPECT_EQ(MapThread::GetReportCount(Place::RemoveFromMap) - removals, 1u);
 }
 
+TEST_F(MapThreadTest, OnlyTheOwnThreadReadsTheObjectsOfAMap)
+{
+    Map const* map = GetTestMap();
+    EXPECT_TRUE(MapThread::MayReadObjects(map));
+    EXPECT_EQ(MapThread::GetCurrentMap(), nullptr);
+
+    OnWorkers(1, [map](std::size_t)
+    {
+        EXPECT_FALSE(MapThread::MayReadObjects(map));
+
+        MapThread::Scope const scope(map);
+        EXPECT_TRUE(MapThread::MayReadObjects(map));
+        EXPECT_EQ(MapThread::GetCurrentMap(), map);
+    });
+}
+
 TEST_F(MapThreadTest, GuardReportsWorkThatBelongsToTheWorldThread)
 {
     uint64 const before = MapThread::GetReportCount(Place::GroupMembers);

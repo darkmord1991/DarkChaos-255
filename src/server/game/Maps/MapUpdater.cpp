@@ -96,9 +96,9 @@ void MapUpdater::ReportRunningTasks(uint32 waitedSeconds) const
         switch (state.type.load(std::memory_order_relaxed))
         {
             case TaskType::MapUpdate:
-                LOG_ERROR("dc.thread", "{} s of waiting for the map updates: map-upd-{:02} still updates map {}:{}",
-                    waitedSeconds, i, state.mapId.load(std::memory_order_relaxed),
-                    state.instanceId.load(std::memory_order_relaxed));
+                LOG_ERROR("dc.thread", "{} s of waiting for the map updates: map-upd-{:02} still updates map {}",
+                    waitedSeconds, i, DarkChaos::MapLayer::Name(state.mapId.load(std::memory_order_relaxed),
+                    state.instanceId.load(std::memory_order_relaxed)));
                 break;
             case TaskType::LFGUpdate:
                 LOG_ERROR("dc.thread", "{} s of waiting for the map updates: map-upd-{:02} still updates the dungeon finder",
@@ -205,7 +205,10 @@ void MapUpdater::WorkerThread(WorkerState& state)
                 state.type.store(task.type, std::memory_order_relaxed);
                 {
                     DarkChaos::MapThread::Scope const mapScope(task.map);
+                    TimePoint const start = std::chrono::steady_clock::now();
                     task.map->Update(task.diff, task.sDiff);
+                    task.map->AddUpdateTime(std::chrono::duration_cast<Microseconds>(
+                        std::chrono::steady_clock::now() - start));
                 }
                 state.type.store(TaskType::None, std::memory_order_relaxed);
                 update_finished();

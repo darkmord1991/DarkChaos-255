@@ -3414,7 +3414,12 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
             if (OldSummon->isDead())
                 return;
 
-            ASSERT(OldSummon->GetMap() == owner->GetMap());
+            if (!OldSummon->IsInMap(owner)) [[unlikely]]
+            {
+                LOG_ERROR("spells.effect", "The pet {} of {} is on another map and cannot be called",
+                    OldSummon->GetGUID().ToString(), owner->GetGUID().ToString());
+                return;
+            }
 
             //OldSummon->GetMap()->Remove(OldSummon->ToCreature(), false);
 

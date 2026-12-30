@@ -308,7 +308,10 @@ void WorldSession::HandleGroupInviteOpcode(WorldPacket& recvData)
         SendPartyResult(PARTY_OP_INVITE, membername, ERR_PLAYER_WRONG_FACTION);
         return;
     }
-    if (invitingPlayer->GetInstanceId() != 0 && invitedPlayer->GetInstanceId() != 0 && invitingPlayer->GetInstanceId() != invitedPlayer->GetInstanceId() && invitingPlayer->GetMapId() == invitedPlayer->GetMapId())
+    // DarkChaos: two layers of a continent are no different instances
+    uint32 const invitingInstanceId = DarkChaos::MapLayer::WithoutLayer(invitingPlayer->GetInstanceId());
+    uint32 const invitedInstanceId = DarkChaos::MapLayer::WithoutLayer(invitedPlayer->GetInstanceId());
+    if (invitingInstanceId != 0 && invitedInstanceId != 0 && invitingInstanceId != invitedInstanceId && invitingPlayer->GetMapId() == invitedPlayer->GetMapId())
     {
         SendPartyResult(PARTY_OP_INVITE, membername, ERR_TARGET_NOT_IN_INSTANCE_S);
         return;

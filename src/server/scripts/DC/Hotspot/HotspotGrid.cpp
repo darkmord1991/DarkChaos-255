@@ -67,12 +67,12 @@ void HotspotGrid::Remove(uint32 id)
     _hotspots.erase(it);
 }
 
-void HotspotGrid::UpdateGameObjectGuid(uint32 id, ObjectGuid guid)
+void HotspotGrid::UpdateMarkerGuid(uint32 id, uint32 layer, ObjectGuid guid)
 {
     std::unique_lock<std::shared_mutex> guard(_lock);
     auto it = _hotspots.find(id);
     if (it != _hotspots.end())
-        it->second.gameObjectGuid = guid;
+        it->second.markerGuids[layer] = guid;
 }
 
 Hotspot const* HotspotGrid::GetById(uint32 id) const

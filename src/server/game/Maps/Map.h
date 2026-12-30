@@ -30,7 +30,11 @@
 #include "GridTerrainData.h"
 #include "MapCollisionData.h"
 #include "MapGridManager.h"
+#include "MapGuidGenerator.h"
+#include "MapLayer.h"
+#include "MapLayerPolicy.h"
 #include "MapRefMgr.h"
+#include "MapThread.h"
 #include "ObjectDefines.h"
 #include "ObjectGuid.h"
 #include "ObjectUpdatePass.h"
@@ -245,6 +249,22 @@ public:
     void LoadGrid(float x, float y);
     void LoadAllGrids();
     void LoadGridsInRange(Position const& center, float radius);
+
+    // DarkChaos: for the layers of a continent (MapLayerMgr), all in MapLayer.cpp
+    [[nodiscard]] bool IsLayer() const { return DarkChaos::MapLayer::IsLayerId(GetInstanceId()); }
+    [[nodiscard]] uint32 GetLayer() const { return DarkChaos::MapLayer::ToLayer(GetInstanceId()); }
+    // Loads the terrain of the whole map, without creatures and objects.
+    void CreateAllGrids();
+    [[nodiscard]] bool AreGridsLoadedAround(Position const& center) const;
+    // The map loads them in its next updates, a few per tick.
+    void RequestGridsAround(Position const& center);
+    // The share of its guid range that the busiest kind of guid has used since the range began anew, 0 to 1
+    [[nodiscard]] float GetGuidRangeUse() const;
+    [[nodiscard]] DarkChaos::MapLayer::Population GetPopulation() const;
+    // What the map updates have cost since the start of the map, counted by MapUpdater
+    void AddUpdateTime(Microseconds time) { _updateTime += time; }
+    [[nodiscard]] Microseconds GetUpdateTime() const { return _updateTime; }
+    [[nodiscard]] uint32 GetTickCount() const { return _tickCount; }
     bool UnloadGrid(MapGridType& grid);
     virtual void UnloadAll();
 
@@ -377,7 +397,8 @@ public:
 
     [[nodiscard]] bool HavePlayers() const { return !m_mapRefMgr.IsEmpty(); }
     // DarkChaos: players with a client (not bots) in the world on this map.
-    [[nodiscard]] bool HasRealPlayers() const { return _realPlayerCount.load(std::memory_order_relaxed) != 0; }
+    [[nodiscard]] bool HasRealPlayers() const { return GetRealPlayerCount() != 0; }
+    [[nodiscard]] uint32 GetRealPlayerCount() const { return _realPlayerCount.load(std::memory_order_relaxed); }
     // When aliveOnly is true, counts only players that are alive and not in Spirit of Redemption form.
     [[nodiscard]] uint32 GetPlayersCountExceptGMs(bool aliveOnly = false) const;
 
@@ -476,6 +497,10 @@ public:
     [[nodiscard]] DynamicMapTree const& GetDynamicMapTree() const { return _mapCollisionData.GetDynamicTree(); }
     [[nodiscard]] float GetGameObjectFloor(uint32 phasemask, float x, float y, float z, float maxSearchDist = DEFAULT_HEIGHT_SEARCH) const
     {
+        // DarkChaos: another map answers without its objects, because its thread may change them now
+        if (!DarkChaos::MapThread::MayReadObjects(this))
+            return -G3D::finf();
+
         return _mapCollisionData.GetDynamicTree().getHeight(x, y, z, maxSearchDist, phasemask);
     }
     /*
@@ -618,6 +643,9 @@ public:
         _updateObjects.erase(obj);
     }
 
+    // Sends what has changed on this map since its last update.
+    void SendObjectUpdates();
+
     size_t GetUpdatableObjectsCount() const { return _updatableObjectList.size(); }
 
     virtual std::string GetDebugInfo() const;
@@ -670,6 +698,7 @@ private:
     std::vector<DynamicObject*> _dynamicObjectsToMove;
 
     bool EnsureGridLoaded(Cell const& cell);
+    void LoadRequestedGrids();
     MapGridType* GetMapGrid(uint16 const x, uint16 const y);
     MapGridType* GetLoadedMapGrid(uint16 const x, uint16 const y) const
     {
@@ -677,8 +706,6 @@ private:
     }
 
     void ScriptsProcess();
-
-    void SendObjectUpdates();
 
     void UpdatePlayersRedirectKickEvent(uint32 diff);
 
@@ -786,7 +813,9 @@ private:
 
     std::unordered_map<uint32, uint32> _zonePlayerCountMap;
     std::atomic<uint32> _realPlayerCount{0};
+    std::vector<GridCoord> _requestedGrids; // DarkChaos: see RequestGridsAround
     uint32 _tickCount = 0; // DarkChaos: for TakePlayerUpdateDiff
+    Microseconds _updateTime = 0us; // DarkChaos: see AddUpdateTime
 
     ZoneDynamicInfoMap _zoneDynamicInfo;
     IntervalTimer _weatherUpdateTimer;
@@ -799,12 +828,22 @@ private:
     {
         auto itr = _guidGenerators.find(high);
         if (itr == _guidGenerators.end())
-            itr = _guidGenerators.insert(std::make_pair(high, std::unique_ptr<ObjectGuidGenerator<high>>(new ObjectGuidGenerator<high>()))).first;
+        {
+            // DarkChaos: a layer counts in a range of its own, see MapLayer.h
+            ObjectGuid::LowType const maxCounter = ObjectGuid::GetMaxCounter(high);
+            ObjectGuid::LowType const first = DarkChaos::MapLayer::FirstGuid(GetLayer(), maxCounter);
+            ObjectGuid::LowType const last = first + DarkChaos::MapLayer::GuidRangeSize(maxCounter) - 1;
+            itr = _guidGenerators.emplace(high, std::make_unique<MapGuidGenerator>(high, first, last,
+                [this] { return GetUsedGuidCounters(high); })).first;
+        }
 
         return *itr->second;
     }
 
-    std::map<HighGuid, std::unique_ptr<ObjectGuidGeneratorBase>> _guidGenerators;
+    // The counters of the objects on this map that share a generator with high
+    [[nodiscard]] std::vector<ObjectGuid::LowType> GetUsedGuidCounters(HighGuid high) const;
+
+    std::map<HighGuid, std::unique_ptr<MapGuidGenerator>> _guidGenerators;
     MapStoredObjectTypesContainer _objectsStore;
 #if BOOST_VERSION >= 108100
     using PlayersByGuidMap = boost::unordered_flat_map<ObjectGuid, Player*, std::hash<ObjectGuid>>;

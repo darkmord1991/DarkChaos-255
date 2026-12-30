@@ -17,9 +17,14 @@
 
 #include "AreaTriggerScript.h"
 #include "GameTime.h"
+#include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include <array>
+
+// DarkChaos: when an area trigger answered last, in each layer of its map
+using TriggerTimes = std::array<time_t, DarkChaos::MapLayer::MAX_LAYERS>;
 
 /*######
 ## at_coilfang_waterfall
@@ -293,14 +298,15 @@ public:
     AreaTrigger_at_brewfest() : AreaTriggerScript("at_brewfest")
     {
         // Initialize for cooldown
-        _triggerTimes[AT_BREWFEST_DUROTAR] = _triggerTimes[AT_BREWFEST_DUN_MOROGH] = 0;
+        _triggerTimes[AT_BREWFEST_DUROTAR] = _triggerTimes[AT_BREWFEST_DUN_MOROGH] = {};
     }
 
     bool OnTrigger(Player* player, AreaTrigger const* trigger) override
     {
         uint32 triggerId = trigger->entry;
+        time_t& triggerTime = _triggerTimes[triggerId][player->GetMap()->GetLayer()];
         // Second trigger happened too early after first, skip for now
-        if (GameTime::GetGameTime().count() - _triggerTimes[triggerId] < AREATRIGGER_TALK_COOLDOWN)
+        if (GameTime::GetGameTime().count() - triggerTime < AREATRIGGER_TALK_COOLDOWN)
             return false;
 
         switch (triggerId)
@@ -317,12 +323,12 @@ public:
                 break;
         }
 
-        _triggerTimes[triggerId] = GameTime::GetGameTime().count();
+        triggerTime = GameTime::GetGameTime().count();
         return false;
     }
 
 private:
-    std::map<uint32, time_t> _triggerTimes;
+    std::map<uint32, TriggerTimes> _triggerTimes;
 };
 
 /*######
@@ -346,7 +352,7 @@ class AreaTrigger_at_area_52_entrance : public AreaTriggerScript
 public:
     AreaTrigger_at_area_52_entrance() : AreaTriggerScript("at_area_52_entrance")
     {
-        _triggerTimes[AT_AREA_52_SOUTH] = _triggerTimes[AT_AREA_52_NORTH] = _triggerTimes[AT_AREA_52_WEST] = _triggerTimes[AT_AREA_52_EAST] = 0;
+        _triggerTimes[AT_AREA_52_SOUTH] = _triggerTimes[AT_AREA_52_NORTH] = _triggerTimes[AT_AREA_52_WEST] = _triggerTimes[AT_AREA_52_EAST] = {};
     }
 
     bool OnTrigger(Player* player, AreaTrigger const* trigger) override
@@ -357,7 +363,8 @@ public:
             return false;
 
         uint32 triggerId = trigger->entry;
-        if (GameTime::GetGameTime().count() - _triggerTimes[trigger->entry] < SUMMON_COOLDOWN)
+        time_t& triggerTime = _triggerTimes[triggerId][player->GetMap()->GetLayer()];
+        if (GameTime::GetGameTime().count() - triggerTime < SUMMON_COOLDOWN)
             return false;
 
         switch (triggerId)
@@ -386,12 +393,12 @@ public:
 
         player->SummonCreature(NPC_SPOTLIGHT, x, y, z, 0.0f, TEMPSUMMON_TIMED_DESPAWN, 5000);
         player->AddAura(SPELL_A52_NEURALYZER, player);
-        _triggerTimes[trigger->entry] = GameTime::GetGameTime().count();
+        triggerTime = GameTime::GetGameTime().count();
         return false;
     }
 
 private:
-    std::map<uint32, time_t> _triggerTimes;
+    std::map<uint32, TriggerTimes> _triggerTimes;
 };
 
 void AddSC_areatrigger_scripts()

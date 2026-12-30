@@ -1542,7 +1542,11 @@ void GameEventMgr::GameEventSpawn(int16 eventId)
 
             Map* map = sMapMgr->CreateBaseMap(data->mapid);
             if (!map->Instanceable())
+            {
                 SpawnEventCreature(map, data, spawnId);
+                for (Map* layer : sMapMgr->GetLayers(data->mapid))
+                    SpawnEventCreature(layer, data, spawnId);
+            }
             else
                 sMapMgr->DoForAllMapsWithMapId(data->mapid, [data, spawnId](Map* instance)
                 {
@@ -1571,7 +1575,11 @@ void GameEventMgr::GameEventSpawn(int16 eventId)
 
             Map* map = sMapMgr->CreateBaseMap(data->mapid);
             if (!map->Instanceable())
+            {
                 SpawnEventGameObject(map, data, spawnId);
+                for (Map* layer : sMapMgr->GetLayers(data->mapid))
+                    SpawnEventGameObject(layer, data, spawnId);
+            }
             else
                 sMapMgr->DoForAllMapsWithMapId(data->mapid, [data, spawnId](Map* instance)
                 {

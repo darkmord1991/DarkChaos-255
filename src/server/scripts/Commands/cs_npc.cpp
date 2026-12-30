@@ -311,6 +311,10 @@ public:
             return false;
         }
 
+        // DarkChaos: into the layer of the game master
+        if (Player* player = handler->GetPlayer(); player && player->GetMapId() == data->mapid)
+            map = player->GetMap();
+
         Creature* creature = new Creature();
         if (!creature->LoadCreatureFromDB(spawnId, map, true, true))
         {

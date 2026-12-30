@@ -193,17 +193,21 @@ bool OPvPCapturePoint::DelCreature(uint32 type)
         return false;
     }
 
-    auto bounds = _pvp->GetMap()->GetCreatureBySpawnIdStore().equal_range(spawnId);
-    for (auto itr = bounds.first; itr != bounds.second;)
+    // DarkChaos: AddCreature spawned it in every layer of the map, and all of them read its data
+    for (Map* map : sMapMgr->GetAllLayers(_pvp->GetMap()->GetId()))
     {
-        // can happen when closing the core
-        Creature* c = itr->second;
-        ++itr;
+        auto bounds = map->GetCreatureBySpawnIdStore().equal_range(spawnId);
+        for (auto itr = bounds.first; itr != bounds.second;)
+        {
+            // can happen when closing the core
+            Creature* c = itr->second;
+            ++itr;
 
-        // Don't save respawn time
-        c->SetRespawnTime(0);
-        c->RemoveCorpse();
-        c->AddObjectToRemoveList();
+            // Don't save respawn time
+            c->SetRespawnTime(0);
+            c->RemoveCorpse();
+            c->AddObjectToRemoveList();
+        }
     }
 
     LOG_DEBUG("outdoorpvp", "OutdoorPvP: Deleting creature type {}", type);
@@ -238,14 +242,18 @@ bool OPvPCapturePoint::DelObject(uint32 type)
     if (!spawnId)
         return false;
 
-    auto bounds = _pvp->GetMap()->GetGameObjectBySpawnIdStore().equal_range(spawnId);
-    for (auto itr = bounds.first; itr != bounds.second;)
+    // DarkChaos: AddObject spawned it in every layer of the map
+    for (Map* map : sMapMgr->GetAllLayers(_pvp->GetMap()->GetId()))
     {
-        GameObject* go = itr->second;
-        ++itr;
-        // Don't save respawn time
-        go->SetRespawnTime(0);
-        go->Delete();
+        auto bounds = map->GetGameObjectBySpawnIdStore().equal_range(spawnId);
+        for (auto itr = bounds.first; itr != bounds.second;)
+        {
+            GameObject* go = itr->second;
+            ++itr;
+            // Don't save respawn time
+            go->SetRespawnTime(0);
+            go->Delete();
+        }
     }
 
     sObjectMgr->DeleteGOData(spawnId);
@@ -260,6 +268,19 @@ bool OPvPCapturePoint::DelCapturePoint()
     {
         _capturePoint->SetRespawnTime(0);                                 // not save respawn time
         _capturePoint->Delete();
+    }
+
+    // DarkChaos: _capturePoint is the one of the first layer
+    for (Map* map : sMapMgr->GetLayers(_pvp->GetMap()->GetId()))
+    {
+        auto bounds = map->GetGameObjectBySpawnIdStore().equal_range(m_capturePointSpawnId);
+        for (auto itr = bounds.first; itr != bounds.second;)
+        {
+            GameObject* go = itr->second;
+            ++itr;
+            go->SetRespawnTime(0);
+            go->Delete();
+        }
     }
 
     sObjectMgr->DeleteGOData(m_capturePointSpawnId);

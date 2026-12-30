@@ -16,20 +16,30 @@
  */
 
 /*
- * Broken Isles (map 1220): opening a treasure chest gives experience, once per chest and character.
+ * Broken Isles (map 1220): a treasure chest gives its loot and experience once per character.
  *
  * In 7.3.5 the chest templates carry the experience themselves (chest.xpLevel, chest.xpDifficulty); 3.3.5 has no such
  * fields. The 208 chests below are those with difficulty 3 (half a normal quest). The amount is that of a quest of
- * the zone's top level. The chests respawn for everybody, so each character's finds are kept in character_settings.
+ * the zone's top level. The chests respawn for everybody and stand in every layer of the map (MapLayer.h), so each
+ * character's finds are kept in character_settings: one setting for the experience, one for the loot. They are two
+ * because a chest found at the level cap or with experience switched off still pays its experience later, and because
+ * the experience is for whoever opens a chest, the loot mark only for whoever takes something out of it. With full bags,
+ * or after a look into somebody else's chest, a character has had no loot yet.
+ *
+ * Bots may loot a chest again. One that cannot open a chest would walk to it over and over.
  */
 
 #include "AllGameObjectScript.h"
 #include "DBCStores.h"
 #include "GameObject.h"
+#include "GameTime.h"
+#include "Map.h"
+#include "Optional.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "World.h"
 #include "WorldConfig.h"
+#include "WorldSession.h"
 #include <algorithm>
 #include <array>
 #include <unordered_map>
@@ -39,7 +49,10 @@ namespace DCBrokenIsles
 constexpr uint32 MAP_BROKEN_ISLES_TREASURES = 1220;
 constexpr uint32 TREASURE_XP_DIFFICULTY = 3;        // column of QuestXP.dbc
 constexpr uint32 BITS_PER_SETTING = 32;
-constexpr char const* TREASURE_SETTINGS_SOURCE = "dc_broken_isles_treasures";
+constexpr char const* TREASURE_XP_SOURCE = "dc_broken_isles_treasure_xp";
+constexpr char const* TREASURE_LOOT_SOURCE = "dc_broken_isles_treasure_loot";
+constexpr char const* TREASURE_OLD_SOURCE = "dc_broken_isles_treasures";    // until 2026-12-30: both in one
+constexpr char const* TREASURE_OWN_CHESTS = "dc_broken_isles_own_chests";   // CustomData of the player
 
 struct Treasure
 {
@@ -116,12 +129,53 @@ uint32 TreasureExperience(uint8 chestLevel, uint8 playerLevel)
     return 50 * ((uint32(diffFactor) * xpEntry->Exp[TREASURE_XP_DIFFICULTY] / 10 + 25) / 50);
 }
 
-void RewardTreasure(Player* player, uint32 slot)
+bool HasMark(Player* player, char const* source, uint32 slot)
+{
+    uint32 const marks = player->GetPlayerSetting(source, slot / BITS_PER_SETTING).value;
+    return marks & (1u << (slot % BITS_PER_SETTING));
+}
+
+void SetMark(Player* player, char const* source, uint32 slot)
 {
     uint32 const index = slot / BITS_PER_SETTING;
-    uint32 const bit = 1u << (slot % BITS_PER_SETTING);
-    uint32 const found = player->GetPlayerSetting(TREASURE_SETTINGS_SOURCE, index).value;
-    if (found & bit)
+    uint32 const marks = player->GetPlayerSetting(source, index).value;
+    player->UpdatePlayerSetting(source, index, marks | (1u << (slot % BITS_PER_SETTING)));
+}
+
+bool HasLooted(Player* player, uint32 slot)
+{
+    return HasMark(player, TREASURE_LOOT_SOURCE, slot) || HasMark(player, TREASURE_OLD_SOURCE, slot);
+}
+
+// The chests this character took something out of since the login. While the rest of that loot is there, the character
+// may come back for it.
+struct OwnChests : public DataMap::Base
+{
+    struct Rolled
+    {
+        ObjectGuid chest;
+        uint32 time = 0;
+    };
+
+    std::unordered_map<uint32, Rolled> bySlot;
+};
+
+bool HasRestIn(Player* player, uint32 slot, GameObject const* go)
+{
+    OwnChests const* own = player->CustomData.Get<OwnChests>(TREASURE_OWN_CHESTS);
+    if (!own || go->getLootState() != GO_ACTIVATED)
+        return false;
+
+    // Player::SendLoot rolls new loot when the respawn time is over.
+    auto const itr = own->bySlot.find(slot);
+    return itr != own->bySlot.end() && itr->second.chest == go->GetGUID() &&
+        itr->second.time == go->GetLootGenerationTime() &&
+        time_t(itr->second.time) + go->GetRespawnDelay() >= GameTime::GetGameTime().count();
+}
+
+void RewardTreasure(Player* player, uint32 slot)
+{
+    if (HasMark(player, TREASURE_XP_SOURCE, slot) || HasMark(player, TREASURE_OLD_SOURCE, slot))
         return;
 
     uint8 level = player->GetLevel();
@@ -132,44 +186,89 @@ void RewardTreasure(Player* player, uint32 slot)
 
     // Nothing gained (level cap, experience switched off): the chest still pays later.
     if (player->GiveXP(xp, nullptr))
-        player->UpdatePlayerSetting(TREASURE_SETTINGS_SOURCE, index, found | bit);
+        SetMark(player, TREASURE_XP_SOURCE, slot);
+}
+
+// Nothing for everything that is no treasure, or when the finds cannot be kept.
+Optional<uint32> GetSlot(GameObject const* go)
+{
+    static std::unordered_map<uint32, uint32> const slots = []()
+    {
+        std::unordered_map<uint32, uint32> result;
+        for (std::size_t slot = 0; slot < Treasures.size(); ++slot)
+            result.emplace(Treasures[slot].entry, uint32(slot));
+
+        return result;
+    }();
+
+    if (go->GetMapId() != MAP_BROKEN_ISLES_TREASURES || go->GetGoType() != GAMEOBJECT_TYPE_CHEST ||
+        !sWorld->getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED))
+        return std::nullopt;
+
+    auto const itr = slots.find(go->GetEntry());
+    return itr != slots.end() ? Optional<uint32>(itr->second) : std::nullopt;
 }
 
 class dc_broken_isles_treasures : public AllGameObjectScript
 {
 public:
-    dc_broken_isles_treasures() : AllGameObjectScript("dc_broken_isles_treasures")
+    dc_broken_isles_treasures() : AllGameObjectScript("dc_broken_isles_treasures") { }
+
+    // Asked before a chest is opened; true keeps it closed.
+    bool CanGameObjectGossipHello(Player* player, GameObject* go) override
     {
-        for (std::size_t slot = 0; slot < Treasures.size(); ++slot)
-            _slots.emplace(Treasures[slot].entry, uint32(slot));
+        Optional<uint32> const slot = GetSlot(go);
+        if (!slot || player->GetSession()->IsBot() || !HasLooted(player, *slot) || HasRestIn(player, *slot, go))
+            return false;
+
+        RewardTreasure(player, *slot);
+        player->SendEquipError(EQUIP_ERR_ALREADY_LOOTED, nullptr);
+        return true;
     }
 
-    // GO_ACTIVATED with a player: the chest was just opened and its loot is rolled.
+    // GO_ACTIVATED with a player: the chest was just opened, or closed with something left in it.
     void OnGameObjectLootStateChanged(GameObject* go, uint32 state, Unit* unit) override
     {
-        if (state != GO_ACTIVATED || !unit || go->GetMapId() != MAP_BROKEN_ISLES_TREASURES
-            || go->GetGoType() != GAMEOBJECT_TYPE_CHEST)
+        Player* player = state == GO_ACTIVATED && unit ? unit->ToPlayer() : nullptr;
+        if (!player)
             return;
 
-        Player* player = unit->ToPlayer();
-        if (!player || !sWorld->getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED))
-            return;
-
-        auto const itr = _slots.find(go->GetEntry());
-        if (itr == _slots.end())
+        Optional<uint32> const found = GetSlot(go);
+        if (!found)
             return;
 
         // The core is still building the loot window here, and experience can mean a new level: one step later.
-        uint32 const slot = itr->second;
-        player->m_Events.AddEventAtOffset([player, slot]() { RewardTreasure(player, slot); }, 1ms);
+        player->m_Events.AddEventAtOffset([player, slot = *found]() { RewardTreasure(player, slot); }, 1ms);
     }
+};
 
-private:
-    std::unordered_map<uint32, uint32> _slots;
+class dc_broken_isles_treasure_loot : public PlayerScript
+{
+public:
+    dc_broken_isles_treasure_loot() : PlayerScript("dc_broken_isles_treasure_loot", { PLAYERHOOK_ON_LOOT_ITEM }) { }
+
+    // The chests hold items only: no money, no rolls.
+    void OnPlayerLootItem(Player* player, Item* /*item*/, uint32 /*count*/, ObjectGuid source) override
+    {
+        if (!source.IsGameObject() || player->GetSession()->IsBot())
+            return;
+
+        GameObject const* go = player->GetMap()->GetGameObject(source);
+        Optional<uint32> const slot = go ? GetSlot(go) : std::nullopt;
+        if (!slot)
+            return;
+
+        if (!HasMark(player, TREASURE_LOOT_SOURCE, *slot))
+            SetMark(player, TREASURE_LOOT_SOURCE, *slot);
+
+        player->CustomData.GetDefault<OwnChests>(TREASURE_OWN_CHESTS)->bySlot[*slot] =
+            { go->GetGUID(), go->GetLootGenerationTime() };
+    }
 };
 }
 
 void AddSC_dc_broken_isles_treasures()
 {
     new DCBrokenIsles::dc_broken_isles_treasures();
+    new DCBrokenIsles::dc_broken_isles_treasure_loot();
 }

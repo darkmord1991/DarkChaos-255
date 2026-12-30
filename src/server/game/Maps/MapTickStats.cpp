@@ -234,7 +234,8 @@ namespace
 
 namespace DarkChaos
 {
-    MapTickStats::MapTickStats(uint32 mapId, uint32 instanceId) : _mapId(mapId), _instanceId(instanceId)
+    MapTickStats::MapTickStats(uint32 mapId, uint32 instanceId) : _mapId(mapId),
+        _instanceId(MapLayer::IsLayerId(instanceId) ? MapLayer::ToLayer(instanceId) : instanceId)
     {
         _tickUs.reserve(1024);
         Reset(Clock::now());

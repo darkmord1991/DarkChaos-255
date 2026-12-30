@@ -201,6 +201,10 @@ struct npc_necropolis_health : public ScriptedAI
         if (Creature* necropolis = GetClosestCreatureWithEntry(me, NPC_NECROPOLIS, ATTACK_DISTANCE))
             me->CastSpell(necropolis, SPELL_DESPAWNER_OTHER, true);
 
+        // DarkChaos: one counter for the server, the necropolises of the first layer count
+        if (me->GetMap()->IsLayer())
+            return;
+
         SIRemaining remainingID;
 
         switch (me->GetZoneId())

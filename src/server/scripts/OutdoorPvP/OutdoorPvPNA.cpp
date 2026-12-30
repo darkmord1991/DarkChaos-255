@@ -21,6 +21,7 @@
 #include "GameGraveyard.h"
 #include "GridNotifiers.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "OutdoorPvPScript.h"
@@ -40,6 +41,7 @@ OutdoorPvPNA::OutdoorPvPNA()
 }
 
 // SpawnIds from creatures
+// DarkChaos: map threads read their size, so only the world thread fills them
 HalaaNPCS halaaNPCHorde;
 HalaaNPCS halaaNPCAlly;
 
@@ -92,15 +94,56 @@ void UpdateCreatureHalaa(ObjectGuid::LowType spawnId, Map* map, float x, float y
     sObjectMgr->AddCreatureToGrid(spawnId, &data);
 
     // Spawn if necessary (loaded grids only)
-    if (!map->Instanceable() && map->IsGridLoaded(x, y))
+    // DarkChaos: in every layer of the map
+    for (Map* layer : sMapMgr->GetAllLayers(map->GetId()))
     {
+        if (!layer->IsGridLoaded(x, y))
+            continue;
+
         Creature* creature = new Creature();
-        if (!creature->LoadCreatureFromDB(spawnId, map, true, true))
+        if (!creature->LoadCreatureFromDB(spawnId, layer, true, true))
         {
             LOG_ERROR("sql.sql", "AddCreature: Cannot add creature spawnId {} to map", spawnId);
             delete creature;
-            return;
         }
+    }
+}
+
+// DarkChaos: takes a creature out of every layer of Outland. World thread only.
+void RemoveCreatureHalaa(ObjectGuid::LowType spawnId)
+{
+    CreatureData const* data = sObjectMgr->GetCreatureData(spawnId);
+    if (!data)
+        return;
+
+    sObjectMgr->RemoveCreatureFromGrid(spawnId, data);
+
+    for (Map* layer : sMapMgr->GetAllLayers(MAP_OUTLAND))
+    {
+        auto bounds = layer->GetCreatureBySpawnIdStore().equal_range(spawnId);
+        for (auto itr = bounds.first; itr != bounds.second;)
+        {
+            Creature* creature = itr->second;
+            ++itr;
+            creature->AddObjectToRemoveList();
+        }
+    }
+}
+
+// DarkChaos: the first call fills the two lists and empties Halaa until a team takes it. World thread only.
+void SortCreaturesHalaa(std::vector<ObjectGuid::LowType> const& spawnIds)
+{
+    if (!halaaNPCHorde.empty() || !halaaNPCAlly.empty())
+        return;
+
+    for (uint32 i = 0; i < spawnIds.size(); ++i)
+    {
+        if (i < NA_HALAA_CREATURE_TEAM_SPAWN)
+            halaaNPCHorde[i] = spawnIds[i];
+        else
+            halaaNPCAlly[i - NA_HALAA_CREATURE_TEAM_SPAWN] = spawnIds[i];
+
+        RemoveCreatureHalaa(spawnIds[i]);
     }
 }
 
@@ -126,22 +169,9 @@ void OPvPCapturePointNA::DespawnCreatures(HalaaNPCS teamNPC)
 {
     for (int i = 0; i < NA_HALAA_CREATURE_TEAM_SPAWN; i++)
     {
-        ObjectGuid::LowType spawnId = teamNPC[i];
-        auto bounds = _pvp->GetMap()->GetCreatureBySpawnIdStore().equal_range(spawnId);
-        CreatureData const* data = sObjectMgr->GetCreatureData(spawnId);
-        for (auto itr = bounds.first; itr != bounds.second;)
-        {
-            // can happen when closing the core
-            Creature* c = itr->second;
-            if (c)
-            {
-                ++itr;
-                c->AddObjectToRemoveList();
-                sObjectMgr->RemoveCreatureFromGrid(spawnId, data);
-                _creatures[i] = 0;
-                _creatureTypes[_creatures[i]] = 0;
-            }
-        }
+        RemoveCreatureHalaa(teamNPC[i]);
+        _creatures[i] = 0;
+        _creatureTypes[_creatures[i]] = 0;
     }
 }
 
@@ -895,7 +925,6 @@ struct outdoorpvp_na_halaa_creatures : public ScriptedAI
         if (halaaNPCHorde.size() != NA_HALAA_CREATURE_TEAM_SPAWN && halaaNPCAlly.size() != NA_HALAA_CREATURE_TEAM_SPAWN)
         {
             std::list<Creature*> creatures;
-            uint32 entry = 0;
             for (int i = 0; i < NA_HALAA_CREATURES; i++)
             {
                 me->GetCreatureListWithEntryInGrid(creatures, PatrolCreatureEntry[i].idPatrol, 250);
@@ -903,21 +932,11 @@ struct outdoorpvp_na_halaa_creatures : public ScriptedAI
 
             if (creatures.size() == NA_HALAA_MAX_CREATURE_SPAWN)
             {
-                for (std::list<Creature*>::iterator itr = creatures.begin(); itr != creatures.end(); ++itr)
-                {
-                    Creature* const c = *itr;
-                    if (entry < NA_HALAA_CREATURE_TEAM_SPAWN)
-                    {
-                        halaaNPCHorde[entry] = c->GetSpawnId();
-                    }
-                    else
-                    {
-                        halaaNPCAlly[entry - NA_HALAA_CREATURE_TEAM_SPAWN] = c->GetSpawnId();
-                    }
-                    c->AddObjectToRemoveList();
-                    entry++;
-                    sObjectMgr->RemoveCreatureFromGrid(c->GetSpawnId(), c->GetCreatureData());
-                }
+                std::vector<ObjectGuid::LowType> spawnIds;
+                for (Creature const* creature : creatures)
+                    spawnIds.push_back(creature->GetSpawnId());
+
+                DarkChaos::MapThread::RunOnWorldThread([spawnIds] { SortCreaturesHalaa(spawnIds); });
             }
         }
         DoMeleeAttackIfReady();

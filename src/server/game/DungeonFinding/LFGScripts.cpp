@@ -139,8 +139,10 @@ namespace lfg
             // A battleground or battlefield raid is not the dungeon group: the player may have joined it from
             // inside the dungeon (e.g. accepting a Wintergrasp invite), with the dungeon group kept as the original
             // group
+            // DarkChaos: a change of the layer is no journey, a group that still waits for its first guest stays
             if (Group* group = player->GetGroup())
-                if (!group->isBGGroup() && !group->isBFGroup() && group->GetMembersCount() <= 1u)
+                if (!group->isBGGroup() && !group->isBFGroup() && group->GetMembersCount() <= 1u &&
+                    !player->IsChangingLayer())
                     group->Disband();
         }
     }

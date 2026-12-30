@@ -135,7 +135,15 @@ void DynamicObject::Update(uint32 p_time)
 {
     // caster has to be always available and in the same map
     ASSERT(_caster);
-    ASSERT(_caster->GetMap() == GetMap());
+
+    // DarkChaos: an effect that was left behind goes away, it does not end the server
+    if (_caster->FindMap() != GetMap()) [[unlikely]]
+    {
+        LOG_ERROR("entities.dynobject", "The caster {} of {} is on another map, the effect ends",
+            GetCasterGUID().ToString(), GetGUID().ToString());
+        Remove();
+        return;
+    }
 
     bool expired = false;
 

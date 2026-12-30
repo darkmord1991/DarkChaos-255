@@ -17,6 +17,7 @@
 #include "DatabaseEnv.h"
 #include "Log.h"
 #include "Map.h"
+#include "MapLayerMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "StringFormat.h"
@@ -331,12 +332,34 @@ public:
     }
 };
 
+// =========================================================================
+// World bosses exist in the first layer of a map only
+// =========================================================================
+
+class CrossSystemWorldBossLayerScript : public AllCreatureScript
+{
+public:
+    CrossSystemWorldBossLayerScript() : AllCreatureScript("dc_world_boss_first_layer",
+        { ALLCREATUREHOOK_ON_CREATURE_ADD_WORLD }) {}
+
+    // Their spawns are not loaded in the other layers (Creature::LoadCreatureFromDB). This takes away one that a script
+    // or a game master summons there. The map still works with the creature when this is called, so it goes with its
+    // first update.
+    void OnCreatureAddWorld(Creature* creature) override
+    {
+        Map const* map = creature->FindMap();
+        if (map && map->IsLayer() && sMapLayerMgr->IsFirstLayerCreature(creature->GetEntry()))
+            creature->m_Events.AddEventAtOffset([creature]() { creature->AddObjectToRemoveList(); }, 1ms);
+    }
+};
+
 void AddSC_dc_cross_system_scripts()
 {
     new CrossSystemWorldScript();
     new CrossSystemPlayerScript();
     new CrossSystemDeletedCharacterScript();
     new CrossSystemWorldBossLootScript();
+    new CrossSystemWorldBossLayerScript();
 }
 
 // =========================================================================

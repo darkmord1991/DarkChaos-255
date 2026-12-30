@@ -453,6 +453,9 @@ function AzerothAdmin:CreateDCSection()
   BuildDCPanelButton("ma_dc_leaderboards_btn", ma_dc_protocol_panel, -52, "Leaderboards", "Open DC Leaderboards (/lb)", function()
     OpenLeaderboardsUI()
   end)
+  BuildDCPanelButton("ma_dc_serverload_btn", ma_dc_teleports_panel, -76, "Server load", "Tick times, players and layers of the maps, live", function()
+    AzerothAdmin:OpenServerLoad()
+  end)
   FrameLib:BuildButton({
     name = "ma_dc_gps_toolbar_btn",
     group = "dc",
@@ -921,6 +924,7 @@ function AzerothAdmin:ExportDCHandlers()
 end
 
 local gps_points = {}
+local gps_last_point = nil      -- the layer comes with a later line
 local gps_pending = false
 local current_map = nil
 
@@ -950,7 +954,7 @@ function AzerothAdmin:CreateGPSFrame()
         },
         size = {
             width = 120,
-            height = 80
+            height = 95
         },
         setpoint = {
             pos = "CENTER"
@@ -1008,10 +1012,25 @@ function AzerothAdmin:CreateGPSFrame()
         text = "Finish/Print"
     })
     AzerothAdmin:PrepareScript(ma_gps_finish_btn, "Finish GPS collection and print results", function() AzerothAdmin:GPS_OnFinish() end)
+
+    FrameLib:BuildFontString({
+        name = "ma_gps_layer",
+        group = "gps",
+        parent = ma_gps_toolbar,
+        text = "",
+        setpoint = {
+            pos = "TOP",
+            offY = -76
+        }
+    })
 end
 
 function AzerothAdmin:GPS_OnClick()
     gps_pending = true
+    gps_last_point = nil
+    if ma_gps_layer then
+        ma_gps_layer:SetText("")
+    end
   if not self._gpsSystemMessageRegistered then
         self:RegisterEvent("CHAT_MSG_SYSTEM", "GPS_OnSystemMessage")
     self._gpsSystemMessageRegistered = true
@@ -1023,9 +1042,13 @@ function AzerothAdmin:GPS_OnFinish()
     self:Print("GPS Collection Result:")
     for i, p in ipairs(gps_points) do
         local line = string.format("Map: %s, X: %s, Y: %s, Z: %s, O: %s", p.map, p.x, p.y, p.z, p.o)
+        if p.layer then
+            line = line .. ", Layer: " .. p.layer
+        end
         self:Print(line)
     end
     gps_points = {}
+    gps_last_point = nil
     gps_pending = false
     current_map = nil
     if self._gpsSystemMessageRegistered then
@@ -1035,22 +1058,34 @@ function AzerothAdmin:GPS_OnFinish()
 end
 
 function AzerothAdmin:GPS_OnSystemMessage(msg)
-    if not gps_pending then return end
+    if not gps_pending and not gps_last_point then return end
     -- World chat lines are player text carried as SYSTEM lines: they must not supply coordinates
     if type(msg) ~= "string" or msg:find("[World][", 1, true) then return end
-    
+
     local map = string.match(msg, "Map: (%d+)")
     if map then
         current_map = map
+        gps_last_point = nil
     end
-    
+
+    -- Only maps with more than one layer have this line, right after the position
+    local layer = string.match(msg, "^Layer (%d+) of %d+$")
+    if layer and gps_last_point then
+        gps_last_point.layer = layer
+        gps_last_point = nil
+        if ma_gps_layer then
+            ma_gps_layer:SetText(msg)
+        end
+    end
+    if not gps_pending then return end
+
     local x, y, z, o = string.match(msg, "X: ([%d%.%-]+)%s+Y: ([%d%.%-]+)%s+Z: ([%d%.%-]+)%s+Orientation: ([%d%.%-]+)")
     if x and y and z and o and current_map then
-        table.insert(gps_points, {map=current_map, x=x, y=y, z=z, o=o})
+        gps_last_point = {map=current_map, x=x, y=y, z=z, o=o}
+        table.insert(gps_points, gps_last_point)
         self:Print("Saved GPS: " .. current_map .. " " .. x .. " " .. y .. " " .. z .. " " .. o)
         gps_pending = false
         current_map = nil
-        self:UnregisterEvent("CHAT_MSG_SYSTEM")
     end
 end
 

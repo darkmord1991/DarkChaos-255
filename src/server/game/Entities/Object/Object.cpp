@@ -2562,7 +2562,7 @@ void WorldObject::SetZoneScript()
         else if (!map->IsBattlegroundOrArena())
         {
             uint32 zoneId = GetZoneId();
-            if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(zoneId))
+            if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldFor(this))
                 m_zoneScript = bf;
             else
             {

@@ -120,7 +120,7 @@ void Corpse::SaveToDB()
     stmt->SetData (12, GetUInt32Value(CORPSE_FIELD_DYNAMIC_FLAGS));            // dynFlags
     stmt->SetData(13, uint32(m_time));                                        // time
     stmt->SetData (14, GetType());                                             // corpseType
-    stmt->SetData(15, GetInstanceId());                                       // instanceId
+    stmt->SetData(15, DarkChaos::MapLayer::WithoutLayer(GetInstanceId()));    // instanceId
     stmt->SetData(16, GetPhaseMask());                                        // phaseMask
     trans->Append(stmt);
 

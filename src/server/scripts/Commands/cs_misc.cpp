@@ -37,6 +37,7 @@
 #include "LFG.h"
 #include "LFGMgr.h"
 #include "Language.h"
+#include "MapLayerMgr.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
 #include "MovementGenerator.h"
@@ -662,8 +663,11 @@ public:
                                  areaId, (areaEntry ? areaEntry->area_name[handler->GetSessionDbcLocale()] : "<unknown>"),
                                  object->GetPhaseMask(),
                                  object->GetPositionX(), object->GetPositionY(), object->GetPositionZ(), object->GetOrientation(),
-                                 cell.GridX(), cell.GridY(), cell.CellX(), cell.CellY(), object->GetInstanceId(),
+                                 cell.GridX(), cell.GridY(), cell.CellX(), cell.CellY(), DarkChaos::MapLayer::WithoutLayer(object->GetInstanceId()),
                                  zoneX, zoneY, groundZ, floorZ, haveMap, haveVMap, haveMMAP);
+
+        if (std::size_t const others = sMapMgr->GetLayers(object->GetMapId()).size())
+            handler->PSendSysMessage("Layer {} of {}", DarkChaos::MapLayer::ToLayer(object->GetInstanceId()) + 1, others + 1);
 
         LiquidData const& liquidData = object->GetLiquidData();
 
@@ -888,7 +892,14 @@ public:
             else // save only in non-flight case
                 _player->SaveRecallPosition();
 
-            if (Transport* transport = targetPlayer->GetTransport())
+            sMapLayerMgr->Follow(_player, targetPlayer); // DarkChaos: to the layer of the target
+
+            // DarkChaos: the ship of the own layer, until the player follows to the other one
+            Transport* transport = targetPlayer->GetTransport();
+            if (transport && transport->GetMapId() == _player->GetMapId())
+                transport = _player->GetMap()->GetTransport(transport->GetGUID());
+
+            if (transport)
             {
                 if (Transport* oldTransport = _player->GetTransport())
                     oldTransport->RemovePassenger(_player, true);

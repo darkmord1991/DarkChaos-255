@@ -191,6 +191,10 @@ public:
             return false;
         }
 
+        // DarkChaos: into the layer of the game master
+        if (Player* player = handler->GetPlayer(); player && player->GetMapId() == data->mapid)
+            map = player->GetMap();
+
         GameObjectTemplate const* objectInfo = sObjectMgr->GetGameObjectTemplate(data->id);
         if (!objectInfo)
         {

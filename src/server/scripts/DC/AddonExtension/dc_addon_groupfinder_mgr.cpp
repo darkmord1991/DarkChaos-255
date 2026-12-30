@@ -151,8 +151,11 @@ PartyResult CheckGroupFinderJoin(Player* leader, Player* applicant, bool crossFa
     if (!leader->IsGameMaster() && !twoSide && leader->GetTeamId() != applicant->GetTeamId())
         return ERR_PLAYER_WRONG_FACTION;
 
-    if (leader->GetInstanceId() != 0 && applicant->GetInstanceId() != 0
-        && leader->GetInstanceId() != applicant->GetInstanceId() && leader->GetMapId() == applicant->GetMapId())
+    // Two layers of a continent are no different instances.
+    uint32 const leaderInstanceId = DarkChaos::MapLayer::WithoutLayer(leader->GetInstanceId());
+    uint32 const applicantInstanceId = DarkChaos::MapLayer::WithoutLayer(applicant->GetInstanceId());
+    if (leaderInstanceId != 0 && applicantInstanceId != 0
+        && leaderInstanceId != applicantInstanceId && leader->GetMapId() == applicant->GetMapId())
         return ERR_TARGET_NOT_IN_INSTANCE_S;
 
     if (!applicant->GetSocial()->HasFriend(leader->GetGUID())
