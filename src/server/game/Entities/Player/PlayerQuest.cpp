@@ -24,6 +24,7 @@
 #include "GitRevision.h"
 #include "GossipDef.h"
 #include "Group.h"
+#include "Item.h"
 #include "Mail.h"
 #include "MapMgr.h"
 #include "ObjectMgr.h"
@@ -44,6 +45,20 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+
+namespace
+{
+// Such an item is kept when the quest is accepted or abandoned
+bool IsSourceItemQuestStarter(Quest const* quest)
+{
+    uint32 srcItemId = quest->GetSrcItemId();
+    if (!srcItemId)
+        return false;
+
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(srcItemId);
+    return proto && proto->StartQuest == quest->GetQuestId();
+}
+}
 
 /*********************************************************/
 /***                    QUEST SYSTEM                   ***/
@@ -350,6 +365,9 @@ bool Player::CanAddQuest(Quest const* quest, bool msg)
     if (srcitem > 0)
     {
         uint32 count = quest->GetSrcItemCount();
+        if (IsSourceItemQuestStarter(quest) && GetItemCount(srcitem, true))
+            return true;
+
         ItemPosCountVec dest;
         InventoryResult msg2 = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, srcitem, count);
 
@@ -521,22 +539,24 @@ void Player::AddQuestAndCheckCompletion(Quest const* quest, Object* questGiver)
         case TYPEID_ITEM:
         case TYPEID_CONTAINER:
         {
-            Item* item = (Item*)questGiver;
+            Item* item = static_cast<Item*>(questGiver);
             sScriptMgr->OnQuestAccept(this, item, quest);
 
-            // destroy not required for quest finish quest starting item
-            bool destroyItem = true;
-            for (int i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
+            if (quest->GetSrcItemId() != item->GetEntry())
             {
-                if (quest->RequiredItemId[i] == item->GetEntry() && item->GetTemplate()->MaxCount > 0)
+                bool destroyItem = true;
+                for (int i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
                 {
-                    destroyItem = false;
-                    break;
+                    if (quest->RequiredItemId[i] == item->GetEntry() && item->GetTemplate()->MaxCount > 0)
+                    {
+                        destroyItem = false;
+                        break;
+                    }
                 }
-            }
 
-            if (destroyItem)
-                DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+                if (destroyItem)
+                    DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+            }
 
             break;
         }
@@ -754,8 +774,9 @@ void Player::IncompleteQuest(uint32 quest_id)
 
         SetQuestStatus(quest_id, QUEST_STATUS_INCOMPLETE);
 
+        // an explored area stays done when another objective is lost
         uint16 log_slot = FindQuestSlot(quest_id);
-        if (log_slot < MAX_QUEST_LOG_SIZE)
+        if (log_slot < MAX_QUEST_LOG_SIZE && !m_QuestStatus[quest_id].Explored)
             RemoveQuestSlotState(log_slot, QUEST_STATE_COMPLETE);
 
         // Xinef: area auras may change on quest completion!
@@ -1559,6 +1580,9 @@ bool Player::GiveQuestSourceItem(Quest const* quest)
         if (count <= 0)
             count = 1;
 
+        if (IsSourceItemQuestStarter(quest) && GetItemCount(srcitem, true))
+            return true;
+
         ItemPosCountVec dest;
         InventoryResult msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, srcitem, count);
         if (msg == EQUIP_ERR_OK)
@@ -1584,18 +1608,16 @@ bool Player::TakeQuestSourceItem(uint32 questId, bool msg)
     if (quest)
     {
         uint32 srcItemId = quest->GetSrcItemId();
-        ItemTemplate const* item = sObjectMgr->GetItemTemplate(srcItemId);
 
         if (srcItemId > 0 && !IsItemNeededByOtherLoggedQuest(this, srcItemId, questId))
         {
+            if (IsSourceItemQuestStarter(quest))
+                return true;
+
             uint32 count = quest->GetSrcItemCount();
             if (count <= 0)
                 count = 1;
 
-            // exist two cases when destroy source quest item not possible:
-            // a) non un-equippable item (equipped non-empty bag, for example)
-            // b) when quest is started from an item and item also is needed in
-            // the end as RequiredItemId
             InventoryResult res = CanUnequipItems(srcItemId, count);
             if (res != EQUIP_ERR_OK)
             {
@@ -1604,13 +1626,7 @@ bool Player::TakeQuestSourceItem(uint32 questId, bool msg)
                 return false;
             }
 
-            bool destroyItem = true;
-            for (uint8 n = 0; n < QUEST_ITEM_OBJECTIVES_COUNT; ++n)
-                if (item->StartQuest == questId && srcItemId == quest->RequiredItemId[n])
-                    destroyItem = false;
-
-            if (destroyItem)
-                DestroyItemCount(srcItemId, count, true, true);
+            DestroyItemCount(srcItemId, count, true, true);
         }
     }
 
@@ -2145,6 +2161,8 @@ void Player::AreaExploredOrEventHappens(uint32 questId)
                 q_status->Explored = true;
                 m_QuestStatusSave[questId] = true;
 
+                // set before the quest is complete, the client shows the area or event objective as done by this flag
+                SetQuestSlotState(log_slot, QUEST_STATE_COMPLETE);
                 SendQuestComplete(questId);
             }
         }
