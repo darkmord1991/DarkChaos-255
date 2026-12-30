@@ -3802,6 +3802,7 @@ enum MailResponseResult
     MAIL_ERR_MAIL_AND_CHAT_SUSPENDED   = 17,
     MAIL_ERR_TOO_MANY_ATTACHMENTS      = 18,
     MAIL_ERR_MAIL_ATTACHMENT_INVALID   = 19,
+    MAIL_ERR_NO_MESSAGE                = 20, // the client shows no error text
     MAIL_ERR_ITEM_HAS_EXPIRED          = 21,
 };
 

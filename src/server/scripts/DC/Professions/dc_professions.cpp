@@ -103,6 +103,7 @@
 #include "StringConvert.h"
 #include "Tokenize.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 // The addon headers lean on the types above.

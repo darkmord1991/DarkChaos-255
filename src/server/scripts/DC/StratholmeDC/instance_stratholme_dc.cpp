@@ -28,6 +28,7 @@
 // Stock Stratholme on map 329 keeps its own scripts, spawns and entrances untouched.
 // ---------------------------------------------------------------------------------
 
+#include "GameObject.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Player.h"

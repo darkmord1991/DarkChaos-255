@@ -49,7 +49,7 @@
 
 AuraApplication::AuraApplication(Unit* target, Unit* caster, Aura* aura, uint8 effMask):
     _target(target), _base(aura), _removeMode(AURA_REMOVE_NONE), _slot(MAX_AURAS),
-    _flags(AFLAG_NONE), _effectsToApply(effMask), _needClientUpdate(false), _disableMask(0)
+    _flags(AFLAG_NONE), _effectsToApply(effMask), _needClientUpdate(false), _isApplied(false), _disableMask(0)
 {
     ASSERT(GetTarget() && GetBase());
 
@@ -638,6 +638,9 @@ void Aura::UpdateTargetMap(Unit* caster, bool apply)
                     }
                 }
             }
+            else if (IsPassive() && m_spellInfo->CasterAuraState && existing->first == GetOwner() &&
+                     !existing->first->HasAuraState(AuraStateType(m_spellInfo->CasterAuraState)))
+                keepEffectless = true;
 
             // needs readding - remove now, will be applied in next update cycle
             // (dbcs do not have auras which apply on same type of targets but have different radius, so this is not really needed)
@@ -1009,6 +1012,12 @@ int32 Aura::CalcMaxDuration(Unit* caster) const
     // IsPermanent() checks max duration (which we are supposed to calculate here)
     if (maxDuration != -1 && modOwner)
         modOwner->ApplySpellMod(GetId(), SPELLMOD_DURATION, maxDuration);
+
+    if (maxDuration > 0 && caster
+        && (caster->HasAuraTypeWithAffectMask(SPELL_AURA_PERIODIC_HASTE, m_spellInfo)
+            || m_spellInfo->HasAttribute(SPELL_ATTR5_SPELL_HASTE_AFFECTS_PERIODIC)))
+        maxDuration = int32(maxDuration * caster->GetFloatValue(UNIT_MOD_CAST_SPEED));
+
     return maxDuration;
 }
 
@@ -1083,10 +1092,6 @@ void Aura::RefreshTimersWithMods()
 {
     Unit* caster = GetCaster();
     m_maxDuration = CalcMaxDuration();
-    if ((caster && caster->HasAuraTypeWithAffectMask(SPELL_AURA_PERIODIC_HASTE, m_spellInfo)) || m_spellInfo->HasAttribute(SPELL_ATTR5_SPELL_HASTE_AFFECTS_PERIODIC))
-    {
-        m_maxDuration = int32(m_maxDuration * caster->GetFloatValue(UNIT_MOD_CAST_SPEED));
-    }
 
     // xinef: we should take ModSpellDuration into account, but none of the spells using this function is affected by contents of ModSpellDuration
     RefreshDuration();
@@ -1112,7 +1117,7 @@ void Aura::SetCharges(uint8 charges)
 uint8 Aura::CalcMaxCharges(Unit* caster) const
 {
     uint32 maxProcCharges = m_spellInfo->ProcCharges;
-    if (SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(GetId()))
+    if (SpellProcEntry const* procEntry = m_spellInfo->GetProcEntry())
         maxProcCharges = procEntry->Charges;
 
     if (caster)
@@ -2360,7 +2365,7 @@ void Aura::PrepareProcToTrigger(AuraApplication* aurApp, ProcEventInfo& eventInf
         SetNeedClientUpdateForTargets();
     }
 
-    SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(GetId());
+    SpellProcEntry const* procEntry = m_spellInfo->GetProcEntry();
 
     ASSERT(procEntry);
 
@@ -2370,7 +2375,7 @@ void Aura::PrepareProcToTrigger(AuraApplication* aurApp, ProcEventInfo& eventInf
 
 uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo, TimePoint now) const
 {
-    SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(GetId());
+    SpellProcEntry const* procEntry = m_spellInfo->GetProcEntry();
 
     // only auras with spell proc entry can trigger proc
     if (!procEntry)
@@ -2430,10 +2435,13 @@ uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo,
     }
 
     // do checks using conditions table
-    ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_SPELL_PROC, GetId());
-    ConditionSourceInfo condInfo = ConditionSourceInfo(eventInfo.GetActor(), eventInfo.GetActionTarget());
-    if (!sConditionMgr->IsObjectMeetToConditions(condInfo, conditions))
-        return 0;
+    ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_SPELL_PROC, GetId());
+    if (!conditions.empty())
+    {
+        ConditionSourceInfo condInfo = ConditionSourceInfo(eventInfo.GetActor(), eventInfo.GetActionTarget());
+        if (!sConditionMgr->IsObjectMeetToConditions(condInfo, conditions))
+            return 0;
+    }
 
     // AuraScript Hook
     if (!const_cast<Aura*>(this)->CallScriptCheckProcHandlers(aurApp, eventInfo))
@@ -2561,7 +2569,7 @@ void Aura::TriggerProcOnEvent(uint8 procEffectMask, AuraApplication* aurApp, Pro
         CallScriptAfterProcHandlers(aurApp, eventInfo);
     }
 
-    ConsumeProcCharges(sSpellMgr->GetSpellProcEntry(GetId()));
+    ConsumeProcCharges(m_spellInfo->GetProcEntry());
 }
 
 void Aura::ConsumeProcCharges(SpellProcEntry const* procEntry)

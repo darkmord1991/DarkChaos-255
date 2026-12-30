@@ -27,6 +27,7 @@
 #include "Formulas.h"
 #include "GameEventMgr.h"
 #include "GameGraveyard.h"
+#include "GameObjectData.h"
 #include "GridNotifiersImpl.h"
 #include "GroupMgr.h"
 #include "MapMgr.h"
@@ -39,11 +40,13 @@
 #include "Realm.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "SpellAuras.h"
 #include "TC9Sidecar.h"
 #include "Transport.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldStatePackets.h"
 #include <algorithm>
@@ -271,6 +274,13 @@ Battleground::~Battleground()
         delete itr.second;
 }
 
+bool Battleground::isMaxLevel() const
+{
+    // NOTE: this only works when the BG is not a template but the real BG
+    auto maxPlayerLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
+    return GetMinLevel() <= maxPlayerLevel && maxPlayerLevel <= GetMaxLevel();
+}
+
 uint32 Battleground::GetMinPlayersPerTeam() const
 {
     uint32 lowLevelsOverride = GetLowLevelsMinPlayersOverride(GetBgTypeID());
@@ -330,7 +340,7 @@ void Battleground::Update(uint32 diff)
             {
                 if (GetStartTime() >= 46 * MINUTE * IN_MILLISECONDS) // pussywizard: 1min startup + 45min allowed duration
                 {
-                    EndBattleground(PVP_TEAM_NEUTRAL);
+                    EndBattleground(TEAM_NEUTRAL);
                     return;
                 }
             }
@@ -859,7 +869,10 @@ void Battleground::UpdateWorldState(uint32 variable, uint32 value)
     WorldPackets::WorldState::UpdateWorldState worldstate;
     worldstate.VariableID = variable;
     worldstate.Value = value;
-    SendPacketToAll(worldstate.Write());
+
+    WorldPacket const* packet = worldstate.Write();
+    SendPacketToAll(packet);
+    SpectatorsSendPacket(*packet);
 }
 
 void Battleground::EndBattleground(PvPTeamId winnerTeamId)
@@ -1418,7 +1431,7 @@ bool Battleground::HasFreeSlots() const
     return false;
 }
 
-void Battleground::SpectatorsSendPacket(WorldPacket& data)
+void Battleground::SpectatorsSendPacket(WorldPacket const& data)
 {
     for (SpectatorList::const_iterator itr = m_Spectators.begin(); itr != m_Spectators.end(); ++itr)
         (*itr)->SendDirectMessage(&data);
@@ -1638,7 +1651,14 @@ void Battleground::SpawnBGObject(uint32 type, uint32 respawntime, uint32 forceRe
         if (GameObject* obj = map->GetGameObject(BgObjects[type]))
         {
             if (respawntime)
+            {
                 obj->SetLootState(GO_JUST_DEACTIVATED);
+
+                // Sent before AddToMap hides the object from the players, GameObject::Update is too late
+                if (GameObjectTemplateAddon const* addon = obj->GetTemplateAddon())
+                    if (addon->flags & GO_FLAG_NODESPAWN)
+                        obj->SendObjectDeSpawnAnim(obj->GetGUID());
+            }
             else if (obj->getLootState() == GO_JUST_DEACTIVATED)
                 // Change state from GO_JUST_DEACTIVATED to GO_READY in case battleground is starting again
                 obj->SetLootState(GO_READY);

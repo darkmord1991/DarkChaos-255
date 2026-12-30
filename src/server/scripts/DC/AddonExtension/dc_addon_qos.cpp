@@ -79,6 +79,7 @@
 #include <vector>
 #include "Mail.h"
 #include "TradeData.h"
+#include "WorldConfig.h"
 
 namespace DCQoS
 {

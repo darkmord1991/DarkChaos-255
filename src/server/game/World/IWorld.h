@@ -25,12 +25,13 @@
 #include "Optional.h"
 #include "QueryHolder.h"
 #include "SharedDefines.h"
-#include "WorldConfig.h"
 #include <unordered_map>
 
 class WorldPacket;
 class WorldSession;
 class Player;
+
+enum ServerConfigs : uint32;
 
 /// Storage class for commands issued for delayed execution
 struct AC_GAME_API CliCommandHolder

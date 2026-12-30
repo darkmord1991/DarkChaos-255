@@ -25,6 +25,7 @@
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldModel.h"
 #include <G3D/Vector3.h>
 

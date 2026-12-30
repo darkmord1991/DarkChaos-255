@@ -28,7 +28,7 @@ WaypointMgr* WaypointMgr::instance()
     return &instance;
 }
 
-void WaypointMgr::Load()
+bool WaypointMgr::Load()
 {
     uint32 oldMSTime = getMSTime();
 
@@ -39,10 +39,11 @@ void WaypointMgr::Load()
     {
         LOG_WARN("server.loading", ">> Loaded 0 waypoints. DB table `waypoint_data` is empty!");
         LOG_INFO("server.loading", " ");
-        return;
+        return false;
     }
 
     uint32 count = 0;
+    std::unordered_map<uint32, std::shared_ptr<WaypointPath>> waypointStore;
 
     do
     {
@@ -81,26 +82,35 @@ void WaypointMgr::Load()
         waypoint.EventId = fields[10].Get<uint32>();
         waypoint.EventChance = fields[11].Get<int16>();
 
-        WaypointPath& path = _waypointStore[pathId];
-        path.Id = pathId;
-        path.Nodes.push_back(std::move(waypoint));
+        std::shared_ptr<WaypointPath>& path = waypointStore[pathId];
+        if (!path)
+        {
+            path = std::make_shared<WaypointPath>();
+            path->Id = pathId;
+        }
+        path->Nodes.push_back(std::move(waypoint));
         ++count;
     } while (result->NextRow());
 
+    _waypointStore = std::move(waypointStore);
+
     LOG_INFO("server.loading", ">> Loaded {} waypoints in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
+    return true;
 }
 
-void WaypointMgr::LoadWaypointAddons()
+void WaypointMgr::LoadWaypointAddons(uint32 id /*= 0*/)
 {
     uint32 oldMSTime = getMSTime();
 
-    //                                               0       1        2                 3          4          5
-    QueryResult result = WorldDatabase.Query("SELECT PathID, PointID, SplinePointIndex, PositionX, PositionY, PositionZ FROM waypoint_data_addon ORDER BY PathID, PointID, SplinePointIndex");
+    WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_SEL_WAYPOINT_DATA_ADDON);
+    stmt->SetData(0, id);
+    stmt->SetData(1, id);
+    PreparedQueryResult result = WorldDatabase.Query(stmt);
 
     if (!result)
     {
-        LOG_INFO("server.loading", ">> Loaded 0 waypoint addon data. DB table `waypoint_data_addon` is empty!");
+        LOG_INFO("server.loading", ">> Loaded 0 waypoint addon data.");
         LOG_INFO("server.loading", " ");
         return;
     }
@@ -119,7 +129,7 @@ void WaypointMgr::LoadWaypointAddons()
             continue;
         }
 
-        WaypointPath& path = it->second;
+        WaypointPath& path = *it->second;
         uint32 pointId = fields[1].Get<uint32>();
 
         auto itr = std::find_if(path.Nodes.begin(), path.Nodes.end(), [pointId](WaypointNode const& node)
@@ -151,12 +161,12 @@ void WaypointMgr::LoadWaypointAddons()
 
 void WaypointMgr::AppendWaypointToPath(uint32 id, WaypointNode node)
 {
-    // operator[] creates a default-constructed WaypointPath if the key is absent
-    // (first node of a brand-new path), or returns the existing one in place.
-    // Either way the pointer held by any live WaypointMovementGenerator remains valid.
-    WaypointPath& path = _waypointStore[id];
-    path.Id = id;
-    path.Nodes.push_back(std::move(node));
+    // A moving creature may hold the present path (GetSharedPath), so the longer one is a new object.
+    std::shared_ptr<WaypointPath>& stored = _waypointStore[id];
+    std::shared_ptr<WaypointPath> path = stored ? std::make_shared<WaypointPath>(*stored) : std::make_shared<WaypointPath>();
+    path->Id = id;
+    path->Nodes.push_back(std::move(node));
+    stored = std::move(path);
 }
 
 void WaypointMgr::ReloadPath(uint32 id)
@@ -222,12 +232,6 @@ void WaypointMgr::ReloadPath(uint32 id)
         values.push_back(std::move(waypoint));
     } while (result->NextRow());
 
-    // Update the entry in-place so any live WaypointMovementGenerator that
-    // holds a WaypointPath const* to this map entry keeps a valid pointer.
-    // operator[] inserts a default entry if the key is absent (first load),
-    // or returns a reference to the existing one (subsequent reloads), either
-    // way without destroying an object that is already pointed to.
-    WaypointPath& path = _waypointStore[id];
-    path.Id = id;
-    path.Nodes = std::move(values);
+    _waypointStore[id] = std::make_shared<WaypointPath>(id, std::move(values));
+    LoadWaypointAddons(id);
 }

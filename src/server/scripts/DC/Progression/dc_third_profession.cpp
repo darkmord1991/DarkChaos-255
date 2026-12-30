@@ -40,6 +40,7 @@
 #include "SpellMgr.h"
 #include "StringFormat.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include "DC/AddonExtension/dc_addon_namespace.h"
 #include "DC/CrossSystem/EventBus.h"

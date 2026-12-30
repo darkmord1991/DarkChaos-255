@@ -17,6 +17,7 @@
 #include "ObjectAccessor.h"
 #include "MapMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "Group.h"
 #include "DC/ItemUpgrades/ItemUpgradeManager.h"
 #include "DC/CrossSystem/CrossSystemUtilities.h"

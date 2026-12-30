@@ -29,6 +29,7 @@
 // ---------------------------------------------------------------------------------
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "ScriptedCreature.h"
 #include "TaskScheduler.h"
 #include "stratholme_dc.h"

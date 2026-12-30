@@ -217,12 +217,18 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
 
     recvPacket >> bagIndex >> slot >> castCount >> spellId >> itemGUID >> glyphIndex >> castFlags;
 
-    // ignore for remote control state
+    // ignore for remote control state, except when driving a vehicle whose seat allows the spell
     if (pUser->m_mover != pUser)
     {
-        SendUnreportedCastFailure(pUser, spellId, castCount);
-        recvPacket.rfinish(); // prevent spam at ignore packet
-        return;
+        Vehicle* vehicle = !pUser->m_mover->IsPlayer() ? pUser->m_mover->GetVehicleKit() : nullptr;
+        VehicleSeatEntry const* seat = vehicle ? vehicle->GetSeatForPassenger(pUser) : nullptr;
+        SpellInfo const* seatSpellInfo = sSpellMgr->GetSpellInfo(spellId);
+        if (!seat || pUser->isPossessing() || !seatSpellInfo || !seatSpellInfo->IsAllowedInVehicleSeat(seat))
+        {
+            SendUnreportedCastFailure(pUser, spellId, castCount);
+            recvPacket.rfinish(); // prevent spam at ignore packet
+            return;
+        }
     }
 
     if (glyphIndex >= MAX_GLYPH_SLOT_INDEX)
@@ -717,11 +723,11 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
         }
     }
 
-    // Client is resending autoshot cast opcode when other spell is casted during shoot rotation
-    // Skip it to prevent "interrupt" message
+    // Resending the active auto-repeat spell keeps it running and ends the pending cast quietly
     if (spellInfo->IsAutoRepeatRangedSpell() && _player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)
             && _player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_spellInfo == spellInfo)
     {
+        SendUnreportedCastFailure(_player, oldSpellId, castCount);
         recvPacket.rfinish();
         return;
     }

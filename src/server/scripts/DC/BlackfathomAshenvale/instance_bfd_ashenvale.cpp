@@ -29,6 +29,7 @@
 // Behaviour is intentionally identical to the original: light all four Fire of Aku'mai
 // braziers, kill every add they summon, and the Portal of Aku'Mai opens.
 
+#include "GameObject.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 

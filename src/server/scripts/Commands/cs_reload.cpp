@@ -44,6 +44,7 @@
 #include "Tokenize.h"
 #include "WardenCheckMgr.h"
 #include "WaypointMgr.h"
+#include "WorldConfig.h"
 #include "WorldGlobals.h"
 #include <algorithm>
 #include <iterator>
@@ -1050,7 +1051,13 @@ public:
     static bool HandleReloadWpCommand(ChatHandler* handler)
     {
         LOG_INFO("server.loading", "Reloading Waypoints data from 'waypoints_data'");
-        sWaypointMgr->Load();
+        if (!sWaypointMgr->Load())
+        {
+            handler->SendGlobalGMSysMessage("DB Table 'waypoint_data' returned no rows, the loaded paths were kept.");
+            return true;
+        }
+
+        sWaypointMgr->LoadWaypointAddons();
         handler->SendGlobalGMSysMessage("DB Table 'waypoint_data' reloaded.");
 
         return true;

@@ -7,6 +7,7 @@
 #include "ScriptMgr.h"
 #include "SpellScript.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "naxx40_config.h"
 #include "naxx40_defs.h"
 

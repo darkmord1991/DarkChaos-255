@@ -41,6 +41,7 @@
 #include "StringFormat.h"
 #include "TemporarySummon.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "DC/DungeonQoL/dc_dungeon_qol.h"

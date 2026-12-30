@@ -32,6 +32,7 @@
 #include "Random.h"
 #include "LFGMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "Chat.h"
 #include "SpellAuras.h"
 #include "AchievementMgr.h"
@@ -45,6 +46,7 @@
 #include <set>
 #include <tuple>
 #include "dc_update_profiler.h"
+#include "SpellInfo.h"
 
 namespace DCAddon
 {

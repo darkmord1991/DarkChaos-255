@@ -41,6 +41,7 @@
 #include "UpdateData.h"
 #include "Vehicle.h"
 #include "WaypointMovementGenerator.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -294,6 +295,10 @@ void WorldSession::HandleMoveWorldportAck()
     }
     newMap->LoadGrid(GetPlayer()->GetPositionX(), GetPlayer()->GetPositionY());
 
+    // Another copy of the same zone: UpdateZone has to send the world states of the new map
+    if (GetPlayer()->m_zoneUpdateId == GetPlayer()->GetZoneId())
+        GetPlayer()->m_zoneUpdateId = uint32(-1);
+
     GetPlayer()->SendInitialPacketsAfterAddToMap();
 
     // flight fast teleport case
@@ -511,6 +516,9 @@ void WorldSession::HandleMovementOpcodes(WorldPacket& recvData)
         return;
 
     /* process position-change */
+    if (!mover->HasBroadcastRecipients(_player))
+        return;
+
     // Clients don't handle CMSG_MOVE_SET_FLY from the server: a heartbeat tells them that the mover started or
     // stopped flying
     WorldPacket data(opcode == CMSG_MOVE_SET_FLY ? uint16(MSG_MOVE_HEARTBEAT) : opcode, recvData.size());
@@ -774,6 +782,9 @@ void WorldSession::RelayAckDuringTeleport(Player* plrMover, Opcodes relayOpcode,
     if (!plrMover || !plrMover->IsAwaitingTeleportAck() || plrMover->IsBeingTeleportedFar())
         return;
 
+    if (!plrMover->HasBroadcastRecipients(_player))
+        return;
+
     MovementInfo relay;
     relay.guid = plrMover->GetGUID();
     relay.flags = plrMover->GetUnitMovementFlags() & MOVEMENTFLAG_MASK_HAS_PLAYER_STATUS_OPCODE & ~MOVEMENTFLAG_ROOT;
@@ -974,10 +985,14 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
             return;
         }
 
-        WorldPacket data(MSG_MOVE_SET_COLLISION_HGT, 18);
-        WriteMovementInfo(&data, &movementInfo);
-        data << mover->GetCollisionHeight(); // the height the server set, not the client's echo
-        mover->SendMessageToSet(&data, _player);
+        if (mover->HasBroadcastRecipients(_player))
+        {
+            WorldPacket data(MSG_MOVE_SET_COLLISION_HGT, 18);
+            WriteMovementInfo(&data, &movementInfo);
+            data << mover->GetCollisionHeight(); // the height the server set, not the client's echo
+            mover->SendMessageToSet(&data, _player);
+        }
+
         return;
     }
 
@@ -1042,10 +1057,13 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
     if (isSelf)
         sScriptMgr->AnticheatSetUnderACKmount(_player);
 
-    WorldPacket data(speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::ACK_RESPONSE)], 18);
-    WriteMovementInfo(&data, &movementInfo);
-    data << (isSelf ? newspeed : mover->GetSpeed(move_type));
-    mover->SendMessageToSet(&data, _player);
+    if (mover->HasBroadcastRecipients(_player))
+    {
+        WorldPacket data(speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::ACK_RESPONSE)], 18);
+        WriteMovementInfo(&data, &movementInfo);
+        data << (isSelf ? newspeed : mover->GetSpeed(move_type));
+        mover->SendMessageToSet(&data, _player);
+    }
 
     if (!isSelf || skipSpeedCheck)
         return;
@@ -1147,21 +1165,24 @@ void WorldSession::HandleMoveKnockBackAck(WorldPacket& recvData)
     }
 
     if (plrMover)
-    {
         plrMover->SetCanTeleport(true);
-        if (plrMover->IsFreeFlying())
-            plrMover->SetCanFly(true);
+
+    if (mover->HasBroadcastRecipients(_player))
+    {
+        WorldPacket data(MSG_MOVE_KNOCK_BACK, 66);
+        WriteMovementInfo(&data, &movementInfo);
+        // knockback specific info
+        data << movementInfo.jump.sinAngle;
+        data << movementInfo.jump.cosAngle;
+        data << movementInfo.jump.xyspeed;
+        data << movementInfo.jump.zspeed;
+
+        mover->SendMessageToSet(&data, _player);
     }
 
-    WorldPacket data(MSG_MOVE_KNOCK_BACK, 66);
-    WriteMovementInfo(&data, &movementInfo);
-    // knockback specific info
-    data << movementInfo.jump.sinAngle;
-    data << movementInfo.jump.cosAngle;
-    data << movementInfo.jump.xyspeed;
-    data << movementInfo.jump.zspeed;
-
-    mover->SendMessageToSet(&data, _player);
+    // The client can't fly any more after a knockback until the server allows it again
+    if (mover->HasFlyAura() || mover->HasIncreaseMountedFlightSpeedAura() || (!plrMover && mover->IsFlightEnabled()))
+        mover->SetCanFly(true);
 }
 
 void WorldSession::HandleSummonResponseOpcode(WorldPacket& recvData)
@@ -1217,10 +1238,13 @@ void WorldSession::HandleMoveTimeSkippedOpcode(WorldPacket& recvData)
 
     mover->m_movementInfo.time += timeSkipped;
 
-    WorldPacket data(MSG_MOVE_TIME_SKIPPED, recvData.size());
-    data << guid.WriteAsPacked();
-    data << timeSkipped;
-    mover->SendMessageToSet(&data, _player);
+    if (mover->HasBroadcastRecipients(_player))
+    {
+        WorldPacket data(MSG_MOVE_TIME_SKIPPED, recvData.size());
+        data << guid.WriteAsPacked();
+        data << timeSkipped;
+        mover->SendMessageToSet(&data, _player);
+    }
 }
 
 void WorldSession::HandleTimeSyncResp(WorldPacket& recvData)
@@ -1368,6 +1392,9 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
     }
 
     if (_player->IsExpectingChangeTransport())
+        return;
+
+    if (!mover->HasBroadcastRecipients(_player))
         return;
 
     WorldPacket data(response);

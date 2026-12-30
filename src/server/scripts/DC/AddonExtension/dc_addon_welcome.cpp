@@ -34,6 +34,7 @@
 #include "dc_addon_namespace.h"
 #include "Config.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "AchievementMgr.h"
 #include "DC/CrossSystem/CrossSystemSeasonHelper.h"
 #include "DC/CrossSystem/CrossSystemDbSchema.h"

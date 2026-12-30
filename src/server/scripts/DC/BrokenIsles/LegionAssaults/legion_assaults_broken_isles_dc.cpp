@@ -48,6 +48,7 @@
 #include "ScriptMgr.h"
 #include "StringFormat.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldScript.h"
 #include "WorldSession.h"
 #include <algorithm>

@@ -9,6 +9,7 @@
 #include "QuestDef.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 #include <unordered_map>
 

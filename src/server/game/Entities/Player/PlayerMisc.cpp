@@ -25,6 +25,7 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 /*********************************************************/

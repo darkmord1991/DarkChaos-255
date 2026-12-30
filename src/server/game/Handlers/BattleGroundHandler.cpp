@@ -22,9 +22,11 @@
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "Chat.h"
+#include "Creature.h"
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "Guild.h"
 #include "Language.h"
 #include "LFGMgr.h"
 #include "ObjectAccessor.h"
@@ -32,6 +34,7 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -41,11 +44,8 @@ void WorldSession::HandleBattlemasterHelloOpcode(WorldPacket& recvData)
     recvData >> guid;
     LOG_DEBUG("network", "WORLD: Recvd CMSG_BATTLEMASTER_HELLO Message from ({})", guid.ToString());
 
-    Creature* unit = GetPlayer()->GetMap()->GetCreature(guid);
+    Creature* unit = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_BATTLEMASTER);
     if (!unit)
-        return;
-
-    if (!unit->IsBattleMaster())                             // it's not battlemaster
         return;
 
     unit->PauseMovementForInteraction();
@@ -661,6 +661,11 @@ void WorldSession::HandleBattlefieldLeaveOpcode(WorldPacket& recvData)
 
 void WorldSession::HandleBattlefieldStatusOpcode(WorldPacket& /*recvData*/)
 {
+    // The client also forgets its guild bank tabs on a UI reload and asks for this right after.
+    if (Guild* guild = _player->GetGuild())
+        if (Guild::Member* member = guild->GetMember(_player->GetGUID()))
+            member->ResetSyncedBankTabs();
+
     // requested at login and on map change
     // send status for current queues and current bg
 
@@ -740,7 +745,9 @@ void WorldSession::HandleBattlemasterJoinArena(WorldPacket& recvData)
         return;
 
     // find creature by guid
-    Creature* unit = GetPlayer()->GetMap()->GetCreature(guid);
+    // DarkChaos: bots queue from anywhere on the map, the module names a battlemaster of the bot's map
+    Creature* unit = IsBot() ? GetPlayer()->GetMap()->GetCreature(guid) :
+        GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_BATTLEMASTER);
     if (!unit || !unit->IsBattleMaster())
         return;
 

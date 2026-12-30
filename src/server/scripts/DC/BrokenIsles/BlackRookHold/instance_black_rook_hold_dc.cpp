@@ -42,6 +42,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "black_rook_hold_dc.h"
+#include "GameTime.h"
 
 namespace BlackRookHold
 {

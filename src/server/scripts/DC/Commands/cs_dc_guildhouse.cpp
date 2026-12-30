@@ -1,6 +1,7 @@
 #include "ScriptMgr.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "Config.h"
 #include "Player.h"
 #include "WorldSession.h"
 #include "Guild.h"

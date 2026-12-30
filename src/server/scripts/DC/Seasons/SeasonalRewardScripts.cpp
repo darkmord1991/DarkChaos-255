@@ -15,6 +15,7 @@
 #include "QuestDef.h"
 #include "Group.h"
 #include "dc_update_profiler.h"
+#include "WorldSession.h"
 
 using namespace DarkChaos::SeasonalRewards;
 

@@ -48,6 +48,7 @@
 #include "Player.h"
 #include "PlayerScript.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldScript.h"
 #include "WorldSession.h"
 

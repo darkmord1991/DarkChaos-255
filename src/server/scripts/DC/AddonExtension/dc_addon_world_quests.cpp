@@ -40,6 +40,7 @@
 #include "ScriptMgr.h"
 #include "StringFormat.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "dc_addon_namespace.h"
 
 #include <algorithm>

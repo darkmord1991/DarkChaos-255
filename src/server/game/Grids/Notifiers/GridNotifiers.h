@@ -55,7 +55,6 @@ namespace Acore
 
         void AppendCreate(Player* observer, WorldObject* target);
         void AddOutOfRangeGuid(Player* observer, ObjectGuid guid);
-        void FlushIfCreated(Player* observer, ObjectGuid guid);
         void FlushIfFull(Player* observer);
         void FlushAll();
 
@@ -1666,7 +1665,7 @@ namespace Acore
             }
 
             // can't assist player which is dueling someone
-            if (i_assister && player != i_assister && player->duel)
+            if (i_assister && player != i_assister && player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS)
                 return false;
 
             if (u->IsAlive() && !i_obj->IsHostileTo(u) && i_obj->IsWithinDistInMap(u, i_range) && u->GetMaxHealth() - u->GetHealth() >= i_hp)

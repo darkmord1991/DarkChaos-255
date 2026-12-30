@@ -4,6 +4,7 @@
 #include "Group.h"
 #include "Map.h"
 #include "DBCStores.h"
+#include "SpellInfo.h"
 
 #include <cmath>
 
