@@ -7,6 +7,9 @@
 #include "InstanceMapScript.h"
 #include "InstanceSaveMgr.h"
 #include "InstanceScript.h"
+#include "MapMgr.h"
+#include "MapThread.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 
 #include <mutex>
@@ -106,7 +109,8 @@ namespace
         return bind;
     }
 
-    void LeaveHouseGroup(Player* player)
+    // World thread only, like everything that changes a group. map is the house the player leaves, nullptr when it is gone.
+    void LeaveHouseGroup(Player* player, Map* map)
     {
         uint32 guildId = player->GetGuildId();
         if (!guildId)
@@ -132,7 +136,7 @@ namespace
         // members bound to this house; the leaver only on a permanent bind, since
         // a valid flag skips the ack's cleanup of a temporary one.
         std::vector<Player*> keepValid;
-        if (Map* map = player->FindMap())
+        if (map)
         {
             for (GroupReference* itr = group->GetFirstMember(); itr; itr = itr->next())
             {
@@ -195,7 +199,21 @@ public:
 
         void OnPlayerLeave(Player* player) override
         {
-            LeaveHouseGroup(player);
+            // At a logout the player is deleted right after this, but that always happens on the world thread.
+            if (!DarkChaos::MapThread::IsWorker())
+            {
+                LeaveHouseGroup(player, instance);
+                return;
+            }
+
+            // A hearthstone or a portal takes the player out on the map's thread. The world thread does the rest in the
+            // same tick, before the player arrives anywhere.
+            DarkChaos::MapThread::RunOnWorldThread(
+                [guid = player->GetGUID(), mapId = instance->GetId(), instanceId = instance->GetInstanceId()]
+            {
+                if (Player* leaver = ObjectAccessor::FindConnectedPlayer(guid))
+                    LeaveHouseGroup(leaver, sMapMgr->FindMap(mapId, instanceId));
+            });
         }
     };
 

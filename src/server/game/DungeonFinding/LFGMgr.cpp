@@ -31,6 +31,7 @@
 #include "LFGGroupData.h"
 #include "LFGPlayerData.h"
 #include "LFGQueue.h"
+#include "MapThread.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -786,7 +787,7 @@ namespace lfg
             {
                 time_t const now = GameTime::GetGameTime().count();
                 if (IsDungeonQueueBlockedByCooldown(rDungeonId,
-                        player->HasAura(LFG_SPELL_DUNGEON_COOLDOWN), PlayersStore[guid].HasDeclineCooldown(now)))
+                        player->HasAura(LFG_SPELL_DUNGEON_COOLDOWN), GetPlayerData(guid).HasDeclineCooldown(now)))
                     joinData.result = LFG_JOIN_RANDOM_COOLDOWN;
                 else if (grp)
                 {
@@ -794,7 +795,7 @@ namespace lfg
                         if (Player* plrg = itr->GetSource())
                             if (IsDungeonQueueBlockedByCooldown(rDungeonId,
                                     plrg->HasAura(LFG_SPELL_DUNGEON_COOLDOWN),
-                                    PlayersStore[plrg->GetGUID()].HasDeclineCooldown(now)))
+                                    GetPlayerData(plrg->GetGUID()).HasDeclineCooldown(now)))
                                 joinData.result = LFG_JOIN_PARTY_RANDOM_COOLDOWN;
                 }
             }
@@ -2154,7 +2155,7 @@ namespace lfg
         for (LfgProposalPlayerContainer::iterator it = proposal.players.begin(); it != proposal.players.end(); ++it)
             if (it->second.accept == LFG_ANSWER_DENY)
             {
-                PlayersStore[it->first].SetDeclineCooldown(GameTime::GetGameTime().count() + LFG_TIME_DECLINE_COOLDOWN);
+                GetOrAddPlayerData(it->first).SetDeclineCooldown(GameTime::GetGameTime().count() + LFG_TIME_DECLINE_COOLDOWN);
                 if (Player* plr = ObjectAccessor::FindPlayer(it->first))
                 {
                     // Do not shorten an existing random-run cooldown.
@@ -2462,6 +2463,17 @@ namespace lfg
     */
     void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* currMap)
     {
+        // DarkChaos: this changes the dungeon cooldowns and kick votes of all groups, which other maps and the queue update
+        // use at the same time. currMap is only compared, never used.
+        if (DarkChaos::MapThread::IsWorker())
+        {
+            DarkChaos::MapThread::RunOnWorldThread([this, gguid, dungeonId, currMap]
+            {
+                FinishDungeon(gguid, dungeonId, currMap);
+            });
+            return;
+        }
+
         uint32 gDungeonId = GetDungeon(gguid);
         if (gDungeonId != dungeonId)
         {
@@ -2632,13 +2644,55 @@ namespace lfg
         return LfgType(dungeon->type);
     }
 
+    LfgPlayerData& LFGMgr::GetOrAddPlayerData(ObjectGuid guid)
+    {
+        {
+            std::shared_lock<std::shared_mutex> guard(_playersLock);
+            if (auto itr = PlayersStore.find(guid); itr != PlayersStore.end())
+                return itr->second;
+        }
+
+        std::unique_lock<std::shared_mutex> guard(_playersLock);
+        return PlayersStore[guid];
+    }
+
+    LfgGroupData& LFGMgr::GetOrAddGroupData(ObjectGuid guid)
+    {
+        {
+            std::shared_lock<std::shared_mutex> guard(_groupsLock);
+            if (auto itr = GroupsStore.find(guid); itr != GroupsStore.end())
+                return itr->second;
+        }
+
+        std::unique_lock<std::shared_mutex> guard(_groupsLock);
+        return GroupsStore[guid];
+    }
+
+    LfgPlayerData const& LFGMgr::GetPlayerData(ObjectGuid guid) const
+    {
+        static LfgPlayerData const empty;
+
+        std::shared_lock<std::shared_mutex> guard(_playersLock);
+        auto itr = PlayersStore.find(guid);
+        return itr != PlayersStore.end() ? itr->second : empty;
+    }
+
+    LfgGroupData const& LFGMgr::GetGroupData(ObjectGuid guid) const
+    {
+        static LfgGroupData const empty;
+
+        std::shared_lock<std::shared_mutex> guard(_groupsLock);
+        auto itr = GroupsStore.find(guid);
+        return itr != GroupsStore.end() ? itr->second : empty;
+    }
+
     LfgState LFGMgr::GetState(ObjectGuid guid)
     {
         LfgState state;
         if (guid.IsGroup())
-            state = GroupsStore[guid].GetState();
+            state = GetGroupData(guid).GetState();
         else
-            state = PlayersStore[guid].GetState();
+            state = GetPlayerData(guid).GetState();
 
         LOG_DEBUG("lfg", "LFGMgr::GetState: [{}] = {}", guid.ToString(), state);
         return state;
@@ -2648,9 +2702,9 @@ namespace lfg
     {
         LfgState state;
         if (guid.IsGroup())
-            state = GroupsStore[guid].GetOldState();
+            state = GetGroupData(guid).GetOldState();
         else
-            state = PlayersStore[guid].GetOldState();
+            state = GetPlayerData(guid).GetOldState();
 
         LOG_DEBUG("lfg", "LFGMgr::GetOldState: [{}] = {}", guid.ToString(), state);
         return state;
@@ -2658,14 +2712,14 @@ namespace lfg
 
     uint32 LFGMgr::GetDungeon(ObjectGuid guid, bool asId /*= true */)
     {
-        uint32 dungeon = GroupsStore[guid].GetDungeon(asId);
+        uint32 dungeon = GetGroupData(guid).GetDungeon(asId);
         LOG_DEBUG("lfg", "LFGMgr::GetDungeon: [{}] asId: {} = {}", guid.ToString(), asId, dungeon);
         return dungeon;
     }
 
     uint32 LFGMgr::GetDungeonMapId(ObjectGuid guid)
     {
-        uint32 dungeonId = GroupsStore[guid].GetDungeon(true);
+        uint32 dungeonId = GetGroupData(guid).GetDungeon(true);
         uint32 mapId = 0;
         if (dungeonId)
             if (LFGDungeonData const* dungeon = GetLFGDungeon(dungeonId))
@@ -2677,32 +2731,32 @@ namespace lfg
 
     uint8 LFGMgr::GetRoles(ObjectGuid guid)
     {
-        uint8 roles = PlayersStore[guid].GetRoles();
+        uint8 roles = GetPlayerData(guid).GetRoles();
         LOG_DEBUG("lfg", "LFGMgr::GetRoles: [{}] = {}", guid.ToString(), roles);
         return roles;
     }
 
     std::string const& LFGMgr::GetComment(ObjectGuid guid)
     {
-        LOG_DEBUG("lfg", "LFGMgr::GetComment: [{}] = {}", guid.ToString(), PlayersStore[guid].GetComment());
-        return PlayersStore[guid].GetComment();
+        LOG_DEBUG("lfg", "LFGMgr::GetComment: [{}] = {}", guid.ToString(), GetPlayerData(guid).GetComment());
+        return GetPlayerData(guid).GetComment();
     }
 
     LfgDungeonSet const& LFGMgr::GetSelectedDungeons(ObjectGuid guid)
     {
         LOG_DEBUG("lfg", "LFGMgr::GetSelectedDungeons: [{}]", guid.ToString());
-        return PlayersStore[guid].GetSelectedDungeons();
+        return GetPlayerData(guid).GetSelectedDungeons();
     }
 
     LfgLockMap const& LFGMgr::GetLockedDungeons(ObjectGuid guid)
     {
         LOG_DEBUG("lfg", "LFGMgr::GetLockedDungeons: [{}]", guid.ToString());
-        return PlayersStore[guid].GetLockedDungeons();
+        return GetPlayerData(guid).GetLockedDungeons();
     }
 
     uint8 LFGMgr::GetKicksLeft(ObjectGuid guid)
     {
-        uint8 kicks = GroupsStore[guid].GetKicksLeft();
+        uint8 kicks = GetGroupData(guid).GetKicksLeft();
         LOG_DEBUG("lfg", "LFGMgr::GetKicksLeft: [{}] = {}", guid.ToString(), kicks);
         return kicks;
     }
@@ -2711,7 +2765,7 @@ namespace lfg
     {
         if (guid.IsGroup())
         {
-            LfgGroupData& data = GroupsStore[guid];
+            LfgGroupData& data = GetOrAddGroupData(guid);
             /*if (sLog->ShouldLog(LOG_FILTER_LFG, LOG_LEVEL_DEBUG))
             {
                 std::string const& ps = GetStateString(data.GetState());
@@ -2724,7 +2778,7 @@ namespace lfg
         }
         else
         {
-            LfgPlayerData& data = PlayersStore[guid];
+            LfgPlayerData& data = GetOrAddPlayerData(guid);
             /*if (sLog->ShouldLog(LOG_FILTER_LFG, LOG_LEVEL_DEBUG))
             {
                 std::string const& ps = GetStateString(data.GetState());
@@ -2740,7 +2794,7 @@ namespace lfg
     {
         if (guid.IsGroup())
         {
-            LfgGroupData& data = GroupsStore[guid];
+            LfgGroupData& data = GetOrAddGroupData(guid);
             std::string ns = GetStateString(state);
             std::string ps = GetStateString(data.GetState());
             std::string os = GetStateString(data.GetOldState());
@@ -2749,7 +2803,7 @@ namespace lfg
         }
         else
         {
-            LfgPlayerData& data = PlayersStore[guid];
+            LfgPlayerData& data = GetOrAddPlayerData(guid);
             std::string ns = GetStateString(state);
             std::string ps = GetStateString(data.GetState());
             std::string os = GetStateString(data.GetOldState());
@@ -2760,25 +2814,25 @@ namespace lfg
 
     void LFGMgr::SetCanOverrideRBState(ObjectGuid guid, bool val)
     {
-        PlayersStore[guid].SetCanOverrideRBState(val);
+        GetOrAddPlayerData(guid).SetCanOverrideRBState(val);
     }
 
     void LFGMgr::SetDungeon(ObjectGuid guid, uint32 dungeon)
     {
         LOG_DEBUG("lfg", "LFGMgr::SetDungeon: [{}] dungeon {}", guid.ToString(), dungeon);
-        GroupsStore[guid].SetDungeon(dungeon);
+        GetOrAddGroupData(guid).SetDungeon(dungeon);
     }
 
     void LFGMgr::SetRoles(ObjectGuid guid, uint8 roles)
     {
         LOG_DEBUG("lfg", "LFGMgr::SetRoles: [{}] roles: {}", guid.ToString(), roles);
-        PlayersStore[guid].SetRoles(roles);
+        GetOrAddPlayerData(guid).SetRoles(roles);
     }
 
     void LFGMgr::SetComment(ObjectGuid guid, std::string const& comment)
     {
         LOG_DEBUG("lfg", "LFGMgr::SetComment: [{}] comment: {}", guid.ToString(), comment);
-        PlayersStore[guid].SetComment(comment);
+        GetOrAddPlayerData(guid).SetComment(comment);
     }
 
     void LFGMgr::LfrSetComment(Player* p, std::string comment)
@@ -2797,28 +2851,33 @@ namespace lfg
     void LFGMgr::SetSelectedDungeons(ObjectGuid guid, LfgDungeonSet const& dungeons)
     {
         LOG_DEBUG("lfg", "LFGMgr::SetLockedDungeons: [{}]", guid.ToString());
-        PlayersStore[guid].SetSelectedDungeons(dungeons);
+        GetOrAddPlayerData(guid).SetSelectedDungeons(dungeons);
     }
 
     void LFGMgr::SetLockedDungeons(ObjectGuid guid, LfgLockMap const& lock)
     {
         LOG_DEBUG("lfg", "LFGMgr::SetLockedDungeons: [{}]", guid.ToString());
-        PlayersStore[guid].SetLockedDungeons(lock);
+        GetOrAddPlayerData(guid).SetLockedDungeons(lock);
     }
 
     void LFGMgr::DecreaseKicksLeft(ObjectGuid guid)
     {
         LOG_DEBUG("lfg", "LFGMgr::DecreaseKicksLeft: [{}]", guid.ToString());
-        GroupsStore[guid].DecreaseKicksLeft();
+        GetOrAddGroupData(guid).DecreaseKicksLeft();
     }
 
     void LFGMgr::RemoveGroupData(ObjectGuid guid)
     {
         LOG_DEBUG("lfg", "LFGMgr::RemoveGroupData: [{}]", guid.ToString());
         BootsStore.erase(guid);
-        LfgGroupDataContainer::iterator it = GroupsStore.find(guid);
-        if (it == GroupsStore.end())
-            return;
+
+        LfgGroupDataContainer::iterator it;
+        {
+            std::shared_lock<std::shared_mutex> guard(_groupsLock);
+            it = GroupsStore.find(guid);
+            if (it == GroupsStore.end())
+                return;
+        }
 
         LfgState state = GetState(guid);
         // If group is being formed after proposal success do nothing more
@@ -2833,12 +2892,14 @@ namespace lfg
                 SendLfgUpdateParty(objectGuid, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
             }
         }
+
+        std::unique_lock<std::shared_mutex> guard(_groupsLock);
         GroupsStore.erase(it);
     }
 
     TeamId LFGMgr::GetTeam(ObjectGuid guid)
     {
-        return PlayersStore[guid].GetTeam();
+        return GetPlayerData(guid).GetTeam();
     }
 
     uint8 LFGMgr::RemovePlayerFromGroup(ObjectGuid gguid, ObjectGuid guid)
@@ -2849,12 +2910,12 @@ namespace lfg
             CheckBoot(gguid);
         }
 
-        return GroupsStore[gguid].RemovePlayer(guid);
+        return GetOrAddGroupData(gguid).RemovePlayer(guid);
     }
 
     void LFGMgr::AddPlayerToGroup(ObjectGuid gguid, ObjectGuid guid)
     {
-        GroupsStore[gguid].AddPlayer(guid);
+        GetOrAddGroupData(gguid).AddPlayer(guid);
     }
 
     void LFGMgr::AddPlayerQueuedForRandomDungeonToGroup(ObjectGuid gguid, ObjectGuid guid)
@@ -2866,12 +2927,12 @@ namespace lfg
         uint32 dungeonId = *dungeons.begin();
         LFGDungeonData const* dungeon = GetLFGDungeon(dungeonId);
         if (dungeon && (dungeon->type == LFG_TYPE_RANDOM))
-            GroupsStore[gguid].AddRandomQueuedPlayer(guid);
+            GetOrAddGroupData(gguid).AddRandomQueuedPlayer(guid);
     }
 
     void LFGMgr::SetLeader(ObjectGuid gguid, ObjectGuid leader)
     {
-        GroupsStore[gguid].SetLeader(leader);
+        GetOrAddGroupData(gguid).SetLeader(leader);
     }
 
     void LFGMgr::SetTeam(ObjectGuid guid, TeamId teamId)
@@ -2879,42 +2940,42 @@ namespace lfg
         if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP))
             teamId = TEAM_ALLIANCE; // @Not Sure About That TeamId is supposed to be uint8 Team = 0(@TrinityCore)
 
-        PlayersStore[guid].SetTeam(teamId);
+        GetOrAddPlayerData(guid).SetTeam(teamId);
     }
 
     ObjectGuid LFGMgr::GetGroup(ObjectGuid guid)
     {
-        return PlayersStore[guid].GetGroup();
+        return GetPlayerData(guid).GetGroup();
     }
 
     void LFGMgr::SetGroup(ObjectGuid guid, ObjectGuid group)
     {
-        PlayersStore[guid].SetGroup(group);
+        GetOrAddPlayerData(guid).SetGroup(group);
     }
 
     LfgGuidSet const& LFGMgr::GetPlayers(ObjectGuid guid)
     {
-        return GroupsStore[guid].GetPlayers();
+        return GetGroupData(guid).GetPlayers();
     }
 
     uint8 LFGMgr::GetPlayerCount(ObjectGuid guid)
     {
-        return GroupsStore[guid].GetPlayerCount();
+        return GetGroupData(guid).GetPlayerCount();
     }
 
     ObjectGuid LFGMgr::GetLeader(ObjectGuid guid)
     {
-        return GroupsStore[guid].GetLeader();
+        return GetGroupData(guid).GetLeader();
     }
 
     void LFGMgr::SetRandomPlayersCount(ObjectGuid guid, uint8 count)
     {
-        PlayersStore[guid].SetRandomPlayersCount(count);
+        GetOrAddPlayerData(guid).SetRandomPlayersCount(count);
     }
 
     uint8 LFGMgr::GetRandomPlayersCount(ObjectGuid guid)
     {
-        return PlayersStore[guid].GetRandomPlayersCount();
+        return GetPlayerData(guid).GetRandomPlayersCount();
     }
 
     bool LFGMgr::HasIgnore(ObjectGuid guid1, ObjectGuid guid2)
@@ -2974,7 +3035,7 @@ namespace lfg
 
     bool LFGMgr::IsLfgGroup(ObjectGuid guid)
     {
-        return guid && guid.IsGroup() && GroupsStore[guid].IsLfgGroup();
+        return guid && guid.IsGroup() && GetGroupData(guid).IsLfgGroup();
     }
 
     LFGQueue& LFGMgr::GetQueue(ObjectGuid guid)
@@ -3038,7 +3099,7 @@ namespace lfg
 
     LfgUpdateData LFGMgr::GetLfgStatus(ObjectGuid guid)
     {
-        LfgPlayerData& playerData = PlayersStore[guid];
+        LfgPlayerData const& playerData = GetPlayerData(guid);
         return LfgUpdateData(LFG_UPDATETYPE_UPDATE_STATUS, playerData.GetState(), playerData.GetSelectedDungeons());
     }
 
@@ -3131,6 +3192,6 @@ namespace lfg
         if (!gguid)
             return false;
 
-        return GroupsStore[gguid].IsRandomQueuedPlayer(guid);
+        return GetGroupData(gguid).IsRandomQueuedPlayer(guid);
     }
 } // namespace lfg

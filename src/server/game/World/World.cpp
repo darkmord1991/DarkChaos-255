@@ -65,7 +65,9 @@
 #include "LootMgr.h"
 #include "M2Stores.h"
 #include "MailMgr.h"
+#include "MapLayerMgr.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "Metric.h"
 #include "MMapMgr.h"
 #include "MotdMgr.h"
@@ -292,6 +294,11 @@ void World::LoadConfigSettings(bool reload)
             MAX_UNSEEN_CREATURE_UPDATE_MS);
         _unseenCreatureUpdateMs = MAX_UNSEEN_CREATURE_UPDATE_MS;
     }
+
+    // DarkChaos: report map threads that change something outside their own map (MapThread.h)
+    DarkChaos::MapThread::SetGuardEnabled(sConfigMgr->GetOption<bool>("DC.MapThread.Guard", true));
+
+    sMapLayerMgr->LoadConfig();
 
     LOG_INFO("server.loading", "Will clear `logs` table of entries older than {} seconds every {} minutes.",
         getIntConfig(CONFIG_LOGDB_CLEARTIME), getIntConfig(CONFIG_LOGDB_CLEARINTERVAL));
@@ -1079,6 +1086,8 @@ void World::SetInitialWorldSettings()
 
     sScriptMgr->OnBeforeWorldInitialized();
 
+    sMapLayerMgr->Initialize();
+
     if (getBoolConfig(CONFIG_PRELOAD_ALL_NON_INSTANCED_MAP_GRIDS))
     {
         LOG_INFO("server.loading", "Loading All Grids For All Non-Instanced Maps...");
@@ -1369,6 +1378,10 @@ void World::Update(uint32 diff)
         DarkChaos::ScopedUpdateProfiler _prof("World.MapUpdate");
         sMapMgr->Update(diff);
     }
+
+    // DarkChaos: what the map threads left for the world thread. Before the rolls end: it can bring a new roll.
+    DarkChaos::MapThread::ProcessQueued();
+    sMapLayerMgr->Update();
 
     sGroupMgr->ProcessPendingEndRolls();
 

@@ -770,12 +770,9 @@ void Aura::UpdateTargetMap(Unit* caster, bool apply)
     // apply aura effects for units
     for (std::map<Unit*, uint8>::iterator itr = targets.begin(); itr != targets.end(); ++itr)
     {
-        if (AuraApplication* aurApp = GetApplicationOfTarget(itr->first->GetGUID()))
-        {
-            // owner has to be in world, or effect has to be applied to self
-            ASSERT((!GetOwner()->IsInWorld() && GetOwner() == itr->first) || GetOwner()->IsInMap(itr->first));
+        AuraApplication* aurApp = GetApplicationOfTarget(itr->first->GetGUID());
+        if (aurApp && CanOwnerAffect(itr->first))
             itr->first->_ApplyAura(aurApp, itr->second);
-        }
     }
 }
 
@@ -793,13 +790,21 @@ void Aura::_ApplyEffectForTargets(uint8 effIndex)
     // apply effect to targets
     for (UnitList::iterator itr = targetList.begin(); itr != targetList.end(); ++itr)
     {
-        if (GetApplicationOfTarget((*itr)->GetGUID()))
-        {
-            // owner has to be in world, or effect has to be applied to self
-            ASSERT((!GetOwner()->IsInWorld() && GetOwner() == *itr) || GetOwner()->IsInMap(*itr));
+        if (GetApplicationOfTarget((*itr)->GetGUID()) && CanOwnerAffect(*itr))
             (*itr)->_ApplyAuraEffect(this, effIndex);
-        }
     }
+}
+
+bool Aura::CanOwnerAffect(Unit const* target) const
+{
+    // owner has to be in world, or effect has to be applied to self
+    WorldObject const* owner = GetOwner();
+    if ((!owner->IsInWorld() && owner == target) || owner->IsInMap(target))
+        return true;
+
+    LOG_ERROR("spells.aura", "Aura {} of {} has a target on another map: {}", GetId(), owner->GetGUID().ToString(),
+        target->GetGUID().ToString());
+    return false;
 }
 
 // Permanent, no periodic effect and no removed application to delete: all that UpdateOwner does for such an aura is the

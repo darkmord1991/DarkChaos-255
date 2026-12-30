@@ -99,13 +99,20 @@ void LootItemStorage::RemoveEntryFromDB(ObjectGuid containerGUID, uint32 itemid,
 
 void LootItemStorage::AddNewStoredLoot(Loot* loot, Player* player)
 {
-    if (lootItemStore.find(loot->containerGUID) != lootItemStore.end())
+    StoredLootItemList* newList = nullptr;
+    {
+        std::lock_guard<std::mutex> guard(_storeLock);
+        if (auto [itr, added] = lootItemStore.try_emplace(loot->containerGUID); added)
+            newList = &itr->second;
+    }
+
+    if (!newList)
     {
         LOG_INFO("misc", "LootItemStorage::AddNewStoredLoot (A1) - {}!", loot->containerGUID.ToString());
         return;
     }
 
-    StoredLootItemList& itemList = lootItemStore[loot->containerGUID];
+    StoredLootItemList& itemList = *newList;
 
     // Gold at first
     if (loot->gold)
@@ -151,6 +158,19 @@ void LootItemStorage::AddNewStoredLoot(Loot* loot, Player* player)
     CharacterDatabase.CommitTransaction(trans);
 }
 
+StoredLootItemList* LootItemStorage::FindStoredLoot(ObjectGuid containerGUID)
+{
+    std::lock_guard<std::mutex> guard(_storeLock);
+    LootItemContainer::iterator itr = lootItemStore.find(containerGUID);
+    return itr != lootItemStore.end() ? &itr->second : nullptr;
+}
+
+void LootItemStorage::EraseStoredLoot(ObjectGuid containerGUID)
+{
+    std::lock_guard<std::mutex> guard(_storeLock);
+    lootItemStore.erase(containerGUID);
+}
+
 void LootItemStorage::AddEntriesToDB(ObjectGuid containerGUID, StoredLootItemList const& itemList,
     CharacterDatabaseTransaction trans)
 {
@@ -178,13 +198,13 @@ void LootItemStorage::AddEntriesToDB(ObjectGuid containerGUID, StoredLootItemLis
 
 void LootItemStorage::SaveStoredLoot(ObjectGuid containerGUID, CharacterDatabaseTransaction trans)
 {
-    LootItemContainer::const_iterator itr = lootItemStore.find(containerGUID);
-    if (itr == lootItemStore.end())
+    StoredLootItemList const* itemList = FindStoredLoot(containerGUID);
+    if (!itemList)
         return;
 
     // A new container that was already opened has its rows
     RemoveStoredLootFromDB(containerGUID, trans);
-    AddEntriesToDB(containerGUID, itr->second, trans);
+    AddEntriesToDB(containerGUID, *itemList, trans);
 }
 
 bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
@@ -196,13 +216,13 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
     }
 
     Loot* loot = &item->loot;
-    LootItemContainer::iterator itr = lootItemStore.find(loot->containerGUID);
-    if (itr == lootItemStore.end())
+    StoredLootItemList* storedLoot = FindStoredLoot(loot->containerGUID);
+    if (!storedLoot)
         return false;
 
     loot->clear();
 
-    StoredLootItemList& itemList = itr->second;
+    StoredLootItemList& itemList = *storedLoot;
     for (StoredLootItemList::iterator it2 = itemList.begin(); it2 != itemList.end(); ++it2)
     {
         if (it2->itemid == 0)
@@ -268,16 +288,17 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
 
 bool LootItemStorage::HasStoredLoot(ObjectGuid containerGUID) const
 {
-    return lootItemStore.find(containerGUID) != lootItemStore.end();
+    std::lock_guard<std::mutex> guard(_storeLock);
+    return lootItemStore.contains(containerGUID);
 }
 
 void LootItemStorage::RemoveStoredLootItem(ObjectGuid containerGUID, uint32 itemid, uint32 count, Loot* loot, uint32 itemIndex, CharacterDatabaseTransaction trans /*= nullptr*/)
 {
-    LootItemContainer::iterator itr = lootItemStore.find(containerGUID);
-    if (itr == lootItemStore.end())
+    StoredLootItemList* storedLoot = FindStoredLoot(containerGUID);
+    if (!storedLoot)
         return;
 
-    StoredLootItemList& itemList = itr->second;
+    StoredLootItemList& itemList = *storedLoot;
     for (StoredLootItemList::iterator it2 = itemList.begin(); it2 != itemList.end(); ++it2)
         if (it2->itemid == itemid && it2->count == count && it2->itemIndex == itemIndex)
         {
@@ -293,17 +314,17 @@ void LootItemStorage::RemoveStoredLootItem(ObjectGuid containerGUID, uint32 item
         if (!itemList.empty())
             RemoveStoredLoot(containerGUID, trans);
         else
-            lootItemStore.erase(itr);
+            EraseStoredLoot(containerGUID);
     }
 }
 
 void LootItemStorage::RemoveStoredLootMoney(ObjectGuid containerGUID, Loot* loot, CharacterDatabaseTransaction trans /*= nullptr*/)
 {
-    LootItemContainer::iterator itr = lootItemStore.find(containerGUID);
-    if (itr == lootItemStore.end())
+    StoredLootItemList* storedLoot = FindStoredLoot(containerGUID);
+    if (!storedLoot)
         return;
 
-    StoredLootItemList& itemList = itr->second;
+    StoredLootItemList& itemList = *storedLoot;
     for (StoredLootItemList::iterator it2 = itemList.begin(); it2 != itemList.end(); ++it2)
         if (it2->itemid == 0)
         {
@@ -319,13 +340,13 @@ void LootItemStorage::RemoveStoredLootMoney(ObjectGuid containerGUID, Loot* loot
         if (!itemList.empty())
             RemoveStoredLoot(containerGUID, trans);
         else
-            lootItemStore.erase(itr);
+            EraseStoredLoot(containerGUID);
     }
 }
 
 void LootItemStorage::RemoveStoredLoot(ObjectGuid containerGUID, CharacterDatabaseTransaction trans /*= nullptr*/)
 {
-    lootItemStore.erase(containerGUID);
+    EraseStoredLoot(containerGUID);
     RemoveStoredLootFromDB(containerGUID, trans);
 }
 

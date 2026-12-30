@@ -21,8 +21,10 @@
 #include "DC/ItemUpgrades/ItemUpgradeManager.h"
 #include "DC/Seasons/DCWeeklyResetHub.h"
 #include "DC/CrossSystem/CrossSystemDbSchema.h"
+#include "DC/CrossSystem/CrossSystemWorldBossMgr.h"
 #include "DC/CrossSystem/RewardDistributor.h"
 #include "DC/CrossSystem/SeasonResolver.h"
+#include "DC/RareSpawns/dc_rare_loot.h"
 #include <sstream>
 #include <mutex>
 #include <unordered_set>
@@ -368,6 +370,15 @@ namespace DarkChaos
 
                 tokens = static_cast<uint32>(it->second.first * multiplier);
                 essence = static_cast<uint32>(it->second.second * multiplier);
+            }
+
+            // One boss or rare pays a character once in the time its loot is locked: a registered world boss
+            // for seven days, a rare until it is back when the map has several layers.
+            if ((tokens > 0 || essence > 0) && (sWorldBossMgr->IsRewardLocked(player, creature) ||
+                !DarkChaos::RareLoot::Claim(player, creature)))
+            {
+                tokens = 0;
+                essence = 0;
             }
 
             bool success = false;

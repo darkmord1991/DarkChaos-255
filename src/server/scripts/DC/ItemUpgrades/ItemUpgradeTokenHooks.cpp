@@ -29,6 +29,7 @@
 #include "WorldSession.h"
 #include "DC/CrossSystem/SeasonResolver.h"
 #include "DC/CrossSystem/CrossSystemUtilities.h"
+#include "DC/CrossSystem/CrossSystemWorldBossMgr.h"
 #include "DC/Seasons/DCWeeklyResetHub.h"
 #include "DC/AddonExtension/dc_addon_namespace.h"
 #include "DatabaseEnv.h"
@@ -801,6 +802,10 @@ namespace DarkChaos
 
                 if (is_world_boss)
                 {
+                    // The same lock as for its loot
+                    if (sWorldBossMgr->IsRewardLocked(player, creature))
+                        return;
+
                     token_reward = WorldBossReward();
                     essence_reward = WorldBossEssence();
                     reward_reason << "World Boss: " << creature->GetName();

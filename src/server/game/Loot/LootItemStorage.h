@@ -22,6 +22,7 @@
 #include "Item.h"
 #include "LootMgr.h"
 #include <list>
+#include <mutex>
 
 struct StoredLootItem
 {
@@ -77,6 +78,13 @@ private:
     void AddEntriesToDB(ObjectGuid containerGUID, StoredLootItemList const& itemList,
         CharacterDatabaseTransaction trans);
 
+    // The stored loot of a container, or null. Only the thread of the container's owner uses or erases the list, and it
+    // stays in place when others are added, so it is read and changed without the lock.
+    [[nodiscard]] StoredLootItemList* FindStoredLoot(ObjectGuid containerGUID);
+    void EraseStoredLoot(ObjectGuid containerGUID);
+
+    // DarkChaos: players on all maps open containers, disenchant and prospect at the same time
+    mutable std::mutex _storeLock; // guards lootItemStore, never held while anything else is called
     LootItemContainer lootItemStore;
 };
 

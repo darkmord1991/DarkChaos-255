@@ -36,6 +36,13 @@
 // different spawn point from the one that died, so a spawn-id key would never
 // match.
 //
+// Every layer of a map (MapLayer.h) has its own rares, so all state here is kept
+// by layer and entry, and only players of that layer hear of a change. The
+// registry of the first layer is built at the start and lists every rare. A
+// further layer starts with all of them alive and only adds a record when one
+// of its rares dies. dc_rare_loot.cpp keeps the loot of a rare from being
+// taken once per layer.
+//
 // Both hooks run on map-update threads, which may be several. The pending set is
 // mutex-guarded, and the broadcast itself is queued and drained on the world
 // thread in OnUpdate rather than iterating the session list from a map thread.
@@ -55,6 +62,7 @@
 #include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "Log.h"
+#include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -73,10 +81,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 #include "dc_update_profiler.h"
 
@@ -107,11 +118,15 @@ namespace
     // Records per snapshot message. The Broken Isles alone track about 190 rares, near 50 KB in one message.
     constexpr uint32 SNAPSHOT_BATCH_SIZE = 40;
 
-    // Live registry: one record per tracked rare, keyed by creature_template
-    // entry (not spawn id, for the same pooling reason as sPendingRespawn).
+    // Layer and creature_template entry (not spawn id, see above). Sorted, so the
+    // records of the first layer come first.
+    using RareKey = std::pair<uint32, uint32>;
+
+    // Live registry: one record per tracked rare, see RareKey.
     struct RareState
     {
         uint32 entry{0};
+        uint32 layer{0};
         std::string name;
         uint32 mapId{0};
         uint32 zoneId{0};
@@ -134,9 +149,9 @@ namespace
     };
 
     std::mutex sStateMutex;
-    std::unordered_set<uint32> sPendingRespawn;
-    std::unordered_map<uint32, time_t> sLastAnnounce;
-    std::unordered_map<uint32, RareState> sRares;
+    std::set<RareKey> sPendingRespawn;
+    std::map<RareKey, time_t> sLastAnnounce;
+    std::map<RareKey, RareState> sRares;
 
     std::mutex sQueueMutex;
     std::vector<RareAnnouncement> sQueue;
@@ -244,6 +259,17 @@ namespace
         return creature->GetRespawnDelay() >= GetMinRespawnSecs(creature->GetMapId());
     }
 
+    uint32 GetLayer(WorldObject const* object)
+    {
+        Map const* map = object->FindMap();
+        return map ? map->GetLayer() : 0;
+    }
+
+    RareKey GetKey(Creature const* creature)
+    {
+        return { GetLayer(creature), creature->GetEntry() };
+    }
+
     std::string GetZoneName(uint32 zoneId)
     {
         if (AreaTableEntry const* area = sAreaTableStore.LookupEntry(zoneId))
@@ -315,6 +341,7 @@ namespace
     {
         RareState state;
         state.entry = creature->GetEntry();
+        state.layer = GetLayer(creature);
         state.name = creature->GetName();
         state.mapId = creature->GetMapId();
         state.zoneId = creature->GetZoneId();
@@ -327,7 +354,9 @@ namespace
             std::lock_guard<std::mutex> guard(sStateMutex);
 
             // Never trade a known-good pin position for an unresolvable one.
-            auto stored = sRares.find(state.entry);
+            auto stored = sRares.find({ state.layer, state.entry });
+            if (stored == sRares.end())
+                stored = sRares.find({ 0, state.entry });
             if (!state.hasNormalized && stored != sRares.end() && stored->second.hasNormalized)
             {
                 state.pageZoneId = stored->second.pageZoneId;
@@ -336,7 +365,7 @@ namespace
                 state.hasNormalized = true;
             }
 
-            sRares[state.entry] = state;
+            sRares[{ state.layer, state.entry }] = state;
         }
 
         RareAnnouncement announcement;
@@ -386,6 +415,12 @@ namespace
         return record;
     }
 
+    // A player on another map only hears of the first layer, or a rare would be announced once per layer.
+    bool IsInLayer(Player const* player, RareState const& state)
+    {
+        return state.layer == (player->GetMapId() == state.mapId ? GetLayer(player) : 0);
+    }
+
     bool IsInScope(Player const* player, RareState const& state)
     {
         switch (sConfig.scope)
@@ -418,7 +453,7 @@ namespace
         for (auto const& session : sWorldSessionMgr->GetAllSessions())
         {
             Player* player = session.second ? session.second->GetPlayer() : nullptr;
-            if (!player || !player->IsInWorld())
+            if (!player || !player->IsInWorld() || !IsInLayer(player, state))
                 continue;
 
             // The chat line is scope-limited, but the pin update is not: a player
@@ -440,8 +475,9 @@ namespace
             ++recipients;
         }
 
-        LOG_DEBUG("scripts.dc", "RareSpawnAnnounce: {} (entry {}) {} on map {} zone {}, sent to {} player(s){}",
-            state.name, state.entry, announcement.action, state.mapId,
+        LOG_DEBUG("scripts.dc", "RareSpawnAnnounce: {} (entry {}) {} on map {} layer {} zone {}, sent to {} player(s)"
+            "{}",
+            state.name, state.entry, announcement.action, state.mapId, state.layer + 1,
             state.zoneId, recipients, state.hasNormalized ? "" : " (no map position)");
     }
 
@@ -501,7 +537,7 @@ namespace
                 continue;
 
             std::lock_guard<std::mutex> guard(sStateMutex);
-            if (sRares.find(entry) != sRares.end())
+            if (sRares.find({ 0, entry }) != sRares.end())
                 continue;
 
             // creature.zoneId is a cached helper column: 0 on some imports (all of
@@ -528,7 +564,7 @@ namespace
             if (!state.hasNormalized)
                 ++unplaceable;
 
-            sRares[entry] = std::move(state);
+            sRares[{ 0, entry }] = std::move(state);
             ++tracked;
         } while (result->NextRow());
 
@@ -568,10 +604,10 @@ namespace
                 continue;
 
             std::lock_guard<std::mutex> guard(sStateMutex);
-            if (sPendingRespawn.insert(data->id).second)
+            if (sPendingRespawn.insert({ 0, data->id }).second)
                 ++seeded;
 
-            auto stored = sRares.find(data->id);
+            auto stored = sRares.find({ 0, data->id });
             if (stored != sRares.end())
             {
                 stored->second.alive = false;
@@ -580,6 +616,19 @@ namespace
         } while (result->NextRow());
 
         LOG_INFO("scripts.dc", "RareSpawnAnnounce: re-armed {} rare(s) that were dead at shutdown", seeded);
+    }
+
+    // For a further layer. Without a record of its own nobody has killed the rare there. Called under sStateMutex.
+    RareState GetStateInLayer(RareState const& first, uint32 layer)
+    {
+        if (auto const itr = sRares.find({ layer, first.entry }); itr != sRares.end())
+            return itr->second;
+
+        RareState state = first;
+        state.layer = layer;
+        state.alive = true;
+        state.respawnAt = 0;
+        return state;
     }
 
     class RareSpawnAnnounceUnitScript : public UnitScript
@@ -598,7 +647,7 @@ namespace
 
             {
                 std::lock_guard<std::mutex> guard(sStateMutex);
-                sPendingRespawn.insert(creature->GetEntry());
+                sPendingRespawn.insert(GetKey(creature));
             }
 
             // Status-only push, no chat line: the pin has to stop claiming the
@@ -621,7 +670,7 @@ namespace
             if (!IsTrackedRare(creature))
                 return;
 
-            uint32 const entry = creature->GetEntry();
+            RareKey const key = GetKey(creature);
             time_t const now = GameTime::GetGameTime().count();
             bool announce = true;
 
@@ -629,17 +678,17 @@ namespace
                 std::lock_guard<std::mutex> guard(sStateMutex);
 
                 // Not armed by a kill: initial spawn or a grid reload, stay quiet.
-                auto pending = sPendingRespawn.find(entry);
+                auto pending = sPendingRespawn.find(key);
                 if (pending == sPendingRespawn.end())
                     return;
 
                 sPendingRespawn.erase(pending);
 
-                auto last = sLastAnnounce.find(entry);
+                auto last = sLastAnnounce.find(key);
                 if (last != sLastAnnounce.end() && now - last->second < static_cast<time_t>(sConfig.cooldownSecs))
                     announce = false; // no chat line, but the map pin still has to come back to life
                 else
-                    sLastAnnounce[entry] = now;
+                    sLastAnnounce[key] = now;
             }
 
             Enqueue(creature, "respawn", true, announce && !sConfig.quietMaps.count(creature->GetMapId()));
@@ -713,20 +762,25 @@ void DCAddon::RareSpawns::SendSnapshot(Player* player)
     if (sConfig.maps.find(mapId) == sConfig.maps.end())
         return;
 
+    uint32 const layer = GetLayer(player);
+
     // The client adds up partial lists, so a long one goes out in several messages.
     std::vector<DCAddon::JsonValue> batches;
     uint32 count = 0;
     {
         std::lock_guard<std::mutex> guard(sStateMutex);
-        for (auto const& itr : sRares)
+        for (auto const& [key, first] : sRares)
         {
-            if (itr.second.mapId != mapId)
+            if (key.first)                                  // the first layer has every rare
+                break;
+
+            if (first.mapId != mapId)
                 continue;
 
             if (count % SNAPSHOT_BATCH_SIZE == 0)
                 batches.emplace_back().SetArray();
 
-            batches.back().Push(BuildRecordJson(itr.second, "snapshot"));
+            batches.back().Push(BuildRecordJson(layer ? GetStateInLayer(first, layer) : first, "snapshot"));
             ++count;
         }
     }

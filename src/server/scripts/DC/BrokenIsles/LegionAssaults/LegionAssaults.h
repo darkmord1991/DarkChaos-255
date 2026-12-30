@@ -56,7 +56,8 @@ namespace DarkChaos::LegionAssaults
     // In the middle of the screen and in the chat; bots get nothing.
     void Tell(Player* player, std::string const& text);
 
-    // legion_assault_battle_dc.cpp: whatever the last battle of this zone called and is still there
+    // legion_assault_battle_dc.cpp: whatever the last battles of this zone called and is still there, in all layers.
+    // On the world thread.
     void RemoveBattle(uint8 zone);
 }
 

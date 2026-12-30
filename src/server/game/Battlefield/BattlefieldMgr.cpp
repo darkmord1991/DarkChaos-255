@@ -16,9 +16,17 @@
  */
 
 #include "BattlefieldMgr.h"
+#include "Map.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "Zones/BattlefieldWG.h"
+
+// DarkChaos: another map thread may change the players of a battlefield, so the further layers do not even look
+static bool IsInLayer(WorldObject const* object)
+{
+    Map const* map = object->FindMap();
+    return map && map->IsLayer();
+}
 
 BattlefieldMgr::BattlefieldMgr() : _updateTimer(0)
 {
@@ -68,7 +76,7 @@ void BattlefieldMgr::AddZone(uint32 zoneId, Battlefield* handle)
 void BattlefieldMgr::HandlePlayerEnterZone(Player* player, uint32 zoneId)
 {
     auto itr = _battlefieldMap.find(zoneId);
-    if (itr == _battlefieldMap.end())
+    if (itr == _battlefieldMap.end() || IsInLayer(player))
         return;
 
     if (itr->second->HasPlayer(player) || !itr->second->IsEnabled())
@@ -81,7 +89,7 @@ void BattlefieldMgr::HandlePlayerEnterZone(Player* player, uint32 zoneId)
 void BattlefieldMgr::HandlePlayerLeaveZone(Player* player, uint32 zoneId)
 {
     auto itr = _battlefieldMap.find(zoneId);
-    if (itr == _battlefieldMap.end())
+    if (itr == _battlefieldMap.end() || IsInLayer(player))
         return;
 
     // teleport: remove once in removefromworld, once in updatezone
@@ -107,6 +115,11 @@ Battlefield* BattlefieldMgr::GetBattlefieldToZoneId(uint32 zoneId)
     if (!itr->second->IsEnabled())
         return nullptr;
     return itr->second;
+}
+
+Battlefield* BattlefieldMgr::GetBattlefieldFor(WorldObject const* object)
+{
+    return IsInLayer(object) ? nullptr : GetBattlefieldToZoneId(object->GetZoneId());
 }
 
 Battlefield* BattlefieldMgr::GetBattlefieldByBattleId(uint32 battleId)

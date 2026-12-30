@@ -82,6 +82,14 @@ local DEFAULTS = {
             flashCritical = true,
             maxTooltipEntries = 4,
         },
+        ["DCInfoBar_Layer"] = {
+            enabled = true,
+            side = "left",
+            priority = 50,
+            showLabel = true,
+            showIcon = true,
+            alwaysShow = false,  -- also while only one layer is open
+        },
         ["DCInfoBar_Location"] = {
             enabled = true,
             side = "left",

@@ -93,6 +93,10 @@ namespace DC
             NotCredited
         };
         KillCredit GetKillCredit(Player const* player, ObjectGuid corpse) const;
+        // The kill of this boss gives the player no tokens either: the same lock as for its loot.
+        // To be asked after the boss's JustDied, like the hooks for a kill are. False for every
+        // creature that is not registered here.
+        bool IsRewardLocked(Player const* player, Creature const* boss) const;
         // Clear a player's lockout on this boss (GM tooling / testing).
         void ClearPlayerLockout(Player* player, uint32 entry);
         // "1d 4h 12m" style formatter for lockout durations (shared by the loot message and commands).

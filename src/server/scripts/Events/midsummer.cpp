@@ -20,6 +20,7 @@
 #include "GameEventMgr.h"
 #include "GameObjectScript.h"
 #include "GameTime.h"
+#include "Map.h"
 #include "Player.h"
 #include "PlayerScript.h"
 #include "ScriptedCreature.h"
@@ -56,7 +57,9 @@ enum eBonfire
     COUNT_GO_BONFIRE_CITY       = 9,
 };
 
-static bool BonfireStampedOutState[COUNT_GO_BONFIRE_ALLIANCE + COUNT_GO_BONFIRE_HORDE];
+// DarkChaos: every layer of a map has bonfires of its own. The store below names those of the first layer.
+constexpr uint32 COUNT_BONFIRE_STATES = COUNT_GO_BONFIRE_ALLIANCE + COUNT_GO_BONFIRE_HORDE;
+static bool BonfireStampedOutState[COUNT_BONFIRE_STATES * DarkChaos::MapLayer::MAX_LAYERS];
 
 // <mapId, zoneId, teamId>, <state>
 const std::map<std::tuple<uint32, uint32, TeamId>, bool*> BonfireStateStore = {
@@ -147,6 +150,12 @@ uint32 const GoBonfireAlliance[COUNT_GO_BONFIRE_ALLIANCE] = { 187564, 187914, 18
 uint32 const GoBonfireHorde[COUNT_GO_BONFIRE_HORDE] = { 187559, 187947, 187948, 187949, 187950, 187951, 187952, 187953, 187954, 187955, 187956, 187957, 187958, 187959, 187960, 187961, 187962, 187963, 187964, 187965, 187966, 187967, 187968, 187969, 187970, 187971, 187972, 187973, 187974, 187975, 194033, 194034, 194037, 194039, 194042, 194043, 194046, 194048 };
 uint32 const GoBonfireCity[COUNT_GO_BONFIRE_CITY] = { 181332, 181333, 181334, 181335, 181336, 181337, 188128, 188129, 188352 };
 
+static bool* GetBonfireState(Map const* map, uint32 zoneId, TeamId teamId)
+{
+    auto itr = BonfireStateStore.find(std::make_tuple(map->GetId(), zoneId, teamId));
+    return itr != BonfireStateStore.end() ? itr->second + map->GetLayer() * COUNT_BONFIRE_STATES : nullptr;
+}
+
 class MidsummerPlayerScript : public PlayerScript
 {
 public:
@@ -159,10 +168,9 @@ public:
         if (!IsHolidayActive(HOLIDAY_FIRE_FESTIVAL))
             return;
 
-        auto itr = BonfireStateStore.find(std::make_tuple(player->GetMapId(), newZone, player->GetTeamId()));
-        if ((itr != BonfireStateStore.end()) && (itr->second))
+        if (bool const* isStampedOut = GetBonfireState(player->GetMap(), newZone, player->GetTeamId()))
         {
-            if (!(*(itr->second)))
+            if (!*isStampedOut)
             {
                 if (!player->HasAura(SPELL_BONFIRES_BLESSING))
                     player->CastSpell(player, SPELL_BONFIRES_BLESSING, true);
@@ -316,10 +324,8 @@ struct npc_midsummer_bonfire : public ScriptedAI
         if (_type == BONFIRE_TYPE_NONE)
             return false;
 
-        auto itr = BonfireStateStore.find(std::make_tuple(me->GetMapId(), me->GetZoneId(), _teamId));
-        if ((itr != BonfireStateStore.end()) && (itr->second))
-            _isStampedOut = itr->second;
-        else
+        _isStampedOut = GetBonfireState(me->GetMap(), me->GetZoneId(), _teamId);
+        if (!_isStampedOut)
             LOG_ERROR("scripts.midsummer", "NPC {} (GUID{}) in map {}, zone {} with teamId {} can't locate its entry within BonfireStateStore", me->GetGUID().GetEntry(), me->GetSpawnId(), me->GetMapId(), me->GetZoneId(), _teamId);
 
         Ignite();

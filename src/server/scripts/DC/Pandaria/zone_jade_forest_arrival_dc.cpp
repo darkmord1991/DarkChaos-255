@@ -847,7 +847,7 @@ public:
     // on every map entry, the login's included; LandOnDeck leaves a player the login rescue moved alone.
     void OnPlayerMapChanged(Player* player) override
     {
-        if (IsOnShip(player) && IsShipModeOn() && HasShipBusiness(player))
+        if (!player->IsChangingLayer() && IsOnShip(player) && IsShipModeOn() && HasShipBusiness(player))
             LandOnDeck(player);
     }
 

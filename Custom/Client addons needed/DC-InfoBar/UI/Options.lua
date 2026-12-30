@@ -243,6 +243,7 @@ function DCInfoBar:CreatePluginsTab(parent)
         { id = "DCInfoBar_Affixes", name = "Weekly Affixes", category = "Server Data" },
         { id = "DCInfoBar_WorldBoss", name = "World Boss Timers", category = "Server Data" },
         { id = "DCInfoBar_Events", name = "Zone Events", category = "Server Data" },
+        { id = "DCInfoBar_Layer", name = "Layer", category = "Server Data" },
         { id = "DCInfoBar_Location", name = "Location", category = "Character" },
         { id = "DCInfoBar_XPRep", name = "XP / Reputation", category = "Character" },
         -- Right side

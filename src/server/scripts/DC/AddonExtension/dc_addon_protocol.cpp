@@ -2761,6 +2761,7 @@ namespace DCAddon
             { Module::BEASTMASTER, EXT }, { Module::TALENTS, EXT },
             { Module::PATH, EXT },        { Module::PROFESSIONS, EXT },
             { Module::WORLD_QUESTS, EXT }, { Module::PETS, EXT },
+            { Module::LAYERS, EXT },
         };
         return s_map;
     }

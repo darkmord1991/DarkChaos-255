@@ -37,6 +37,7 @@
 #include "LFGMgr.h"
 #include "Log.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "Pet.h"
 #include "Player.h"
 #include "PoolMgr.h"
@@ -2709,6 +2710,8 @@ void ObjectMgr::LoadCreatureSparring()
 
 void ObjectMgr::AddCreatureToGrid(ObjectGuid::LowType guid, CreatureData const* data)
 {
+    DarkChaos::MapThread::CheckWorldThread(DarkChaos::MapThread::Place::SpawnLists);
+
     uint8 mask = data->spawnMask;
     for (uint8 i = 0; mask != 0; i++, mask >>= 1)
     {
@@ -2723,6 +2726,8 @@ void ObjectMgr::AddCreatureToGrid(ObjectGuid::LowType guid, CreatureData const* 
 
 void ObjectMgr::RemoveCreatureFromGrid(ObjectGuid::LowType guid, CreatureData const* data)
 {
+    DarkChaos::MapThread::CheckWorldThread(DarkChaos::MapThread::Place::SpawnLists);
+
     uint8 mask = data->spawnMask;
     for (uint8 i = 0; mask != 0; i++, mask >>= 1)
     {
@@ -2783,6 +2788,17 @@ ObjectGuid::LowType ObjectMgr::AddGOData(uint32 entry, uint32 mapId, float x, fl
         }
     }
 
+    // DarkChaos: a layer that has not loaded the grid spawns it from the data when it does
+    for (Map* layer : sMapMgr->GetLayers(mapId))
+    {
+        if (!layer->IsGridLoaded(x, y))
+            continue;
+
+        GameObject* go = IsGameObjectStaticTransport(data.id) ? new StaticTransport() : new GameObject();
+        if (!go->LoadGameObjectFromDB(spawnId, layer))
+            delete go;
+    }
+
     LOG_DEBUG("maps", "AddGOData: spawnId {} entry {} map {} x {} y {} z {} o {}", spawnId, entry, mapId, x, y, z, o);
 
     return spawnId;
@@ -2837,6 +2853,16 @@ ObjectGuid::LowType ObjectMgr::AddCreData(uint32 entry, uint32 mapId, float x, f
             delete creature;
             return 0;
         }
+    }
+
+    for (Map* layer : sMapMgr->GetLayers(mapId))
+    {
+        if (!layer->IsGridLoaded(x, y))
+            continue;
+
+        Creature* creature = new Creature();
+        if (!creature->LoadCreatureFromDB(spawnId, layer, true, true))
+            delete creature;
     }
 
     return spawnId;
@@ -3161,6 +3187,8 @@ GameObjectData const* ObjectMgr::LoadGameObjectDataFromDB(ObjectGuid::LowType sp
 
 void ObjectMgr::AddGameobjectToGrid(ObjectGuid::LowType guid, GameObjectData const* data)
 {
+    DarkChaos::MapThread::CheckWorldThread(DarkChaos::MapThread::Place::SpawnLists);
+
     uint8 mask = data->spawnMask;
     for (uint8 i = 0; mask != 0; i++, mask >>= 1)
     {
@@ -3175,6 +3203,8 @@ void ObjectMgr::AddGameobjectToGrid(ObjectGuid::LowType guid, GameObjectData con
 
 void ObjectMgr::RemoveGameobjectFromGrid(ObjectGuid::LowType guid, GameObjectData const* data)
 {
+    DarkChaos::MapThread::CheckWorldThread(DarkChaos::MapThread::Place::SpawnLists);
+
     uint8 mask = data->spawnMask;
     for (uint8 i = 0; mask != 0; i++, mask >>= 1)
     {

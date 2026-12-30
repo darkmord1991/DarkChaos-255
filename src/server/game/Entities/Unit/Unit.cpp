@@ -50,6 +50,7 @@
 #include "HalfTest.h"
 #include "Log.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "MapTickStats.h"
 #include "MovementGenerator.h"
 #include "MovementPackets.h"
@@ -1074,6 +1075,9 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
     bool /*allowGM*/, Spell const* damageSpell /*= nullptr*/, bool skipCombat /*= false*/,
     bool isPeriodicTransfer /*= false*/)
 {
+    DarkChaos::MapThread::Check(victim, DarkChaos::MapThread::Place::DealDamage);
+    DarkChaos::MapThread::Check(attacker, DarkChaos::MapThread::Place::DealDamage);
+
     bool const isPeriodicDamage = isPeriodicTransfer || damagetype == DOT;
 
     damage = sScriptMgr->DealDamage(attacker, victim, damage, damagetype);
@@ -5000,6 +5004,9 @@ Aura* Unit::_TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8
 
 void Unit::_AddAura(UnitAura* aura, Unit* caster)
 {
+    DarkChaos::MapThread::Check(this, DarkChaos::MapThread::Place::AddAura);
+    DarkChaos::MapThread::Check(caster, DarkChaos::MapThread::Place::AddAura);
+
     ASSERT(!m_cleanupDone);
     AuraMap::iterator const position = m_ownedAuras.insert(AuraMap::value_type(aura->GetId(), aura));
     m_idleOwnedAuras.insert(m_idleOwnedAuras.begin() + m_ownedAuras.index_of(position), OWNED_AURA_ACTIVE);
@@ -8392,6 +8399,9 @@ void Unit::SetPvPStateFlag(UnitPVPStateFlags flag, bool state)
 
 void Unit::SetMinion(Minion* minion, bool apply)
 {
+    DarkChaos::MapThread::Check(this, DarkChaos::MapThread::Place::SetMinion);
+    DarkChaos::MapThread::Check(minion, DarkChaos::MapThread::Place::SetMinion);
+
     LOG_DEBUG("entities.unit", "SetMinion {} for {}, apply {}", minion->GetEntry(), GetEntry(), apply);
 
     if (apply)
@@ -13651,6 +13661,8 @@ MovementGeneratorType Unit::GetDefaultMovementType() const
 
 void Unit::StopMoving()
 {
+    DarkChaos::MapThread::Check(this, DarkChaos::MapThread::Place::StopMoving);
+
     ClearUnitState(UNIT_STATE_MOVING);
 
     // not need send any packets if not in world or not moving
@@ -14938,7 +14950,7 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         if (OutdoorPvP* pvp = player->GetOutdoorPvP())
             pvp->HandleKill(player, victim);
 
-        if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(player->GetZoneId()))
+        if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldFor(player))
             bf->HandleKill(player, victim);
     }
 
@@ -15346,6 +15358,9 @@ void Unit::SetConfused(bool apply)
 
 bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* aurApp)
 {
+    DarkChaos::MapThread::Check(this, DarkChaos::MapThread::Place::SetCharmedBy);
+    DarkChaos::MapThread::Check(charmer, DarkChaos::MapThread::Place::SetCharmedBy);
+
     if (!charmer)
         return false;
 
@@ -16192,6 +16207,8 @@ void Unit::UpdateObjectVisibility(bool forced, bool /*fromUpdate*/)
 
 void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
 {
+    DarkChaos::MapThread::Check(this, DarkChaos::MapThread::Place::KnockbackFrom);
+
     // The client that moves the unit launches it. For a player under Mind Control that is the controller's client: the
     // player's own client would take the control back
     Player* player = const_cast<Player*>(GetClientControlling());
@@ -16443,6 +16460,9 @@ void Unit::EnterVehicleBeforeCreate(Vehicle* vehicle, int8 seatId)
 
 void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* aurApp)
 {
+    DarkChaos::MapThread::Check(this, DarkChaos::MapThread::Place::EnterVehicle);
+    DarkChaos::MapThread::Check(vehicle->GetBase(), DarkChaos::MapThread::Place::EnterVehicle);
+
     // Must be called only from aura handler
     if (!IsAlive() || GetVehicleKit() == vehicle || vehicle->GetBase()->IsOnVehicle(this))
         return;

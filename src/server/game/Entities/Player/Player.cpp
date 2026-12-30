@@ -65,6 +65,7 @@
 #include "LFGMgr.h"
 #include "Log.h"
 #include "LootItemStorage.h"
+#include "MapLayerMgr.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
 #include "MovementTypedefs.h"
@@ -9346,9 +9347,11 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
     // data depends on zoneid/mapid...
     uint32 mapId = GetMapId();
     Battleground* battleground = GetBattleground();
-    OutdoorPvP* outdoorPvP = sOutdoorPvPMgr->GetOutdoorPvPToZoneId(zoneId);
+    // DarkChaos: both belong to the first layer of the map
+    bool const isLayer = GetMap()->IsLayer();
+    OutdoorPvP* outdoorPvP = isLayer ? nullptr : sOutdoorPvPMgr->GetOutdoorPvPToZoneId(zoneId);
     InstanceScript* instance = GetInstanceScript();
-    Battlefield* battlefield = sBattlefieldMgr->GetBattlefieldToZoneId(zoneId);
+    Battlefield* battlefield = isLayer ? nullptr : sBattlefieldMgr->GetBattlefieldToZoneId(zoneId);
 
     LOG_DEBUG("network", "Sending SMSG_INIT_WORLD_STATES to Map: {}, Zone: {}", mapId, zoneId);
 
@@ -13237,7 +13240,7 @@ Battleground* Player::GetBattleground(bool create) const
 
 bool Player::InBattlefield() const
 {
-    Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(GetZoneId());
+    Battlefield* bf = sBattlefieldMgr->GetBattlefieldFor(this);
     return bf && bf->IsWarTime();
 }
 
@@ -13498,7 +13501,9 @@ void Player::SummonIfPossible(bool agree, ObjectGuid summoner_guid)
 
     UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ACCEPTED_SUMMONINGS, 1);
 
-    TeleportTo(m_summon_mapid, m_summon_x, m_summon_y, m_summon_z, GetOrientation(), 0, ObjectAccessor::FindPlayer(summoner_guid), false, SummonInstanceId);
+    Player* summoner = ObjectAccessor::FindPlayer(summoner_guid);
+    sMapLayerMgr->Follow(this, summoner); // DarkChaos: to the summoner's layer
+    TeleportTo(m_summon_mapid, m_summon_x, m_summon_y, m_summon_z, GetOrientation(), 0, summoner, false, SummonInstanceId);
 }
 
 void Player::CancelSummonTo(uint32 mapId, uint32 instanceId)
@@ -13585,6 +13590,10 @@ void Player::AutoUnequipOffhandIfNeed(bool force /*= false*/)
 
 OutdoorPvP* Player::GetOutdoorPvP() const
 {
+    // DarkChaos: an outdoor PvP belongs to the first layer of the map
+    if (Map const* map = FindMap(); map && map->IsLayer())
+        return nullptr;
+
     return sOutdoorPvPMgr->GetOutdoorPvPToZoneId(GetZoneId());
 }
 
@@ -13925,6 +13934,26 @@ bool Player::IsAtLootRewardDistance(WorldObject const* pRewardSource) const
     }
 
     return pRewardSource->HasAllowedLooter(GetGUID());
+}
+
+void Player::HoldLayer(Milliseconds duration)
+{
+    _layerHoldEnd = std::max(_layerHoldEnd, GameTime::GetGameTimeMS() + duration);
+}
+
+bool Player::IsLayerHeld() const
+{
+    return GameTime::GetGameTimeMS() < _layerHoldEnd;
+}
+
+void Player::SetLayerGrace(Milliseconds duration)
+{
+    _layerGraceEnd = GameTime::GetGameTimeMS() + duration;
+}
+
+bool Player::HasLayerGrace() const
+{
+    return _layerGraceEnd != 0ms && GameTime::GetGameTimeMS() < _layerGraceEnd;
 }
 
 bool Player::IsAtRecruitAFriendDistance(WorldObject const* pOther) const
@@ -16435,7 +16464,7 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         stmt->SetData(index++, GetByteValue(PLAYER_BYTES_2, 3));
         stmt->SetData(index++, (uint32)GetPlayerFlags());
         stmt->SetData(index++, (uint16)GetMapId());
-        stmt->SetData(index++, (uint32)GetInstanceId());
+        stmt->SetData(index++, DarkChaos::MapLayer::WithoutLayer(GetInstanceId()));
         stmt->SetData(index++, (uint8(GetDungeonDifficulty()) | uint8(GetRaidDifficulty()) << 4));
         stmt->SetData(index++, finiteAlways(GetPositionX()));
         stmt->SetData(index++, finiteAlways(GetPositionY()));
@@ -16534,7 +16563,7 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
                     else rd = m->GetDifficulty();
                 }
             stmt->SetData(index++, (uint16)GetMapId());
-            stmt->SetData(index++, (uint32)GetInstanceId());
+            stmt->SetData(index++, DarkChaos::MapLayer::WithoutLayer(GetInstanceId()));
             stmt->SetData(index++, (uint8(dd) | uint8(rd) << 4));
             stmt->SetData(index++, finiteAlways(GetPositionX()));
             stmt->SetData(index++, finiteAlways(GetPositionY()));

@@ -6,7 +6,7 @@
 #include <unordered_map>
 #include <vector>
 
-// Thread contract: all writers (Add/Remove/UpdateGameObjectGuid) run on the
+// Thread contract: all writers (Add/Remove/UpdateMarkerGuid) run on the
 // world thread. Readers additionally run on map-worker threads --
 // HotspotMgr::CheckPlayerHotspotStatus and OnPlayerGiveXP are reached from
 // PlayerScript hooks inside Map::Update. The internal shared_mutex makes each
@@ -38,7 +38,7 @@ private:
 public:
     void Add(Hotspot const& hotspot);
     void Remove(uint32 id);
-    void UpdateGameObjectGuid(uint32 id, ObjectGuid guid);
+    void UpdateMarkerGuid(uint32 id, uint32 layer, ObjectGuid guid);
     // World-thread-only (returns a pointer into the map; see class comment).
     Hotspot const* GetById(uint32 id) const;
     Hotspot const* GetForPlayer(Player* player) const;

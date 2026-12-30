@@ -257,5 +257,8 @@ Modules\CombatLog_Enhanced.lua
 # Return to Graveyard (retail-style ghost button)
 Modules\Graveyard.lua
 
+# Notice before the player changes the layer of a continent
+Modules\Layers.lua
+
 # In-game bug report dialog (/dcbug; server module BUGR)
 # Modules\BugReport.lua  (disabled 2026-11-22: GitHub bug reports not in use; server DC.BugReport.Enable = 0)

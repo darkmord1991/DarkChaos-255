@@ -19,10 +19,12 @@
 #define TRANSPORTS_H
 
 #include "GameObject.h"
+#include "MapLayer.h"
 #include "Timer.h"
 #include "TransportMgr.h"
 #include "VehicleDefines.h"
 #include "ZoneScript.h"
+#include <array>
 
 struct CreatureData;
 
@@ -82,6 +84,19 @@ public:
     void SetPeriod(uint32 period) { SetUInt32Value(GAMEOBJECT_LEVEL, period); }
 
     std::string GetDebugInfo() const override;
+
+    // DarkChaos: a ship sails in every layer of a map (MapLayerMgr) and is called a layer ship there. All have the same
+    // guid, because a client never sees two of them. The ship of the first layers is always there, makes the others and
+    // counts for the server (HashMapHolder); a layer ship only sails in layers with its own number. All get the same
+    // time, so they are always at the same place. World thread only.
+    void AddLayerShip(Map* layer);
+    [[nodiscard]] bool IsLayerShip() const { return _firstShip != this; }
+
+    // Of the first ship. nullptr when nobody needs a ship in that layer.
+    [[nodiscard]] MotionTransport const* GetLayerShip(uint32 layer) const { return layer ? _layerShips[layer] : this; }
+
+    // The player goes to the same place on the deck of a ship with the same guid, without the client noticing.
+    void HandOver(Player* player, MotionTransport* ship);
 private:
     void MoveToNextWaypoint();
     float CalculateSegmentPos(float perc);
@@ -111,6 +126,9 @@ private:
     mutable std::mutex Lock;
     bool _passengersLoaded;
     bool _delayedTeleport;
+
+    MotionTransport* _firstShip;
+    std::array<MotionTransport*, DarkChaos::MapLayer::MAX_LAYERS> _layerShips{};    // of the first ship, by layer
 
     bool _requiresFirstDepartureSync;
     std::chrono::system_clock::time_point _firstDepartureTime;

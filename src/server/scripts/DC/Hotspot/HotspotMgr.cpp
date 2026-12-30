@@ -44,6 +44,19 @@ static Map* GetBaseMapSafe(uint32 mapId)
     return sMapMgr->CreateBaseMap(mapId);
 }
 
+// The map and its further layers: a marker has to stand in each of them. World thread only.
+static std::vector<Map*> GetMarkerMaps(uint32 mapId)
+{
+    std::vector<Map*> maps;
+    if (Map* map = GetBaseMapSafe(mapId))
+    {
+        maps = sMapMgr->GetLayers(mapId);
+        maps.insert(maps.begin(), map);
+    }
+
+    return maps;
+}
+
 // Zone ids are globally unique across maps, so the allow/deny lists are flat.
 static bool IsZoneAllowed(uint32 zoneId)
 {
@@ -236,9 +249,8 @@ void HotspotMgr::LoadFromDB()
         h.spawnTime = static_cast<time_t>(fields[6].Get<uint64>());
         h.expireTime = static_cast<time_t>(fields[7].Get<uint64>());
         // Marker GOs are created dynamically and do not survive a restart;
-        // clear the stale guid so SpawnPendingMarkers recreates the marker
+        // the guids stay empty so SpawnPendingMarkers recreates the marker
         // once a player loads the area.
-        h.gameObjectGuid = ObjectGuid::Empty;
 
         if (h.expireTime > now)
         {
@@ -271,7 +283,7 @@ void HotspotMgr::SaveHotspotToDB(Hotspot const& h)
     stmt->SetData(5, h.z);
     stmt->SetData(6, uint64(h.spawnTime));
     stmt->SetData(7, uint64(h.expireTime));
-    stmt->SetData(8, h.gameObjectGuid.GetRawValue());
+    stmt->SetData(8, h.markerGuids[0].GetRawValue());
     CharacterDatabase.Execute(stmt);
 }
 
@@ -1080,24 +1092,31 @@ static ObjectGuid CreateHotspotMarker(Map* map, Hotspot const& h)
     return go->GetGUID();
 }
 
+static void RemoveHotspotMarkers(Hotspot const& h)
+{
+    for (Map* map : GetMarkerMaps(h.mapId))
+        if (GameObject* go = map->GetGameObject(h.markerGuids[map->GetLayer()]))
+        {
+            go->SetRespawnTime(0);
+            go->Delete();
+        }
+}
+
 void HotspotMgr::SpawnPendingMarkers()
 {
     if (!sHotspotsConfig.spawnVisualMarker)
         return;
 
     for (Hotspot const& h : _grid.GetAll())
-    {
-        if (!h.gameObjectGuid.IsEmpty())
-            continue;
+        for (Map* map : GetMarkerMaps(h.mapId))
+        {
+            if (!h.markerGuids[map->GetLayer()].IsEmpty() || !map->IsGridLoaded(h.x, h.y))
+                continue; // defer until a player loads the area
 
-        Map* map = GetBaseMapSafe(h.mapId);
-        if (!map || !map->IsGridLoaded(h.x, h.y))
-            continue; // defer until a player loads the area
-
-        ObjectGuid guid = CreateHotspotMarker(map, h);
-        if (!guid.IsEmpty())
-            _grid.UpdateGameObjectGuid(h.id, guid);
-    }
+            ObjectGuid guid = CreateHotspotMarker(map, h);
+            if (!guid.IsEmpty())
+                _grid.UpdateMarkerGuid(h.id, map->GetLayer(), guid);
+        }
 }
 
 void HotspotMgr::RegisterHotspot(Hotspot& h)
@@ -1105,16 +1124,16 @@ void HotspotMgr::RegisterHotspot(Hotspot& h)
     h.id = _nextHotspotId++;
     h.spawnTime = GameTime::GetGameTime().count();
     h.expireTime = h.spawnTime + (sHotspotsConfig.duration * MINUTE);
-    h.gameObjectGuid = ObjectGuid::Empty;
+    h.markerGuids = {};
 
     // Visual marker: created immediately only if the target grid is already
     // resident, so spawning never pulls terrain off disk. Otherwise
     // SpawnPendingMarkers (10s cleanup cadence) creates it once a player
     // loads the area — until then nobody is there to see it anyway.
     if (sHotspotsConfig.spawnVisualMarker)
-        if (Map* m = GetBaseMapSafe(h.mapId))
+        for (Map* m : GetMarkerMaps(h.mapId))
             if (m->IsGridLoaded(h.x, h.y))
-                h.gameObjectGuid = CreateHotspotMarker(m, h);
+                h.markerGuids[m->GetLayer()] = CreateHotspotMarker(m, h);
 
     _grid.Add(h);
     SaveHotspotToDB(h);
@@ -1205,16 +1224,7 @@ void HotspotMgr::CleanupExpiredHotspots()
     {
         if (h.expireTime <= now)
         {
-            // Remove Visual
-            if (!h.gameObjectGuid.IsEmpty())
-            {
-                if (Map* m = GetBaseMapSafe(h.mapId))
-                    if (GameObject* go = m->GetGameObject(h.gameObjectGuid))
-                    {
-                        go->SetRespawnTime(0);
-                        go->Delete();
-                    }
-            }
+            RemoveHotspotMarkers(h);
 
             DeleteHotspotFromDB(h.id);
             _grid.Remove(h.id);
@@ -1532,16 +1542,7 @@ void HotspotMgr::ClearAll()
     std::vector<Hotspot> all = _grid.GetAll();
     for (Hotspot const& h : all)
     {
-        // Remove Visual
-        if (!h.gameObjectGuid.IsEmpty())
-        {
-            if (Map* m = GetBaseMapSafe(h.mapId))
-                if (GameObject* go = m->GetGameObject(h.gameObjectGuid))
-                {
-                    go->SetRespawnTime(0);
-                    go->Delete();
-                }
-        }
+        RemoveHotspotMarkers(h);
 
         DeleteHotspotFromDB(h.id);
         _grid.Remove(h.id);

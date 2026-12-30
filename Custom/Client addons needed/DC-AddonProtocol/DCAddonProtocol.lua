@@ -1533,6 +1533,7 @@ DC.ModuleNames = {
     WRLD = "World",
     COLL = "Collection",
     QOS = "Quality of Service",
+    LAYR = "Layers",
 }
 
 -- Shared Keystone item IDs mapping for client addons (faster inventory detection)

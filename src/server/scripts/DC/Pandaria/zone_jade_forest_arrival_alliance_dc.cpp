@@ -628,7 +628,8 @@ public:
     // The far end of BringAboard from map 753.
     void OnPlayerMapChanged(Player* player) override
     {
-        if (IsAroundTheSkyfire(player) && IsSkyfireOpen() && HasInLog(player, QUEST_THE_MISSION))
+        if (!player->IsChangingLayer() && IsAroundTheSkyfire(player) && IsSkyfireOpen()
+            && HasInLog(player, QUEST_THE_MISSION))
             WelcomeAboard(player);
     }
 

@@ -989,7 +989,7 @@ public:
 
     bool Execute(uint64 /*eventTime*/, uint32 /*updateTime*/) override
     {
-        if (Player* player = ObjectAccessor::FindPlayer(_playerGUID))
+        if (Player* player = ObjectAccessor::GetPlayer(*_summon, _playerGUID))
         {
             _summon->AI()->AttackStart(player);
         }

@@ -21,6 +21,7 @@
 #include "ByteBuffer.h"
 #include "Define.h"
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <deque>
 #include <functional>
@@ -319,7 +320,7 @@ public:
 protected:
     static void HandleCounterOverflow(HighGuid high);
     static bool GetClusterGuid(HighGuid high, uint16 realmId, ObjectGuid::LowType& clusterGuid);
-    ObjectGuid::LowType _nextGuid;
+    std::atomic<ObjectGuid::LowType> _nextGuid; // DarkChaos: all map threads create items
 };
 
 template<HighGuid high>
@@ -334,10 +335,11 @@ public:
         if (GetClusterGuid(high, realmId, clusterGuid))
             return clusterGuid;
 
-        if (_nextGuid >= ObjectGuid::GetMaxCounter(high) - 1)
+        ObjectGuid::LowType const guid = _nextGuid.fetch_add(1, std::memory_order_relaxed);
+        if (guid >= ObjectGuid::GetMaxCounter(high) - 1)
             HandleCounterOverflow(high);
 
-        return _nextGuid++;
+        return guid;
     }
 };
 

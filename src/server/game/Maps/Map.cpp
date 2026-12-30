@@ -36,6 +36,7 @@
 #include "LFGMgr.h"
 #include "MapGrid.h"
 #include "MapInstanced.h"
+#include "MapThread.h"
 #include "MapTickStats.h"
 #include "Metric.h"
 #include "MiscPackets.h"
@@ -108,7 +109,7 @@ Map::Map(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _parent) :
 void Map::OnCreateMap()
 {
     // Instances load all grids by default (both base map and child maps)
-    if (GetInstanceId())
+    if (GetInstanceId() && !IsLayer())
         LoadAllGrids();
 
     sScriptMgr->OnCreateMap(this);
@@ -255,7 +256,7 @@ void Map::LoadAllGrids()
     // DarkChaos: only an instance leaves out the grids without files, spawns and corpses. Those are most of the 4,096
     // and took 2.4 MB per instance. Such a grid loads when a player comes near or something is added to it (AddToMap).
     GridTerrainLoader::GridTileBitset gridsWithFiles;
-    bool const leaveOutEmpty = GetInstanceId() && GridTerrainLoader::GetAvailableTilesForMap(GetId(), gridsWithFiles);
+    bool const leaveOutEmpty = GetInstanceId() && !IsLayer() && GridTerrainLoader::GetAvailableTilesForMap(GetId(), gridsWithFiles);
 
     // From the last grid to the first one, as before: the order decides what a script hears of first
     bool anyLoaded = false;
@@ -316,6 +317,8 @@ void Map::LoadGridsInRange(Position const& center, float radius)
 
 bool Map::AddPlayerToMap(Player* player)
 {
+    DarkChaos::MapThread::CheckMap(this, DarkChaos::MapThread::Place::AddToMap);
+
     CellCoord cellCoord = Acore::ComputeCellCoord(player->GetPositionX(), player->GetPositionY());
     if (!cellCoord.IsCoordValid())
     {
@@ -336,7 +339,9 @@ bool Map::AddPlayerToMap(Player* player)
         ++_realPlayerCount;
 
     SendInitTransports(player);
-    SendInitSelf(player);
+    // DarkChaos: a client that changes the layer has its own character already (MapLayerMgr::ChangeLayer)
+    if (!player->IsChangingLayer())
+        SendInitSelf(player);
 
     player->UpdateObjectVisibility(false);
 
@@ -371,6 +376,8 @@ void Map::InitializeObject(GameObject*  /*obj*/)
 template<class T>
 bool Map::AddToMap(T* obj, bool checkTransport)
 {
+    DarkChaos::MapThread::CheckMap(this, DarkChaos::MapThread::Place::AddToMap);
+
     //TODO: Needs clean up. An object should not be added to map twice.
     if (obj->IsInWorld())
     {
@@ -396,7 +403,7 @@ bool Map::AddToMap(T* obj, bool checkTransport)
 
     // DarkChaos: a grid that LoadAllGrids left out. There is nothing to spawn in it, but searches skip a grid that is
     // not loaded, and everything in an instance can be found.
-    bool const isLeftOutGrid = GetInstanceId() && !IsGridLoaded(gridCoord) &&
+    bool const isLeftOutGrid = GetInstanceId() && !IsLayer() && !IsGridLoaded(gridCoord) &&
         !HasSpawnsOrCorpses(this, gridCoord.GetId());
 
     if (obj->isActiveObject() || isLeftOutGrid)
@@ -518,6 +525,9 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
     DarkChaos::MapTickScope tickScope(tickStats, t_diff != 0);
 
     ++_tickCount;
+
+    if (!_requestedGrids.empty())
+        LoadRequestedGrids();
 
     if (t_diff)
         _mapCollisionData.GetDynamicTree().update(t_diff);
@@ -1349,6 +1359,8 @@ struct ResetNotifier
 
 void Map::RemovePlayerFromMap(Player* player, bool remove)
 {
+    DarkChaos::MapThread::CheckMap(this, DarkChaos::MapThread::Place::RemoveFromMap);
+
     UpdatePlayerZoneStats(player->GetZoneId(), MAP_INVALID_ZONE);
 
     player->GetThreatMgr().RemoveMeFromThreatLists(); // pussywizard: multithreading crashfix
@@ -1381,6 +1393,8 @@ void Map::AfterPlayerUnlinkFromMap()
 template<class T>
 void Map::RemoveFromMap(T* obj, bool remove)
 {
+    DarkChaos::MapThread::CheckMap(this, DarkChaos::MapThread::Place::RemoveFromMap);
+
     obj->RemoveFromWorld();
 
     obj->RemoveFromGrid();
@@ -1920,7 +1934,8 @@ bool Map::GetAreaInfo(uint32 phaseMask, float x, float y, float z, uint32& flags
     {
         // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
         DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_GO_AREA);
-        hasDynamicAreaInfo = _mapCollisionData.GetDynamicTree().GetAreaAndLiquidData(x, y, z, phaseMask, {}, ddata) &&
+        hasDynamicAreaInfo = DarkChaos::MapThread::MayReadObjects(this) &&
+            _mapCollisionData.GetDynamicTree().GetAreaAndLiquidData(x, y, z, phaseMask, {}, ddata) &&
             ddata.areaInfo.has_value();
     }
     auto useVmap = [&] { check_z = vdata.floorZ; groupId = vdata.areaInfo->groupId; adtId = vdata.areaInfo->adtId; rootId = vdata.areaInfo->rootId; flags = vdata.areaInfo->mogpFlags; };
@@ -2102,7 +2117,8 @@ void Map::GetFullTerrainStatusForPosition(uint32 phaseMask, float x, float y, fl
     {
         // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
         DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_GO_AREA);
-        _mapCollisionData.GetDynamicTree().GetAreaAndLiquidData(x, y, z, phaseMask, reqLiquidType, dynData);
+        if (DarkChaos::MapThread::MayReadObjects(this))
+            _mapCollisionData.GetDynamicTree().GetAreaAndLiquidData(x, y, z, phaseMask, reqLiquidType, dynData);
     }
 
     uint32 gridAreaId = 0;
@@ -2276,7 +2292,8 @@ bool Map::isInLineOfSight(float x1, float y1, float z1, float x2, float y2, floa
 
         // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
         DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_GO_LOS);
-        if (!_mapCollisionData.GetDynamicTree().isInLineOfSight(x1, y1, z1, x2, y2, z2, phasemask, ignoreFlags))
+        if (DarkChaos::MapThread::MayReadObjects(this) &&
+            !_mapCollisionData.GetDynamicTree().isInLineOfSight(x1, y1, z1, x2, y2, z2, phasemask, ignoreFlags))
         {
             return false;
         }
@@ -2292,7 +2309,7 @@ float Map::GetHeight(uint32 phasemask, float x, float y, float z, bool vmap/*=tr
     {
         // DarkChaos: terrain line of the per-map tick summary (DC.Perf.MapSummary.Terrain); a no-op while it is off.
         DarkChaos::TerrainTimer terrainTimer(DarkChaos::MapTickStats::TERRAIN_GO_HEIGHT);
-        h2 = _mapCollisionData.GetDynamicTree().getHeight(x, y, z, maxSearchDist, phasemask);
+        h2 = GetGameObjectFloor(phasemask, x, y, z, maxSearchDist);
     }
     return std::max<float>(h1, h2);
 }
@@ -3233,6 +3250,10 @@ void Map::SaveCreatureRespawnTime(ObjectGuid::LowType spawnId, time_t& respawnTi
     _creatureRespawnTimes[spawnId] = respawnTime;
     _respawnQueue.insert({respawnTime, SPAWN_TYPE_CREATURE, spawnId});
 
+    // DarkChaos: a layer lives until the server stops, and so do its respawn times
+    if (IsLayer())
+        return;
+
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CREATURE_RESPAWN);
     stmt->SetData(0, spawnId);
     stmt->SetData(1, uint32(respawnTime));
@@ -3249,6 +3270,9 @@ void Map::RemoveCreatureRespawnTime(ObjectGuid::LowType spawnId)
         _respawnQueue.erase({itr->second, SPAWN_TYPE_CREATURE, spawnId});
         _creatureRespawnTimes.erase(itr);
     }
+
+    if (IsLayer())
+        return;
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CREATURE_RESPAWN);
     stmt->SetData(0, spawnId);
@@ -3285,6 +3309,9 @@ void Map::SaveGORespawnTime(ObjectGuid::LowType spawnId, time_t& respawnTime)
     _goRespawnTimes[spawnId] = respawnTime;
     _respawnQueue.insert({respawnTime, SPAWN_TYPE_GAMEOBJECT, spawnId});
 
+    if (IsLayer())
+        return;
+
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_GO_RESPAWN);
     stmt->SetData(0, spawnId);
     stmt->SetData(1, uint32(respawnTime));
@@ -3301,6 +3328,9 @@ void Map::RemoveGORespawnTime(ObjectGuid::LowType spawnId)
         _respawnQueue.erase({itr->second, SPAWN_TYPE_GAMEOBJECT, spawnId});
         _goRespawnTimes.erase(itr);
     }
+
+    if (IsLayer())
+        return;
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_GO_RESPAWN);
     stmt->SetData(0, spawnId);
@@ -3350,7 +3380,8 @@ void Map::DeleteRespawnTimes()
     _goRespawnTimes.clear();
     _respawnQueue.clear();
 
-    DeleteRespawnTimesInDB(GetId(), GetInstanceId());
+    if (!IsLayer())
+        DeleteRespawnTimesInDB(GetId(), GetInstanceId());
 }
 
 void Map::DeleteRespawnTimesInDB(uint16 mapId, uint32 instanceId)

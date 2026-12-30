@@ -29,6 +29,7 @@
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "CreatureGroups.h"
+#include "MapThread.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -432,6 +433,9 @@ void ThreatManager::EvaluateSuppressed(bool canExpire)
 
 void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell, bool ignoreModifiers, bool ignoreRedirects)
 {
+    DarkChaos::MapThread::Check(_owner, DarkChaos::MapThread::Place::AddThreat);
+    DarkChaos::MapThread::Check(target, DarkChaos::MapThread::Place::AddThreat);
+
     // step 1: we can shortcut if the spell has one of the NO_THREAT attrs set - nothing will happen
     if (spell)
     {

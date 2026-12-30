@@ -21,6 +21,7 @@
 #include "Group.h"
 #include "Map.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
@@ -103,8 +104,20 @@ void OPvPCapturePoint::AddCre(uint32 type, ObjectGuid::LowType guid, uint32 entr
     _creatureTypes[_creatures[type]] = type;
 }
 
+// DarkChaos: a player using an object can add and delete spawns from a map thread. All maps read the spawn lists, so the
+// four functions below leave that to the world thread. A capture point lives as long as the server.
 bool OPvPCapturePoint::AddObject(uint32 type, uint32 entry, uint32 map, float x, float y, float z, float o, float rotation0, float rotation1, float rotation2, float rotation3)
 {
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([=, this]
+        {
+            DelObject(type); // two players may use the same object in one tick
+            AddObject(type, entry, map, x, y, z, o, rotation0, rotation1, rotation2, rotation3);
+        });
+        return true;
+    }
+
     if (ObjectGuid::LowType guid = sObjectMgr->AddGOData(entry, map, x, y, z, o, 0, rotation0, rotation1, rotation2, rotation3))
     {
         AddGO(type, guid, entry);
@@ -116,6 +129,16 @@ bool OPvPCapturePoint::AddObject(uint32 type, uint32 entry, uint32 map, float x,
 
 bool OPvPCapturePoint::AddCreature(uint32 type, uint32 entry, uint32 map, float x, float y, float z, float o, uint32 spawntimeDelay)
 {
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([=, this]
+        {
+            DelCreature(type);
+            AddCreature(type, entry, map, x, y, z, o, spawntimeDelay);
+        });
+        return true;
+    }
+
     if (ObjectGuid::LowType guid = sObjectMgr->AddCreData(entry, map, x, y, z, o, spawntimeDelay))
     {
         AddCre(type, guid, entry);
@@ -151,6 +174,12 @@ bool OPvPCapturePoint::SetCapturePointData(uint32 entry, uint32 map, float x, fl
 
 bool OPvPCapturePoint::DelCreature(uint32 type)
 {
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this, type] { DelCreature(type); });
+        return true;
+    }
+
     ObjectGuid::LowType spawnId = _creatures[type];
     if (!spawnId)
     {
@@ -158,17 +187,21 @@ bool OPvPCapturePoint::DelCreature(uint32 type)
         return false;
     }
 
-    auto bounds = _pvp->GetMap()->GetCreatureBySpawnIdStore().equal_range(spawnId);
-    for (auto itr = bounds.first; itr != bounds.second;)
+    // DarkChaos: AddCreature spawned it in every layer of the map, and all of them read its data
+    for (Map* map : sMapMgr->GetAllLayers(_pvp->GetMap()->GetId()))
     {
-        // can happen when closing the core
-        Creature* c = itr->second;
-        ++itr;
+        auto bounds = map->GetCreatureBySpawnIdStore().equal_range(spawnId);
+        for (auto itr = bounds.first; itr != bounds.second;)
+        {
+            // can happen when closing the core
+            Creature* c = itr->second;
+            ++itr;
 
-        // Don't save respawn time
-        c->SetRespawnTime(0);
-        c->RemoveCorpse();
-        c->AddObjectToRemoveList();
+            // Don't save respawn time
+            c->SetRespawnTime(0);
+            c->RemoveCorpse();
+            c->AddObjectToRemoveList();
+        }
     }
 
     LOG_DEBUG("outdoorpvp", "OutdoorPvP: Deleting creature type {}", type);
@@ -193,18 +226,28 @@ bool OPvPCapturePoint::DelCreature(uint32 type)
 
 bool OPvPCapturePoint::DelObject(uint32 type)
 {
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this, type] { DelObject(type); });
+        return true;
+    }
+
     ObjectGuid::LowType spawnId = _objects[type];
     if (!spawnId)
         return false;
 
-    auto bounds = _pvp->GetMap()->GetGameObjectBySpawnIdStore().equal_range(spawnId);
-    for (auto itr = bounds.first; itr != bounds.second;)
+    // DarkChaos: AddObject spawned it in every layer of the map
+    for (Map* map : sMapMgr->GetAllLayers(_pvp->GetMap()->GetId()))
     {
-        GameObject* go = itr->second;
-        ++itr;
-        // Don't save respawn time
-        go->SetRespawnTime(0);
-        go->Delete();
+        auto bounds = map->GetGameObjectBySpawnIdStore().equal_range(spawnId);
+        for (auto itr = bounds.first; itr != bounds.second;)
+        {
+            GameObject* go = itr->second;
+            ++itr;
+            // Don't save respawn time
+            go->SetRespawnTime(0);
+            go->Delete();
+        }
     }
 
     sObjectMgr->DeleteGOData(spawnId);
@@ -219,6 +262,19 @@ bool OPvPCapturePoint::DelCapturePoint()
     {
         _capturePoint->SetRespawnTime(0);                                 // not save respawn time
         _capturePoint->Delete();
+    }
+
+    // DarkChaos: _capturePoint is the one of the first layer
+    for (Map* map : sMapMgr->GetLayers(_pvp->GetMap()->GetId()))
+    {
+        auto bounds = map->GetGameObjectBySpawnIdStore().equal_range(m_capturePointSpawnId);
+        for (auto itr = bounds.first; itr != bounds.second;)
+        {
+            GameObject* go = itr->second;
+            ++itr;
+            go->SetRespawnTime(0);
+            go->Delete();
+        }
     }
 
     sObjectMgr->DeleteGOData(m_capturePointSpawnId);

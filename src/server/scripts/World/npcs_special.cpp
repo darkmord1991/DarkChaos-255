@@ -25,6 +25,8 @@
 #include "GameEventMgr.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "MapMgr.h"
+#include "MapThread.h"
 #include "ObjectMgr.h"
 #include "PassiveAI.h"
 #include "Pet.h"
@@ -173,6 +175,19 @@ public:
         if (!creature->AI()->GetData(DATA_DERBY_FINISHED) && quest->GetQuestId() == QUEST_FISHING_DERBY)
         {
             creature->AI()->DoAction(DATA_DERBY_FINISHED);
+
+            // DarkChaos: one winner for the server, so the derby ends in every layer of the map
+            DarkChaos::MapThread::RunOnWorldThread([mapId = creature->GetMapId(), spawnId = creature->GetSpawnId()]
+            {
+                for (Map* layer : sMapMgr->GetAllLayers(mapId))
+                {
+                    auto const bounds = layer->GetCreatureBySpawnIdStore().equal_range(spawnId);
+                    for (auto itr = bounds.first; itr != bounds.second; ++itr)
+                        if (CreatureAI* ai = itr->second->AI())
+                            ai->DoAction(DATA_DERBY_FINISHED);
+                }
+            });
+
             sCreatureTextMgr->SendChat(creature, CLEARWATER_SAY_WINNER, player, CHAT_MSG_MONSTER_YELL, LANG_UNIVERSAL, TEXT_RANGE_MAP);
         }
 

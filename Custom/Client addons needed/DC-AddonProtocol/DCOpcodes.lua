@@ -47,6 +47,7 @@ DC.Module = {
     QUEST_POPUPS = "QPOP",
     WORLD_QUESTS = "WQST",
     PETS = "PETS",
+    LAYERS = "LAYR",
 }
 
 -- Opcode definitions for each module (must match server-side DCAddonNamespace.h)
@@ -340,6 +341,21 @@ DC.Opcode = {
                                      --   own pet own = { p, lo, hi, k, bk, d, m, t, o, at, glow, name }: bond points,
                                      --   those of this level and the next, kills, bosses, deaths, meals, seconds
                                      --   together, origin, since when, glow (0 not yet, 1 off, 2 on), can be named
+    },
+    -- Layers of a continent (DCLayers.lua for the player, DC-GM/Commands/ServerLoad.lua for a game master,
+    -- AddonExtension/dc_addon_layers.cpp). Layers count from 1.
+    Layers = {
+        CMSG_WATCH = 0x01,           -- { n } n: this client shows the changes itself; left out: no matter
+        CMSG_GO_NOW = 0x02,          -- {}
+        CMSG_GM_WATCH = 0x03,        -- { i } seconds between two records; again within two minutes
+        CMSG_GM_STOP = 0x04,         -- {}
+        SMSG_STATE = 0x10,           -- { m, n, l, o, x, c, to, r, b, t, g, e, why } map, its name, own layer, open layers,
+                                     --   most layers, closing; with a change coming: to, reason, what it waits for,
+                                     --   countdown in ms, go now is allowed; e: "done" or "off", why: its reason
+        SMSG_GO_RESULT = 0x11,       -- { ok, b }
+        SMSG_GM_LOAD = 0x12,         -- { m, l, i, dt, w, w95, p, b, e, a, ct, maps = { { m, n, x, o, c = { reason = changes },
+                                     --   l = { { players, bots, tick ms, updates/s, guids %, open } } } } }
+        SMSG_GM_WARNINGS = 0x13,     -- { w = { { seconds ago, text } }, all } all: the whole list
     },
     -- Professions 80-160 (Professions/dc_professions.cpp) and the crafting orders board
     -- (Professions/dc_professions_orders.cpp).

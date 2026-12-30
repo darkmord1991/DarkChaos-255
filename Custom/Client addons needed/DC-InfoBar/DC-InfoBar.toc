@@ -26,6 +26,7 @@ Plugins\Server\Keystone.lua
 Plugins\Server\Affixes.lua
 Plugins\Server\WorldBoss.lua
 Plugins\Server\Events.lua
+Plugins\Server\Layer.lua
 
 # Character plugins (WoW API only)
 Plugins\Character\Location.lua

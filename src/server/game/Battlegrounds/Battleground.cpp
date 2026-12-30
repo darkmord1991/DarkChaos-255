@@ -1147,10 +1147,11 @@ void Battleground::RemovePlayerAtLeave(Player* player)
         player->RemoveBattlegroundQueueId(bgQueueTypeId);
 
         // remove from raid group if player is member
+        // DarkChaos: a teleport spell or the Inactive aura gets here on the map's thread, and groups belong to the world
+        // thread. A raid that is disbanded by this takes itself out of the battleground (Group::~Group)
         if (Group* group = GetBgRaid(teamId))
             if (group->IsMember(player->GetGUID()))
-                if (!group->RemoveMember(player->GetGUID())) // group was disbanded
-                    SetBgRaid(teamId, nullptr);
+                sGroupMgr->RemoveMember(group->GetGUID().GetCounter(), player->GetGUID());
 
         // let others know
         sBattlegroundMgr->BuildPlayerLeftBattlegroundPacket(&data, player->GetGUID());

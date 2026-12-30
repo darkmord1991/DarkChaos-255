@@ -24,6 +24,7 @@
 #include "CreatureAIImpl.h"
 #include "DBCEnums.h"
 #include "ObjectGuid.h"
+#include <mutex>
 #include <unordered_map>
 
 typedef std::map<uint32, Battleground*> BattlegroundContainer;
@@ -170,6 +171,10 @@ private:
 
     BattlegroundQueue m_BattlegroundQueues[MAX_BATTLEGROUND_QUEUE_TYPES];
 
+    // DarkChaos: a match that ends, or that a player leaves by teleport, does so on its map's thread. Held while such a
+    // thread changes the free slot lists, the scheduled queue updates or the random battleground demand. Everything
+    // else that reads or changes them runs on the world thread, while no map is updated.
+    std::mutex _mapThreadLock;
     std::vector<uint64> m_QueueUpdateScheduler;
     bool   m_ArenaTesting;
     bool   m_Testing;

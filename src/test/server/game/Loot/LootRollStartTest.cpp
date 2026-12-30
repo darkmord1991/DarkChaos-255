@@ -17,18 +17,22 @@
 
 #include "DBCStores.h"
 #include "Group.h"
+#include "GroupMgr.h"
 #include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
+#include "MapThread.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -574,4 +578,41 @@ TEST_F(LootRollStartTest, NeedBeforeGreedOutsideTheDungeonFinderOffersNeedForSui
         EXPECT_EQ((started[i].VoteMask & ROLL_FLAG_TYPE_NEED) != 0, warriorCanNeed[i]) << "slot " << i;
         EXPECT_NE(started[i].VoteMask & ROLL_FLAG_TYPE_GREED, 0) << "slot " << i;
     }
+}
+
+// DarkChaos: the roll starts on a map thread, but only the world thread changes the group's list of rolls
+TEST_F(LootRollStartTest, RollStartedByMapThreadJoinsTheGroupOnTheWorldThread)
+{
+    sGroupMgr->AddGroup(GroupObj.get());
+    AddLoot(TEST_ITEM_ID);
+    std::thread([this]
+    {
+        DarkChaos::MapThread::MarkWorker();
+        GroupObj->StartRolls(GROUP_LOOT, Corpse);
+    }).join();
+
+    EXPECT_EQ(Sent(SMSG_LOOT_START_ROLL).size(), 1u);
+    EXPECT_TRUE(Corpse->loot.items[0].is_blocked);
+    EXPECT_TRUE(GroupObj->GetRolls().empty());
+
+    DarkChaos::MapThread::ProcessQueued();
+    EXPECT_EQ(GroupObj->GetRolls().size(), 1u);
+    EXPECT_TRUE(Corpse->loot.items[0].is_blocked);
+    sGroupMgr->RemoveGroup(GroupObj.get());
+}
+
+TEST_F(LootRollStartTest, RollOfMapThreadWithoutAGroupFreesTheItem)
+{
+    // The group manager doesn't know the group, as after a disband
+    AddLoot(TEST_ITEM_ID);
+    std::thread([this]
+    {
+        DarkChaos::MapThread::MarkWorker();
+        GroupObj->StartRolls(GROUP_LOOT, Corpse);
+    }).join();
+
+    EXPECT_TRUE(Corpse->loot.items[0].is_blocked);
+    DarkChaos::MapThread::ProcessQueued();
+    EXPECT_FALSE(Corpse->loot.items[0].is_blocked);
+    EXPECT_TRUE(GroupObj->GetRolls().empty());
 }

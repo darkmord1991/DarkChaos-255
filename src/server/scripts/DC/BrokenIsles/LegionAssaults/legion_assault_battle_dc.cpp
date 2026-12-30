@@ -31,6 +31,9 @@
  *
  * Everything the battle calls stands in creature_summon_groups, every word in creature_text. All of it is in the phase
  * of the world quests, like this creature: nobody without the quests of the assault sees it or can be hurt by it.
+ *
+ * Every layer of the map (MapLayer.h) has this creature and so a battle of its own. They begin and end one by one, and
+ * each takes only its own creatures away; the end of the event takes those of all layers.
  */
 
 #include "Containers.h"
@@ -39,6 +42,7 @@
 #include "CreatureTextMgr.h"
 #include "LegionAssaults.h"
 #include "Map.h"
+#include "MapLayer.h"
 #include "MapMgr.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -107,9 +111,23 @@ enum class Stage : uint8
     Pause
 };
 
-// What the last battle of each zone called. The script goes with the event, its summons do not.
+// What the last battle of each zone called, by layer. The script goes with the event, its summons do not.
 std::mutex CalledLock;
-std::array<std::vector<ObjectGuid>, MAX_ASSAULTS> Called;
+std::array<std::array<std::vector<ObjectGuid>, MapLayer::MAX_LAYERS>, MAX_ASSAULTS> Called;
+
+// Whatever the last battle of this zone called on this map and is still there
+void RemoveBattle(Map* map, uint8 zone)
+{
+    std::vector<ObjectGuid> guids;
+    {
+        std::lock_guard<std::mutex> guard(CalledLock);
+        guids.swap(Called[zone][map->GetLayer()]);
+    }
+
+    for (ObjectGuid guid : guids)
+        if (Creature* creature = map->GetCreature(guid))
+            creature->DespawnOrUnsummon();
+}
 
 // Three players of level 255 are the measure.
 float HealthFor(std::size_t players)
@@ -134,7 +152,7 @@ struct npc_legion_assault_battle : public ScriptedAI
     {
         {
             std::lock_guard<std::mutex> guard(CalledLock);
-            Called[_zone].push_back(summon->GetGUID());
+            Called[_zone][me->GetMap()->GetLayer()].push_back(summon->GetGUID());
         }
 
         uint32 const offset = _zone * ENTRIES_PER_ZONE;
@@ -260,7 +278,7 @@ private:
 
     void Muster()
     {
-        RemoveBattle(_zone);
+        RemoveBattle(me->GetMap(), _zone);
         _portals.clear();
         _enemies.clear();
         _wave.clear();
@@ -433,22 +451,14 @@ private:
     ObjectGuid _commander;
 };
 
-// By the world's thread when an event ends (no map runs then), or by the battle itself on its own map.
+// By the world's thread when an event ends: no map runs then.
 void RemoveBattle(uint8 zone)
 {
-    std::vector<ObjectGuid> guids;
-    {
-        std::lock_guard<std::mutex> guard(CalledLock);
-        guids.swap(Called[zone]);
-    }
+    if (Map* map = sMapMgr->FindBaseNonInstanceMap(MAP_BROKEN_ISLES))
+        RemoveBattle(map, zone);
 
-    Map* map = guids.empty() ? nullptr : sMapMgr->FindBaseNonInstanceMap(MAP_BROKEN_ISLES);
-    if (!map)
-        return;
-
-    for (ObjectGuid guid : guids)
-        if (Creature* creature = map->GetCreature(guid))
-            creature->DespawnOrUnsummon();
+    for (Map* layer : sMapMgr->GetLayers(MAP_BROKEN_ISLES))
+        RemoveBattle(layer, zone);
 }
 }
 

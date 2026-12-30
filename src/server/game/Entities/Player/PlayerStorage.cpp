@@ -45,7 +45,9 @@
 #include "Log.h"
 #include "LootItemStorage.h"
 #include "MailMgr.h"
+#include "MapLayerMgr.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -2757,6 +2759,8 @@ Item* Player::StoreNewItem(ItemPosCountVec const& dest, uint32 item, bool update
 // Return stored item (if stored to stack, it can diff. from pItem). And pItem ca be deleted in this case.
 Item* Player::StoreNewItem(ItemPosCountVec const& dest, uint32 item, bool update, int32 randomPropertyId, AllowedLooterSet& allowedLooters, bool refund)
 {
+    DarkChaos::MapThread::Check(this, DarkChaos::MapThread::Place::StoreItem);
+
     uint32 count = 0;
     for (ItemPosCountVec::const_iterator itr = dest.begin(); itr != dest.end(); ++itr)
         count += itr->count;
@@ -5497,6 +5501,9 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
             map = sMapMgr->CreateMap(mapId, this);
             if (map)
             {
+                // DarkChaos: the map may not have loaded the lift yet
+                map->LoadGrid(GetPositionX(), GetPositionY());
+
                 auto bounds = map->GetGameObjectBySpawnIdStore().equal_range(std::abs(transLowGUID));
                 if (bounds.first != bounds.second)
                     transGO = bounds.first->second->ToTransport();
@@ -5584,6 +5591,10 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
             RelocateToHomebind();
     }
 
+    // DarkChaos: who cannot go on with the lift goes home, which may be on another map than the lift
+    if (map && map->GetId() != mapId)
+        map = nullptr;
+
     // NOW player must have valid map
     // load the player's map here if it's not already loaded
     if (!map)
@@ -5622,6 +5633,7 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     }
 
     SetMap(map);
+    MapLayerMgr::BoardOwnShip(this); // DarkChaos: the ship above is that of the first layer
 
     UpdatePositionData();
 

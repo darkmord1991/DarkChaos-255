@@ -26,6 +26,7 @@
 #include "LFGPlayerData.h"
 #include "LFGQueue.h"
 #include "Map.h"
+#include <shared_mutex>
 #include <utility>
 
 class Group;
@@ -686,6 +687,16 @@ namespace lfg
         LfgPlayerBootContainer BootsStore;                 ///< Current player kicks
         LfgPlayerDataContainer PlayersStore;               ///< Player data
         LfgGroupDataContainer GroupsStore;                 ///< Group data
+
+        // DarkChaos: map threads ask for player and group data while the queue update runs on a thread of its own. The
+        // locks guard the two containers, not the data in them, and are never held while anything else is called.
+        // An entry stays in place until RemoveGroupData.
+        mutable std::shared_mutex _playersLock;
+        mutable std::shared_mutex _groupsLock;
+        LfgPlayerData& GetOrAddPlayerData(ObjectGuid guid);
+        LfgGroupData& GetOrAddGroupData(ObjectGuid guid);
+        LfgPlayerData const& GetPlayerData(ObjectGuid guid) const;  ///< an empty one if there is none
+        LfgGroupData const& GetGroupData(ObjectGuid guid) const;    ///< an empty one if there is none
         bool m_Testing;
 
         // Dungeon cooldown system - prevents same dungeon being assigned in a row

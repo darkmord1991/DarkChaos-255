@@ -8,5 +8,6 @@
 DCCompat.lua
 DCAddonProtocol.lua
 DCOpcodes.lua
+DCLayers.lua
 DCCentral.lua
 UI\Core.lua

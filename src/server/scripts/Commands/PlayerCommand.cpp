@@ -20,6 +20,7 @@
 #include "InstanceSaveMgr.h"
 #include "Language.h"
 #include "Map.h"
+#include "MapLayerMgr.h"
 #include "MotionMaster.h"
 #include "Player.h"
 #include "RBAC.h"
@@ -145,6 +146,8 @@ bool Acore::PlayerCommand::SummonOnlinePlayer(ChatHandler* handler, Player* targ
     }
     else
         target->SaveRecallPosition();
+
+    sMapLayerMgr->Follow(target, summoner); // DarkChaos: to the layer of the summoner
 
     float x, y, z;
     summoner->GetClosePoint(x, y, z, target->GetObjectSize());

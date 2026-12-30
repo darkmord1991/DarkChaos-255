@@ -31,6 +31,7 @@
 #include "LFGMgr.h"
 #include "Log.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "MiscPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -359,7 +360,7 @@ bool Group::Create(Player* leader)
         stmt->SetData(index++, lowguid);
         stmt->SetData(index++, m_leaderGuid.GetCounter());
         stmt->SetData(index++, uint8(m_lootMethod));
-        stmt->SetData(index++, m_looterGuid.GetCounter());
+        stmt->SetData(index++, GetLooterGuid().GetCounter());
         stmt->SetData(index++, uint8(m_lootThreshold));
         stmt->SetData(index++, m_targetIcons[0].GetRawValue());
         stmt->SetData(index++, m_targetIcons[1].GetRawValue());
@@ -620,6 +621,8 @@ Player* Group::GetInvited(std::string const& name) const
 
 bool Group::AddMember(Player* player, uint8 roles /* = 0 */)
 {
+    DarkChaos::MapThread::CheckWorldThread(DarkChaos::MapThread::Place::GroupMembers);
+
     if (!player)
         return false;
 
@@ -839,6 +842,8 @@ void SetGroupKickInterceptor(GroupKickInterceptorFn fn)
 
 bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_REMOVEMETHOD_DEFAULT*/, ObjectGuid kicker /*= ObjectGuid::Empty*/, char const* reason /*= nullptr*/)
 {
+    DarkChaos::MapThread::CheckWorldThread(DarkChaos::MapThread::Place::GroupMembers);
+
     BroadcastGroupUpdate();
 
     // LFG group vote kick handled in scripts
@@ -1044,6 +1049,8 @@ void Group::ChangeLeader(ObjectGuid newLeaderGuid)
 
 void Group::ForcedDisband(bool hideDestroy /* = false */)
 {
+    DarkChaos::MapThread::CheckWorldThread(DarkChaos::MapThread::Place::GroupMembers);
+
     sScriptMgr->OnGroupDisband(this);
 
     // Settle open rolls: only CountTheRoll unblocks a rolled item, and the looted object's roll timer
@@ -1283,6 +1290,37 @@ bool CanRollOnItem(LootItem const& item, Player const* player, Loot* loot, uint3
     return true;
 }
 
+// DarkChaos: members can loot on several maps at once, and the votes and the timers walk the list of rolls on the world
+// thread. So a map thread leaves the new roll to it. It arrives in the same tick, before the first vote is read.
+void Group::AddLootRoll(Roll* roll)
+{
+    if (!DarkChaos::MapThread::IsWorker())
+    {
+        RollId.push_back(roll);
+        return;
+    }
+
+    DarkChaos::MapThread::RunOnWorldThread([groupLowGuid = GetGUID().GetCounter(), roll]
+    {
+        if (Group* group = sGroupMgr->GetGroupByGUID(groupLowGuid))
+        {
+            group->RollId.push_back(roll);
+            return;
+        }
+
+        // The group is gone: everyone allowed to loot the item can take it now
+        if (Loot* loot = roll->getLoot())
+        {
+            std::size_t const itemCount = loot->items.size();
+            LootItem& item = roll->itemSlot < itemCount ? loot->items[roll->itemSlot]
+                : loot->quest_items[roll->itemSlot - itemCount];
+            item.is_blocked = false;
+        }
+
+        delete roll;
+    });
+}
+
 void Group::StartLootRoll(Roll* roll, LootItem& item, WorldObject* lootedObject)
 {
     for (auto const& [playerGuid, vote] : roll->playerVote)
@@ -1306,7 +1344,7 @@ void Group::StartLootRoll(Roll* roll, LootItem& item, WorldObject* lootedObject)
 
     item.is_blocked = true;
     SendLootStartRoll(LOOT_ROLL_TIMEOUT, lootedObject->GetMapId(), *roll);
-    RollId.push_back(roll);
+    AddLootRoll(roll);
 
     if (Creature* creature = lootedObject->ToCreature())
     {
@@ -1601,6 +1639,8 @@ void Group::MasterLoot(Loot* loot, WorldObject* pLootedObject)
 
 bool Group::CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choice, Optional<uint32> itemSlot)
 {
+    DarkChaos::MapThread::CheckWorldThread(DarkChaos::MapThread::Place::LootRollVote);
+
     Rolls::iterator rollI = GetRoll(Guid, playerGUID, itemSlot);
     if (rollI == RollId.end())
         return false;

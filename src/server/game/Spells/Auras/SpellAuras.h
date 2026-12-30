@@ -134,6 +134,8 @@ public:
     void _RegisterForTargets() {Unit* caster = GetCaster(); UpdateTargetMap(caster, false);}
     void ApplyForTargets() {Unit* caster = GetCaster(); UpdateTargetMap(caster, true);}
     void _ApplyEffectForTargets(uint8 effIndex);
+    // DarkChaos: false and a line in the log for a target on another map, where the stock core stops the server
+    [[nodiscard]] bool CanOwnerAffect(Unit const* target) const;
 
     void UpdateOwner(uint32 diff, WorldObject* owner);
     void Update(uint32 diff, Unit* caster);

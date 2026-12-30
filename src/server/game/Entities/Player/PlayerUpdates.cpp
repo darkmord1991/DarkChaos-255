@@ -1492,7 +1492,8 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
         sWorldState->HandlePlayerLeaveZone(this, static_cast<AreaTableIDs>(m_zoneUpdateId));
         sWorldState->HandlePlayerEnterZone(this, static_cast<AreaTableIDs>(newZone));
     }
-    if (m_zoneUpdateId != newZone)
+    // DarkChaos: another layer of the map shows other states of the same zone
+    if (m_zoneUpdateId != newZone || IsChangingLayer())
     {
         sBattlefieldMgr->HandlePlayerLeaveZone(this, m_zoneUpdateId);
         sBattlefieldMgr->HandlePlayerEnterZone(this, newZone);

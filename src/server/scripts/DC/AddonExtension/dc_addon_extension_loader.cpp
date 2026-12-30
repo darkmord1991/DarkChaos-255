@@ -44,6 +44,7 @@ void AddSC_dc_addon_path();
 void AddSC_dc_addon_spellcharges();
 void AddSC_dc_addon_world_quests();
 void AddSC_dc_addon_pets();
+void AddSC_dc_addon_layers();
 
 namespace DCAddon { void AddTeleportScripts(); }
 namespace DCAddon { void AddQuestFlowScripts(); }
@@ -133,4 +134,7 @@ void AddDCAddonExtensionScripts()
 
     // Class pets (DC-CharacterFrame): the hunter's stable of 50 and the favourites
     AddSC_dc_addon_pets();
+
+    // Layers of a continent: the notices of DC-QOS and DC-InfoBar, and the server load window of DC-GM
+    AddSC_dc_addon_layers();
 }

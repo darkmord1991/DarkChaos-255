@@ -23,6 +23,7 @@
 #include "DBCStores.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
+#include "MapLayerMgr.h"
 #include "MapMgr.h"
 #include "MapReference.h"
 #include "ObjectMgr.h"
@@ -31,7 +32,9 @@
 #include "Spell.h"
 #include "Vehicle.h"
 #include "WorldModel.h"
+#include <algorithm>
 #include <chrono>
+#include <memory>
 
 namespace
 {
@@ -52,17 +55,62 @@ namespace
 }
 
 MotionTransport::MotionTransport() : Transport(), _transportInfo(nullptr), _isMoving(true), _pendingStop(false), _triggeredArrivalEvent(false), _triggeredDepartureEvent(false), _passengersLoaded(false), _delayedTeleport(false),
-    _requiresFirstDepartureSync(false), _firstDepartureTime(transportStartDate)
+    _firstShip(this), _requiresFirstDepartureSync(false), _firstDepartureTime(transportStartDate)
 {
     m_updateFlag = UPDATEFLAG_TRANSPORT | UPDATEFLAG_LOWGUID | UPDATEFLAG_STATIONARY_POSITION | UPDATEFLAG_ROTATION;
 }
 
 MotionTransport::~MotionTransport()
 {
-    HashMapHolder<MotionTransport>::Remove(this);
+    // DarkChaos: the holder knows the first ship only, under the guid that all of them have
+    if (!IsLayerShip())
+        HashMapHolder<MotionTransport>::Remove(this);
+    else
+        std::ranges::replace(_firstShip->_layerShips, this, nullptr);
 
     ASSERT(_passengers.empty());
     UnloadStaticPassengers();
+}
+
+void MotionTransport::AddLayerShip(Map* layer)
+{
+    // The one that is there may be on its way from the other map or stem from the time before the layer was closed.
+    MotionTransport*& place = _layerShips[layer->GetLayer()];
+    if (place)
+        return;
+
+    std::unique_ptr<MotionTransport> ship(new MotionTransport());
+    ship->_firstShip = this;
+    if (!ship->CreateMoTrans(GetGUID().GetCounter(), GetEntry(), layer->GetId(), GetPositionX(), GetPositionY(),
+        GetPositionZ(), GetOrientation(), GetGoAnimProgress()))
+        return;
+
+    ship->_currentFrame = _currentFrame;
+    ship->_nextFrame = _nextFrame;
+    ship->_isMoving = _isMoving;
+    ship->_pendingStop = _pendingStop;
+    ship->_triggeredArrivalEvent = _triggeredArrivalEvent;
+    ship->_triggeredDepartureEvent = _triggeredDepartureEvent;
+    ship->SetPathProgress(GetPathProgress());
+    ship->SetGoState(GetGoState());
+
+    place = ship.release();
+    layer->LoadGrid(GetPositionX(), GetPositionY());
+    place->SetMap(layer);
+    layer->AddToMap<Transport>(place);
+    place->LoadStaticPassengers();
+}
+
+void MotionTransport::HandOver(Player* player, MotionTransport* ship)
+{
+    {
+        std::lock_guard<std::mutex> guard(Lock);
+        _passengers.erase(player);
+    }
+
+    std::lock_guard<std::mutex> guard(ship->Lock);
+    ship->_passengers.insert(player);
+    player->SetTransport(ship);
 }
 
 bool MotionTransport::CreateMoTrans(ObjectGuid::LowType guidlow, uint32 entry, uint32 mapid, float x, float y, float z, float ang, uint32 animprogress)
@@ -653,6 +701,34 @@ void MotionTransport::DelayedTeleportTransport()
           z = _nextFrame->Node->z,
           o = _nextFrame->InitialOrientation;
 
+    // DarkChaos: a layer ship goes on in the same layer of the other map. If that one takes no arrivals, its players
+    // go on with another ship, and if nobody there needs this one, it ends here.
+    Map* newMap = sMapMgr->CreateBaseMap(newMapId);
+    MotionTransport* heir = nullptr;
+    bool endsHere = false;
+    if (IsLayerShip())
+    {
+        uint32 const layer = GetMap()->GetLayer();
+        uint32 const layers = sMapLayerMgr->GetActiveLayers(newMapId);
+        newMap = sMapMgr->FindLayer(newMapId, layer);
+        endsHere = !newMap || !sMapLayerMgr->NeedsShips(newMap);
+        if (endsHere || layer >= layers)
+        {
+            heir = _firstShip->_layerShips[layer % layers];
+            if (!heir || heir->GetMapId() != newMapId)
+                heir = _firstShip;
+        }
+    }
+
+    // Nobody may keep a pointer to this ship who does not sail on: a layer ship may be gone in a moment.
+    auto teleportPassenger = [&](Player* player, float destX, float destY, float destZ, float destO)
+    {
+        if (!player->TeleportTo(newMapId, destX, destY, destZ, destO, TELE_TO_NOT_LEAVE_TRANSPORT))
+            RemovePassenger(player, true);
+        else if (heir)
+            HandOver(player, heir);
+    };
+
     PassengerSet _passengersCopy = _passengers;
     for (PassengerSet::iterator itr = _passengersCopy.begin(); itr != _passengersCopy.end(); )
     {
@@ -664,16 +740,16 @@ void MotionTransport::DelayedTeleportTransport()
         switch (obj->GetTypeId())
         {
             case TYPEID_UNIT:
-                _passengers.erase(obj);
+                RemovePassenger(obj, true);
                 if (!obj->ToCreature()->IsPet())
                     obj->ToCreature()->DespawnOrUnsummon();
                 break;
             case TYPEID_GAMEOBJECT:
-                _passengers.erase(obj);
+                RemovePassenger(obj, true);
                 obj->ToGameObject()->Delete();
                 break;
             case TYPEID_DYNAMICOBJECT:
-                _passengers.erase(obj);
+                RemovePassenger(obj, true);
                 if (Unit* caster = obj->ToDynObject()->GetCaster())
                     if (Spell* s = caster->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
                         if (obj->ToDynObject()->GetSpellId() == s->GetSpellInfo()->Id)
@@ -700,12 +776,10 @@ void MotionTransport::DelayedTeleportTransport()
                                 {
                                     passenger->ExitVehicle();
                                     AddPassenger(passenger, true);
-                                    if (!passenger->TeleportTo(newMapId, destX, destY, destZ, destO, TELE_TO_NOT_LEAVE_TRANSPORT))
-                                        _passengers.erase(passenger);
+                                    teleportPassenger(passenger, destX, destY, destZ, destO);
                                 }
 
-                    if (!player->TeleportTo(newMapId, destX, destY, destZ, destO, TELE_TO_NOT_LEAVE_TRANSPORT))
-                        _passengers.erase(obj);
+                    teleportPassenger(player, destX, destY, destZ, destO);
                 }
                 break;
             default:
@@ -713,7 +787,14 @@ void MotionTransport::DelayedTeleportTransport()
         }
     }
 
-    Map* newMap = sMapMgr->CreateBaseMap(newMapId);
+    if (endsHere)
+    {
+        // The first ship may need a new one for this layer before this one is deleted.
+        std::ranges::replace(_firstShip->_layerShips, this, nullptr);
+        AddObjectToRemoveList();
+        return;
+    }
+
     GetMap()->RemoveFromMap<Transport>(this, false);
     newMap->LoadGrid(x, y); // xinef: load before adding passengers to new map
     SetMap(newMap);
@@ -722,6 +803,12 @@ void MotionTransport::DelayedTeleportTransport()
     GetMap()->AddToMap<Transport>(this);
 
     LoadStaticPassengers();
+
+    // DarkChaos: the other map may have more layers
+    if (!IsLayerShip())
+        for (Map* layer : sMapMgr->GetLayers(newMapId))
+            if (sMapLayerMgr->NeedsShips(layer))
+                AddLayerShip(layer);
 }
 
 void MotionTransport::UpdatePassengerPositions(PassengerSet& passengers)

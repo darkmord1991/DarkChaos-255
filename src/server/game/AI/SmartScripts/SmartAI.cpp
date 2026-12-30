@@ -21,6 +21,7 @@
 #include "GridDefines.h"
 #include "GridNotifiers.h"
 #include "Group.h"
+#include "MapLayer.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
 #include "ScriptMgr.h"
@@ -138,6 +139,8 @@ void SmartAI::UpdateFollow(const uint32 diff)
                 float checkDist = me->GetInstanceScript() ? SMART_ESCORT_MAX_PLAYER_DIST * 2 : SMART_ESCORT_MAX_PLAYER_DIST;
                 if (!me->IsWithinDistInMap(player, checkDist))
                     shouldDespawn = true;
+                else
+                    player->HoldLayer(DarkChaos::MapLayer::ESCORT_HOLD);
             }
             else
                 shouldDespawn = true;
@@ -472,6 +475,12 @@ void SmartAI::UpdatePath(const uint32 diff)
             me->DespawnOrUnsummon(1ms);
             return;
         }
+
+        if (ObjectVector const* targets = GetScript()->GetStoredTargetVector(SMART_ESCORT_TARGETS, *me))
+            for (WorldObject* target : *targets)
+                if (GetScript()->IsPlayer(target))
+                    target->ToPlayer()->HoldLayer(DarkChaos::MapLayer::ESCORT_HOLD);
+
         mEscortInvokerCheckTimer = 1000;
     }
     else

@@ -17,6 +17,7 @@
 
 #include "ScriptedFollowerAI.h"
 #include "Group.h"
+#include "MapLayer.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 
@@ -187,6 +188,8 @@ void FollowerAI::UpdateAI(uint32 uiDiff)
 
             if (Player* player = GetLeaderForFollower())
             {
+                player->HoldLayer(DarkChaos::MapLayer::ESCORT_HOLD);
+
                 if (HasFollowState(STATE_FOLLOW_RETURNING))
                 {
                     LOG_DEBUG("scripts.ai", "FollowerAI is returning to leader.");

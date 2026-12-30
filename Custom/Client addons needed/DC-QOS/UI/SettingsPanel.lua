@@ -38,7 +38,7 @@ local moduleCategories = {
     },
     {
         name = "Social & System",
-        modules = { "SocialEnhancements", "Mail", "Communication", "Profiles" }
+        modules = { "SocialEnhancements", "Layers", "Mail", "Communication", "Profiles" }
     }
 }
 
@@ -67,6 +67,7 @@ local moduleDisplayNames = {
     ["PingSystem"] = "Ping System",
     ["Keybinds"] = "Keybinds",
     ["SocialEnhancements"] = "Social",
+    ["Layers"] = "Layers",
     ["Mail"] = "Mail",
     ["Communication"] = "Sync & Server",
     ["Profiles"] = "Profiles",
@@ -102,6 +103,7 @@ local moduleIcons = {
     ["PingSystem"] = "Interface\\Icons\\Ability_Hunter_MasterMarksman",
     ["Keybinds"] = "Interface\\Icons\\INV_Misc_Key_14",
     ["SocialEnhancements"] = "Interface\\Icons\\Spell_Holy_Stoicism",
+    ["Layers"] = "Interface\\Icons\\Spell_Arcane_PortalDalaran",
     ["Mail"] = "Interface\\Icons\\Inv_Letter_02",
     ["Communication"] = "Interface\\Icons\\Spell_Holy_DivineProvidence",
     ["Profiles"] = "Interface\\Icons\\INV_Misc_Note_02",
