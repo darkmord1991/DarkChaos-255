@@ -28,6 +28,7 @@
 #include "QueryResult.h"
 #include "SharedDefines.h"
 #include "Timer.h"
+#include <atomic>
 #include <functional>
 #include <unordered_set>
 
@@ -400,6 +401,7 @@ protected:
     void ForcedDisband(bool hideDestroy = false);
     // Sends the passes and starts the roll. When everybody passed, it ends (and deletes) the roll instead.
     void StartLootRoll(Roll* roll, LootItem& item, WorldObject* lootedObject);
+    void AddLootRoll(Roll* roll);
     Rolls::iterator GetRoll(ObjectGuid Guid, ObjectGuid playerGUID, Optional<uint32> itemSlot);
     void FinishRollOnTimeout(Rolls::iterator itr);
     void UpdateLootRolls(uint32 diff);
@@ -419,12 +421,12 @@ protected:
     ObjectGuid          m_targetIcons[TARGETICONCOUNT];
     LootMethod          m_lootMethod;
     ItemQualities       m_lootThreshold;
-    ObjectGuid          m_looterGuid;
+    std::atomic<ObjectGuid> m_looterGuid;               // DarkChaos: members loot on several maps at once
     ObjectGuid          m_masterLooterGuid;
     Rolls               RollId;
     uint8*              m_subGroupsCounts;
     ObjectGuid          m_guid;
-    uint32              m_counter;                      // used only in SMSG_GROUP_LIST
+    std::atomic<uint32> m_counter;                      // used only in SMSG_GROUP_LIST
     uint8               m_lfgGroupFlags;
     bool                LeaderOffline;
     TimeTrackerSmall    LeaderOfflineTimer;

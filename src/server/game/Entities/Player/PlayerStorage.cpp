@@ -46,6 +46,7 @@
 #include "LootItemStorage.h"
 #include "MailMgr.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -2765,6 +2766,8 @@ Item* Player::StoreNewItem(ItemPosCountVec const& dest, uint32 item, bool update
 // Return stored item (if stored to stack, it can diff. from pItem). And pItem ca be deleted in this case.
 Item* Player::StoreNewItem(ItemPosCountVec const& dest, uint32 item, bool update, int32 randomPropertyId, AllowedLooterSet& allowedLooters, bool refund)
 {
+    DarkChaos::MapThread::Check(this, DarkChaos::MapThread::Place::StoreItem);
+
     uint32 count = 0;
     for (ItemPosCountVec::const_iterator itr = dest.begin(); itr != dest.end(); ++itr)
         count += itr->count;

@@ -7760,6 +7760,7 @@ spells\custom_spell_warlockmorphwings_fel.m2	=
 spells\custom_spell_warlockmorphwings_red.m2	=
 spells\fel_demonform.m2	=
 spells\fireelemental_kar_low.m2	0000:1 0000:1 8002:2 8002:2
+spells\firelands_webspin.m2	=
 spells\fx_anvilvisual_aura.m2	0010:1 8021:2 0010:1 0010:1 8000:2 0010:1 0010:1
 spells\fx_channeltinkertitanorb_aura.m2	8002:2 8000:2 8002:2 0000:1
 spells\fx_cosmeticreadingbook_aura02.m2	8002:2
@@ -8363,14 +8364,17 @@ world\expansion03\doodads\earthen\fence\earthen_fence_04.m2	8002:2 8002:2 0000:1
 world\expansion03\doodads\earthen\fence\earthen_fence_post_01.m2	8002:2 8002:2 0000:1
 world\expansion03\doodads\earthen\twilightshammer_earthen_pylon_01.m2	8014:3 8014:3 8014:3 0000:1
 world\expansion03\doodads\earthen\twilightshammer_earthen_pylon_04.m2	8014:3 0000:1
+world\expansion03\doodads\firelands\bridgefx\firelands_bridgefx_empty.m2	0010:1 0010:1 0010:1 0010:1 0010:1 0010:1 0010:1 0010:1 0010:1 0010:1 8013:1 8013:1 4011:2 4011:2 4011:2 4011:2 4011:2 4011:2 4011:2
 world\expansion03\doodads\firelands\canopyweb\firelands_canopyweb1_burning.m2	4014:2 0014:2 0010:1 4011:2 8006:2
 world\expansion03\doodads\firelands\druidtree\firelands_druidtree_scale.m2	=
 world\expansion03\doodads\firelands\druidtree\firelands_druidtree_stage03_canopy.m2	=
 world\expansion03\doodads\firelands\fireclouds\firelands_fireclouds.m2	8013:1 8013:1 8013:1
 world\expansion03\doodads\firelands\fireeffect\firelands_fireeffect_01.m2	8015:2
 world\expansion03\doodads\firelands\globeofazeroth\globeofazeroth.m2	000e:2 0010:1 8013:1 0010:1 8013:1 8013:1 0010:1 4011:2 4011:2 0000:1
+world\expansion03\doodads\firelands\lavaboss_bridge\firelands_lavaboss_bridge_creation.m2	0000:1 4010:1 4010:1
 world\expansion03\doodads\firelands\smokefog\firelands_smokefog.m2	8013:1 8015:2
 world\expansion03\doodads\firelands\towerflame\firelands_towerflame01.m2	0014:2 0010:1 0010:1 0010:1
+world\expansion03\doodads\firelands\volcanoeruption\firelands_volcanoeruption_01.m2	0011:2
 world\expansion03\doodads\firelands\webs\firelands_spideregg01.m2	=
 world\expansion03\doodads\firelands\webs\firelands_spideregg02.m2	=
 world\expansion03\doodads\firelands\webs\firelands_spideregg03.m2	=

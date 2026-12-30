@@ -1747,6 +1747,10 @@ void AuraEffect::HandleModInvisibilityDetect(AuraApplication const* aurApp, uint
     if (!(mode & AURA_EFFECT_HANDLE_CHANGE_AMOUNT_MASK))
         return;
 
+    // Spells of later expansions carry types the visibility arrays have no room for, such an effect does nothing
+    if (uint32(GetMiscValue()) >= TOTAL_INVISIBILITY_TYPES)
+        return;
+
     Unit* target = aurApp->GetTarget();
     InvisibilityType type = InvisibilityType(GetMiscValue());
 
@@ -1770,6 +1774,10 @@ void AuraEffect::HandleModInvisibilityDetect(AuraApplication const* aurApp, uint
 void AuraEffect::HandleModInvisibility(AuraApplication const* aurApp, uint8 mode, bool apply) const
 {
     if (!(mode & AURA_EFFECT_HANDLE_CHANGE_AMOUNT_SEND_FOR_CLIENT_MASK))
+        return;
+
+    // Spells of later expansions carry types the visibility arrays have no room for, such an effect does nothing
+    if (uint32(GetMiscValue()) >= TOTAL_INVISIBILITY_TYPES)
         return;
 
     Unit* target = aurApp->GetTarget();

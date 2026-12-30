@@ -555,6 +555,7 @@ namespace DC::GameplayTest
         Outcome StepPetTraits(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepPetAutocast(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepPetFeed(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepShip(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepWait(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepSnapshot(Run& run, JsonValue const& step, StepRecord& record);
 

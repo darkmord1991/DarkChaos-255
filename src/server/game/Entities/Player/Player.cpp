@@ -15869,7 +15869,7 @@ void Player::UnsummonPetTemporaryIfAny()
 bool Player::IsPetNeedBeTemporaryUnsummoned() const
 {
     return GetSession()->PlayerLogout() || !IsInWorld() || !IsAlive() ||
-        IsMounted()/*+in flight*/ || GetVehicle() || IsBeingTeleported();
+        IsMounted()/*+in flight*/ || GetVehicle() || IsBeingTeleported() || DarkChaos::IsAboardShip(this);
 }
 
 void Player::ResummonPetTemporaryUnSummonedIfAny()

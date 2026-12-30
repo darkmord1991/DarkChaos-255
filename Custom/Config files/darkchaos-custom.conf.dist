@@ -1629,16 +1629,16 @@ Hotspots.MinDistance = 600.0
 #
 #    Hotspots.MaxActive
 #        Description: Maximum number of active hotspots at any time
-#        Default:     6 (core fallback when unset: 5)
+#        Default:     10 (core fallback when unset: 5)
 #
-Hotspots.MaxActive = 6
+Hotspots.MaxActive = 10
 
 #
 #    Hotspots.MinActive
 #        Description: Minimum number of hotspots to maintain
-#        Default:     3 (core fallback when unset: 1)
+#        Default:     8 (core fallback when unset: 1)
 #
-Hotspots.MinActive = 3
+Hotspots.MinActive = 8
 
 #
 #    Hotspots.MaxPerZone
@@ -1709,15 +1709,17 @@ Hotspots.AnnounceRadius = 1000.0
 #                     37 = Azshara Crater (1-80), 1410 = Hyjal Frontier
 #                     (80-130), 850 = Stratholme Valley (130-160),
 #                     750 = The Sundered Wilds (Mount Hyjal downport),
-#                     751 = The Fallen Kingdom (Plaguelands downport).
+#                     751 = The Fallen Kingdom (Plaguelands downport),
+#                     752 = Uldum/Tanaris, 753 = Twilight Highlands,
+#                     870 = Pandaria, 1220 = Broken Isles.
 #                     Other options: 1405 = Isle of Giants, 0/1/530/571 =
 #                     vanilla continents. Maps must exist in the deployed
 #                     Map.dbc and be non-instanced; invalid entries are
 #                     skipped with a startup warning.
-#        Default:     "37,850,1410,750,751"
-#                     (core fallback when unset: "0,1,530,571,37")
+#        Default:     "37,850,1410,750,751,752,753,870,1220"
+#                     (core fallback when unset: "37,850,1410,750,751")
 #
-Hotspots.EnabledMaps = "37,850,1410,750,751"
+Hotspots.EnabledMaps = "37,850,1410,750,751,752,753,870,1220"
 
 #
 #    Hotspots.EnabledZones
@@ -1742,15 +1744,36 @@ Hotspots.EnabledMaps = "37,850,1410,750,751"
 #                       4937 = The Hinterlands     (map 751,  145-150)
 #                       4938 = Arathi Highlands    (map 751,  142-147)
 #                       4939 = Ruins of Gilneas    (map 751,  130-136)
+#                       16875 = Uldum                      (map 752, level 160-170)
+#                       16881 = Tanaris                    (map 752, level 160-170)
+#                       16882 = Un'Goro Crater             (map 752, level 160-170)
+#                       16876 = Twilight Highlands         (map 753, level 170-190)
+#                       16922 = Loch Modan                 (map 753, level 170-172)
+#                       16923 = Badlands                   (map 753, level 170-178)
+#                       16924 = Searing Gorge              (map 753, level 177-184)
+#                       16925 = Burning Steppes            (map 753, level 182-190)
+#                        5785 = The Jade Forest            (map 870, level 190-198)
+#                        5805 = Valley of the Four Winds   (map 870, level 198-206)
+#                        6134 = Krasarang Wilds            (map 870, level 203-209)
+#                        5841 = Kun-Lai Summit             (map 870, level 209-215)
+#                        5842 = Townlong Steppes           (map 870, level 215-221)
+#                        6138 = Dread Wastes               (map 870, level 221-228)
+#                        5840 = Vale of Eternal Blossoms   (map 870, level 228-230)
+#                        6757 = Timeless Isle              (map 870, level 230)
+#                        7334 = Azsuna                     (map 1220, level 230-234)
+#                        7558 = Val'sharah                 (map 1220, level 234-238)
+#                        7503 = Highmountain               (map 1220, level 238-244)
+#                        7541 = Stormheim                  (map 1220, level 244-248)
+#                        7637 = Suramar                    (map 1220, level 248-255)
 #                     Not listed (add if you want hotspots there):
 #                       5006 = Isle of Giants     (map 1405)
 #                     Never get hotspots, listed or not (no level band):
 #                       4928 = Moonglade           (map 750,  sanctuary)
 #                       4940 = Undercity           (map 751,  capital)
-#        Default:     "268,6000,6100,4923,4924,4926,4927,4929,4930,4931,4932,4933,4935,4936,4937,4938,4939"
+#        Default:     "268,6000,6100,4923,4924,4926,4927,4929,4930,4931,4932,4933,4935,4936,4937,4938,4939,16875,16881,16882,16876,16922,16923,16924,16925,5785,5805,6134,5841,5842,6138,5840,6757,7334,7558,7503,7541,7637"
 #                     (core fallback when unset: "" = every enabled map)
 #
-Hotspots.EnabledZones = "268,6000,6100,4923,4924,4926,4927,4929,4930,4931,4932,4933,4935,4936,4937,4938,4939"
+Hotspots.EnabledZones = "268,6000,6100,4923,4924,4926,4927,4929,4930,4931,4932,4933,4935,4936,4937,4938,4939,16875,16881,16882,16876,16922,16923,16924,16925,5785,5805,6134,5841,5842,6138,5840,6757,7334,7558,7503,7541,7637"
 
 #
 #    Hotspots.ExcludedZones
@@ -6105,6 +6128,24 @@ DC.Perf.MapSummary.Terrain = 0
 DC.Perf.MapSummary.Objects = 0
 
 #
+#    DC.MapThread.Guard
+#        Description: Report code that changes something on another map than the
+#                     one its thread updates, or something that belongs to the
+#                     world thread. Maps are updated at the same time, so such a
+#                     place can crash the server once in a while. The guard only
+#                     writes to the log, every way to a place once with its call
+#                     stack, at most 40 per place and start, and changes nothing.
+#                     Lines go to the logger dc.thread as warnings, so with
+#                     Logger.dc=4 to the file of the DC logger. A map thread that
+#                     is still busy after 10 seconds is reported there as an
+#                     error, also with the guard off.
+#        Default:     1 - (on)
+#                     0 - (off)
+#
+
+DC.MapThread.Guard = 1
+
+#
 #    DC.Perf.BotSightRange
 #        Description: Sight range in yards of a bot on a continent (not in
 #                     dungeons, raids or battlegrounds). A bot has no client, so
@@ -6409,10 +6450,10 @@ DC.RaidFlex.Enable = 1
 #                     restored on evade and death. nominal defaults to the instance's player cap, so with
 #                     max = nominal small groups get less health and full groups the normal amount.
 #        Default:     the five DC custom raids (Castle Nathria 2296, BWD 669, Naxx40 2921,
-#                     Timbermaw Hold 819, Emerald Sanctum 824)
+#                     Timbermaw Hold 819, Emerald Sanctum 824); here also Firelands 720
 #
 
-DC.RaidFlex.Maps = "2296:0:5:10 2296:1:10:25 2296:2:5:10 2296:3:10:25 669:0:5:10 669:1:10:25 669:2:5:10 669:3:10:25 2921:2:10:40 819:0:10:20 819:1:10:20 819:2:10:20 824:0:10:20 824:1:10:20 824:2:10:20"
+DC.RaidFlex.Maps = "2296:0:5:10 2296:1:10:25 2296:2:5:10 2296:3:10:25 669:0:5:10 669:1:10:25 669:2:5:10 669:3:10:25 2921:2:10:40 819:0:10:20 819:1:10:20 819:2:10:20 824:0:10:20 824:1:10:20 824:2:10:20 720:0:5:10 720:1:10:25 720:2:5:10 720:3:10:25"
 
 #
 #    DC.RaidFlex.HealthExponent
@@ -6430,7 +6471,7 @@ DC.RaidFlex.HealthExponent = 1.0
 #        Default:     "" (none)
 #
 
-DC.RaidFlex.ExtraBossEntries = ""
+DC.RaidFlex.ExtraBossEntries = "52577 53087 53694 53695"
 DC.RaidFlex.ExcludeEntries = ""
 
 #
@@ -6464,7 +6505,7 @@ DC.RaidFlex.BonusLoot.MinQuality = 3
 #        Default:     "357752 361000" (Cache of the Sun King, Naxx40 Four Horsemen chest)
 #
 
-DC.RaidFlex.BonusLoot.ChestEntries = "357752 361000"
+DC.RaidFlex.BonusLoot.ChestEntries = "357752 361000 208967 209261"
 
 ###############################################################################
 # BOSS KIT: EXTRA BOSS ABILITIES FROM THE dc_boss_kit WORLD TABLE

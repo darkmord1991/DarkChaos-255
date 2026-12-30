@@ -407,7 +407,7 @@ namespace lfg
         {
             for (uint8 i = 0; i < 5 && check.guids[i]; ++i)
             {
-                LfgRolesMap const& roles = QueueDataStore[check.guids[i]].roles;
+                LfgRolesMap const& roles = GetQueueData(check.guids[i]).roles;
                 for (LfgRolesMap::const_iterator itRoles = roles.begin(); itRoles != roles.end(); ++itRoles)
                 {
                     LfgRolesMap::const_iterator itPlayer;
@@ -460,11 +460,11 @@ namespace lfg
             else
                 addToFoundMask |= (((uint64)1) << (roleCheckResult - 1));
 
-            proposalDungeons = QueueDataStore[check.front()].dungeons;
+            proposalDungeons = GetQueueData(check.front()).dungeons;
             for (uint8 i = 1; i < 5 && check.guids[i]; ++i)
             {
                 LfgDungeonSet temporal;
-                LfgDungeonSet& dungeons = QueueDataStore[check.guids[i]].dungeons;
+                LfgDungeonSet const& dungeons = GetQueueData(check.guids[i]).dungeons;
                 std::set_intersection(proposalDungeons.begin(), proposalDungeons.end(), dungeons.begin(), dungeons.end(), std::inserter(temporal, temporal.begin()));
                 std::swap(proposalDungeons, temporal);
             }
@@ -475,7 +475,7 @@ namespace lfg
         else
         {
             ObjectGuid gguid = check.front();
-            LfgQueueData const& queue = QueueDataStore[gguid];
+            LfgQueueData const& queue = GetQueueData(gguid);
             proposalDungeons = queue.dungeons;
             proposalRoles = queue.roles;
             LFGMgr::CheckGroupRoles(proposalRoles);          // assing new roles
@@ -488,7 +488,7 @@ namespace lfg
             for (uint8 i = 0; i < 5 && check.guids[i]; ++i)
             {
                 LfgQueueDataContainer::iterator itr = QueueDataStore.find(check.guids[i]);
-                if (!itr->second.bestCompatible.empty()) // update if groups don't have it empty (for empty it will be generated in UpdateQueueTimers)
+                if (itr != QueueDataStore.end() && !itr->second.bestCompatible.empty()) // update if groups don't have it empty (for empty it will be generated in UpdateQueueTimers)
                     UpdateBestCompatibleInQueue(itr, strGuids);
             }
             AddToCompatibles(strGuids);
@@ -719,6 +719,15 @@ namespace lfg
 
         if (checkBestCompatible)
             _hasUnresolvedEmptyBestCompatible = anyUnresolvedEmpty;
+    }
+
+    // DarkChaos: a lookup must not add an entry
+    LfgQueueData const& LFGQueue::GetQueueData(ObjectGuid guid) const
+    {
+        static LfgQueueData const empty;
+
+        LfgQueueDataContainer::const_iterator itr = QueueDataStore.find(guid);
+        return itr != QueueDataStore.end() ? itr->second : empty;
     }
 
     time_t LFGQueue::GetJoinTime(ObjectGuid guid)

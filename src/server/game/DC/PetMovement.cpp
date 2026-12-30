@@ -7,6 +7,7 @@
 #include "PetState.h"
 #include "Player.h"
 #include "Timer.h"
+#include "Transport.h"
 #include "World.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -24,6 +25,9 @@ namespace
 
     // Down a ledge: WorldObject::GetClosePoint has the same limit
     constexpr float LEDGE_HEIGHT = 3.0f;
+
+    // A fighting pet is put away at this distance from an owner aboard a ship: the ship is leaving
+    constexpr float SHIP_LEAVES_DISTANCE = 50.0f;
 }
 
 bool DarkChaos::HasPetMovementRules(Player const* owner)
@@ -123,6 +127,25 @@ Position DarkChaos::GetSpotBesideOwner(Pet const* pet, Player* owner, Position c
 
     // On a narrow bridge or a roof. For an owner that cannot fly the spot is on its own way, never at the bottom.
     return owner->CanFly() ? from : usual;
+}
+
+bool DarkChaos::IsAboardShip(Player const* player)
+{
+    Transport const* transport = player->GetTransport();
+    Map const* map = player->FindMap();
+    return transport && transport->IsMotionTransport() && map && !map->Instanceable();
+}
+
+bool DarkChaos::IsLeftAshore(Pet const* pet, Player const* owner)
+{
+    if (!IsAboardShip(owner) || pet->GetTransport() || pet->isPossessed())
+        return false;
+
+    // A pet with a time limit would not come back.
+    if (!pet->isControlled() || pet->isTemporarySummoned())
+        return false;
+
+    return !pet->IsInCombat() || !pet->IsWithinDistInMap(owner, SHIP_LEAVES_DISTANCE);
 }
 
 bool DarkChaos::IsOwnerBelow(Pet const* pet, Player const* owner)

@@ -23,6 +23,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "MiscPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -109,8 +110,20 @@ void OPvPCapturePoint::AddCre(uint32 type, ObjectGuid::LowType guid, uint32 entr
     _creatureTypes[_creatures[type]] = type;
 }
 
+// DarkChaos: a player using an object can add and delete spawns from a map thread. All maps read the spawn lists, so the
+// four functions below leave that to the world thread. A capture point lives as long as the server.
 bool OPvPCapturePoint::AddObject(uint32 type, uint32 entry, uint32 map, float x, float y, float z, float o, float rotation0, float rotation1, float rotation2, float rotation3)
 {
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([=, this]
+        {
+            DelObject(type); // two players may use the same object in one tick
+            AddObject(type, entry, map, x, y, z, o, rotation0, rotation1, rotation2, rotation3);
+        });
+        return true;
+    }
+
     if (ObjectGuid::LowType guid = sObjectMgr->AddGOData(entry, map, x, y, z, o, 0, rotation0, rotation1, rotation2, rotation3))
     {
         AddGO(type, guid, entry);
@@ -122,6 +135,16 @@ bool OPvPCapturePoint::AddObject(uint32 type, uint32 entry, uint32 map, float x,
 
 bool OPvPCapturePoint::AddCreature(uint32 type, uint32 entry, uint32 map, float x, float y, float z, float o, uint32 spawntimeDelay)
 {
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([=, this]
+        {
+            DelCreature(type);
+            AddCreature(type, entry, map, x, y, z, o, spawntimeDelay);
+        });
+        return true;
+    }
+
     if (ObjectGuid::LowType guid = sObjectMgr->AddCreData(entry, map, x, y, z, o, spawntimeDelay))
     {
         AddCre(type, guid, entry);
@@ -157,6 +180,12 @@ bool OPvPCapturePoint::SetCapturePointData(uint32 entry, uint32 map, float x, fl
 
 bool OPvPCapturePoint::DelCreature(uint32 type)
 {
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this, type] { DelCreature(type); });
+        return true;
+    }
+
     ObjectGuid::LowType spawnId = _creatures[type];
     if (!spawnId)
     {
@@ -199,6 +228,12 @@ bool OPvPCapturePoint::DelCreature(uint32 type)
 
 bool OPvPCapturePoint::DelObject(uint32 type)
 {
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this, type] { DelObject(type); });
+        return true;
+    }
+
     ObjectGuid::LowType spawnId = _objects[type];
     if (!spawnId)
         return false;

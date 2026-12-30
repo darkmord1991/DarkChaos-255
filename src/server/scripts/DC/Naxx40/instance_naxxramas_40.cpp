@@ -689,7 +689,10 @@ public:
                 _horsemanAchievement = false;
                 break;
             case EVENT_KELTHUZAD_WING_TAUNT:
-                return CreatureTalk(DATA_KELTHUZAD_BOSS, _currentWingTaunt++);
+                // One line for each of the four wings. The groups behind them belong to other moments.
+                if (_currentWingTaunt < SAY_FIRST_WING_TAUNT + 4)
+                    CreatureTalk(DATA_KELTHUZAD_BOSS, _currentWingTaunt++);
+                break;
             case EVENT_HORSEMEN_INTRO1:
                 CreatureTalk(DATA_THANE_KORTHAZZ_BOSS, SAY_HORSEMEN_DIALOG1);
                 return _events.ScheduleEvent(EVENT_HORSEMEN_INTRO2, 4500ms);

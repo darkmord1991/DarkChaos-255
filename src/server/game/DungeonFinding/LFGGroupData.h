@@ -31,7 +31,7 @@ namespace lfg
         LfgGroupData();
         ~LfgGroupData();
 
-        bool IsLfgGroup();
+        [[nodiscard]] bool IsLfgGroup() const;
 
         // General
         void SetState(LfgState state);

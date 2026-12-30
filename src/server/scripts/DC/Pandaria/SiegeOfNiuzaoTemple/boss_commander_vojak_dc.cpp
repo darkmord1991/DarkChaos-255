@@ -344,6 +344,10 @@ public:
                 me->DespawnOrUnsummon(500ms, 24h);
             else
             {
+                // The first change away from "to be decided" reaches no door and no minion
+                if (_instance->GetBossState(DATA_VOJAK) == TO_BE_DECIDED)
+                    _instance->SetBossState(DATA_VOJAK, NOT_STARTED);
+
                 events.ScheduleEvent(EVENT_STATUS, 2s);
                 events.ScheduleEvent(EVENT_SPAWN_ARMY, 1s);
             }

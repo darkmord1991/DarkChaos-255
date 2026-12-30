@@ -33,10 +33,56 @@
 #include "World.h"
 #include "WorldConfig.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numeric>
 #include <utility>
+
+// DarkChaos: the items that the open quests in a player's log ask for. Player::HasQuestForItem() goes through the
+// whole quest log for each item, and a creature with references to world drop lists has hundreds of items. So loot is
+// compared with this short list first. HasQuestForItem() (without turnIn) can only be true for an item that is in it.
+class OpenQuestItems
+{
+public:
+    explicit OpenQuestItems(Player const* player)
+    {
+        for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        {
+            uint32 const questId = player->GetQuestSlotQuestId(slot);
+            if (!questId || player->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE)
+                continue;
+
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+            if (!quest)
+                continue;
+
+            for (uint32 itemId : quest->RequiredItemId)
+                Add(itemId);
+
+            for (uint32 itemId : quest->ItemDrop)
+                Add(itemId);
+        }
+    }
+
+    [[nodiscard]] bool IsEmpty() const { return !_count; }
+
+    [[nodiscard]] bool Contains(uint32 itemId) const
+    {
+        auto const end = _items.begin() + _count;
+        return std::find(_items.begin(), end, itemId) != end;
+    }
+
+private:
+    void Add(uint32 itemId)
+    {
+        if (itemId && !Contains(itemId))
+            _items[_count++] = itemId;
+    }
+
+    std::array<uint32, MAX_QUEST_LOG_SIZE * (QUEST_ITEM_OBJECTIVES_COUNT + QUEST_SOURCE_ITEM_IDS_COUNT)> _items{};
+    std::size_t _count = 0;
+};
 
 ServerConfigs const qualityToRate[] =
 {
@@ -119,8 +165,8 @@ public:
 
     void AddEntry(LootStoreItem* item);                     // Adds an entry to the group (at loading stage)
     bool HasQuestDrop() const;  // True if group includes at least 1 quest drop entry
-    bool HasQuestDropForPlayer(Player const* player) const;
-    // The same for active quests of the player
+    // The same for active quests of the player, over a whole template and its references
+    static bool HasQuestDropForPlayer(LootTemplate const& loot, Player const* player, OpenQuestItems const& openItems);
     // Rolls an item from the group (if any) and adds the item to the loot
     void Process(Loot& loot, Player const* player, LootStore const& lootstore,
         uint16 lootMode, uint16 nonRefIterationsLeft, bool personal) const;
@@ -135,6 +181,9 @@ public:
     LootStoreItemList* GetEqualChancedItemList() { return &EqualChanced; }
     void CopyConditions(ConditionList conditions);
 private:
+    static bool HasQuestDropForPlayer(LootStoreItemList const& list, Player const* player,
+        OpenQuestItems const& openItems);
+
     LootStoreItemList ExplicitlyChanced;                // Entries with chances defined in DB
     LootStoreItemList EqualChanced;                     // Zero chances - every entry takes the same chance
 
@@ -1743,40 +1792,40 @@ bool LootTemplate::LootGroup::HasQuestDrop() const
     return false;
 }
 
-// True if group includes at least 1 quest drop entry for active quests of the player
-bool LootTemplate::LootGroup::HasQuestDropForPlayer(Player const* player) const
+// True if the list includes at least 1 quest drop entry for active quests of the player
+bool LootTemplate::LootGroup::HasQuestDropForPlayer(LootStoreItemList const& list, Player const* player,
+    OpenQuestItems const& openItems)
 {
-    for (LootStoreItemList::const_iterator i = ExplicitlyChanced.begin(); i != ExplicitlyChanced.end(); ++i)
+    for (LootStoreItem const* item : list)
     {
-        LootStoreItem* item = *i;
-        if (item->reference)                        // References processing
+        if (item->reference)                                // References processing
         {
             LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
             if (!Referenced)
                 continue;                                   // Error message already printed at loading stage
 
-            if (Referenced->HasQuestDropForPlayer(player))
+            if (HasQuestDropForPlayer(*Referenced, player, openItems))
                 return true;
         }
-        else if (player->HasQuestForItem(item->itemid))
+        else if (openItems.Contains(item->itemid) && player->HasQuestForItem(item->itemid))
             return true;                                    // active quest drop found
     }
 
-    for (LootStoreItemList::const_iterator i = EqualChanced.begin(); i != EqualChanced.end(); ++i)
-    {
-        LootStoreItem* item = *i;
-        if (item->reference)                        // References processing
-        {
-            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
-            if (!Referenced)
-                continue;                                   // Error message already printed at loading stage
+    return false;
+}
 
-            if (Referenced->HasQuestDropForPlayer(player))
-                return true;
-        }
-        else if (player->HasQuestForItem(item->itemid))
-            return true;                                    // active quest drop found
-    }
+bool LootTemplate::LootGroup::HasQuestDropForPlayer(LootTemplate const& loot, Player const* player,
+    OpenQuestItems const& openItems)
+{
+    // Checking non-grouped entries
+    if (HasQuestDropForPlayer(loot.Entries, player, openItems))
+        return true;
+
+    // Now checking groups
+    for (LootGroup const* group : loot.Groups)
+        if (group && (HasQuestDropForPlayer(group->ExplicitlyChanced, player, openItems) ||
+            HasQuestDropForPlayer(group->EqualChanced, player, openItems)))
+            return true;
 
     return false;
 }
@@ -2200,34 +2249,8 @@ bool LootTemplate::HasQuestDrop() const
 // True if template includes at least 1 quest drop for an active quest of the player
 bool LootTemplate::HasQuestDropForPlayer(Player const* player) const
 {
-    // Checking non-grouped entries
-    for (LootStoreItemList::const_iterator i = Entries.begin(); i != Entries.end(); ++i)
-    {
-        LootStoreItem* item = *i;
-        if (item->reference)                                // References processing
-        {
-            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
-            if (!Referenced)
-                continue;                                   // Error message already printed at loading stage
-
-            if (Referenced->HasQuestDropForPlayer(player))
-                return true;
-        }
-        else if (player->HasQuestForItem(item->itemid))
-            return true;                                    // active quest drop found
-    }
-
-    // Now checking groups
-    for (LootGroups::const_iterator i = Groups.begin(); i != Groups.end(); ++i)
-    {
-        if (LootGroup* group = *i)
-        {
-            if (group->HasQuestDropForPlayer(player))
-                return true;
-        }
-    }
-
-    return false;
+    OpenQuestItems const openItems(player);
+    return !openItems.IsEmpty() && LootGroup::HasQuestDropForPlayer(*this, player, openItems);
 }
 
 // Checks integrity of the template

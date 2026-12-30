@@ -22,6 +22,7 @@
 #include "PCQueue.h"
 #include <atomic>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -65,11 +66,22 @@ private:
         uint32 mapId{0};
     };
 
-    void WorkerThread();
+    // DarkChaos: what a worker is doing, so that wait() can name the map that keeps the world thread waiting.
+    struct WorkerState
+    {
+        std::atomic<TaskType> type{TaskType::None};
+        std::atomic<uint32> mapId{0};
+        std::atomic<uint32> instanceId{0};
+    };
+
+    void WorkerThread(WorkerState& state);
+    void ReportRunningTasks(uint32 waitedSeconds) const;
+
     ProducerConsumerQueue<Task> _queue;
     std::atomic<int> pending_requests;  // Use std::atomic for pending_requests to avoid lock contention
     std::atomic<bool> _cancelationToken;  // Atomic flag for cancellation to avoid race conditions
     std::vector<std::thread> _workerThreads;
+    std::unique_ptr<WorkerState[]> _workerStates; // one per worker thread
     std::mutex _lock; // Mutex and condition variable for synchronization
     std::condition_variable _condition;
 };

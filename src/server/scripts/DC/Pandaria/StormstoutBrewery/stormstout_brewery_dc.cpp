@@ -55,6 +55,7 @@
  *     go through SayIfText and stay silent. Chen's seven lines are there.
  *   * The bouncers' Doorguard comes from their creature addon. LoA's constructor also added it once Ook-Ook was
  *     done, which the instance's release removes again; not ported.
+ *   * A pulled pack attacks the one who pulled it (LoA: DoZoneInCombat, every player and pet of the dungeon).
  *   * Blazing Spark (107071) has no effects in DC's spell data: the trickster's cast is only a visual.
  */
 
@@ -123,6 +124,18 @@ Milliseconds const IllusionCheckInterval = 2s;
 
 float const PartyPullRange = 15.0f;
 float const ControlledHozenPullRange = 60.0f;
+
+// Brings a hozen into the fight against the one who pulled its pack. DoZoneInCombat would engage every player and
+// pet within 250 yards, also those far behind in the dungeon.
+void PullIntoFight(Creature* hozen, Unit* who)
+{
+    if (!who || !hozen->IsAlive() || !hozen->IsAIEnabled || hozen->IsInCombat() || hozen->IsInEvadeMode() ||
+        hozen->HasReactState(REACT_PASSIVE) || !hozen->IsValidAttackTarget(who))
+        return;
+
+    hozen->EngageWithTarget(who);
+    hozen->AI()->AttackStart(who);
+}
 
 float const BouncerWalkDistance = 18.0f;
 float const BouncerFacing = 1.83f;
@@ -342,7 +355,7 @@ struct IllusionCasterAI : public ScriptedAI
         DoCastSelf(_info.LethalHitSpell, true);
     }
 
-    void JustDied(Unit* /*killer*/) override
+    void JustDied(Unit* killer) override
     {
         Creature* hozen = ObjectAccessor::GetCreature(*me, _hozenGuid);
         if (!hozen || !hozen->IsAlive())
@@ -351,8 +364,7 @@ struct IllusionCasterAI : public ScriptedAI
         DCPandaria::SayIfText(me, TALK_CASTER_DEATH);
         Unit::DealDamage(nullptr, hozen, hozen->GetMaxHealth() / 2, nullptr, DIRECT_DAMAGE, _info.School);
 
-        if (hozen->IsAlive() && hozen->IsAIEnabled)
-            hozen->AI()->DoZoneInCombat();
+        PullIntoFight(hozen, killer);
     }
 
     void UpdateAI(uint32 diff) override
@@ -471,7 +483,7 @@ struct npc_hozen_party_animal : public ScriptedAI
             _canAggroMore = false;
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
         events.CancelEvent(EVENT_FIREWORK);
 
@@ -482,11 +494,12 @@ struct npc_hozen_party_animal : public ScriptedAI
         me->GetCreatureListWithEntryInGrid(partners, me->GetEntry(), PartyPullRange);
         for (Creature* partner : partners)
         {
-            if (partner == me || !partner->IsAlive() || partner->IsInCombat() || !partner->IsAIEnabled)
+            if (partner == me || !partner->IsAlive() || partner->IsInCombat() || partner->IsInEvadeMode() ||
+                !partner->IsAIEnabled)
                 continue;
 
             partner->AI()->DoAction(ACTION_PARTY_NO_MORE_AGGRO);
-            partner->AI()->DoZoneInCombat();
+            PullIntoFight(partner, who);
         }
     }
 
@@ -645,13 +658,13 @@ struct npc_controlled_hozen : public ScriptedAI
 {
     npc_controlled_hozen(Creature* creature) : ScriptedAI(creature) { }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
         std::list<Creature*> partners;
         me->GetCreatureListWithEntryInGrid(partners, me->GetEntry(), ControlledHozenPullRange);
         for (Creature* partner : partners)
-            if (partner != me && partner->IsAlive() && !partner->IsInCombat() && partner->IsAIEnabled)
-                partner->AI()->DoZoneInCombat();
+            if (partner != me)
+                PullIntoFight(partner, who);
     }
 };
 

@@ -186,6 +186,7 @@ Channel* ChannelMgr::GetJoinChannel(std::string const& name, uint32 channelId)
 
     wstrToLower(wname);
 
+    std::lock_guard<std::mutex> guard(_channelsLock);
     ChannelMap::const_iterator i = channels.find(wname);
 
     if (i == channels.end())
@@ -207,21 +208,21 @@ Channel* ChannelMgr::GetChannel(std::string const& name, Player* player, bool pk
     Utf8toWStr(name, wname);
     wstrToLower(wname);
 
-    ChannelMap::const_iterator i = channels.find(wname);
-
-    if (i == channels.end())
     {
-        if (pkt)
-        {
-            WorldPacket data;
-            MakeNotOnPacket(&data, name);
-            player->SendDirectMessage(&data);
-        }
-
-        return nullptr;
+        std::lock_guard<std::mutex> guard(_channelsLock);
+        ChannelMap::const_iterator i = channels.find(wname);
+        if (i != channels.end())
+            return i->second;
     }
 
-    return i->second;
+    if (pkt)
+    {
+        WorldPacket data;
+        MakeNotOnPacket(&data, name);
+        player->SendDirectMessage(&data);
+    }
+
+    return nullptr;
 }
 
 void ChannelMgr::LeftChannel(std::string const& name)
@@ -232,6 +233,7 @@ void ChannelMgr::LeftChannel(std::string const& name)
 
     wstrToLower(wname);
 
+    std::lock_guard<std::mutex> guard(_channelsLock);
     ChannelMap::iterator i = channels.find(wname);
     if (i == channels.end())
         return;

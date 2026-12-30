@@ -88,6 +88,18 @@ void AddSC_boss_atramedes();                    // BlackwingDescent/boss_atramed
 void AddSC_boss_chimaeron();                    // BlackwingDescent/boss_chimaeron.cpp
 void AddSC_boss_nefarians_end();                // BlackwingDescent/boss_nefarians_end.cpp
 
+// --- Firelands raid (map 720) ---
+void AddSC_instance_firelands();                // Firelands/instance_firelands.cpp
+void AddSC_firelands();                         // Firelands/firelands.cpp (trash, shared spells)
+void AddSC_boss_shannox();                      // Firelands/boss_shannox.cpp
+void AddSC_boss_baleroc();                      // Firelands/boss_baleroc.cpp
+void AddSC_boss_majordomo_staghelm();           // Firelands/boss_majordomo_staghelm.cpp
+void AddSC_boss_bethtilac();                    // Firelands/boss_bethtilac.cpp
+void AddSC_boss_alysrazor();                    // Firelands/boss_alysrazor.cpp
+void AddSC_boss_alysrazor_event();              // Firelands/boss_alysrazor_event.cpp
+void AddSC_boss_lord_rhyolith();                // Firelands/boss_lord_rhyolith.cpp
+void AddSC_boss_ragnaros_firelands();           // Firelands/boss_ragnaros_firelands.cpp
+
 // --- The Stonecore dungeon (map 725) ---
 void AddSC_instance_stonecore();                // Stonecore/instance_stonecore.cpp
 void AddSC_stonecore();                         // Stonecore/stonecore.cpp (Millhouse event, trash spells, intro ATs)
@@ -499,6 +511,18 @@ void AddDCScripts()
 
     LogSection("Deepholm Zone (map 646)");
     DC_LOAD(AddSC_deepholm);
+
+    LogSection("Firelands Raid (map 720)");
+    DC_LOAD(AddSC_instance_firelands);
+    DC_LOAD(AddSC_firelands);
+    DC_LOAD(AddSC_boss_shannox);
+    DC_LOAD(AddSC_boss_baleroc);
+    DC_LOAD(AddSC_boss_majordomo_staghelm);
+    DC_LOAD(AddSC_boss_bethtilac);
+    DC_LOAD(AddSC_boss_alysrazor);
+    DC_LOAD(AddSC_boss_alysrazor_event);
+    DC_LOAD(AddSC_boss_lord_rhyolith);
+    DC_LOAD(AddSC_boss_ragnaros_firelands);
 
     LogSection("Blackwing Descent Raid (map 669)");
     DC_LOAD(AddSC_instance_blackwing_descent);

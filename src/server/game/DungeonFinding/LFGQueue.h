@@ -123,6 +123,7 @@ namespace lfg
         bool _needsBestCompatibleScan{false};
         bool _hasUnresolvedEmptyBestCompatible{false};
         LfgQueueDataContainer QueueDataStore;              // Queued groups
+        LfgQueueData const& GetQueueData(ObjectGuid guid) const; // an empty one if there is none
         LfgCompatibleContainer CompatibleList;             // Compatible dungeons
         LfgCompatibleContainer CompatibleTempList;         // new compatibles are added to this container while main one is being iterated
 

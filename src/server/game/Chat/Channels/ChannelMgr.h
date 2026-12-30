@@ -21,6 +21,7 @@
 #include "Channel.h"
 #include "World.h"
 #include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -54,6 +55,7 @@ public:
 
 private:
     ChannelMap channels;
+    std::mutex _channelsLock;   // DarkChaos: a new zone can add its channel on a map thread, and bots look them up there
     TeamId _teamId;
     static ChannelRightsMap channels_rights;
     static ChannelRights channelRightsEmpty; // when not found in the map, reference to this is returned

@@ -1,0 +1,6 @@
+-- Firelands (map 720): takes 11_achievements.sql back.
+
+DELETE FROM `achievement_criteria_data` WHERE `criteria_id` IN (17430, 17431, 17435, 17429, 17432, 17433, 17434, 17444, 17445, 17446, 17447, 17442, 17443, 17448,
+    17449, 17440, 17441, 17438, 17439, 17436, 17437, 17542, 17450, 17533, 17535, 17536, 17538, 17576,
+    17775, 17776, 17777, 17778, 17779, 17577);
+DELETE FROM `achievement_reward` WHERE `ID` = 5803;

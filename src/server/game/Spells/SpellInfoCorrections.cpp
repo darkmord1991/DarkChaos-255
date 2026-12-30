@@ -5212,6 +5212,18 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
     });
 
+    // Blackwing Descent, Magmaw: the second exposed head hides with invisibility type 13 and Mangle shows it to its
+    // victim. Types from 12 on are ignored here, so the pair moves to a type that nothing else in the raid uses.
+    ApplySpellFix({ 95478 }, [](SpellInfo* spellInfo) // Quest Invis 5
+    {
+        spellInfo->Effects[EFFECT_0].MiscValue = INVISIBILITY_UNK11;
+    });
+
+    ApplySpellFix({ 78360 }, [](SpellInfo* spellInfo) // Ride Vehicle
+    {
+        spellInfo->Effects[EFFECT_2].MiscValue = INVISIBILITY_UNK11;
+    });
+
     // DarkChaos custom marker buffs: hotspot XP, prestige ranks and the alt-character
     // XP bonus were all cloned from the same mage donor row in Spell.dbc, so they carry
     // SpellFamilyName 3 (SPELLFAMILY_MAGE) with SpellFamilyFlags[0] 0x400. That makes

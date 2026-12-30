@@ -29,7 +29,7 @@ namespace lfg
     LfgGroupData::~LfgGroupData()
     { }
 
-    bool LfgGroupData::IsLfgGroup()
+    bool LfgGroupData::IsLfgGroup() const
     {
         return _isLFGGroup;
     }

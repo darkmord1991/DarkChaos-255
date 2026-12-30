@@ -226,6 +226,14 @@ namespace
             events.ScheduleEvent(EVENT_SIGNATURE_2, 27s);
         }
 
+        void JustDied(Unit* killer) override
+        {
+            EmeraldSanctumBossAI::JustDied(killer);
+            // The three rows of the encounter (one per mode) know Ysondre only, whichever dragon the week has brought.
+            if (me->GetEntry() != NPC_YSONDRE)
+                me->GetMap()->UpdateEncounterState(ENCOUNTER_CREDIT_KILL_CREATURE, NPC_YSONDRE, me);
+        }
+
         void ExecuteEvent(uint32 eventId) override
         {
             switch (eventId)

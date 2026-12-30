@@ -25,6 +25,7 @@
 #include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "PoolMgr.h"
@@ -137,6 +138,18 @@ void GameEventMgr::StartInternalEvent(uint16 eventId)
 
 bool GameEventMgr::StartEvent(uint16 eventId, bool overwrite)
 {
+    // DarkChaos: events change the spawn lists that all maps read, so a script leaves them to the world thread. Two
+    // creatures may ask for the same event in one tick.
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this, eventId, overwrite]
+        {
+            if (!IsActiveEvent(eventId))
+                StartEvent(eventId, overwrite);
+        });
+        return false;
+    }
+
     if (sDisableMgr->IsDisabledFor(DISABLE_TYPE_GAME_EVENT, eventId, nullptr) && !overwrite)
         return false;
 
@@ -194,6 +207,17 @@ bool GameEventMgr::StartEvent(uint16 eventId, bool overwrite)
 
 void GameEventMgr::StopEvent(uint16 eventId, bool overwrite)
 {
+    // DarkChaos: as in StartEvent
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this, eventId, overwrite]
+        {
+            if (IsActiveEvent(eventId))
+                StopEvent(eventId, overwrite);
+        });
+        return;
+    }
+
     GameEventData& data = _gameEvent[eventId];
     bool serverwide_evt = data.State != GAMEEVENT_NORMAL && data.State != GAMEEVENT_INTERNAL;
 
@@ -1846,6 +1870,13 @@ void GameEventMgr::HandleQuestComplete(uint32 quest_id)
     // quest is registered
     if (itr != _questToEventConditions.end())
     {
+        // DarkChaos: players on all maps add to the same condition
+        if (DarkChaos::MapThread::IsWorker())
+        {
+            DarkChaos::MapThread::RunOnWorldThread([this, quest_id] { HandleQuestComplete(quest_id); });
+            return;
+        }
+
         uint16 eventId = itr->second.EventId;
         uint32 condition = itr->second.Condition;
         float num = itr->second.Num;

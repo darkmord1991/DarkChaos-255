@@ -20,6 +20,7 @@
 #include "DBCStores.h"
 #include "InstanceSaveMgr.h"
 #include "Log.h"
+#include "MapThread.h"
 #include "World.h"
 
 GroupMgr::GroupMgr()
@@ -99,6 +100,16 @@ void GroupMgr::AddGroup(Group* group)
 void GroupMgr::RemoveGroup(Group* group)
 {
     GroupStore.erase(group->GetGUID().GetCounter());
+}
+
+void GroupMgr::RemoveMember(ObjectGuid::LowType groupLowGuid, ObjectGuid memberGuid)
+{
+    DarkChaos::MapThread::RunOnWorldThread([groupLowGuid, memberGuid]
+    {
+        if (Group* group = sGroupMgr->GetGroupByGUID(groupLowGuid))
+            if (group->IsMember(memberGuid))
+                group->RemoveMember(memberGuid);
+    });
 }
 
 void GroupMgr::QueueEndRoll(ObjectGuid::LowType groupLowGuid, ObjectGuid lootSourceGuid)

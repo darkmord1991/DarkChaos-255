@@ -22,6 +22,7 @@
 #include "Log.h"
 #include "Mail.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "SharedDefines.h"
@@ -471,6 +472,13 @@ void WorldState::HandlePlayerLeaveZone(Player* player, AreaTableIDs zoneId)
 
 void WorldState::BuffMagtheridonTeam(TeamId team)
 {
+    // DarkChaos: the players are on several maps
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this, team] { BuffMagtheridonTeam(team); });
+        return;
+    }
+
     sMapMgr->DoForAllMaps([&](Map* map) -> void
     {
         switch (map->GetId())
@@ -504,6 +512,13 @@ void WorldState::BuffMagtheridonTeam(TeamId team)
 
 void WorldState::DispelMagtheridonTeam(TeamId team)
 {
+    // DarkChaos: the players are on several maps
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this, team] { DispelMagtheridonTeam(team); });
+        return;
+    }
+
     sMapMgr->DoForAllMaps([&](Map* map) -> void
     {
         switch (map->GetId())
@@ -537,6 +552,13 @@ void WorldState::DispelMagtheridonTeam(TeamId team)
 
 void WorldState::BuffAdalsSongOfBattle()
 {
+    // DarkChaos: the players are on several maps
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this] { BuffAdalsSongOfBattle(); });
+        return;
+    }
+
     sMapMgr->DoForAllMaps([&](Map* map) -> void
     {
         switch (map->GetId())
@@ -564,6 +586,13 @@ void WorldState::BuffAdalsSongOfBattle()
 
 void WorldState::DispelAdalsSongOfBattle()
 {
+    // DarkChaos: the players are on several maps
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this] { DispelAdalsSongOfBattle(); });
+        return;
+    }
+
     sMapMgr->DoForAllMaps([&](Map* map) -> void
     {
         switch (map->GetId())
@@ -1572,6 +1601,13 @@ void WorldState::SetLastAttackZone(uint32 zoneId)
 
 void WorldState::BroadcastSIWorldstates()
 {
+    // DarkChaos: the players are on several maps
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this] { BroadcastSIWorldstates(); });
+        return;
+    }
+
     uint32 victories = GetBattlesWon();
 
     uint32 remainingAzshara = GetSIRemaining(SI_REMAINING_AZSHARA);

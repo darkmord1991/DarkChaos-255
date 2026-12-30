@@ -19,6 +19,7 @@
 #define _ARENATEAMMGR_H
 
 #include "ArenaTeam.h"
+#include <atomic>
 
 constexpr uint32 MAX_ARENA_TEAM_ID = 0xFFF00000;
 constexpr uint32 MAX_TEMP_ARENA_TEAM_ID = 0xFFFFFFFE;
@@ -63,7 +64,7 @@ protected:
     uint32 NextArenaTeamId;
     uint32 NextTempArenaTeamId;
     ArenaTeamContainer ArenaTeamStore;
-    uint32 LastArenaLogId;
+    std::atomic<uint32> LastArenaLogId;                 // DarkChaos: arenas end on their map threads
 };
 
 #define sArenaTeamMgr ArenaTeamMgr::instance()

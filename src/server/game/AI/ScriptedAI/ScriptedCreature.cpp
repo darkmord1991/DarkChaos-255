@@ -55,18 +55,18 @@ void SummonList::DoZoneInCombat(uint32 entry)
 
 void SummonList::DespawnEntry(uint32 entry)
 {
-    for (StorageType::iterator i = storage_.begin(); i != storage_.end();)
+    // DespawnOrUnsummon can call back into Despawn, which removes every equal guid from the list: walk over a copy
+    StorageType const copy = storage_;
+    for (ObjectGuid const& guid : copy)
     {
-        Creature* summon = ObjectAccessor::GetCreature(*me, *i);
+        Creature* summon = ObjectAccessor::GetCreature(*me, guid);
         if (!summon)
-            i = storage_.erase(i);
+            storage_.remove(guid);
         else if (summon->GetEntry() == entry)
         {
-            i = storage_.erase(i);
+            storage_.remove(guid);
             summon->DespawnOrUnsummon();
         }
-        else
-            ++i;
     }
 }
 

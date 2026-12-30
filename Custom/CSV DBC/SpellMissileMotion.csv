@@ -4123,3 +4123,39 @@ speedScalar = 1 - (progress * .5)",0,3
 transUp = magnitude * ( 1 - progress )
 transFront = distanceToImpactPos
 ",0,1
+"2906","Living Meteor (Explosion of Missiles)","
+	modelPitch = (progress * 360) * 2
+
+	modelRoll = 90	
+	modelYaw = 90
+
+	local dist = 60
+
+
+	if missileIndex == 0 then
+		transFront = progress * -dist
+	elseif missileIndex == 1 then
+		transFront = progress * -dist/2
+		transRight = progress * dist/2
+	elseif missileIndex == 2 then
+		transRight = progress * dist
+	elseif missileIndex == 3 then
+		transFront = progress * dist/2
+		transRight = progress * dist/2
+	elseif missileIndex == 4 then
+		transFront = progress * dist
+	elseif missileIndex == 5 then
+		transFront = progress * dist/2
+		transRight = progress * -dist/2
+	elseif missileIndex == 6 then
+		transRight = progress * -dist
+	elseif missileIndex == 7 then
+		transFront = progress * -dist/2
+		transRight = progress * -dist/2
+	end
+	local angle = 0
+	local maxMagnitude = 10
+
+	transUp = (progress * 2) - 1
+	transUp = (1 - (transUp * transUp)) * maxMagnitude
+","0","7"

@@ -28,6 +28,8 @@
  * DC deltas vs LegionCore:
  *   * The druids in his grove die once per instance, not again after every server restart. Without a druid left the
  *     scene is over at once, so he can always be fought.
+ *   * After the scene he belongs to the middle of the grove. He is placed in front of it, outside his own room: sent
+ *     back there after a wipe, he would give up every new fight in the moment it starts.
  *   * Both leaps are followed by the script: this core's jump spells do not cast the spell of the landing. If the
  *     landing is not reported, the leap ends by itself after five seconds.
  *   * Who stands in the way of the charge is hit when it starts (Legion: an area trigger that travels with him).
@@ -192,6 +194,7 @@ private:
         if (instance->GetData(DATA_GLAIDALIS_INTRO) == DONE)
         {
             _introStarted = true;
+            SettleInGrove();
             return;
         }
 
@@ -234,6 +237,12 @@ private:
         instance->SetData(DATA_GLAIDALIS_INTRO, DONE);
         me->RemoveAurasDueToSpell(SPELL_INTRO_LEAP);
         SetOutOfReach(me, false);
+        SettleInGrove();
+    }
+
+    void SettleInGrove()
+    {
+        me->SetHomePosition(GlaidalisCenter);
         me->GetMotionMaster()->MoveTargetedHome();
     }
 

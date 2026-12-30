@@ -61,6 +61,7 @@ local DEFAULT_RAIDS = {
     { id = 401, name = "Blackwing Descent", mapId = 669, era = ERA_CATA, bosses = 6, minDiff = 0, maxDiff = 3 },
     { id = 402, name = "The Bastion of Twilight", mapId = 671, era = ERA_CATA, bosses = 5, minDiff = 0, maxDiff = 3 },
     { id = 403, name = "Throne of the Four Winds", mapId = 754, era = ERA_CATA, bosses = 2, minDiff = 0, maxDiff = 3 },
+    { id = 404, name = "Firelands", mapId = 720, era = ERA_CATA, bosses = 7, minDiff = 0, maxDiff = 3 },
 }
 
 -- Initialize raid list

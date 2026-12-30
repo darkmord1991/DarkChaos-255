@@ -41,6 +41,7 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
+#include "PetMovement.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
@@ -7568,6 +7569,11 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                     Unit* unitCaster = m_caster->ToUnit();
                     if (!unitCaster)
                         return SPELL_FAILED_BAD_TARGETS;
+
+                    // DarkChaos: the pet waits for its owner ashore, see PetMovement.h
+                    if (Player const* player = unitCaster->ToPlayer())
+                        if (player->GetTemporaryUnsummonedPetNumber() && DarkChaos::IsAboardShip(player))
+                            return SPELL_FAILED_NOT_ON_TRANSPORT;
 
                     if (!m_spellInfo->HasAttribute(SPELL_ATTR1_DISMISS_PET_FIRST))
                     {

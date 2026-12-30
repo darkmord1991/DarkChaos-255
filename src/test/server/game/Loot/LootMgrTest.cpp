@@ -19,11 +19,14 @@
 #include "Field.h"
 #include "gtest/gtest.h"
 #include "IntegrationTestFixture.h"
+#include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "ObjectMgr.h"
 #include "QuestDef.h"
 #include "SharedDefines.h"
 #include "TestPlayer.h"
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <set>
@@ -67,6 +70,56 @@ public:
         RequiredItemCount[0] = 1;
         RequiredItemId[1] = TEST_REF_QUEST_ITEM_ID;
         RequiredItemCount[1] = 1;
+    }
+};
+
+// DarkChaos: ids for the comparison of random loot and random quest logs
+constexpr uint32 TEST_RANDOM_ITEM_ID = 999200;
+constexpr uint32 TEST_RANDOM_ITEMS = 60;
+constexpr uint32 TEST_RANDOM_QUEST_ID = 999300;
+constexpr uint32 TEST_RANDOM_QUESTS = 12;
+constexpr uint32 TEST_RANDOM_REFERENCE_ID = 999400;
+constexpr uint32 TEST_RANDOM_REFERENCES = 12;
+constexpr uint32 TEST_RANDOM_LOOT_ID = 999500;
+constexpr uint32 TEST_RANDOM_LOOTS = 40;
+constexpr uint32 TEST_RANDOM_LOGS = 300;
+
+// The same numbers in every run
+class FixedRandom
+{
+public:
+    uint32 Below(uint32 limit)
+    {
+        _state = _state * 6364136223846793005ull + 1442695040888963407ull;
+        return uint32(_state >> 33) % limit;
+    }
+
+private:
+    uint64 _state = 20261230;
+};
+
+class RandomItemQuest : public Quest
+{
+public:
+    explicit RandomItemQuest(std::vector<::Field> fields = std::vector<::Field>(QUEST_TEMPLATE_FIELDS))
+        : Quest(fields.data()) { }
+
+    void Fill(uint32 id, FixedRandom& random)
+    {
+        Id = id;
+        for (uint32 i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
+            if (!random.Below(4))
+            {
+                RequiredItemId[i] = TEST_RANDOM_ITEM_ID + random.Below(TEST_RANDOM_ITEMS);
+                RequiredItemCount[i] = 1 + random.Below(5);
+            }
+
+        for (uint32 i = 0; i < QUEST_SOURCE_ITEM_IDS_COUNT; ++i)
+            if (!random.Below(6))
+            {
+                ItemDrop[i] = TEST_RANDOM_ITEM_ID + random.Below(TEST_RANDOM_ITEMS);
+                ItemDropQuantity[i] = random.Below(3);
+            }
     }
 };
 }  // namespace
@@ -266,6 +319,8 @@ protected:
         Store->m_LootTemplates[lootId] = tmpl;
     }
 
+    void AddStoreTemplate(uint32 lootId, LootTemplate* tmpl) { Store->m_LootTemplates[lootId] = tmpl; }
+
     std::unique_ptr<LootStore> Store;
     std::vector<uint32> AddedReferenceIds;
     bool QuestRegistered{false};
@@ -303,4 +358,106 @@ TEST_F(LootQuestReferenceTest, HaveQuestLootForPlayerResolvesReferencesInReferen
     EXPECT_TRUE(Store->HaveQuestLootForPlayer(TEST_EXPLICIT_GROUP_REF_QUEST_LOOT, player));
     EXPECT_FALSE(Store->HaveQuestLootForPlayer(TEST_EQUAL_GROUP_COLLIDING_LOOT, player));
     EXPECT_TRUE(Store->HaveQuestLootForPlayer(TEST_EQUAL_GROUP_REF_QUEST_LOOT, player));
+}
+
+// DarkChaos: HaveQuestLootForPlayer() asks Player::HasQuestForItem() only for the items that open quests name. The
+// answer has to be the same as with the question for every item that the loot can hold.
+TEST_F(LootQuestReferenceTest, HaveQuestLootForPlayerAgreesWithTheCheckOfEveryItem)
+{
+    FixedRandom random;
+
+    std::array<ItemTemplate, TEST_RANDOM_ITEMS> items{};
+    auto* itemStore = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+    std::size_t const oldItemStoreSize = itemStore->size();
+    itemStore->resize(std::max<std::size_t>(oldItemStoreSize, TEST_RANDOM_ITEM_ID + TEST_RANDOM_ITEMS));
+    for (uint32 i = 0; i < TEST_RANDOM_ITEMS; ++i)
+    {
+        items[i].ItemId = TEST_RANDOM_ITEM_ID + i;
+        items[i].Stackable = random.Below(2);       // 0: a source item without an own amount is never asked for
+        items[i].MaxCount = random.Below(2);
+        (*itemStore)[items[i].ItemId] = &items[i];
+    }
+
+    std::vector<std::unique_ptr<RandomItemQuest>> quests;
+    for (uint32 i = 0; i < TEST_RANDOM_QUESTS; ++i)
+    {
+        quests.push_back(std::make_unique<RandomItemQuest>());
+        quests.back()->Fill(TEST_RANDOM_QUEST_ID + i, random);
+        sObjectMgr->AddQuestTemplateForTest(quests.back().get());
+    }
+
+    // References only point to later ones, so there is no circle.
+    auto const makeTemplate = [&random](uint32 firstReference)
+    {
+        auto* tmpl = new LootTemplate();
+        for (uint32 count = 1 + random.Below(6); count; --count)
+        {
+            float const chance = random.Below(2) ? 10.0f : 0.0f;
+            uint8 const groupId = chance == 0.0f ? 1 + random.Below(2) : random.Below(3);
+            bool const isReference = firstReference < TEST_RANDOM_REFERENCES && !random.Below(3);
+            int32 const reference = isReference ?
+                TEST_RANDOM_REFERENCE_ID + firstReference + random.Below(TEST_RANDOM_REFERENCES - firstReference) : 0;
+            tmpl->AddEntry(new LootStoreItem(TEST_RANDOM_ITEM_ID + random.Below(TEST_RANDOM_ITEMS), reference, chance,
+                false, LOOT_MODE_DEFAULT, groupId, 1, 1));
+        }
+
+        return tmpl;
+    };
+
+    for (uint32 i = 0; i < TEST_RANDOM_REFERENCES; ++i)
+        AddReferenceTemplate(TEST_RANDOM_REFERENCE_ID + i, makeTemplate(i + 1));
+
+    for (uint32 i = 0; i < TEST_RANDOM_LOOTS; ++i)
+        AddStoreTemplate(TEST_RANDOM_LOOT_ID + i, makeTemplate(0));
+
+    TestPlayer* player = CreateTestPlayer(9702, "RandomLooter");
+    uint32 hits = 0;
+    uint32 misses = 0;
+    for (uint32 log = 0; log < TEST_RANDOM_LOGS; ++log)
+    {
+        player->getQuestStatusMap().clear();
+        for (uint32 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+            player->SetQuestSlot(slot, 0);
+
+        // Every third log is nearly empty, the others hold up to all quests, also in the last slots.
+        uint32 const rarity = log % 3 ? 2 : 10;
+        for (uint32 i = 0; i < TEST_RANDOM_QUESTS; ++i)
+        {
+            if (random.Below(rarity))
+                continue;
+
+            QuestStatusData status;
+            status.Status = random.Below(4) ? QUEST_STATUS_INCOMPLETE : QUEST_STATUS_COMPLETE;
+            for (uint16& itemCount : status.ItemCount)
+                itemCount = random.Below(6);
+
+            player->getQuestStatusMap()[TEST_RANDOM_QUEST_ID + i] = status;
+            player->SetQuestSlot(i % 2 ? MAX_QUEST_LOG_SIZE - 1 - i : i, TEST_RANDOM_QUEST_ID + i);
+        }
+
+        for (uint32 i = 0; i < TEST_RANDOM_LOOTS; ++i)
+        {
+            std::set<uint32> itemIds;
+            Store->GetLootFor(TEST_RANDOM_LOOT_ID + i)->CollectItemIds(itemIds);
+            bool const expected = std::any_of(itemIds.begin(), itemIds.end(),
+                [player](uint32 itemId) { return player->HasQuestForItem(itemId); });
+
+            EXPECT_EQ(Store->HaveQuestLootForPlayer(TEST_RANDOM_LOOT_ID + i, player), expected)
+                << "log " << log << ", loot " << i;
+            ++(expected ? hits : misses);
+        }
+    }
+
+    // Both answers have to occur often, or the comparison says nothing.
+    EXPECT_GT(hits, TEST_RANDOM_LOGS * TEST_RANDOM_LOOTS / 10);
+    EXPECT_GT(misses, TEST_RANDOM_LOGS * TEST_RANDOM_LOOTS / 10);
+
+    player->getQuestStatusMap().clear();
+    for (uint32 i = 0; i < TEST_RANDOM_QUESTS; ++i)
+        sObjectMgr->RemoveQuestTemplateForTest(TEST_RANDOM_QUEST_ID + i);
+
+    for (ItemTemplate const& item : items)
+        (*itemStore)[item.ItemId] = nullptr;
+
+    itemStore->resize(oldItemStoreSize);
 }

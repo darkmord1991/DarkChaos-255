@@ -558,6 +558,7 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
     SynchronizeMovement(movementInfo);
 
     Position const oldPos = mover->GetPosition();
+    bool leftTransport = false;
 
     mover->UpdatePosition(movementInfo.pos);
 
@@ -612,10 +613,15 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
             transport->RemovePassenger(mover);
             mover->SetTransport(nullptr);
             movementInfo.transport.Reset();
+            leftTransport = true;
         }
     }
 
     mover->m_movementInfo = movementInfo;
+
+    // DarkChaos: the pet that was put away aboard a ship (PetMovement.h)
+    if (leftTransport && mover->IsPlayer())
+        mover->ToPlayer()->ResummonPetTemporaryUnSummonedIfAny();
 
     // Some vehicles allow the passenger to turn by himself
     if (Vehicle* vehicle = mover->GetVehicle())

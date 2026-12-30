@@ -20,7 +20,7 @@ namespace DarkChaos
         Out     = 1,
         Dead    = 2,
         NotOut  = 3,    // owns one, but it is not called or summoned
-        PutAway = 4,    // by a mount, vehicle, flight or teleport: comes back by itself
+        PutAway = 4,    // by a mount, vehicle, flight, ship or teleport: comes back by itself
         Held    = 5,    // out, but passive or told to stay, and not fighting
         NoWay   = 6     // out, but found no way to its target
     };

@@ -38,7 +38,7 @@ local RAID_ORDER = {
     409, 469, 309, 509, 531,                        -- Classic
     532, 565, 544, 548, 550, 534, 564, 568, 580,    -- Outland
     533, 615, 616, 624, 603, 649, 249, 631, 724,    -- Northrend
-    2296, 819, 824,                                 -- The Sundered Wilds
+    2296, 819, 824, 720,                            -- The Sundered Wilds
     2921,                                           -- The Fallen Kingdom
     754,                                            -- Uldum
     669, 671,                                       -- Twilight Highlands

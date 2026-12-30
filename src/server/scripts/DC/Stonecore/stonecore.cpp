@@ -29,6 +29,7 @@
 #include "InstanceScript.h"
 #include "Language.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -395,7 +396,9 @@ public:
         if (Unit* target = object->ToUnit())
             return target->HasUnitMovementFlag(MOVEMENTFLAG_FALLING)
                 || target->HasUnitMovementFlag(MOVEMENTFLAG_FALLING_FAR)
-                || target->HasUnitMovementFlag(MOVEMENTFLAG_PITCH_UP);
+                || target->HasUnitMovementFlag(MOVEMENTFLAG_PITCH_UP)
+                // A bot hops on a spline ("cata hop" in mod-playerbots); it has no client that sends the falling flag.
+                || (target->IsPlayer() && !target->movespline->Finalized() && target->movespline->isParabolic());
 
         return false;
     }

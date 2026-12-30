@@ -1227,10 +1227,18 @@ function GetNumTalents(tabIndex, inspect, pet)
 	return tab and #tab.talents or 0
 end
 
+-- CGTalentInfo::IsTalentAvailableForPet: the talent of another family counts, but has no name and no link.
+-- The talents of the families are 2300 + family (tools/pets/gen_pet_family_talents.py), and some families share one.
+CLIENT.sharedTalents = { [64] = 70, [69] = 63, [72] = 59, [73] = 63, [74] = 67, [76] = 62, [77] = 67 }
+function CLIENT.IsForPet(talentID)
+	local family = CLIENT.pet and CLIENT.pet.family or 0
+	return talentID <= 2300 or talentID > 2399 or talentID == 2300 + (CLIENT.sharedTalents[family] or family)
+end
+
 function GetTalentInfo(tabIndex, talentIndex, inspect, pet, group)
 	local tab = Tabs(pet)[tabIndex]
 	local talentID = tab and tab.talents[talentIndex]
-	if not talentID then
+	if not talentID or not CLIENT.IsForPet(talentID) then
 		return nil
 	end
 	local data = SIM.TalentData[talentID]
@@ -1244,7 +1252,7 @@ end
 function GetTalentLink(tabIndex, talentIndex, inspect, pet, group)
 	local tab = Tabs(pet)[tabIndex]
 	local talentID = tab and tab.talents[talentIndex]
-	if not talentID then
+	if not talentID or not CLIENT.IsForPet(talentID) then
 		return nil
 	end
 	local rank = RanksFor(pet, group)[talentID] or 0

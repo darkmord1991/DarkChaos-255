@@ -17,10 +17,12 @@
 
 #include "MapUpdater.h"
 #include "DatabaseEnv.h"
+#include "Duration.h"
 #include "LFGMgr.h"
 #include "Log.h"
 #include "Map.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "Metric.h"
 #include "StringFormat.h"
 #include "dc_thread_utils.h"
@@ -41,13 +43,14 @@ MapUpdater::MapUpdater() : pending_requests(0), _cancelationToken(false)
 void MapUpdater::activate(std::size_t num_threads)
 {
     _workerThreads.reserve(num_threads);
+    _workerStates = std::make_unique<WorkerState[]>(num_threads);
     for (std::size_t i = 0; i < num_threads; ++i)
     {
         _workerThreads.push_back(std::thread([this, i]
         {
             // DarkChaos: named so top -H and perf can tell the map workers apart.
             DarkChaos::SetCurrentThreadName(Acore::StringFormat("map-upd-{:02}", i).c_str());
-            WorkerThread();
+            WorkerThread(_workerStates[i]);
         }));
     }
 }
@@ -75,10 +78,36 @@ void MapUpdater::wait()
 {
     std::unique_lock<std::mutex> guard(_lock);  // Guard lock for safe waiting
 
+    auto const finished = [this] { return pending_requests.load(std::memory_order_acquire) == 0; };
+
     // Wait until there are no pending requests
-    _condition.wait(guard, [this] {
-        return pending_requests.load(std::memory_order_acquire) == 0;
-    });
+    // DarkChaos: a map thread that hangs keeps the world thread here, so say which map it is.
+    constexpr uint32 REPORT_SECONDS = 10;
+    for (uint32 waited = REPORT_SECONDS; !_condition.wait_for(guard, Seconds(REPORT_SECONDS), finished);
+        waited += REPORT_SECONDS)
+        ReportRunningTasks(waited);
+}
+
+void MapUpdater::ReportRunningTasks(uint32 waitedSeconds) const
+{
+    for (std::size_t i = 0; i < _workerThreads.size(); ++i)
+    {
+        WorkerState const& state = _workerStates[i];
+        switch (state.type.load(std::memory_order_relaxed))
+        {
+            case TaskType::MapUpdate:
+                LOG_ERROR("dc.thread", "{} s of waiting for the map updates: map-upd-{:02} still updates map {}:{}",
+                    waitedSeconds, i, state.mapId.load(std::memory_order_relaxed),
+                    state.instanceId.load(std::memory_order_relaxed));
+                break;
+            case TaskType::LFGUpdate:
+                LOG_ERROR("dc.thread", "{} s of waiting for the map updates: map-upd-{:02} still updates the dungeon finder",
+                    waitedSeconds, i);
+                break;
+            default: // idle, or loading a map at the start, which takes its time
+                break;
+        }
+    }
 }
 
 void MapUpdater::schedule_task(UpdateRequest* request)
@@ -143,8 +172,10 @@ void MapUpdater::update_finished()
     }
 }
 
-void MapUpdater::WorkerThread()
+void MapUpdater::WorkerThread(WorkerState& state)
 {
+    DarkChaos::MapThread::MarkWorker();
+
     LoginDatabase.WarnAboutSyncQueries(true);
     CharacterDatabase.WarnAboutSyncQueries(true);
     WorldDatabase.WarnAboutSyncQueries(true);
@@ -169,7 +200,14 @@ void MapUpdater::WorkerThread()
             case TaskType::MapUpdate:
             {
                 METRIC_TIMER("map_update_time_diff", METRIC_TAG("map_id", std::to_string(task.map->GetId())));
-                task.map->Update(task.diff, task.sDiff);
+                state.mapId.store(task.map->GetId(), std::memory_order_relaxed);
+                state.instanceId.store(task.map->GetInstanceId(), std::memory_order_relaxed);
+                state.type.store(task.type, std::memory_order_relaxed);
+                {
+                    DarkChaos::MapThread::Scope const mapScope(task.map);
+                    task.map->Update(task.diff, task.sDiff);
+                }
+                state.type.store(TaskType::None, std::memory_order_relaxed);
                 update_finished();
                 break;
             }
@@ -177,13 +215,18 @@ void MapUpdater::WorkerThread()
             {
                 Map* map = sMapMgr->CreateBaseMap(task.mapId);
                 LOG_INFO("server.loading", ">> Loading All Grids For Map {} ({})", map->GetId(), map->GetMapName());
-                map->LoadAllGrids();
+                {
+                    DarkChaos::MapThread::Scope const mapScope(map);
+                    map->LoadAllGrids();
+                }
                 update_finished();
                 break;
             }
             case TaskType::LFGUpdate:
             {
+                state.type.store(task.type, std::memory_order_relaxed);
                 sLFGMgr->Update(task.diff, 1);
+                state.type.store(TaskType::None, std::memory_order_relaxed);
                 update_finished();
                 break;
             }

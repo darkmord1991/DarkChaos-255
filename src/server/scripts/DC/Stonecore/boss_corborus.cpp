@@ -133,7 +133,7 @@ struct boss_corborus : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         events.ScheduleEvent(EVENT_DAMPENING_WAVE, 10s);
         events.ScheduleEvent(EVENT_CRYSTAL_BARRAGE, 15s);
-        events.ScheduleEvent(EVENT_SUBMERGE, 36s);
+        events.ScheduleEvent(EVENT_SUBMERGE, 30s);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -297,7 +297,7 @@ struct npc_rock_borer : public ScriptedAI
             corborus->AI()->JustSummoned(me);
 
         _events.ScheduleEvent(EVENT_EMERGED, 1200ms);
-        _events.ScheduleEvent(EVENT_ROCK_BORE, 17s);
+        _events.ScheduleEvent(EVENT_ROCK_BORE, 4500ms, 6s);
         DoZoneInCombat();
         DoCast(me, SPELL_ROCK_BORER_EMERGE);
     }
@@ -322,7 +322,7 @@ struct npc_rock_borer : public ScriptedAI
                     break;
                 case EVENT_ROCK_BORE:
                     DoCastVictim(SPELL_ROCK_BORE);
-                    _events.Repeat(17s); // Need sniffs for this timer
+                    _events.Repeat(18s + 500ms, 22s);
                     break;
                 default:
                     break;
@@ -443,19 +443,48 @@ class spell_corborus_crystal_barrage : public AuraScript
         return ValidateSpellInfo({ SPELL_CRYSTAL_BARRAGE_SHARD });
     }
 
+    // The shards fall around the target of the channel (86881). The core clears a finished channel before it ends the aura,
+    // so shards cast from OnRemove would all stand around Corborus: throw them a moment earlier, while he still channels.
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        if (aurEff->GetTickNumber() < ShardTick)
+            return;
+
+        if (Unit* caster = GetCaster())
+            if (caster->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+                SummonShards(caster);
+    }
+
     void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
+            return;
+
         if (Unit* caster = GetCaster())
-            if (caster->GetMap()->IsHeroic())
-                for (uint8 i = 0; i < 9; i++)
-                    caster->CastSpell(caster, SPELL_CRYSTAL_BARRAGE_SHARD, true);
+            SummonShards(caster);
+    }
+
+    void SummonShards(Unit* caster)
+    {
+        if (_shardsDone || !caster->GetMap()->IsHeroic())
+            return;
+
+        _shardsDone = true;
+        for (uint8 i = 0; i < 9; ++i)
+            caster->CastSpell(caster, SPELL_CRYSTAL_BARRAGE_SHARD, true);
     }
 
     void Register() override
     {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_corborus_crystal_barrage::HandlePeriodic, EFFECT_0,
+            SPELL_AURA_PERIODIC_TRIGGER_SPELL);
         OnEffectRemove += AuraEffectRemoveFn(spell_corborus_crystal_barrage::OnRemove, EFFECT_0,
             SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
     }
+
+private:
+    static constexpr uint32 ShardTick = 36; // of 40, one every 100 ms
+    bool _shardsDone = false;
 };
 }
 

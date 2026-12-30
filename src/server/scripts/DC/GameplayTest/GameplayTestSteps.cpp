@@ -40,6 +40,7 @@
 #include "SpellMgr.h"
 #include "StringFormat.h"
 #include "TemporarySummon.h"
+#include "Transport.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
@@ -148,6 +149,8 @@ namespace DC::GameplayTest
                 { "pet_set_glow",      { { "enabled" } } },
                 { "pet_spend_talents", { {} } },
                 { "pet_learn_talent",  { { "talent" } } },
+                { "board_ship",        { { "entry" } } },
+                { "leave_ship",        { {} } },
                 { "wait",              { {} } },
                 { "assert",            { { "metric" } } },
                 { "snapshot",          { { "metric", "save_as" } } },
@@ -1947,6 +1950,8 @@ namespace DC::GameplayTest
             return StepPetAutocast(run, step, record);
         if (action == "pet_feed")
             return StepPetFeed(run, step, record);
+        if (action == "board_ship" || action == "leave_ship")
+            return StepShip(run, step, record);
 
         return StepError(record, "unknown action '" + action + "'");
     }
@@ -3510,6 +3515,56 @@ namespace DC::GameplayTest
         traits.FavouriteFood = uint8(step.GetUInt("food"));
         return DCPets::SetTraits(player, pet, traits) ? Outcome::Pass :
             StepFail(record, "a number that is not there, or the identity is turned off");
+    }
+
+    // Onto a ship or zeppelin and off it again, by the movement a client sends. "board_ship" waits until the ship is near
+    // the actor. "leave_ship" steps off where the ship is.
+    Outcome Runner::StepShip(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        std::string const actorId = step.GetString("actor", DefaultActorId(run));
+        ActorState* actor = FindActor(run, actorId);
+        Player* player = ResolvePlayer(run, actorId);
+        if (!actor || !player)
+            return StepError(record, "actor '" + actorId + "' is not in the world");
+        if (!actor->headless)
+            return StepError(record, record.action + " moves the character without its client: headless actors only");
+
+        MovementInfo info = player->m_movementInfo;
+        info.guid = player->GetGUID();
+        info.time = getMSTime();
+        info.pos.Relocate(player->GetPosition());
+        if (record.action == "leave_ship")
+        {
+            if (!player->GetTransport())
+                return StepFail(record, "the actor is on no ship");
+
+            info.RemoveMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+            info.transport.Reset();
+            player->GetSession()->HandleMoverRelocation(info, player);
+            return player->GetTransport() ? StepFail(record, "the actor is still aboard") : Outcome::Pass;
+        }
+
+        uint32 const entry = step.GetUInt("entry");
+        float const range = float(step.GetNumber("range", 60.0));
+        Transport* ship = nullptr;
+        for (Transport* transport : player->GetMap()->GetAllTransports())
+            if (transport->GetEntry() == entry && transport->IsMotionTransport())
+                ship = transport;
+
+        if (!ship || !ship->IsInWorld() || player->GetExactDist2d(ship) > range)
+        {
+            record.message = ship ? Acore::StringFormat("the ship is {:.0f} yards away", player->GetExactDist2d(ship)) :
+                Acore::StringFormat("ship {} is not on this map", entry);
+            return Outcome::Running;
+        }
+
+        record.message.clear();
+        info.pos.Relocate(ship->GetPosition());
+        info.AddMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+        info.transport.guid = ship->GetGUID();
+        info.transport.pos.Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+        player->GetSession()->HandleMoverRelocation(info, player);
+        return player->GetTransport() == ship ? Outcome::Pass : StepFail(record, "the ship did not take the actor");
     }
 
     // The request a right click on a spell of the pet bar sends

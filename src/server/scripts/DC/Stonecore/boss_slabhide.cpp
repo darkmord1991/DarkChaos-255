@@ -85,7 +85,8 @@ enum Events
     EVENT_LAVA_FISSURE_ERUPTION,
 
     // Stalactite Trigger - Boss
-    EVENT_STALACTITE_MISSLE
+    EVENT_STALACTITE_MISSLE,
+    EVENT_STALACTITE_LANDED
 };
 
 enum Phases
@@ -357,7 +358,12 @@ struct npc_slabhide_stalactite_trigger : public NullCreatureAI
             {
                 case EVENT_STALACTITE_MISSLE:
                     DoCastSelf(SPELL_STALACTITE_MISSILE);
+                    _events.ScheduleEvent(EVENT_STALACTITE_LANDED, 1200ms);
                     me->DespawnOrUnsummon(11s);
+                    break;
+                case EVENT_STALACTITE_LANDED:
+                    // The shade means danger, for bots as well (CataCommonShared.cpp). It would stay for 6 s.
+                    me->RemoveDynObject(SPELL_STALACTITE_SHADE);
                     break;
                 default:
                     break;

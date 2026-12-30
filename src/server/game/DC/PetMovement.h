@@ -6,7 +6,8 @@
  * whose owner dropped off a ledge, or that is left far behind, is put beside its
  * owner. A pet without a way to the spot behind its target looks for another spot,
  * and leaves a target without any way alone for a few seconds. Beside its owner it
- * stands on the ground, on the side that is no drop.
+ * stands on the ground, on the side that is no drop. No ship or zeppelin carries a
+ * pet: it is put away while its owner is aboard, as by a mount.
  * The pets of real players always have these rules. DC.Perf.HalfTest 0x200 takes
  * them away from the pets of one half of the bots. That a pet always walks and
  * never flies (Creature::GetMovementTemplate) is not part of the test.
@@ -42,6 +43,13 @@ namespace DarkChaos
     // it is lower on both.
     Position GetSpotBesideOwner(Pet const* pet, Player* owner, Position const& from, float distance, float angle,
         bool ownerMoves);
+
+    // On a ship or zeppelin of the open world. Lifts and the ships of instances and battlegrounds do not count: pets
+    // fight there.
+    bool IsAboardShip(Player const* player);
+
+    // The owner is aboard and the pet is to be put away. One that fights beside its owner stays.
+    bool IsLeftAshore(Pet const* pet, Player const* owner);
 
     // The owner is a floor lower than the pet.
     bool IsOwnerBelow(Pet const* pet, Player const* owner);

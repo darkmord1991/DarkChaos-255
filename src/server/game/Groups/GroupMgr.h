@@ -45,6 +45,10 @@ public:
 
     void Update(uint32 diff);
 
+    // DarkChaos: takes a member out of a group from any thread. A map thread leaves it to the world thread, which does it
+    // in the same tick; everybody else gets it done at once.
+    void RemoveMember(ObjectGuid::LowType groupLowGuid, ObjectGuid memberGuid);
+
     void QueueEndRoll(ObjectGuid::LowType groupLowGuid, ObjectGuid lootSourceGuid);
     void ProcessPendingEndRolls();
 

@@ -236,7 +236,9 @@ struct boss_rotgrowl : public TimbermawBossAI
         {
             if (kodiak->IsAlive())
             {
-                // The encounter ends with Kodiak, see npc_kodiak::JustDied.
+                // The encounter ends with Kodiak, see npc_kodiak::JustDied. Until then nobody may loot: a wipe on Kodiak
+                // brings Rotgrowl back, with new loot.
+                me->RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
                 events.Reset();
                 summons.DespawnAll();
                 kodiak->AI()->DoAction(ACTION_PARTNER_DIED);
@@ -326,6 +328,9 @@ struct npc_kodiak : public ScriptedAI
             rotgrowl->AI()->DoAction(ACTION_PARTNER_DIED);
             return;
         }
+
+        if (!rotgrowl->loot.isLooted())
+            rotgrowl->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
 
         _instance->SetBossState(DATA_ROTGROWL, DONE);
         _instance->SaveToDB();

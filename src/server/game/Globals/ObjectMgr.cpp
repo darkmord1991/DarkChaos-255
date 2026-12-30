@@ -37,6 +37,7 @@
 #include "LFGMgr.h"
 #include "Log.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "Pet.h"
 #include "Player.h"
 #include "PoolMgr.h"
@@ -2710,6 +2711,8 @@ void ObjectMgr::LoadCreatureSparring()
 
 void ObjectMgr::AddCreatureToGrid(ObjectGuid::LowType guid, CreatureData const* data)
 {
+    DarkChaos::MapThread::CheckWorldThread(DarkChaos::MapThread::Place::SpawnLists);
+
     uint8 mask = data->spawnMask;
     for (uint8 i = 0; mask != 0; i++, mask >>= 1)
     {
@@ -2724,6 +2727,8 @@ void ObjectMgr::AddCreatureToGrid(ObjectGuid::LowType guid, CreatureData const* 
 
 void ObjectMgr::RemoveCreatureFromGrid(ObjectGuid::LowType guid, CreatureData const* data)
 {
+    DarkChaos::MapThread::CheckWorldThread(DarkChaos::MapThread::Place::SpawnLists);
+
     uint8 mask = data->spawnMask;
     for (uint8 i = 0; mask != 0; i++, mask >>= 1)
     {
@@ -3162,6 +3167,8 @@ GameObjectData const* ObjectMgr::LoadGameObjectDataFromDB(ObjectGuid::LowType sp
 
 void ObjectMgr::AddGameobjectToGrid(ObjectGuid::LowType guid, GameObjectData const* data)
 {
+    DarkChaos::MapThread::CheckWorldThread(DarkChaos::MapThread::Place::SpawnLists);
+
     uint8 mask = data->spawnMask;
     for (uint8 i = 0; mask != 0; i++, mask >>= 1)
     {
@@ -3176,6 +3183,8 @@ void ObjectMgr::AddGameobjectToGrid(ObjectGuid::LowType guid, GameObjectData con
 
 void ObjectMgr::RemoveGameobjectFromGrid(ObjectGuid::LowType guid, GameObjectData const* data)
 {
+    DarkChaos::MapThread::CheckWorldThread(DarkChaos::MapThread::Place::SpawnLists);
+
     uint8 mask = data->spawnMask;
     for (uint8 i = 0; mask != 0; i++, mask >>= 1)
     {

@@ -26,6 +26,7 @@
 #include "GroupMgr.h"
 #include "Map.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "MiscPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -149,7 +150,7 @@ void Battlefield::HandlePlayerLeaveZone(Player* player, uint32 /*zone*/)
 
             if (Group* group = player->GetGroup()) // Remove the player from the raid group
                 if (group->isBFGroup())
-                    group->RemoveMember(player->GetGUID());
+                    sGroupMgr->RemoveMember(group->GetGUID().GetCounter(), player->GetGUID());
 
             OnPlayerLeaveWar(player);
             sScriptMgr->OnBattlefieldPlayerLeaveWar(this, player);
@@ -467,9 +468,13 @@ void Battlefield::EndBattle(bool endByTimer)
 
     for (uint8 team = 0; team < PVP_TEAMS_COUNT; ++team)
     {
+        // DarkChaos: the relic ends the battle on the map's thread, and groups belong to the world thread
         for (ObjectGuid const& guid : Groups[team])
-            if (Group* group = sGroupMgr->GetGroupByGUID(guid.GetCounter()))
-                group->Disband();
+            DarkChaos::MapThread::RunOnWorldThread([groupLowGuid = guid.GetCounter()]
+            {
+                if (Group* group = sGroupMgr->GetGroupByGUID(groupLowGuid))
+                    group->Disband();
+            });
         Groups[team].clear();
 
         for (auto const& [guid, _] : InvitedPlayers[team])
@@ -701,6 +706,18 @@ bool Battlefield::AddOrSetPlayerToCorrectBfGroup(Player* player)
     {
         LOG_INFO("misc", "Battlefield::AddOrSetPlayerToCorrectBfGroup - player is already in {} group!", (player->GetGroup()->isBGGroup() ? "BG" : "BF"));
         return false;
+    }
+
+    // DarkChaos: who walks into the zone gets here on the map's thread, and groups belong to the world thread
+    if (DarkChaos::MapThread::IsWorker())
+    {
+        DarkChaos::MapThread::RunOnWorldThread([this, guid = player->GetGUID()]
+        {
+            if (Player* member = ObjectAccessor::FindPlayer(guid))
+                if (IsWarTime() && PlayersInWar[member->GetTeamId()].count(guid))
+                    AddOrSetPlayerToCorrectBfGroup(member);
+        });
+        return true;
     }
 
     Group* group = GetFreeBfRaid(player->GetTeamId());

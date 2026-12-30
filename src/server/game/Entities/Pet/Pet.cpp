@@ -28,6 +28,7 @@
 #include "ObjectMgr.h"
 #include "PetDishes.h"
 #include "PetIdentity.h"
+#include "PetMovement.h"
 #include "PetPackets.h"
 #include "PetSpellKinds.h"
 #include "PetState.h"
@@ -722,8 +723,17 @@ void Pet::Update(uint32 diff)
             }
         case DeathState::Alive:
             {
-                // unsummon pet that lost owner
                 Player* owner = GetOwner();
+
+                // DarkChaos: a ship leaves without the pet. It comes back when its owner goes ashore.
+                if (owner && owner->GetPetGUID() == GetGUID() && DarkChaos::IsLeftAshore(this, owner))
+                {
+                    owner->SetTemporaryUnsummonedPetNumber(0);
+                    owner->UnsummonPetTemporaryIfAny();
+                    return;
+                }
+
+                // unsummon pet that lost owner
                 if (!owner || (!IsWithinDistInMap(owner, GetMap()->GetVisibilityRange()) && !isPossessed()) || (isControlled() && !owner->GetPetGUID()))
                     //if (!owner || (!IsWithinDistInMap(owner, GetMap()->GetVisibilityDistance()) && (owner->GetCharmGUID() && (owner->GetCharmGUID() != GetGUID()))) || (isControlled() && !owner->GetPetGUID()))
                 {

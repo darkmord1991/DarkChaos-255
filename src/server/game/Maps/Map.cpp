@@ -36,6 +36,7 @@
 #include "LFGMgr.h"
 #include "MapGrid.h"
 #include "MapInstanced.h"
+#include "MapThread.h"
 #include "MapTickStats.h"
 #include "Metric.h"
 #include "MiscPackets.h"
@@ -322,6 +323,8 @@ void Map::LoadGridsInRange(Position const& center, float radius)
 
 bool Map::AddPlayerToMap(Player* player)
 {
+    DarkChaos::MapThread::CheckMap(this, DarkChaos::MapThread::Place::AddToMap);
+
     CellCoord cellCoord = Acore::ComputeCellCoord(player->GetPositionX(), player->GetPositionY());
     if (!cellCoord.IsCoordValid())
     {
@@ -377,6 +380,8 @@ void Map::InitializeObject(GameObject*  /*obj*/)
 template<class T>
 bool Map::AddToMap(T* obj, bool checkTransport)
 {
+    DarkChaos::MapThread::CheckMap(this, DarkChaos::MapThread::Place::AddToMap);
+
     //TODO: Needs clean up. An object should not be added to map twice.
     if (obj->IsInWorld())
     {
@@ -1362,6 +1367,8 @@ struct ResetNotifier
 
 void Map::RemovePlayerFromMap(Player* player, bool remove)
 {
+    DarkChaos::MapThread::CheckMap(this, DarkChaos::MapThread::Place::RemoveFromMap);
+
     UpdatePlayerZoneStats(player->GetZoneId(), MAP_INVALID_ZONE);
 
     player->GetThreatMgr().RemoveMeFromThreatLists(); // pussywizard: multithreading crashfix
@@ -1394,6 +1401,8 @@ void Map::AfterPlayerUnlinkFromMap()
 template<class T>
 void Map::RemoveFromMap(T* obj, bool remove)
 {
+    DarkChaos::MapThread::CheckMap(this, DarkChaos::MapThread::Place::RemoveFromMap);
+
     obj->RemoveFromWorld();
 
     obj->RemoveFromGrid();

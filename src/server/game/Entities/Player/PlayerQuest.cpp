@@ -27,6 +27,7 @@
 #include "Item.h"
 #include "Mail.h"
 #include "MapMgr.h"
+#include "MapThread.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "PoolMgr.h"
@@ -2147,6 +2148,8 @@ void Player::PinTimedQuestsToClientSlots()
 
 void Player::AreaExploredOrEventHappens(uint32 questId)
 {
+    DarkChaos::MapThread::Check(this, DarkChaos::MapThread::Place::QuestCredit);
+
     if (questId)
     {
         uint16 log_slot = FindQuestSlot(questId);
@@ -2309,6 +2312,8 @@ void Player::KilledMonster(CreatureTemplate const* cInfo, ObjectGuid guid)
 
 void Player::KilledMonsterCredit(uint32 entry, ObjectGuid guid)
 {
+    DarkChaos::MapThread::Check(this, DarkChaos::MapThread::Place::QuestCredit);
+
     uint16 addkillcount = 1;
     uint32 real_entry = entry;
     if (guid)
