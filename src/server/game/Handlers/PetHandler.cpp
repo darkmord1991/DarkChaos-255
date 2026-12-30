@@ -955,9 +955,7 @@ void WorldSession::HandlePetRename(WorldPacket& recvData)
 
     pet->SetName(name);
 
-    Unit* owner = pet->GetOwner();
-    if (owner && (owner->IsPlayer()) && owner->ToPlayer()->GetGroup())
-        owner->ToPlayer()->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_NAME);
+    pet->SetGroupPetUpdateFlag(GROUP_UPDATE_FLAG_PET_NAME);
 
     // DarkChaos: the stock server takes UNIT_CAN_BE_RENAMED away here. A hunter pet can get another name at any time.
 

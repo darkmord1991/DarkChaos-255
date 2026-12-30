@@ -68,6 +68,7 @@
 #include "SpellMgr.h"
 #include "StringConvert.h"
 #include "Tokenize.h"
+#include "TradeData.h"
 #include "Transport.h"
 #include "Unit.h"
 #include "UnitDefines.h"
@@ -2100,10 +2101,12 @@ InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool
                     break;
             }
 
-            if (ignore == uint8(NULL_SLOT) || pItem != GetItemByPos(INVENTORY_SLOT_BAG_0, ignore))
+            bool isPairedMove = (ignore != uint8(NULL_SLOT) && pItem == GetItemByPos(INVENTORY_SLOT_BAG_0, ignore));
+            if (!isPairedMove)
                 ignore = eslot;
 
-            InventoryResult res2 = CanEquipUniqueItem(pItem, swap ? ignore : uint8(NULL_SLOT), 1, itemLimitCategory);
+            InventoryResult res2 = CanEquipUniqueItem(pItem, (swap || isPairedMove) ? ignore : uint8(NULL_SLOT), 1,
+                itemLimitCategory);
             if (res2 != EQUIP_ERR_OK)
                 return res2;
 
@@ -2232,12 +2235,14 @@ InventoryResult Player::CanUnequipItem(uint16 pos, bool swap) const
     return EQUIP_ERR_OK;
 }
 
-InventoryResult Player::CanBankItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* pItem, bool swap, bool not_loading) const
+InventoryResult Player::CanBankItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* pItem, bool swap,
+    bool not_loading, uint32 count) const
 {
     if (!pItem)
         return swap ? EQUIP_ERR_ITEMS_CANT_BE_SWAPPED : EQUIP_ERR_ITEM_NOT_FOUND;
 
-    uint32 count = pItem->GetCount();
+    if (!count)
+        count = pItem->GetCount();
 
     LOG_DEBUG("entities.player.items", "STORAGE: CanBankItem bag = {}, slot = {}, item = {}, count = {}", bag, slot, pItem->GetEntry(), pItem->GetCount());
     ItemTemplate const* pProto = pItem->GetTemplate();
@@ -2530,11 +2535,11 @@ InventoryResult Player::CanUseItem(ItemTemplate const* proto) const
 
     if (proto->RequiredSkill != 0)
     {
-        if (GetSkillValue(proto->RequiredSkill) == 0)
+        if (GetBaseSkillValue(proto->RequiredSkill) == 0)
         {
             return EQUIP_ERR_NO_REQUIRED_PROFICIENCY;
         }
-        else if (GetSkillValue(proto->RequiredSkill) < proto->RequiredSkillRank)
+        else if (GetBaseSkillValue(proto->RequiredSkill) < proto->RequiredSkillRank)
         {
             return EQUIP_ERR_CANT_EQUIP_SKILL;
         }
@@ -3821,6 +3826,15 @@ void Player::SwapItem(uint16 src, uint16 dst)
         return;
     }
 
+    if (TradeData* tradeData = GetTradeData())
+    {
+        if (tradeData->HasItem(pSrcItem->GetGUID()) || (pDstItem && tradeData->HasItem(pDstItem->GetGUID())))
+        {
+            SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, pSrcItem, pDstItem);
+            return;
+        }
+    }
+
     // check unequip potability for equipped items and bank bags
     if (IsEquipmentPos(src) || IsBagPos(src))
     {
@@ -3835,7 +3849,8 @@ void Player::SwapItem(uint16 src, uint16 dst)
     }
 
     // anti-wpe
-    if (pSrcItem->IsBag() && pSrcItem->IsNotEmptyBag() && !IsBagPos(dst))
+    if (pSrcItem->IsBag() && pSrcItem->IsNotEmptyBag() && !IsBagPos(dst) &&
+        !(IsBagPos(src) && pDstItem && pDstItem->ToBag() && pDstItem->ToBag()->IsEmpty()))
     {
         SendEquipError(EQUIP_ERR_CAN_ONLY_DO_WITH_EMPTY_BAGS, pSrcItem, pDstItem);
         return;
@@ -3942,13 +3957,24 @@ void Player::SwapItem(uint16 src, uint16 dst)
     // attempt merge to / fill target item
     if (!pSrcItem->IsBag() && !pDstItem->IsBag())
     {
-        InventoryResult msg;
+        InventoryResult msg = EQUIP_ERR_ITEM_CANT_STACK;
         ItemPosCountVec sDest;
         uint16 eDest = 0;
+        ItemTemplate const* pSrcProto = pSrcItem->GetTemplate();
+        uint32 maxStack = pSrcProto ? pSrcProto->GetMaxStackSize() : 0;
+        uint32 mergeCount = pSrcItem->GetEntry() == pDstItem->GetEntry() && pDstItem->GetCount() < maxStack
+            ? std::min(pSrcItem->GetCount(), maxStack - pDstItem->GetCount())
+            : 0;
         if (IsInventoryPos(dst))
-            msg = CanStoreItem(dstbag, dstslot, sDest, pSrcItem, false);
+        {
+            if (mergeCount)
+                msg = CanStoreItem(dstbag, dstslot, sDest, pSrcItem->GetEntry(), mergeCount, pSrcItem, false);
+        }
         else if (IsBankPos(dst))
-            msg = CanBankItem(dstbag, dstslot, sDest, pSrcItem, false);
+        {
+            if (mergeCount)
+                msg = CanBankItem(dstbag, dstslot, sDest, pSrcItem, false, true, mergeCount);
+        }
         else if (IsEquipmentPos(dst))
             msg = CanEquipItem(dstslot, eDest, pSrcItem, false);
         else
@@ -3988,14 +4014,6 @@ void Player::SwapItem(uint16 src, uint16 dst)
         }
     }
 
-    // Remove item enchantments for now and restore it later
-    // Needed for swap sanity checks
-    ApplyEnchantment(pSrcItem, false);
-    if (pDstItem)
-    {
-        ApplyEnchantment(pDstItem, false);
-    }
-
     // impossible merge/fill, do real swap
     InventoryResult msg = EQUIP_ERR_OK;
 
@@ -4016,13 +4034,6 @@ void Player::SwapItem(uint16 src, uint16 dst)
 
     if (msg != EQUIP_ERR_OK)
     {
-        // Restore enchantments
-        ApplyEnchantment(pSrcItem, true);
-        if (pDstItem)
-        {
-            ApplyEnchantment(pDstItem, true);
-        }
-
         SendEquipError(msg, pSrcItem, pDstItem, 0, limitCategory);
         return;
     }
@@ -4044,22 +4055,8 @@ void Player::SwapItem(uint16 src, uint16 dst)
 
     if (msg != EQUIP_ERR_OK)
     {
-        // Restore enchantments
-        ApplyEnchantment(pSrcItem, true);
-        if (pDstItem)
-        {
-            ApplyEnchantment(pDstItem, true);
-        }
-
         SendEquipError(msg, pDstItem, pSrcItem, 0, limitCategory);
         return;
-    }
-
-    // Restore enchantments
-    ApplyEnchantment(pSrcItem, true);
-    if (pDstItem)
-    {
-        ApplyEnchantment(pDstItem, true);
     }
 
     // Check bag swap with item exchange (one from empty in not bag possition (equipped (not possible in fact) or store)
@@ -4087,11 +4084,18 @@ void Player::SwapItem(uint16 src, uint16 dst)
 
                 uint32 count = 0;
 
+                TradeData* tradeData = GetTradeData();
                 for (uint32 i = 0; i < fullBag->GetBagSize(); ++i)
                 {
                     Item* bagItem = fullBag->GetItemByPos(i);
                     if (!bagItem)
                         continue;
+
+                    if (tradeData && tradeData->HasItem(bagItem->GetGUID()))
+                    {
+                        SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, pSrcItem, pDstItem);
+                        return;
+                    }
 
                     ItemTemplate const* bagItemProto = bagItem->GetTemplate();
                     if (!bagItemProto || !ItemCanGoIntoBag(bagItemProto, emptyProto))
@@ -4159,7 +4163,7 @@ void Player::SwapItem(uint16 src, uint16 dst)
         bool released = false;
         if (IsBagPos(src))
         {
-            Bag* bag = pSrcItem->ToBag();
+            Bag* bag = pDstItem->ToBag();                   // the bag that has the items now
             for (uint32 i = 0; i < bag->GetBagSize(); ++i)
             {
                 if (Item* bagItem = bag->GetItemByPos(i))
@@ -4177,7 +4181,7 @@ void Player::SwapItem(uint16 src, uint16 dst)
 
         if (!released && IsBagPos(dst))
         {
-            Bag* bag = pDstItem->ToBag();
+            Bag* bag = pSrcItem->ToBag();
             for (uint32 i = 0; i < bag->GetBagSize(); ++i)
             {
                 if (Item* bagItem = bag->GetItemByPos(i))

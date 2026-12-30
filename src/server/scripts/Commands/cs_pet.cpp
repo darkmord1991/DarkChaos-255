@@ -246,8 +246,7 @@ public:
                     activePet->SetName(newName);
                     // Bump the name timestamp so nearby clients re-query and drop their cached pet name.
                     activePet->SetUInt32Value(UNIT_FIELD_PET_NAME_TIMESTAMP, uint32(GameTime::GetGameTime().count()));
-                    if (online->GetGroup())
-                        online->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_NAME);
+                    activePet->SetGroupPetUpdateFlag(GROUP_UPDATE_FLAG_PET_NAME);
                 }
             }
 
