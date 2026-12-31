@@ -8,6 +8,7 @@
 #include "Chat.h"
 #include "Player.h"
 #include "Creature.h"
+#include "ObjectMgr.h"
 #include "ScriptMgr.h"
 #include "DC/MythicPlus/dc_mythicplus_run_manager.h"
 #include "DC/MythicPlus/dc_mythicplus_affixes.h"

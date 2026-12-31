@@ -68,6 +68,7 @@
 #include "TemporarySummon.h"
 #include "../pandaria_script_helpers.h"
 #include "heart_of_fear_dc.h"
+#include "ObjectMgr.h"
 #include <array>
 #include <deque>
 #include <list>

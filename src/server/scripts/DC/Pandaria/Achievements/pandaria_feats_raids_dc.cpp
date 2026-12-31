@@ -26,6 +26,7 @@
 
 #include "pandaria_feats_dc.h"
 #include "Creature.h"
+#include "ObjectAccessor.h"
 #include "SpellAuras.h"
 #include <algorithm>
 #include <list>

@@ -12,6 +12,7 @@
 #include "Log.h"
 #include "MapLayerMgr.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldSession.h"

@@ -25,6 +25,7 @@
 #include "Player.h"
 #include "Item.h"
 #include "Config.h"
+#include "ObjectMgr.h"
 #include "SharedDefines.h"
 #include "WorldSession.h"
 #include "DC/ItemUpgrades/ItemUpgradeManager.h"

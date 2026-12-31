@@ -24,6 +24,7 @@
 #include "hlbg.h"
 #include "hlbg_constants.h"
 #include "hlbg_reset_worker.h"
+#include "Log.h"
 
 #include <algorithm>
 #include <sstream>

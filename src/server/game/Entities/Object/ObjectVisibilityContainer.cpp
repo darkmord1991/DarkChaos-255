@@ -20,6 +20,7 @@
 #include "Map.h"
 #include "Object.h"
 #include "Player.h"
+#include "WorldSession.h"
 #include <iterator>
 
 /*

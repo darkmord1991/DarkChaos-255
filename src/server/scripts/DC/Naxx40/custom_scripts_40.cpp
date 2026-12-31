@@ -10,6 +10,7 @@
 #include "WorldSession.h"
 #include "naxx40_config.h"
 #include "naxx40_instance.h"
+#include "ObjectMgr.h"
 
 class NaxxPlayerScript : public PlayerScript
 {

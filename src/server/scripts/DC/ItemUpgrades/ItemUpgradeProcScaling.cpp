@@ -35,6 +35,7 @@
 #include "Log.h"
 #include "Chat.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>

@@ -15,6 +15,7 @@
 #include "CreatureAI.h"
 #include "Weather.h"
 #include "dc_guildhouse.h"
+#include "ObjectMgr.h"
 
 #include <array>
 #include <cctype>

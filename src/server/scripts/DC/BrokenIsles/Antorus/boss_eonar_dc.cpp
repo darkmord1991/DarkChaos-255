@@ -26,6 +26,7 @@
 
 #include "ScriptedGossip.h"
 #include "antorus_dc.h"
+#include "MoveSpline.h"
 
 using namespace Antorus;
 using namespace DCAntorus;

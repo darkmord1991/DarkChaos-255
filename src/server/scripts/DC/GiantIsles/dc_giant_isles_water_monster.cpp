@@ -13,6 +13,7 @@
 #include "ObjectMgr.h"
 #include "DC/AddonExtension/dc_addon_namespace.h"
 #include "GameTime.h"
+#include "MoveSpline.h"
 #include <fmt/format.h>
 #include <mutex>
 #include <unordered_map>
