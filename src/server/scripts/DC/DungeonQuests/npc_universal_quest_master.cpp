@@ -13,6 +13,7 @@
  * - Dynamic DisplayId per dungeon theme (set on spawn, not on proximity)
  * - Handles both quest giving and quest completion
  * - Always includes global Daily/Weekly quests
+ * - Does not offer a quest whose own giver is in the same dungeon (it can still be turned in here)
  * - GM command: .reload dc_dungeon_quests
  */
 
@@ -36,6 +37,9 @@
 #include "DC/QOL/dc_questgiver_status_override.h"
 #include <mutex>
 #include <algorithm>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 using namespace DungeonQuest;
 using namespace DungeonQuestHelpers;
@@ -60,6 +64,8 @@ class UniversalQuestMasterCache
 private:
     // Map: dungeon_id (map_id) -> vector of quest_ids for that dungeon
     static std::unordered_map<uint32, std::vector<uint32>> _dungeonQuests;
+    // The part of _dungeonQuests this NPC offers: without the quests whose own giver is in that dungeon
+    static std::unordered_map<uint32, std::vector<uint32>> _dungeonOffers;
     // Map: dungeon_id (map_id) -> display_id for the NPC
     static std::unordered_map<uint32, uint32> _dungeonDisplayIds;
     // Daily quest IDs (always shown)
@@ -87,6 +93,7 @@ public:
 
         // Clear existing data
         _dungeonQuests.clear();
+        _dungeonOffers.clear();
         _dungeonDisplayIds.clear();
         _dailyQuests.clear();
         _weeklyQuests.clear();
@@ -101,9 +108,37 @@ private:
     static void LoadCacheInternal()
     {
         uint32 totalMappings = 0;
+        uint32 totalNotOffered = 0;
+
+        // Quests to leave to their own giver: a creature or object spawned in the same dungeon starts them.
+        // Givers that only a script brings in have no spawn to find; their rows carry enabled = 0.
+        // The difficulty of the spawn is ignored on purpose: a giver of the 10-player raid has 10-player quests.
+        // Joins, not EXISTS: with EXISTS the same question takes seconds (gameobject has no index on id).
+        std::unordered_map<uint32, std::unordered_set<uint32>> notOffered;
+        QueryResult result = WorldDatabase.Query(
+            "SELECT dungeon_id, quest_id FROM dc_dungeon_quest_mapping WHERE enabled = 0 "
+            "UNION "
+            "SELECT m.dungeon_id, m.quest_id FROM dc_dungeon_quest_mapping m "
+            "JOIN creature_queststarter s ON s.quest = m.quest_id "
+            "JOIN creature c ON c.id = s.id AND c.map = m.dungeon_id "
+            "WHERE s.id <> {} AND s.id NOT BETWEEN {} AND {} "
+            "UNION "
+            "SELECT m.dungeon_id, m.quest_id FROM dc_dungeon_quest_mapping m "
+            "JOIN gameobject_queststarter s ON s.quest = m.quest_id "
+            "JOIN gameobject g ON g.id = s.id AND g.map = m.dungeon_id",
+            NPC_UNIVERSAL_QUEST_MASTER, NPC_QUEST_MASTER_MIN, NPC_QUEST_MASTER_MAX
+        );
+        if (result)
+        {
+            do
+            {
+                Field* fields = result->Fetch();
+                notOffered[fields[0].Get<uint32>()].insert(fields[1].Get<uint32>());
+            } while (result->NextRow());
+        }
 
         // Load dungeon -> quest mappings from dc_dungeon_quest_mapping
-        QueryResult result = WorldDatabase.Query(
+        result = WorldDatabase.Query(
             "SELECT dungeon_id, quest_id FROM dc_dungeon_quest_mapping ORDER BY dungeon_id, quest_id"
         );
         if (result)
@@ -117,10 +152,17 @@ private:
                 _dungeonQuests[dungeonId].push_back(questId);
                 ++totalMappings;
 
+                auto skipped = notOffered.find(dungeonId);
+                if (skipped != notOffered.end() && skipped->second.contains(questId))
+                    ++totalNotOffered;
+                else
+                    _dungeonOffers[dungeonId].push_back(questId);
+
             } while (result->NextRow());
         }
-        LOG_INFO("scripts.dc", "UniversalQuestMaster: Loaded {} quest mappings for {} dungeons",
-                 totalMappings, _dungeonQuests.size());
+        LOG_INFO("scripts.dc", "UniversalQuestMaster: Loaded {} quest mappings for {} dungeons, "
+                 "{} of them left to their own giver in the dungeon",
+                 totalMappings, _dungeonQuests.size(), totalNotOffered);
 
         // Load display IDs from dc_dungeon_npc_mapping
         result = WorldDatabase.Query(
@@ -226,11 +268,21 @@ private:
 public:
     // Readers run on map threads (gossip, AI Reset) while `.reload dc_dungeon_quests` clears the
     // containers, so every read takes the mutex and returns a copy.
+
+    // Every quest of the dungeon: for turning in and for the progress page.
     static std::vector<uint32> GetQuestsForDungeon(uint32 dungeonId)
     {
         std::lock_guard<std::mutex> lock(_cacheMutex);
         auto it = _dungeonQuests.find(dungeonId);
         return (it != _dungeonQuests.end()) ? it->second : std::vector<uint32>();
+    }
+
+    // Only the quests to offer: those without a giver of their own in the dungeon.
+    static std::vector<uint32> GetOffersForDungeon(uint32 dungeonId)
+    {
+        std::lock_guard<std::mutex> lock(_cacheMutex);
+        auto it = _dungeonOffers.find(dungeonId);
+        return (it != _dungeonOffers.end()) ? it->second : std::vector<uint32>();
     }
 
     static uint32 GetDisplayIdForDungeon(uint32 dungeonId)
@@ -274,6 +326,7 @@ public:
 
 // Static member definitions
 std::unordered_map<uint32, std::vector<uint32>> UniversalQuestMasterCache::_dungeonQuests;
+std::unordered_map<uint32, std::vector<uint32>> UniversalQuestMasterCache::_dungeonOffers;
 std::unordered_map<uint32, uint32> UniversalQuestMasterCache::_dungeonDisplayIds;
 std::vector<uint32> UniversalQuestMasterCache::_dailyQuests;
 std::vector<uint32> UniversalQuestMasterCache::_weeklyQuests;
@@ -401,18 +454,20 @@ public:
         uint32 weeklyQuestCount = 0;
         uint32 completableCount = 0;
 
-        // Check dungeon quests
+        // Check dungeon quests to offer
+        for (uint32 questId : UniversalQuestMasterCache::GetOffersForDungeon(currentMapId))
+        {
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+            if (quest && player->GetQuestStatus(questId) == QUEST_STATUS_NONE && IsQuestOfferedToday(questId)
+                && player->CanTakeQuest(quest, false))
+                ++dungeonQuestCount;
+        }
+
+        // Check dungeon quests to turn in, whoever gave them
         auto const& dungeonQuests = UniversalQuestMasterCache::GetQuestsForDungeon(currentMapId);
         for (uint32 questId : dungeonQuests)
         {
-            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
-            if (!quest)
-                continue;
-
-            QuestStatus status = player->GetQuestStatus(questId);
-            if (status == QUEST_STATUS_NONE && IsQuestOfferedToday(questId) && player->CanTakeQuest(quest, false))
-                ++dungeonQuestCount;
-            else if (status == QUEST_STATUS_COMPLETE)
+            if (sObjectMgr->GetQuestTemplate(questId) && player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
                 ++completableCount;
         }
 
@@ -643,7 +698,7 @@ private:
     void ShowDungeonQuests(Player* player, Creature* creature, uint32 page = 0)
     {
         uint32 currentMapId = player->GetMapId();
-        auto const& quests = UniversalQuestMasterCache::GetQuestsForDungeon(currentMapId);
+        auto const& quests = UniversalQuestMasterCache::GetOffersForDungeon(currentMapId);
         ShowQuestPage(player, creature, quests, page, ACTION_SHOW_DUNGEON_QUESTS, "dungeon quests");
     }
 
