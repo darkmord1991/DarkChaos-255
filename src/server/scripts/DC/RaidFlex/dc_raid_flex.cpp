@@ -68,6 +68,7 @@
  * mutex (.reload config can run on a map thread when a GM types it).
  */
 
+#include "ConditionMgr.h"
 #include "Config.h"
 #include "Creature.h"
 #include "DataMap.h"
