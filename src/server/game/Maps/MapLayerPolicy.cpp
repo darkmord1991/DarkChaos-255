@@ -75,17 +75,23 @@ uint32 DarkChaos::MapLayer::ChooseForBot(std::vector<uint32> const& players, uin
 
 uint32 DarkChaos::MapLayer::ChooseForRealPlayer(std::vector<Population> const& layers, Limits const& limits)
 {
+    // Few players who do not need all the layers stay together.
+    uint32 const all = CountAll(layers);
+    uint32 limit = limits.realPlayers;
+    if (all > (layers.size() - 1) * limits.target)
+        limit = std::min(limit, GetGoal(all, layers.size()));
+
     auto const itr = std::ranges::find_if(layers,
-        [&limits](Population const& layer) { return layer.realPlayers < limits.realPlayers; });
+        [limit](Population const& layer) { return layer.realPlayers < limit; });
     if (itr != layers.end())
         return std::distance(layers.begin(), itr);
 
     return std::distance(layers.begin(), std::ranges::min_element(layers, {}, &Population::realPlayers));
 }
 
-uint32 DarkChaos::MapLayer::GetGoal(uint32 allPlayers, uint32 activeLayers, Limits const& limits)
+uint32 DarkChaos::MapLayer::GetGoal(uint32 allPlayers, uint32 activeLayers)
 {
-    return std::max(limits.target, (allPlayers + activeLayers - 1) / activeLayers);
+    return (allPlayers + activeLayers - 1) / activeLayers;
 }
 
 uint32 DarkChaos::MapLayer::ChooseGroupLayer(std::vector<Member> const& members)

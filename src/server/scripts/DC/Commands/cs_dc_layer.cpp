@@ -11,6 +11,7 @@
  *   .dca layer auto [player]                  takes the order of go or move back
  *   .dca layer why [player]                   where a player is and what a change waits for
  *   .dca layer storm <map> <moves> <seconds>  stress test: so many random bots per tick change the layer
+ *   .dca layer testers [on|off]               on: characters of the gameplay tests stay on their layer (at the start)
  *   .dca layer verify                         the self-check
  */
 
@@ -69,15 +70,16 @@ public:
     {
         static ChatCommandTable layerTable =
         {
-            { "info",   HandleInfo,   SEC_GAMEMASTER,    Console::Yes },
-            { "open",   HandleOpen,   SEC_ADMINISTRATOR, Console::Yes },
-            { "close",  HandleClose,  SEC_ADMINISTRATOR, Console::Yes },
-            { "go",     HandleGo,     SEC_GAMEMASTER,    Console::No },
-            { "move",   HandleMove,   SEC_ADMINISTRATOR, Console::Yes },
-            { "auto",   HandleAuto,   SEC_GAMEMASTER,    Console::Yes },
-            { "why",    HandleWhy,    SEC_GAMEMASTER,    Console::Yes },
-            { "storm",  HandleStorm,  SEC_ADMINISTRATOR, Console::Yes },
-            { "verify", HandleVerify, SEC_GAMEMASTER,    Console::Yes }
+            { "info",    HandleInfo,    SEC_GAMEMASTER,    Console::Yes },
+            { "open",    HandleOpen,    SEC_ADMINISTRATOR, Console::Yes },
+            { "close",   HandleClose,   SEC_ADMINISTRATOR, Console::Yes },
+            { "go",      HandleGo,      SEC_GAMEMASTER,    Console::No },
+            { "move",    HandleMove,    SEC_ADMINISTRATOR, Console::Yes },
+            { "auto",    HandleAuto,    SEC_GAMEMASTER,    Console::Yes },
+            { "why",     HandleWhy,     SEC_GAMEMASTER,    Console::Yes },
+            { "storm",   HandleStorm,   SEC_ADMINISTRATOR, Console::Yes },
+            { "testers", HandleTesters, SEC_ADMINISTRATOR, Console::Yes },
+            { "verify",  HandleVerify,  SEC_GAMEMASTER,    Console::Yes }
         };
         static ChatCommandTable dcaTable =
         {
@@ -191,6 +193,17 @@ public:
         handler->SendSysMessage(Acore::StringFormat("{} is on {}, {}. A change now would wait for {}.",
             player->GetName(), DarkChaos::MapLayer::Name(player->GetMapId(), player->GetInstanceId()),
             order.empty() ? "no order" : order, MapLayerMgr::GetBlockerText(sMapLayerMgr->GetBlocker(player))));
+        return true;
+    }
+
+    static bool HandleTesters(ChatHandler* handler, Optional<bool> keeps)
+    {
+        if (keeps)
+            sMapLayerMgr->SetKeepsTesters(*keeps);
+
+        handler->SendSysMessage(sMapLayerMgr->KeepsTesters()
+            ? "testers: on. Characters of the gameplay tests come to the first layer and never make room for others."
+            : "testers: off until the next start. Characters of the gameplay tests are moved like bots.");
         return true;
     }
 

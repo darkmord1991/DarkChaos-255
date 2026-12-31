@@ -6175,7 +6175,9 @@ DC.MapThread.Guard = 1
 #
 #    DC.Layers.Auto
 #        Description: Layers open and close by the number of players, groups are
-#                     brought together on one layer, and bots leave a full one.
+#                     brought together on one layer, and bots go where fewer
+#                     are, so that all layers of a map have the same number of
+#                     players. Real players are not moved for that.
 #                     Without it only a game master opens layers and moves players.
 #        Default:     0 - (off)
 #                     1 - (on)
@@ -6192,23 +6194,24 @@ DC.MapThread.Guard = 1
 #        Description: One more layer also opens when an update of the map has taken
 #                     so many milliseconds on average for five minutes. Only when
 #                     no other map is much slower, when not every map is slow at
-#                     once, and not in the first 15 minutes after the start. Bots
-#                     then go down to 80% of the players that were too many.
+#                     once, and not in the first 15 minutes after the start. It
+#                     stays until each of the others would have at most 80% of
+#                     the players that were too many.
 #                     A tick of the world lasts at least MinWorldUpdateTime, so a
 #                     value a little below that keeps the server at full speed.
 #        Default:     20 - (milliseconds)
 #                     0  - (off)
 #
 #    DC.Layers.TargetPlayers
-#        Description: Bots leave a full layer until it has this many, or an even
-#                     share if that is more. The last layer closes when the others
-#                     have room for all below this number. Not more than
-#                     OpenAtPlayers or RealPlayersPerLayer.
+#        Description: The last layer closes when so many players on each of the
+#                     others are enough for all. Not more than OpenAtPlayers or
+#                     RealPlayersPerLayer.
 #        Default:     900
 #
 #    DC.Layers.RealPlayersPerLayer
-#        Description: Real players share one layer up to this number. Bots do not
-#                     count here, so they never push a player into another layer.
+#        Description: Real players share one layer up to this number, or up to an
+#                     even share of all players if that is less. Bots make room for
+#                     them, so they never push a player into another layer.
 #        Default:     1200
 #
 #    DC.Layers.Limits
@@ -6226,7 +6229,7 @@ DC.MapThread.Guard = 1
 #        Description: So long real players may stay on a layer that closes. They see
 #                     the time and can go at once. If the layer is needed again
 #                     before that, they stay. Nobody is moved in a fight.
-#        Default:     30
+#        Default:     10
 #
 #    DC.Layers.RememberMinutes
 #        Description: So long a real player comes back to the same layer, after a
@@ -6298,7 +6301,7 @@ DC.Layers.TargetPlayers = 900
 DC.Layers.RealPlayersPerLayer = 1200
 DC.Layers.Limits = ""
 DC.Layers.CloseHoldMinutes = 30
-DC.Layers.CloseNoticeMinutes = 30
+DC.Layers.CloseNoticeMinutes = 10
 DC.Layers.RememberMinutes = 30
 DC.Layers.HopWaitMinutes = "1,2,5,10"
 DC.Layers.GroupAfterPvPMinutes = 30

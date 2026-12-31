@@ -10,6 +10,7 @@
 #include "Creature.h"
 #include "DBCStores.h"
 #include "GameTime.h"
+#include "GameplayTestActor.h"
 #include "GossipDef.h"
 #include "Group.h"
 #include "GroupReference.h"
@@ -221,7 +222,7 @@ void MapLayerMgr::LoadConfig()
 
     _openHold = Seconds(sConfigMgr->GetOption<uint32>("DC.Layers.OpenHoldSec", 60));
     _closeHold = Minutes(sConfigMgr->GetOption<uint32>("DC.Layers.CloseHoldMinutes", 30));
-    _closeNotice = Minutes(sConfigMgr->GetOption<uint32>("DC.Layers.CloseNoticeMinutes", 30));
+    _closeNotice = Minutes(sConfigMgr->GetOption<uint32>("DC.Layers.CloseNoticeMinutes", 10));
     _groupAfterPvP = Minutes(sConfigMgr->GetOption<uint32>("DC.Layers.GroupAfterPvPMinutes", 30));
     _openAtTick = sConfigMgr->GetOption<float>("DC.Layers.OpenAtTickMs", 20.0f);
     _rememberTime = Minutes(sConfigMgr->GetOption<uint32>("DC.Layers.RememberMinutes", 30));
@@ -257,7 +258,7 @@ void MapLayerMgr::ApplyLimits()
         auto const itr = perMap.find(mapId);
         crowd.limits = itr != perMap.end() ? itr->second : _limits;
         LOG_INFO("dc.layers",
-            "Map {}: up to {} layers{}, one more above {} players for {} s or at {}, room down to {}.",
+            "Map {}: up to {} layers{}, one more above {} players for {} s or at {}, one less when {} on each are enough.",
             mapId, crowd.maxLayers, _isAutomatic ? "" : " by command only", crowd.limits.openAt,
             std::chrono::duration_cast<Seconds>(_openHold).count(), crowd.limits.hardMax, crowd.limits.target);
     }
@@ -514,7 +515,7 @@ uint32 MapLayerMgr::ChooseForArrival(Player const* player, uint32 mapId, Crowd c
         players.push_back(populations.back().All());
     }
 
-    return isBot ? DarkChaos::MapLayer::ChooseForBot(players)
+    return isBot && !IsKeptTester(player) ? DarkChaos::MapLayer::ChooseForBot(players)
         : DarkChaos::MapLayer::ChooseForRealPlayer(populations, GetLimits(crowd));
 }
 
@@ -522,6 +523,11 @@ bool MapLayerMgr::HasOrder(ObjectGuid playerGuid, uint32 mapId) const
 {
     auto const itr = _orders.find(playerGuid);
     return itr != _orders.end() && itr->second.mapId == mapId;
+}
+
+bool MapLayerMgr::IsKeptTester(Player const* player) const
+{
+    return _keepsTesters && DC::GameplayTest::IsGameplayTestActor(player);
 }
 
 void MapLayerMgr::Order(Player const* player, uint32 mapId, uint32 layer)
@@ -657,7 +663,8 @@ bool MapLayerMgr::GoNow(Player const* player)
     if (itr == _moves.end() || itr->second.noticeEnd <= GameTime::GetGameTimeMS())
         return false;
 
-    itr->second.noticeEnd = 0ms;
+    // The waits for what the player wants to finish count from here.
+    itr->second.noticeEnd = GameTime::GetGameTimeMS();
     return true;
 }
 
@@ -803,7 +810,7 @@ bool MapLayerMgr::IsNeedless(ObjectGuid playerGuid, Player const* player, Move c
             return !_isAutomatic || move.from < crowd.active || move.to >= crowd.active;
         case Reason::Room:
             return !crowd.makesRoom[move.from] || move.to >= crowd.active ||
-                player->FindMap() != sMapMgr->FindLayer(move.mapId, move.from) ||
+                player->FindMap() != sMapMgr->FindLayer(move.mapId, move.from) || IsKeptTester(player) ||
                 GameTime::GetGameTimeMS() - move.start > ROOM_PATIENCE;
         case Reason::Storm:
             return !_storm || GameTime::GetGameTimeMS() - move.start > ROOM_PATIENCE;

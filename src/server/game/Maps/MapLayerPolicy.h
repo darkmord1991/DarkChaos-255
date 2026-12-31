@@ -31,7 +31,7 @@ namespace DarkChaos::MapLayer
         uint32 openAt = 1300;       // more on each layer for a while: one more layer
         uint32 hardMax = 1500;      // as many on each layer: one more at once
         uint32 realPlayers = 1200;  // so many real players a layer takes before the next one gets some
-        uint32 target = 900;        // bots leave a full layer down to this; a layer closes when this is enough for all
+        uint32 target = 900;        // the last layer closes when this many on each of the others are enough for all
     };
 
     // The limits of a map that got a layer because it was slow with slowShare players on each: so many are too many,
@@ -76,14 +76,19 @@ namespace DarkChaos::MapLayer
     // The emptiest layer, the lower one of two equal ones. except is left out when there is another one.
     [[nodiscard]] AC_GAME_API uint32 ChooseForBot(std::vector<uint32> const& players, uint32 except = uint32(-1));
 
-    // The first layer with room for a real player, or the one with the fewest of them
+    // The first layer with room for a real player, or the one with the fewest of them. Real players share a layer up
+    // to their limit, but not beyond an even share of all: bots can make room for them, they stay where they are.
     [[nodiscard]] AC_GAME_API uint32 ChooseForRealPlayer(std::vector<Population> const& layers, Limits const& limits);
 
-    // So many players an active layer keeps when bots make room on it.
-    [[nodiscard]] AC_GAME_API uint32 GetGoal(uint32 allPlayers, uint32 activeLayers, Limits const& limits);
+    // An even share. Bots leave a layer with more, so every one has the same load and the same respawn rates.
+    [[nodiscard]] AC_GAME_API uint32 GetGoal(uint32 allPlayers, uint32 activeLayers);
 
     // Bots begin to leave a layer above this, not at the goal: otherwise every arrival would move somebody.
-    [[nodiscard]] constexpr uint32 GetStartOfMoves(uint32 goal) { return goal + goal / 10; }
+    [[nodiscard]] constexpr uint32 GetStartOfMoves(uint32 goal) { return goal + (goal > 200 ? goal / 20 : 10); }
+
+    // Whether two layers are more alike after so many players have gone from the fuller one to the other. A large group
+    // could go to and fro for ever otherwise.
+    [[nodiscard]] constexpr bool MakesEven(uint32 from, uint32 to, uint32 players) { return to + players < from; }
 
     struct Member
     {

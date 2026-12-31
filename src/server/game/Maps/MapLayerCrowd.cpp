@@ -155,13 +155,13 @@ void MapLayerMgr::UpdateCrowd(uint32 mapId, Crowd& crowd)
     if (layers.size() < 2)
         return;
 
-    // Bots leave a layer that is much too full, down to the goal, and one that closes.
+    // Bots leave a layer that has clearly more players than the others, down to an even share, and one that closes.
     std::vector<uint32> players;
     for (Map const* map : layers)
         players.push_back(map->GetPopulation().All());
 
-    uint32 const goal = DarkChaos::MapLayer::GetGoal(std::accumulate(players.begin(), players.end(), 0u), crowd.active,
-        GetLimits(crowd));
+    uint32 const goal = DarkChaos::MapLayer::GetGoal(std::accumulate(players.begin(), players.end(), 0u),
+        crowd.active);
     for (uint32 layer = 0; layer < layers.size(); ++layer)
     {
         bool& makesRoom = crowd.makesRoom[layer];
@@ -228,7 +228,7 @@ void MapLayerMgr::UpdateCrowd(uint32 mapId, Crowd& crowd)
                 // closes would never be empty if they waited there for somebody on another map.
                 GroupFacts const& facts = groups.at(group);
                 bool const waitsForPlayer = layer < crowd.active ? facts.hasRealPlayer : facts.hasRealPlayerHere;
-                if (waitsForPlayer || facts.first != guid)
+                if (waitsForPlayer || facts.hasKeptTester || facts.first != guid)
                     continue;
 
                 followers = facts.players[layer] - 1;
@@ -237,7 +237,7 @@ void MapLayerMgr::UpdateCrowd(uint32 mapId, Crowd& crowd)
             // A bot on a ship goes ashore first. Only for its own player it changes on board.
             if ((crowd.makesRoom[layer] || isStorm) && player->GetSession()->IsBot() && !_moves.contains(guid) &&
                 !HasOrder(guid, mapId) && !player->GetTransport() && GetBlocker(player) == Blocker::None &&
-                !IsSeen(player, crowd) && (layer || !IsInBattlefield(player)))
+                !IsSeen(player, crowd) && (layer || !IsInBattlefield(player)) && !IsKeptTester(player))
                 bots.push_back({ player, 1 + followers });
         }
 
@@ -373,6 +373,7 @@ MapLayerMgr::GroupFacts MapLayerMgr::GatherGroup(uint32 mapId, Group* group)
 
         bool const isRealPlayer = !player->GetSession()->IsBot();
         facts.hasRealPlayer = facts.hasRealPlayer || isRealPlayer;
+        facts.hasKeptTester = facts.hasKeptTester || IsKeptTester(player);
         if (!player->IsInWorld() || player->GetMapId() != mapId)
             continue;
 
@@ -438,6 +439,15 @@ MapLayerMgr::GroupFacts MapLayerMgr::GatherGroup(uint32 mapId, Group* group)
 void MapLayerMgr::MakeRoom(uint32 mapId, uint32 layer, uint32 count, std::vector<uint32>& expected,
     std::vector<Candidate>& bots)
 {
+    // From a layer that closes everybody has to go.
+    bool const stays = layer < expected.size();
+    if (stays)
+        std::erase_if(bots, [&expected, layer](Candidate const& candidate)
+        {
+            return !DarkChaos::MapLayer::MakesEven(expected[layer],
+                expected[DarkChaos::MapLayer::ChooseForBot(expected, layer)], candidate.players);
+        });
+
     uint32 players = 0;
     for (Candidate const& candidate : bots)
         players += candidate.players;
@@ -460,8 +470,11 @@ void MapLayerMgr::MakeRoom(uint32 mapId, uint32 layer, uint32 count, std::vector
         if (to == layer)
             return;
 
+        if (stays && !DarkChaos::MapLayer::MakesEven(expected[layer], expected[to], candidate.players))
+            continue;
+
         expected[to] += candidate.players;
-        if (layer < expected.size())
+        if (stays)
             expected[layer] -= std::min(expected[layer], candidate.players);
 
         AddMove(candidate.bot, mapId, to, Reason::Room);

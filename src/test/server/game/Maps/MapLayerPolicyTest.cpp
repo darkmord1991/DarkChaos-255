@@ -19,6 +19,7 @@
 #include "gtest/gtest.h"
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -89,7 +90,7 @@ namespace
         EXPECT_EQ(GetWantedChange(Layers{ { 0, 850 }, { 0, 0 } }, 4, LIMITS), Change::Close);
         EXPECT_EQ(GetWantedChange(Layers{ { 0, 850 }, { 0, 0 } }, 4, limits), Change::None);
         EXPECT_EQ(GetWantedChange(Layers{ { 0, 340 }, { 0, 340 } }, 4, limits), Change::Close);
-        EXPECT_GT(850u, GetStartOfMoves(GetGoal(850, 2, limits)));  // so bots go to the new one
+        EXPECT_GT(850u, GetStartOfMoves(GetGoal(850, 2)));  // so bots go to the new one
     }
 
     TEST(MapLayerPolicyTest, SlowMinutesHaveToBeInARow)
@@ -164,9 +165,24 @@ namespace
 
     TEST(MapLayerPolicyTest, RealPlayersShareTheFirstLayer)
     {
-        EXPECT_EQ(ChooseForRealPlayer(Layers{ { 1199, 0 }, { 0, 0 } }, LIMITS), 0u);
-        EXPECT_EQ(ChooseForRealPlayer(Layers{ { 1200, 0 }, { 0, 0 } }, LIMITS), 1u);
+        EXPECT_EQ(ChooseForRealPlayer(Layers{ { 1199, 200 }, { 0, 1400 } }, LIMITS), 0u);
+        EXPECT_EQ(ChooseForRealPlayer(Layers{ { 1200, 200 }, { 0, 1400 } }, LIMITS), 1u);
         EXPECT_EQ(ChooseForRealPlayer(Layers{ { 1300, 0 }, { 1250, 0 } }, LIMITS), 1u);
+    }
+
+    // Bots cannot make them equal any more, so the next real players do.
+    TEST(MapLayerPolicyTest, RealPlayersFillNoLayerBeyondAnEvenShare)
+    {
+        EXPECT_EQ(ChooseForRealPlayer(Layers{ { 999, 1 }, { 0, 1000 } }, LIMITS), 0u);
+        EXPECT_EQ(ChooseForRealPlayer(Layers{ { 1000, 0 }, { 0, 1000 } }, LIMITS), 1u);
+        EXPECT_EQ(ChooseForRealPlayer(Layers{ { 1000, 0 }, { 1000, 0 }, { 0, 1000 } }, LIMITS), 2u);
+    }
+
+    TEST(MapLayerPolicyTest, FewRealPlayersStayTogether)
+    {
+        EXPECT_EQ(ChooseForRealPlayer(Layers{ { 3, 0 }, { 0, 0 } }, LIMITS), 0u);
+        EXPECT_EQ(ChooseForRealPlayer(Layers{ { 900, 0 }, { 0, 0 } }, LIMITS), 0u);
+        EXPECT_EQ(ChooseForRealPlayer(Layers{ { 0, 0 } }, LIMITS), 0u);
     }
 
     TEST(MapLayerPolicyTest, BotsDoNotPushRealPlayersAway)
@@ -174,12 +190,53 @@ namespace
         EXPECT_EQ(ChooseForRealPlayer(Layers{ { 1, 5000 }, { 0, 0 } }, LIMITS), 0u);
     }
 
-    TEST(MapLayerPolicyTest, GoalIsTheTargetOrAnEvenShare)
+    TEST(MapLayerPolicyTest, GoalIsAnEvenShare)
     {
-        EXPECT_EQ(GetGoal(1400, 2, LIMITS), 900u);
-        EXPECT_EQ(GetGoal(2501, 2, LIMITS), 1251u);
-        EXPECT_EQ(GetGoal(5000, 4, LIMITS), 1250u);
-        EXPECT_GT(GetStartOfMoves(900), 900u);
+        EXPECT_EQ(GetGoal(1400, 2), 700u);
+        EXPECT_EQ(GetGoal(2501, 2), 1251u);
+        EXPECT_EQ(GetGoal(5000, 4), 1250u);
+    }
+
+    // Nobody is moved for a few players more, also on a map with few of them.
+    TEST(MapLayerPolicyTest, MovesBeginAboveTheShare)
+    {
+        EXPECT_EQ(GetStartOfMoves(0), 10u);
+        EXPECT_EQ(GetStartOfMoves(200), 210u);
+        EXPECT_EQ(GetStartOfMoves(1000), 1050u);
+    }
+
+    TEST(MapLayerPolicyTest, LargeGroupDoesNotGoToAndFro)
+    {
+        EXPECT_FALSE(MakesEven(263, 237, 40));
+        EXPECT_FALSE(MakesEven(237, 263, 1));
+        EXPECT_FALSE(MakesEven(101, 100, 1));
+        EXPECT_TRUE(MakesEven(102, 100, 1));
+
+        // The fuller one always gets less full, so it ends.
+        for (uint32 players = 1; players < 60; ++players)
+        {
+            uint32 from = 400;
+            uint32 to = 0;
+            uint32 moves = 0;
+            for (; MakesEven(from, to, players); ++moves)
+            {
+                from -= players;
+                to += players;
+                if (from < to)
+                    std::swap(from, to);
+            }
+
+            EXPECT_LE(moves, 400u / players) << players;
+        }
+    }
+
+    // A new layer of a map that opened it at 2000 is filled up to the same number.
+    TEST(MapLayerPolicyTest, NewLayerGetsAnEvenShare)
+    {
+        uint32 const goal = GetGoal(2001, 2);
+        EXPECT_GT(2001u, GetStartOfMoves(goal));
+        EXPECT_LE(2001u - goal, goal);
+        EXPECT_LE(goal - (2001u - goal), 1u);
     }
 
     // With every layer at the goal at most, nobody has to go for ever.
@@ -187,7 +244,7 @@ namespace
     {
         for (uint32 active = 1; active <= 4; ++active)
             for (uint32 all = 0; all < 6000; all += 7)
-                EXPECT_GE(GetGoal(all, active, LIMITS) * active, all);
+                EXPECT_GE(GetGoal(all, active) * active, all);
     }
 
     TEST(MapLayerPolicyTest, GroupGoesWhereMostRealPlayersAre)

@@ -151,6 +151,11 @@ public:
     // Stress test: so many random bots per tick change to a random other layer.
     void StartStorm(uint32 mapId, uint32 movesPerTick, Seconds duration);
 
+    // Characters of the gameplay test harness have no client and count as bots. While they are kept, they come to the
+    // first layer like real players, and neither they nor the bots in their group make room for others.
+    void SetKeepsTesters(bool keeps) { _keepsTesters = keeps; }
+    [[nodiscard]] bool KeepsTesters() const { return _keepsTesters; }
+
     // What the player waits for, or None. Changes nothing.
     [[nodiscard]] Blocker GetBlocker(Player const* player) const;
     [[nodiscard]] static char const* GetBlockerText(Blocker blocker);
@@ -297,6 +302,7 @@ private:
     {
         bool hasRealPlayer = false;         // on any map
         bool hasRealPlayerHere = false;     // on this map
+        bool hasKeptTester = false;         // on any map
         ObjectGuid first;                   // whom a group of bots follows on this map
         std::array<uint32, DarkChaos::MapLayer::MAX_LAYERS> players{};  // of the group, per layer
     };
@@ -322,6 +328,7 @@ private:
     [[nodiscard]] Optional<uint32> GetVisitedLayer(ObjectGuid playerGuid, uint32 mapId) const;
     uint32 ChooseForArrival(Player const* player, uint32 mapId, Crowd const& crowd) const;
     [[nodiscard]] bool HasOrder(ObjectGuid playerGuid, uint32 mapId) const;
+    [[nodiscard]] bool IsKeptTester(Player const* player) const;
     void AddMove(Player const* player, uint32 mapId, uint32 to, Reason reason);
     [[nodiscard]] bool IsNeedless(ObjectGuid playerGuid, Player const* player, Move const& move) const;
     void UpdateMoves();
@@ -357,6 +364,7 @@ private:
     bool _isEnabled = false;
     bool _isReady = false;                          // Initialize ran with layers on
     bool _isAutomatic = false;
+    bool _keepsTesters = true;
     std::map<uint32, Crowd> _crowds;                // by map id
     DarkChaos::MapLayer::Limits _limits;
     std::vector<uint32> _hopWaits;                  // minutes
@@ -367,7 +375,7 @@ private:
     Milliseconds _arrivalGrace = 3s;
     Milliseconds _openHold = 60s;
     Milliseconds _closeHold = 30min;
-    Milliseconds _closeNotice = 30min;
+    Milliseconds _closeNotice = 10min;
     Milliseconds _groupAfterPvP = 30min;
     Milliseconds _rememberTime = 30min;
     float _openAtTick = 0.0f;               // ms, 0 = never

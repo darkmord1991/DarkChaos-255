@@ -64,6 +64,7 @@ namespace DarkChaos::MapLayer
             SummonPropertiesEntry const* properties = nullptr;
             TempSummonType type = TEMPSUMMON_MANUAL_DESPAWN;
             uint32 spellId = 0;
+            uint32 phaseMask = 0;
             uint32 timeLeft = 0;                // ms, 0 = without end
             uint8 level = 0;
             uint32 health = 0;

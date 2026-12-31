@@ -13,6 +13,7 @@
 #include "PetDefines.h"
 #include "Player.h"
 #include "Totem.h"
+#include "TotemPackets.h"
 #include "Vehicle.h"
 #include <algorithm>
 #include <unordered_set>
@@ -75,6 +76,21 @@ namespace DarkChaos::MapLayer
         bool IsCompanion(TempSummon const* summon)
         {
             return summon->HasUnitTypeMask(UNIT_MASK_MINION) && !summon->IsGuardian() && !summon->IsTotem();
+        }
+
+        // A client that loses sight of a totem of its player answers that the slot is empty, and the server then takes
+        // away what stands in that slot, which is the new one by then. A client that already has another name for the
+        // slot does not answer. The new totem tells its own name (TempSummon::SendTotemCreated).
+        void FreeTotemSlot(Player* player, TempSummon const* summon)
+        {
+            uint32 const slot = summon->m_Properties ? summon->m_Properties->Slot : 0;
+            if (slot < SUMMON_SLOT_TOTEM_FIRE || slot >= MAX_TOTEM_SLOT)
+                return;
+
+            WorldPackets::Totem::TotemCreated data;
+            data.Slot = slot - SUMMON_SLOT_TOTEM_FIRE;
+            data.Totem = player->GetGUID();
+            player->SendDirectMessage(data.Write());
         }
     }
 
@@ -189,6 +205,7 @@ namespace DarkChaos::MapLayer
         summon.properties = creature->m_Properties;
         summon.type = creature->GetSummonType();
         summon.spellId = creature->GetUInt32Value(UNIT_CREATED_BY_SPELL);
+        summon.phaseMask = creature->GetPhaseMask();
         summon.timeLeft = creature->IsTotem() ? static_cast<Totem*>(creature)->GetTotemDuration() :
             creature->GetTimer();
         summon.level = creature->GetLevel();
@@ -199,6 +216,7 @@ namespace DarkChaos::MapLayer
         summon.isPersonal = creature->IsVisibleBySummonerOnly();
         summon.isAlly = !creature->HasUnitTypeMask(UNIT_MASK_MINION) && creature->GetOwnerGUID() == player->GetGUID();
 
+        FreeTotemSlot(player, creature);
         creature->UnSummon();
         _summons.push_back(summon);
     }
@@ -267,6 +285,10 @@ namespace DarkChaos::MapLayer
         // Its script may have sent it away already.
         if (!creature->IsInWorld())
             return;
+
+        // It comes in the phase of the player. A phase that its script has just chosen stays.
+        if (creature->GetPhaseMask() == player->GetPhaseMask())
+            creature->SetPhaseMask(summon.phaseMask, true);
 
         creature->SetTempSummonType(summon.type);
         if (creature->IsTotem())
