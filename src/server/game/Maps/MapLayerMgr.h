@@ -5,8 +5,9 @@
  * Everything here runs on the world thread while no map is updated. A layer never touches another one, so its
  * creatures, fights and spells need no locks; all that connects two layers happens here.
  *
- * MapLayerMgr.cpp   settings, arrival, and how a player changes the layer
- * MapLayerCrowd.cpp counting, opening and closing, groups, and which bots make room
+ * MapLayerMgr.cpp        settings, arrival, and how a player changes the layer
+ * MapLayerCrowd.cpp      counting, opening and closing, groups, and which bots make room
+ * MapLayerBelongings.cpp what a player has placed or summoned and takes along
  */
 
 #ifndef DC_MAP_LAYER_MGR_H
@@ -54,6 +55,8 @@ public:
         Casting,
         Window,         // loot or trade
         Loot,           // a corpse nearby still holds loot for the player
+        Portal,         // the player or somebody in the group has opened one nearby
+        Scene,          // a scripted creature that the player has summoned would begin anew
         Seen,           // a bot that makes room would vanish before the eyes of a real player
         Notice,         // the player has just been told
         Loading,        // the other layer still loads the ground and creatures around the player
@@ -326,7 +329,8 @@ private:
     void UpdatePetReturns();
     static bool HasFight(Unit const* unit, bool& isPvP);
     static bool HasFightWithPets(Player const* player, bool& isPvP);
-    static bool ChangeLayer(Player* player, Map* to);
+    static Blocker GetUnfinished(Player* player, Move const& move);
+    static bool ChangeLayer(Player* player, Map* to, bool takesBelongings);
 
     // MapLayerCrowd.cpp
     void UpdateCrowd(uint32 mapId, Crowd& crowd);

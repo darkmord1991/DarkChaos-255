@@ -73,7 +73,7 @@ namespace Layers
     constexpr std::array<char const*, std::size_t(Blocker::Count)> BlockerKeys =
     {
         "", "world", "dead", "fight", "afterfight", "duel", "flight", "ship", "vehicle", "control", "held", "cast",
-        "window", "loot", "seen", "notice", "loading"
+        "window", "loot", "portal", "scene", "seen", "notice", "loading"
     };
 
     static_assert(ReasonKeys.back() && BlockerKeys.back(), "A new reason or blocker needs a key here.");

@@ -6264,6 +6264,8 @@ DC.MapThread.Guard = 1
 #                     player. Bots go on at once. Who goes to the layer of a
 #                     group also gets up to a minute for corpses nearby that
 #                     they can still loot, because loot stays in its layer.
+#                     An own open mage portal, or an own creature nearby that
+#                     still plays its scene, holds them for up to two minutes.
 #        Default:     5000 and 30000 - (milliseconds)
 #
 #    DC.Layers.ArrivalGraceMs

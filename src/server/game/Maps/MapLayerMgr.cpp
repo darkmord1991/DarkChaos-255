@@ -16,6 +16,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapLayer.h"
+#include "MapLayerBelongings.h"
 #include "MapMgr.h"
 #include "MapThread.h"
 #include "MotionMaster.h"
@@ -42,8 +43,9 @@ namespace
         "nothing", "the player to be in the world", "the player to be alive", "the end of the fight",
         "the time after the fight", "the end of the duel", "the end of the flight", "the player to leave the lift or ship",
         "the player to leave the vehicle", "the player to have control again", "a script that needs the player here",
-        "the end of the cast", "the loot or trade window", "the loot of a corpse nearby",
-        "real players nearby to look away", "the moment after the notice", "the other layer to load the place"
+        "the end of the cast", "the loot or trade window", "the loot of a corpse nearby", "the open portal nearby",
+        "the end of a scene with a summoned creature", "real players nearby to look away", "the moment after the notice",
+        "the other layer to load the place"
     };
 
     constexpr std::array<char const*, std::size_t(MapLayerMgr::Reason::Count)> ReasonTexts =
@@ -63,6 +65,9 @@ namespace
     // Loot stays in its layer, so somebody who goes to a group may take it first: so long after the fight, so near.
     constexpr Milliseconds LOOT_WAIT = 60s;
     constexpr float LOOT_RANGE = 50.0f;
+
+    // A portal stands for one minute, a scene of a quest may take longer. After this time they come along.
+    constexpr Milliseconds SUMMON_WAIT = 2min;
 
     // A real player is told this long before a change that nobody ordered, and once more before the end of a long notice.
     constexpr Milliseconds NOTICE = 3s;
@@ -843,9 +848,8 @@ MapLayerMgr::MoveResult MapLayerMgr::UpdateMove(ObjectGuid playerGuid, Move& mov
         blocker = Blocker::Notice;
     else if (blocker == Blocker::None && !IsForSomebody(move.reason) && IsSeen(player, _crowds.at(move.mapId)))
         blocker = Blocker::Seen;
-    else if (blocker == Blocker::None && !move.isBot && IsByRule(move.reason) &&
-        now - std::max(move.start, move.lastFight) < LOOT_WAIT && HasLootNearby(player))
-        blocker = Blocker::Loot;
+    else if (blocker == Blocker::None && !move.isBot && IsByRule(move.reason))
+        blocker = GetUnfinished(player, move);
 
     if (blocker != Blocker::Window)
         move.windowSince = 0ms;
@@ -892,7 +896,7 @@ MapLayerMgr::MoveResult MapLayerMgr::UpdateMove(ObjectGuid playerGuid, Move& mov
 
     std::string const from = DarkChaos::MapLayer::Name(player->GetMap());
     TimePoint const start = std::chrono::steady_clock::now();
-    if (!ChangeLayer(player, to))
+    if (!ChangeLayer(player, to, IsForSomebody(move.reason)))
         return MoveResult::Dropped;
 
     player->SetLayerGrace(_arrivalGrace);
@@ -1001,7 +1005,23 @@ MapLayerMgr::Blocker MapLayerMgr::GetBlocker(Player const* player) const
     return Blocker::None;
 }
 
-bool MapLayerMgr::ChangeLayer(Player* player, Map* to)
+// What a person may want to finish on this layer
+MapLayerMgr::Blocker MapLayerMgr::GetUnfinished(Player* player, Move const& move)
+{
+    Milliseconds const now = GameTime::GetGameTimeMS();
+    if (now - std::max(move.start, move.lastFight) < LOOT_WAIT && HasLootNearby(player))
+        return Blocker::Loot;
+
+    if (now - std::max(move.start, move.noticeEnd) >= SUMMON_WAIT)
+        return Blocker::None;
+
+    if (DarkChaos::MapLayer::HasPortalNearby(player))
+        return Blocker::Portal;
+
+    return DarkChaos::MapLayer::HasSceneNearby(player) ? Blocker::Scene : Blocker::None;
+}
+
+bool MapLayerMgr::ChangeLayer(Player* player, Map* to, bool takesBelongings)
 {
     Map* const from = player->GetMap();
     bool const hasClient = !player->GetSession()->IsBot();
@@ -1013,6 +1033,10 @@ bool MapLayerMgr::ChangeLayer(Player* player, Map* to)
     player->PlayerTalkClass->SendCloseGossip();
     player->PlayerTalkClass->ClearMenus();
     player->UnsummonPetTemporaryIfAny();
+    DarkChaos::MapLayer::Belongings belongings;
+    if (takesBelongings)
+        belongings.Take(player);
+
     player->UnsummonAllTotems();
 
     // A movement generator keeps the path query of its map.
@@ -1071,6 +1095,7 @@ bool MapLayerMgr::ChangeLayer(Player* player, Map* to)
         to->UpdatePlayerZoneStats(NO_ZONE, zoneId);
 
     player->SetChangingLayer(false);
+    belongings.Place(player);
     if (hasClient)
     {
         player->GetAurasForTarget(player, true);

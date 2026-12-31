@@ -41,6 +41,8 @@ local WAIT_TEXTS = {
     cast = "after your spell",
     window = "once the loot or trade window is closed",
     loot = "once you have taken your loot",
+    portal = "once the portal has closed",
+    scene = "once the creature you summoned is done",
 }
 
 local REASON_TEXTS = {
