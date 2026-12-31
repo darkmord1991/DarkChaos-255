@@ -132,6 +132,36 @@ class TourTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("did not answer any more", text)
 
+    def test_a_refused_scenario_is_named_and_the_rest_is_fought(self):
+        def refuses(text):
+            if "test run dc-boss-tour-heart" in text:
+                return False, ["unknown action 'fight'"]
+            return self.harness.command(text)
+        self.tour.soap = SimpleNamespace(command=refuses)
+        code, text = self.go()
+        self.assertEqual((code, len(self.harness.started)), (0, 1), text)
+        self.assertIn("1 of 2 scenarios fought, NOT STARTED: dc-boss-tour-heart-of-fear.json", text)
+        self.assertIsNone(self.tour.state["running"])
+
+    def test_no_answer_to_the_start_is_no_crash(self):
+        def silent(text):
+            if "test run" in text:
+                raise RUNNER.InfraError("timed out")
+            return self.harness.command(text)
+        self.tour.soap = SimpleNamespace(command=silent)
+        code, text = self.go()
+        self.assertEqual((code, self.tour.left_out), (0, []), text)
+        self.assertIn("0 of 2 scenarios fought", text)
+
+    def test_no_answer_between_two_scenarios_makes_it_wait(self):
+        def silent(text):
+            raise RUNNER.InfraError("timed out")
+        self.tour.soap = SimpleNamespace(command=silent)
+        self.tour.server.others = lambda: []
+        answers = {"ps": "9999", "mysql": "0", "pgrep": "", "head": ""}
+        with mock.patch.object(boss_tour, "output", lambda *command: answers[command[0]]):
+            self.assertEqual(boss_tour.Tour.obstacle(self.tour), "the server does not answer")
+
     def test_it_waits_and_gives_up_in_time(self):
         self.make(obstacle="1 real player(s) online", hours=1)
         code, text = self.go()

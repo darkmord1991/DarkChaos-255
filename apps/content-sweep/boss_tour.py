@@ -116,7 +116,10 @@ class Tour:
             return "a dungeon test run is live"
         if (players := output("mysql", "-N", "acore_chars", "-e", PLAYERS).strip()) != "0":
             return f"{players or 'an unknown number of'} real player(s) online"
-        _, lines = self.soap.command(".dca test status")
+        try:
+            _, lines = self.soap.command(".dca test status")
+        except self.runner.InfraError:
+            return "the server does not answer"
         head = self.runner.parse_fields(" ".join(self.runner.gameplay_lines(lines)[:1]))
         if head.get("state") not in ("finished", "unknown"):
             return f"the harness is busy ({head.get('run_id')})"
@@ -168,7 +171,12 @@ class Tour:
         """One scenario. Returns the result of the harness."""
         pid, steps = self.server.pid(), scenario["steps"]
         self.running(scenario=name, label=next_boss(steps, 0), at=time.time(), pid=pid)
-        ok, lines = self.soap.command(f".dca test run {name}")
+        try:
+            ok, lines = self.soap.command(f".dca test run {name}")
+        except self.runner.InfraError as error:
+            if self.server.pid() != pid:
+                raise ServerGone("the server crashed") from None
+            ok, lines = False, [str(error)]     # if it did start, the next look finds the harness busy and waits
         run_id = self.runner.parse_fields(" ".join(self.runner.gameplay_lines(lines))).get("run_id")
         if not ok or not run_id:
             self.running()
@@ -207,7 +215,7 @@ class Tour:
 
     def go(self):
         self.look_back()
-        plan = self.plan()
+        plan, not_fought = self.plan(), []
         say(f"{len(plan)} scenarios with {sum(len(fights(s)) for _, s in plan)} bosses, {len(self.left_out)} left out")
         for number, (name, scenario) in enumerate(plan, 1):
             if not self.wait_until_free(60 + FIGHT_SECONDS * len(fights(scenario))):
@@ -220,13 +228,18 @@ class Tour:
             file.write_text(json.dumps(scenario, ensure_ascii=False), encoding="utf-8")
             say(f"{number}/{len(plan)} {name}: {', '.join(fights(scenario))}")
             try:
-                say(f"  {self.fight(name, scenario)}")
+                result = self.fight(name, scenario)
+                say(f"  {result}")
+                if result.startswith("not started"):
+                    not_fought.append(name)
             except ServerGone as error:
                 last = self.state["running"]
                 self.leave_out(last["scenario"], last["label"], str(error))
                 return 1
             finally:
                 file.unlink(missing_ok=True)
+        say(f"tour ended, {len(plan) - len(not_fought)} of {len(plan)} scenarios fought"
+            + (f", NOT STARTED: {', '.join(not_fought)}" if not_fought else ""))
         return 0
 
 
