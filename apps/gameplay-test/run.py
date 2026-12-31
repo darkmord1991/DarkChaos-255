@@ -4,7 +4,13 @@
     python apps/gameplay-test/run.py validate apps/gameplay-test/scenarios/*.json
     python apps/gameplay-test/run.py run harness-smoke.json dc-item-upgrade-stats.json \
         --report-dir K:/Dark-Chaos/Server/gameplay-tests/reports
+    python apps/gameplay-test/run.py run --suite smoke --report-dir ...
     python apps/gameplay-test/run.py list | status [RUN_ID] | abort
+    python apps/gameplay-test/run.py suites [-v] | check-schema
+
+`suites` and `check-schema` are offline too: the first lists the named scenario sets of
+suites.json, the second compares the action and metric tables below with the server
+source and the README.
 
 `validate` is offline: it checks scenario files against the same rules the server
 applies (minus the game-data lookups: spell, item, quest, creature and map ids are
@@ -22,6 +28,7 @@ src/server/scripts/DC/GameplayTest/GameplayTestSteps.cpp. Keep the three in step
 
 import argparse
 import base64
+import fnmatch
 import json
 import os
 import re
@@ -42,15 +49,28 @@ EXIT_INFRA = 2
 
 # action -> keys it needs besides "action" (GameplayTestSteps.cpp: Actions()).
 ACTIONS = {
-    "teleport": [], "set_level": ["level"], "learn": ["spell"], "unlearn": ["spell"],
-    "add_item": ["item"], "remove_item": ["item"], "equip": ["item"], "cast": ["spell"],
+    "teleport": [], "world_phase": [], "set_difficulty": [], "clear_instances": [], "fight": ["entries", "stages"],
+    "set_level": ["level"], "learn": ["spell"], "unlearn": ["spell"],
+    "add_item": ["item"], "remove_item": ["item"], "equip": ["item"], "unequip": ["slot"],
+    "set_rest_bonus": ["value"], "set_xp_gain": ["enabled"], "set_skill": ["skill", "value"], "cast": ["spell"],
     "add_aura": ["spell", "target"], "remove_aura": ["spell", "target"],
     "spawn": ["id", "entry"], "spawn_object": ["id", "entry"], "despawn": ["target"],
-    "kill": ["target"], "revive": [], "accept_resurrect": [], "set_health": ["target"],
+    "kill": ["target"], "talk": ["target"], "use_object": ["target"], "revive": [], "accept_resurrect": [],
+    "set_health": ["target"],
     "set_power": ["target", "value"], "set_money": ["copper"], "quest_add": ["quest"],
     "quest_complete": ["quest"], "quest_remove": ["quest"], "item_upgrade": ["slot"],
     "prestige": [], "wait": [], "assert": ["metric"], "snapshot": ["metric", "save_as"],
-    "log": ["message"],
+    "log": ["message"], "skill_up": ["skill"], "order_post": ["spell"], "order_fill": ["order"],
+    "order_cancel": ["order"], "order_bot_fill": ["order"], "order_expire": ["order"],
+    "force_masterwork": ["enabled"], "force_kit": ["enabled"], "clear_mail": [],
+    "reset_achievements": [],
+    "pet_create": ["entry"], "pet_tame": ["target"], "pet_dismiss": [], "pet_call": [], "pet_attack": ["target"],
+    "pet_stable_give": ["entry"], "pet_stable_store": [], "pet_stable_open": [], "pet_stable_take": ["stable"],
+    "pet_stable_release": ["stable"], "pet_favourite": ["stable"], "pet_call_favourite": ["stable"],
+    "pet_set": [], "pet_reroll": [], "pet_as_bot": ["enabled"], "pet_move_to": ["x", "y", "z"],
+    "pet_feed": ["item"], "pet_set_name": ["name"], "pet_set_glow": ["enabled"],
+    "pet_spend_talents": [], "pet_learn_talent": ["talent"], "pet_autocast": ["spell"],
+    "board_ship": ["entry"], "leave_ship": [],
 }
 
 # metric -> extra key it needs (GameplayTestSteps.cpp: Metrics()).
@@ -58,18 +78,47 @@ METRICS = {
     "health": "", "max_health": "", "health_pct": "", "power": "", "max_power": "", "level": "",
     "alive": "", "in_combat": "", "display_id": "", "native_display_id": "", "phase_mask": "",
     "map_id": "", "zone_id": "", "exists": "", "creature_alive": "", "aura": "spell",
-    "aura_stacks": "spell", "aura_charges": "spell", "aura_duration_ms": "spell", "stat": "stat",
+    "aura_stacks": "spell", "aura_charges": "spell", "aura_duration_ms": "spell", "aura_amount": "spell",
+    "aura_count": "spells", "spell_cooldown_ms": "spell", "stat": "stat",
     "knows_spell": "spell", "item_count": "item", "equipped_item": "slot", "quest_status": "quest",
-    "quest_rewarded": "quest", "money": "", "distance": "target", "resurrect_requested": "",
+    "quest_rewarded": "quest", "quest_available": "quest", "money": "", "distance": "target",
+    "resurrect_requested": "",
     "mplus_active": "", "mplus_keystone_level": "", "mplus_run_deaths": "",
     "mplus_can_activate": "target", "mplus_activation_error": "target", "battle_res_charges": "",
     "prestige_level": "", "prestige_refusal": "", "prestige_restart_level": "",
     "item_upgrade_level": "slot", "upgrade_currency": "currency",
+    "rating": "rating", "rating_pct": "rating", "crit_pct": "attack", "attack_power": "",
+    "spell_power": "", "armor": "", "speed_rate": "move", "xp": "", "rest_bonus": "",
+    "skill": "skill", "skill_max": "skill", "has_title": "title", "has_achievement": "achievement",
+    "mail_count": "", "mail_items": "item", "mail_money": "", "orders_open": "", "order_open": "order",
+    "masterworks": "", "prof_week": "board",
+    "log_count": "", "threat": "target", "pets_stabled": "", "pets_dismissed": "", "pet_rows": "",
+    "pets_without_traits": "",
+    "pet_nature": "", "pet_quirk": "", "pet_quirk2": "", "pet_size_pct": "", "pet_identity_rows": "", "scale": "",
+    "pet_food": "", "pet_bond": "", "pet_bond_level": "", "pet_kills": "", "pet_talent_points": "",
+    "pet_talents_spent": "", "pet_named": "name", "pet_autocast": "spell",
+    "pet_variant": "", "pet_lines": "mood", "stand_state": "", "pet_stance": "",
+    "weapon_damage": "", "attack_time_ms": "", "cast_speed": "", "damage_taken_pct": "school", "melee_crit_pct": "",
+    "spell_mod": "spell",
 }
+
+# "<actor>.pet" stands for the pet that actor has out (GameplayTestRunner.h: PET_REFERENCE).
+PET_REFERENCE = ".pet"
+# "<actor>.lured" is the beast that came to the lure of this hunter's quest (LURED_REFERENCE).
+LURED_REFERENCE = ".lured"
 
 COMPARATORS = ("equals", "not_equals", "min", "max", "contains", "not_contains")
 STATS = ("strength", "agility", "stamina", "intellect", "spirit")
 CURRENCIES = ("token", "essence", "sap")
+MOVES = ("walk", "run", "run_back", "swim", "swim_back", "flight", "flight_back")
+RATINGS = ("defense", "dodge", "parry", "block", "hit_melee", "hit_ranged", "hit_spell", "crit_melee",
+           "crit_ranged", "crit_spell", "resilience", "haste_melee", "haste_ranged", "haste_spell",
+           "expertise", "armor_penetration")
+# Most severe first, as the core numbers them (LogLevel 1-5). A run captures one severity and everything worse.
+LOG_LEVELS = ("fatal", "error", "warn", "info", "debug")
+# The harness's own log category; a scenario's `log` steps write to MARK_CATEGORY, below it.
+TEST_CATEGORY = "scripts.dc.test"
+MARK_CATEGORY = TEST_CATEGORY + ".mark"
 IDENT = re.compile(r"^[a-z0-9_-]{1,32}$")
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_./-]+\.json$")
 
@@ -114,6 +163,9 @@ def _check_ref(ctx, step, key, actor_only):
         raise ScenarioError(f"\"{key}\" must be a string reference")
     if ref in ctx["actors"] or (not actor_only and ref in ctx["spawns"]):
         return
+    if not actor_only and any(ref.endswith(suffix) and ref[:-len(suffix)] in ctx["actors"]
+                              for suffix in (PET_REFERENCE, LURED_REFERENCE)):
+        return
     kind = "actor" if actor_only else "reference"
     raise ScenarioError(f"\"{key}\": unknown {kind} '{ref}'")
 
@@ -129,10 +181,43 @@ def _check_metric(ctx, spec, assertion):
         raise ScenarioError("\"stat\" must be one of " + ", ".join(STATS))
     if metric == "upgrade_currency" and spec.get("currency") not in CURRENCIES:
         raise ScenarioError("\"currency\" must be one of " + ", ".join(CURRENCIES))
+    if metric in ("rating", "rating_pct") and spec.get("rating") not in RATINGS:
+        raise ScenarioError("\"rating\" must be one of " + ", ".join(RATINGS))
+    if metric == "speed_rate" and spec.get("move") not in MOVES:
+        raise ScenarioError("\"move\" must be one of " + ", ".join(MOVES))
+    if metric == "crit_pct" and spec.get("attack") not in ("melee", "ranged", "spell"):
+        raise ScenarioError("\"attack\" must be melee, ranged or spell")
+    if metric == "attack_power" and "attack" in spec and spec["attack"] not in ("melee", "ranged"):
+        raise ScenarioError("\"attack\" must be melee or ranged")
+    if metric == "prof_week" and spec.get("board") not in ("crafts", "gathers", "orders"):
+        raise ScenarioError("\"board\" must be crafts, gathers or orders")
+    if metric == "order_open" and spec.get("order") not in ctx["vars"]:
+        raise ScenarioError("\"order\" must name an order saved by an earlier order_post")
+    if metric == "aura_amount" and "effect" in spec and (not _is_number(spec["effect"])
+                                                          or not 0 <= spec["effect"] <= 2):
+        raise ScenarioError("\"effect\" must be an effect index 0-2")
+    if metric == "log_count":
+        if not ctx["log_level"]:
+            raise ScenarioError("log_count needs the run's log capture: \"log_capture\" must not be \"off\"")
+        severity = spec.get("severity", "error")
+        if severity not in LOG_LEVELS:
+            raise ScenarioError("\"severity\" must be one of " + ", ".join(LOG_LEVELS))
+        if LOG_LEVELS.index(severity) + 1 > ctx["log_level"]:
+            raise ScenarioError(f"\"severity\": this run captures '{LOG_LEVELS[ctx['log_level'] - 1]}' lines and "
+                                f"worse only; set the scenario's \"log_capture\" to \"{severity}\"")
+        for key in ("category", "text"):
+            if key in spec and (not isinstance(spec[key], str) or not spec[key]):
+                raise ScenarioError(f"\"{key}\" must be a non-empty string")
+        _check_ref(ctx, spec, "mentions", True)
+    if metric == "aura_count":
+        spells = spec["spells"]
+        if not isinstance(spells, list) or not spells or not all(_is_number(s) for s in spells):
+            raise ScenarioError("\"spells\" must be a non-empty array of spell ids")
     for key in ("unit", "target", "caster"):
         _check_ref(ctx, spec, key, False)
-    if "relative_to" in spec and spec["relative_to"] not in ctx["vars"]:
-        raise ScenarioError("\"relative_to\" must name a value saved by an earlier snapshot")
+    for key in ("relative_to", "ratio_to"):
+        if key in spec and spec[key] not in ctx["vars"]:
+            raise ScenarioError(f"\"{key}\" must name a value saved by an earlier snapshot")
     if not assertion:
         return
     present = [key for key in COMPARATORS if key in spec]
@@ -185,8 +270,18 @@ def _check_step(ctx, step):
         _check_ref(ctx, step, key, False)
     if "slot" in step and (not _is_number(step["slot"]) or not 0 <= step["slot"] <= 18):
         raise ScenarioError("slot must be an equipment slot 0-18")
+    if "stable" in step and (not _is_number(step["stable"]) or not 1 <= step["stable"] <= 50):
+        raise ScenarioError("stable must be a stable slot 1-50")
 
-    if action == "teleport":
+    if action == "fight":
+        for key in ("entries", "stages"):
+            values = step[key]
+            if not isinstance(values, list) or not values or not all(_is_number(v) for v in values):
+                raise ScenarioError(f"fight: \"{key}\" must be a non-empty array of numbers")
+    elif action == "set_difficulty":
+        if not 0 <= step.get("dungeon", 0) <= 2 or not 0 <= step.get("raid", 0) <= 3:
+            raise ScenarioError("set_difficulty: \"dungeon\" must be 0-2 and \"raid\" 0-3")
+    elif action == "teleport":
         if not all(k in step for k in ("map", "x", "y", "z")) and "to" not in step:
             raise ScenarioError("teleport needs map/x/y/z or \"to\"")
         _check_ref(ctx, step, "to", False)
@@ -195,6 +290,8 @@ def _check_step(ctx, step):
         if not IDENT.match(str(sid)) or sid in ctx["actors"] or sid in ctx["spawns"]:
             raise ScenarioError("\"id\" must be a new lower-case identifier")
         ctx["spawns"].add(sid)
+        if step.get("scale_stats") and (action != "spawn" or not step.get("level")):
+            raise ScenarioError("\"scale_stats\" needs a creature spawn with \"level\"")
     elif action in ("add_item", "remove_item"):
         count = step.get("count", 1)
         if not _is_number(count) or not 1 <= count <= 1000:
@@ -203,6 +300,26 @@ def _check_step(ctx, step):
         raise ScenarioError("prestige changes persistent progression; mark the scenario \"destructive\": true")
     elif action == "set_health" and "pct" not in step and "value" not in step:
         raise ScenarioError("set_health needs \"pct\" or \"value\"")
+    elif action == "log" and step.get("severity", "info") not in LOG_LEVELS[1:]:
+        raise ScenarioError("\"severity\" must be one of " + ", ".join(LOG_LEVELS[1:]))
+    elif action == "set_skill":
+        value, top = step["value"], step.get("max", step["value"])
+        if not _is_number(value) or not _is_number(top) or not 1 <= value <= top <= 0xFFFF:
+            raise ScenarioError("set_skill needs 1 <= value <= max <= 65535")
+    elif action == "skill_up":
+        points = step.get("points", 1)
+        if not _is_number(points) or not 1 <= points <= 100:
+            raise ScenarioError("\"points\" must be 1-100")
+    elif action.startswith("order_"):
+        if "expect" in step and not isinstance(step["expect"], str):
+            raise ScenarioError("\"expect\" must be a result code (\"ok\", \"reagents\", \"board\", ...)")
+        if action == "order_post":
+            if "save_as" in step:
+                if not isinstance(step["save_as"], str) or not IDENT.match(step["save_as"]):
+                    raise ScenarioError("\"save_as\" must be a lower-case identifier")
+                ctx["vars"].add(step["save_as"])
+        elif step.get("order") not in ctx["vars"]:
+            raise ScenarioError("\"order\" must name an order saved by an earlier order_post")
 
 
 def validate_scenario(data, max_actors=5):
@@ -223,7 +340,12 @@ def validate_scenario(data, max_actors=5):
     if len(actors) > max_actors:
         raise ScenarioError(f"more than {max_actors} actors (DC.GameplayTest.MaxActors default)")
 
-    ctx = {"actors": set(), "spawns": set(), "vars": set(), "destructive": bool(data.get("destructive"))}
+    capture = data.get("log_capture", "error")
+    if capture != "off" and capture not in LOG_LEVELS:
+        raise ScenarioError("\"log_capture\" must be off, " + ", ".join(LOG_LEVELS))
+
+    ctx = {"actors": set(), "spawns": set(), "vars": set(), "destructive": bool(data.get("destructive")),
+           "log_level": 0 if capture == "off" else LOG_LEVELS.index(capture) + 1}
     names = set()
     for actor in actors:
         aid = actor.get("id", "") if isinstance(actor, dict) else ""
@@ -350,6 +472,145 @@ def gameplay_lines(lines):
 
 
 # --------------------------------------------------------------------------
+# Suites
+# --------------------------------------------------------------------------
+
+def scenario_names(scenario_root):
+    """Every scenario under the root, as the server names them (relative, forward slashes)."""
+    root = Path(scenario_root)
+    return sorted(path.relative_to(root).as_posix() for path in root.rglob("*.json"))
+
+
+def load_suites(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"), object_pairs_hook=_no_duplicate_keys)
+    except OSError as exc:
+        raise InfraError(f"cannot read the suite file {path}: {exc}") from exc
+    except (json.JSONDecodeError, ScenarioError) as exc:
+        raise InfraError(f"suite file {path}: {exc}") from exc
+    suites = data.get("suites") if isinstance(data, dict) else None
+    if not isinstance(suites, dict) or not suites:
+        raise InfraError(f"suite file {path}: \"suites\" must be a non-empty object")
+    for name, suite in suites.items():
+        if not isinstance(suite, dict):
+            raise InfraError(f"suite {name}: must be an object")
+        for key in ("include", "scenarios", "exclude"):
+            value = suite.get(key, [])
+            if not isinstance(value, list) or not all(isinstance(entry, str) for entry in value):
+                raise InfraError(f"suite {name}: \"{key}\" must be an array of strings")
+    return suites
+
+
+def resolve_suite(suites, name, available, _stack=()):
+    """Scenario names of a suite, in the order the suite lists them. Patterns are shell globs."""
+    if name not in suites:
+        raise InfraError(f"unknown suite '{name}' (known: {', '.join(sorted(suites))})")
+    if name in _stack:
+        raise InfraError(f"suite '{name}' includes itself ({' -> '.join(_stack + (name,))})")
+    suite = suites[name]
+    picked = []
+    for other in suite.get("include", []):
+        picked.extend(resolve_suite(suites, other, available, _stack + (name,)))
+    for pattern in suite.get("scenarios", []):
+        matches = [entry for entry in available if fnmatch.fnmatchcase(entry, pattern)]
+        if not matches:
+            raise InfraError(f"suite '{name}': \"{pattern}\" matches no scenario")
+        picked.extend(matches)
+    excluded = suite.get("exclude", [])
+    unique = []
+    for entry in picked:
+        if entry not in unique and not any(fnmatch.fnmatchcase(entry, pattern) for pattern in excluded):
+            unique.append(entry)
+    return unique
+
+
+def cmd_suites(args):
+    root = Path(args.scenario_root)
+    available = scenario_names(root)
+    suites = load_suites(args.suites)
+    covered = set()
+    for name in suites:
+        names = resolve_suite(suites, name, available)
+        steps = 0
+        for entry in names:
+            try:
+                steps += len(load_scenario(root / entry).get("steps", []))
+            except (ScenarioError, AttributeError):
+                pass
+        covered.update(names)
+        print(f"{name}: {len(names)} scenario(s), {steps} step(s) - {suites[name].get('description', '')}")
+        if args.verbose:
+            for entry in names:
+                print(f"  {entry}")
+    orphans = [entry for entry in available if entry not in covered]
+    for entry in orphans:
+        print(f"IN NO SUITE {entry}")
+    return EXIT_FAIL if orphans else EXIT_PASS
+
+
+# --------------------------------------------------------------------------
+# Schema drift
+# --------------------------------------------------------------------------
+
+DEFAULT_CPP = HERE.parent.parent / "src" / "server" / "scripts" / "DC" / "GameplayTest" / "GameplayTestSteps.cpp"
+
+
+def cpp_vocabulary(source):
+    """The actions and metrics the server knows, read from the tables in GameplayTestSteps.cpp."""
+    text = Path(source).read_text(encoding="utf-8", errors="replace")
+
+    def table(function, closing):
+        start = text.find(f"const& {function}()")
+        end = text.find(closing, start)
+        if start < 0 or end < 0:
+            raise InfraError(f"{source}: cannot find the {function}() table")
+        return text[start:end]
+
+    actions = {}
+    for name, keys in re.findall(r'\{\s*"(\w+)",\s*\{\s*\{([^{}]*)\}\s*\}\s*\}', table("Actions", "return actions;")):
+        actions[name] = re.findall(r'"(\w+)"', keys)
+    metrics = dict(re.findall(r'\{\s*"(\w+)",\s*"(\w*)"\s*\}', table("Metrics", "return metrics;")))
+    if not actions or not metrics:
+        raise InfraError(f"{source}: the Actions()/Metrics() tables did not parse")
+    return actions, metrics
+
+
+def schema_drift(source, readme):
+    """Differences between the server's tables, this runner's tables and the README. Empty when in step."""
+    actions, metrics = cpp_vocabulary(source)
+    problems = []
+    for kind, server, runner in (("action", actions, ACTIONS), ("metric", metrics, METRICS)):
+        for name in sorted(set(server) - set(runner)):
+            problems.append(f"{kind} '{name}' is in the server but not in run.py")
+        for name in sorted(set(runner) - set(server)):
+            problems.append(f"{kind} '{name}' is in run.py but not in the server")
+    for name in sorted(set(actions) & set(ACTIONS)):
+        if sorted(actions[name]) != sorted(ACTIONS[name]):
+            problems.append(f"action '{name}' needs {sorted(actions[name])} on the server, "
+                            f"{sorted(ACTIONS[name])} in run.py")
+    for name in sorted(set(metrics) & set(METRICS)):
+        if metrics[name] != METRICS[name]:
+            problems.append(f"metric '{name}' needs \"{metrics[name]}\" on the server, "
+                            f"\"{METRICS[name]}\" in run.py")
+    if readme:
+        documented = set(re.findall(r"`(\w+)`", Path(readme).read_text(encoding="utf-8", errors="replace")))
+        for kind, names in (("action", actions), ("metric", metrics)):
+            for name in sorted(set(names) - documented):
+                problems.append(f"{kind} '{name}' is not described in {Path(readme).name}")
+    return problems
+
+
+def cmd_check_schema(args):
+    problems = schema_drift(args.source, args.readme)
+    for problem in problems:
+        print(f"DRIFT {problem}")
+    if not problems:
+        actions, metrics = cpp_vocabulary(args.source)
+        print(f"ok: {len(actions)} actions and {len(metrics)} metrics agree in the server, run.py and the README")
+    return EXIT_FAIL if problems else EXIT_PASS
+
+
+# --------------------------------------------------------------------------
 # Commands
 # --------------------------------------------------------------------------
 
@@ -376,18 +637,61 @@ def cmd_validate(args):
     return EXIT_INFRA if bad else EXIT_PASS
 
 
+def write_json_atomic(path, data):
+    """Readers (a watcher polling progress.json) never see a half-written file."""
+    path = Path(path)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _int(fields, key):
+    try:
+        return int(fields.get(key, ""))
+    except ValueError:
+        return None
+
+
+def read_report(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8", errors="replace"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def actor_error_lines(report):
+    """Captured error lines that name one of the run's characters; a scenario's own markers do not count."""
+    lines = (report.get("log") or {}).get("lines") or []
+    return [line for line in lines
+            if line.get("actor") and line.get("level") in ("fatal", "error")
+            and not str(line.get("category", "")).startswith(TEST_CATEGORY)]
+
+
+def format_log_line(line):
+    where = f"step {line['step']}" if "step" in line else line.get("stage", "?")
+    return f"[{where}, {line.get('ms', 0)} ms] {str(line.get('level', '')).upper()} {line.get('category', '')}: " \
+           f"{line.get('text', '')}"
+
+
 def run_one(soap, name, args, out_dir):
+    """Runs one scenario and returns its entry for summary.json."""
+    entry = {"scenario": name, "run_id": None, "result": "error"}
+
     ok, lines = soap.command(f".dca test validate {name}")
     if not ok:
-        print(f"  server refused {name}: {' '.join(lines)}")
-        return "invalid", None
+        entry.update(result="invalid", error=" ".join(lines))
+        print(f"  server refused {name}: {entry['error']}")
+        return entry
 
     ok, lines = soap.command(f".dca test run {name}")
     started = parse_fields(" ".join(gameplay_lines(lines)))
     run_id = started.get("run_id")
     if not ok or not run_id:
-        print(f"  could not start {name}: {' '.join(lines)}")
-        return "error", None
+        entry["error"] = " ".join(lines)
+        print(f"  could not start {name}: {entry['error']}")
+        return entry
+    entry["run_id"] = run_id
     print(f"  run_id {run_id}")
 
     deadline = time.monotonic() + args.wait_timeout
@@ -401,72 +705,201 @@ def run_one(soap, name, args, out_dir):
             break
         if time.monotonic() > deadline:
             soap.command(".dca test abort")
-            print(f"  no result after {args.wait_timeout} s, aborted")
-            return "timeout", run_id
+            entry.update(result="timeout", error=f"no result after {args.wait_timeout} s, aborted")
+            print(f"  {entry['error']}")
+            return entry
 
-    result = fields.get("result", "error")
-    for line in status_lines[1:]:
-        print("  " + line.strip())
+    entry["result"] = fields.get("result", "error")
+    for key in ("passed", "failed", "errors", "skipped", "duration_ms", "log_lines", "log_actor_lines"):
+        value = _int(fields, key)
+        if value is not None:
+            entry[key] = value
+    entry["steps"] = [line.strip() for line in status_lines[1:]]
+    for line in entry["steps"]:
+        print("  " + line)
+        if line.startswith("error: "):
+            entry["error"] = line[len("error: "):]
 
     report = None
     if args.report_dir:
         source = Path(args.report_dir) / f"{run_id}.json"
         if source.is_file():
-            report = out_dir / source.name
-            shutil.copyfile(source, report)
+            target = out_dir / source.name
+            shutil.copyfile(source, target)
+            entry["report"] = str(target)
+            report = read_report(target)
         else:
             print(f"  report not found at {source}")
     elif fields.get("report", "none") != "none":
         print(f"  report (server side): {fields['report']}")
 
-    print(f"  -> {result}" + (f"  ({report})" if report else ""))
-    return result, run_id
+    # Server log lines the run captured. Without the report only the two counts are known.
+    blamed = []
+    if report and isinstance(report.get("log"), dict):
+        log = report["log"]
+        blamed = actor_error_lines(report)
+        entry["log_lines"] = log.get("captured", entry.get("log_lines", 0))
+        entry["log_actor_lines"] = log.get("actor_lines", entry.get("log_actor_lines", 0))
+        entry["log"] = [format_log_line(line) for line in log.get("lines", []) if line.get("actor")][:50]
+    if "log_lines" in entry:
+        print(f"  server log: {entry['log_lines']} line(s) captured, {entry.get('log_actor_lines', 0)} name a "
+              f"test character")
+        for line in entry.get("log", [])[:10]:
+            print("    " + line)
+
+    if args.strict_log and entry["result"] == "pass":
+        count = len(blamed) if report else entry.get("log_actor_lines", 0)
+        if count:
+            entry["result"] = "log"
+            entry["error"] = f"{count} server log line(s) name a test character (--strict-log)"
+
+    print(f"  -> {entry['result']}" + (f"  ({entry['report']})" if "report" in entry else ""))
+    return entry
+
+
+def _xml_text(text):
+    """XML 1.0 has no escape for most control characters: drop them."""
+    return "".join(c for c in str(text) if c in "\t\n\r" or ord(c) >= 0x20)
+
+
+def write_junit(path, stamp, entries, elapsed_s):
+    """One <testcase> per scenario, for CI systems and editors that read JUnit XML."""
+    failures = sum(1 for entry in entries if entry["result"] in ("fail", "log"))
+    skipped = sum(1 for entry in entries if entry["result"] == "skipped")
+    errors = sum(1 for entry in entries if entry["result"] not in ("pass", "fail", "log", "skipped"))
+    suite = ET.Element("testsuite", name="dc-gameplay-test", tests=str(len(entries)), failures=str(failures),
+                       errors=str(errors), skipped=str(skipped), time=f"{elapsed_s:.3f}", timestamp=stamp)
+    for entry in entries:
+        case = ET.SubElement(suite, "testcase", classname="gameplay-test", name=entry["scenario"],
+                             time=f"{entry.get('duration_ms', 0) / 1000:.3f}")
+        steps = entry.get("steps", [])
+        bad = [line for line in steps if ": fail" in line or ": error" in line]
+        message = _xml_text(entry.get("error") or (bad[0] if bad else entry["result"]))
+        if entry["result"] in ("fail", "log"):
+            ET.SubElement(case, "failure", message=message).text = _xml_text("\n".join(bad))
+        elif entry["result"] == "skipped":
+            ET.SubElement(case, "skipped", message=message)
+        elif entry["result"] != "pass":
+            ET.SubElement(case, "error", message=message, type=entry["result"]).text = _xml_text("\n".join(bad))
+        output = list(steps)
+        if entry.get("log"):
+            output.append("server log lines that name a test character:")
+            output.extend(entry["log"])
+        if output:
+            ET.SubElement(case, "system-out").text = _xml_text("\n".join(output))
+    ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
+
+
+def plan_run(args, scenario_root):
+    """What `run` will do with each scenario: [{item, name, skip?, invalid?}]. Local files are checked here."""
+    items = []
+    if args.suite:
+        suites = load_suites(args.suites)
+        available = scenario_names(scenario_root)
+        for suite in args.suite:
+            items.extend(str(scenario_root / entry) for entry in resolve_suite(suites, suite, available))
+    items.extend(args.scenarios)
+    if not items:
+        raise InfraError("name scenarios or a --suite (run.py suites lists them)")
+
+    plan = []
+    seen = set()
+    for item in items:
+        entry = {"item": item, "name": server_name(item, scenario_root)}
+        if entry["name"] in seen:
+            continue
+        seen.add(entry["name"])
+        if not SAFE_NAME.match(entry["name"]) or ".." in entry["name"]:
+            entry["invalid"] = "not a scenario name (letters, digits, - _ . / and .json)"
+        elif Path(item).is_file():
+            try:
+                data = load_scenario(item)
+                validate_scenario(data)
+                if data.get("destructive") and not args.destructive:
+                    entry["skip"] = "destructive (changes persistent progression): pass --destructive to run it"
+            except ScenarioError as exc:
+                entry["invalid"] = str(exc)
+        plan.append(entry)
+    return plan
 
 
 def cmd_run(args):
     scenario_root = Path(args.scenario_root)
-    names = []
-    for item in args.scenarios:
-        if Path(item).is_file():
-            try:
-                validate_scenario(load_scenario(item))
-            except ScenarioError as exc:
-                print(f"INVALID {item}: {exc}")
-                return EXIT_INFRA
-        name = server_name(item, scenario_root)
-        if not SAFE_NAME.match(name) or ".." in name:
-            print(f"INVALID scenario name {name}")
-            return EXIT_INFRA
-        names.append((item, name))
+    plan = plan_run(args, scenario_root)
 
+    invalid = [entry for entry in plan if "invalid" in entry]
+    for entry in invalid:
+        print(f"INVALID {entry['item']}: {entry['invalid']}")
+    if invalid and not args.skip_invalid:
+        print(f"{len(invalid)} invalid scenario(s), nothing was run (--skip-invalid runs the rest)")
+        return EXIT_INFRA
+
+    runnable = [entry for entry in plan if "invalid" not in entry and "skip" not in entry]
     if args.sync_to:
         target = Path(args.sync_to)
-        for item, name in names:
-            if Path(item).is_file():
-                destination = target / name
+        synced = 0
+        for entry in runnable:
+            if Path(entry["item"]).is_file():
+                destination = target / entry["name"]
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(item, destination)
-        print(f"synced {len(names)} scenario(s) to {target}")
+                shutil.copyfile(entry["item"], destination)
+                synced += 1
+        print(f"synced {synced} scenario(s) to {target}")
 
-    soap = Soap(args)
+    soap = Soap(args) if runnable else None
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    out_dir = Path(args.out) / stamp
+    out_root = Path(args.out)
+    out_dir = out_root / stamp
     out_dir.mkdir(parents=True, exist_ok=True)
 
     summary = []
+    began = time.monotonic()
+
+    def progress(state, current=None):
+        document = {
+            "state": state, "stamp": stamp, "dir": str(out_dir), "total": len(plan), "done": len(summary),
+            "passed": sum(1 for entry in summary if entry["result"] == "pass"),
+            "not_passed": [entry["scenario"] for entry in summary if entry["result"] not in ("pass", "skipped")],
+            "current": current, "elapsed_s": round(time.monotonic() - began, 1),
+        }
+        write_json_atomic(out_dir / "progress.json", document)
+        write_json_atomic(out_root / "latest.json", document)
+
     worst = EXIT_PASS
-    for _, name in names:
+    for entry in plan:
+        name = entry["name"]
         print(f"{name}")
-        result, run_id = run_one(soap, name, args, out_dir)
-        summary.append({"scenario": name, "run_id": run_id, "result": result})
-        if result in ("invalid", "timeout"):
+        progress("running", name)
+        if "invalid" in entry:
+            result = {"scenario": name, "run_id": None, "result": "invalid", "error": entry["invalid"]}
+            print("  -> invalid")
+        elif "skip" in entry:
+            result = {"scenario": name, "run_id": None, "result": "skipped", "error": entry["skip"]}
+            print(f"  -> skipped: {entry['skip']}")
+        else:
+            result = run_one(soap, name, args, out_dir)
+        summary.append(result)
+        if result["result"] in ("invalid", "timeout"):
             worst = max(worst, EXIT_INFRA)
-        elif result != "pass":
+        elif result["result"] not in ("pass", "skipped"):
             worst = max(worst, EXIT_FAIL)
 
-    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    write_json_atomic(out_dir / "summary.json", summary)
+    write_junit(out_dir / "junit.xml", stamp, summary, time.monotonic() - began)
+    if args.junit:
+        shutil.copyfile(out_dir / "junit.xml", args.junit)
+    progress("done")
+
     passed = sum(1 for entry in summary if entry["result"] == "pass")
-    print(f"{passed}/{len(summary)} passed; summary in {out_dir / 'summary.json'}")
+    skipped = sum(1 for entry in summary if entry["result"] == "skipped")
+    for entry in summary:
+        if entry["result"] not in ("pass", "skipped"):
+            print(f"NOT PASSED {entry['scenario']}: {entry['result']}" +
+                  (f" - {entry['error']}" if entry.get("error") else ""))
+    # Scripts wait for this line ("passed; summary"): keep its shape.
+    if skipped:
+        print(f"{skipped} skipped")
+    print(f"{passed}/{len(summary) - skipped} passed; summary in {out_dir / 'summary.json'}")
     return worst
 
 
@@ -479,6 +912,11 @@ def cmd_simple(args, command):
 
 
 def main(argv=None):
+    # A log file or a pipe would otherwise get the output in blocks, long after each scenario finished.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(line_buffering=True)
+
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--config", default=os.environ.get("DC_WORLDSERVER_CONF", str(DEFAULT_CONFIG)),
                         help="worldserver.conf to read SOAP.Enabled/IP/Port from")
@@ -490,15 +928,36 @@ def main(argv=None):
     p_validate.add_argument("scenarios", nargs="+")
 
     p_run = sub.add_parser("run", help="run scenarios on the server and collect reports")
-    p_run.add_argument("scenarios", nargs="+",
+    p_run.add_argument("scenarios", nargs="*",
                        help="scenario names inside DC.GameplayTest.ScenarioDir, or local files under --scenario-root")
+    p_run.add_argument("--suite", action="append", default=[],
+                       help="a named set from the suite file (repeatable); see `run.py suites`")
+    p_run.add_argument("--suites", default=str(HERE / "suites.json"), help="the suite file")
     p_run.add_argument("--scenario-root", default=str(HERE / "scenarios"))
     p_run.add_argument("--sync-to", help="copy the local scenario files into this directory first "
                                          "(the server's DC.GameplayTest.ScenarioDir)")
     p_run.add_argument("--report-dir", help="the server's DC.GameplayTest.OutputDir, as seen from here")
     p_run.add_argument("--out", default=str(HERE / "results"))
+    p_run.add_argument("--junit", help="also copy the JUnit XML result to this file")
+    p_run.add_argument("--destructive", action="store_true",
+                       help="run scenarios marked destructive instead of skipping them "
+                            "(the server still needs DC.GameplayTest.AllowDestructive = 1)")
+    p_run.add_argument("--skip-invalid", action="store_true",
+                       help="run the valid scenarios when some local files are invalid (the result is still an error)")
+    p_run.add_argument("--strict-log", action="store_true",
+                       help="a passed scenario fails when the server logged an error that names one of its characters")
     p_run.add_argument("--wait-timeout", type=int, default=900, help="seconds to wait for one run")
     p_run.add_argument("--poll", type=float, default=1.0, help="seconds between status polls")
+
+    p_suites = sub.add_parser("suites", help="the suites and what they hold (offline)")
+    p_suites.add_argument("--suites", default=str(HERE / "suites.json"), help="the suite file")
+    p_suites.add_argument("--scenario-root", default=str(HERE / "scenarios"))
+    p_suites.add_argument("-v", "--verbose", action="store_true", help="list each suite's scenarios")
+
+    p_schema = sub.add_parser("check-schema", help="compare this runner's action and metric tables with the "
+                                                    "server source and the README (offline)")
+    p_schema.add_argument("--source", default=str(DEFAULT_CPP), help="GameplayTestSteps.cpp")
+    p_schema.add_argument("--readme", default=str(HERE / "README.md"))
 
     sub.add_parser("list", help="scenarios the server can see")
     p_status = sub.add_parser("status", help="active run or a finished run's result")
@@ -511,6 +970,10 @@ def main(argv=None):
             return cmd_validate(args)
         if args.command == "run":
             return cmd_run(args)
+        if args.command == "suites":
+            return cmd_suites(args)
+        if args.command == "check-schema":
+            return cmd_check_schema(args)
         if args.command == "list":
             return cmd_simple(args, ".dca test list")
         if args.command == "status":
