@@ -8,6 +8,7 @@
 #include "CrossSystemManager.h"
 #include "Creature.h"
 #include "DatabaseEnv.h"
+#include "Group.h"
 #include "Log.h"
 #include "Map.h"
 #include "MapMgr.h"

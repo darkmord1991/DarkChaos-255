@@ -10,6 +10,7 @@
  */
 
 #include "dc_challenge_modes.h"
+#include "Group.h"
 #include "PlayerMovementMgr.h"
 #include "World.h"
 #include "WorldSessionMgr.h"
