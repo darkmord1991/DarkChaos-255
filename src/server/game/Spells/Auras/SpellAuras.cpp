@@ -19,6 +19,7 @@
 #include "ArenaSpectator.h"
 #include "CellImpl.h"
 #include "Common.h"
+#include "ConditionMgr.h"
 #include "DCLooseUnitOwners.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
