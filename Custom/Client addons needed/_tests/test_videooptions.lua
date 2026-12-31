@@ -135,6 +135,8 @@ local POST_DEFAULTS = {
     dcVolumetricFogSunlit = "1",
     dcVolumetricFogHorizon = "0.9",
     dcWaterPbrSky = "0.6",
+    dcWaterVariety = "1",
+    dcWaterZoneColor = "0.7",
     dcWaterSceneReflections = "1",
     dcWaterShadows = "1",
     dcEndlessOcean = "1",
@@ -1312,6 +1314,11 @@ if hasFog then
     ok(Label("dcWaterLamps") == "Lamps and fires: 100%", Label("dcWaterLamps"))
     ok(Label("dcWaterPbrSky") == "Colour of the sky: 60%", Label("dcWaterPbrSky"))
     ok(Label("dcWaterSceneReflections") == "World mirrored: 100%", Label("dcWaterSceneReflections"))
+    ok(Label("dcWaterVariety") == "Calm and rough sea: 100%", Label("dcWaterVariety"))
+    ok(Label("dcWaterZoneColor") == "Colour by region: 70%", Label("dcWaterZoneColor"))
+    ok(Control("dcWaterVariety"):GetAlpha() == 0.5 and not Control("dcWaterZoneColor"):IsMouseEnabled(),
+        "the open sea's two wait on the water")
+    ok(PageText("FogAndWater", "the open sea: calm and rough") ~= nil, "and their note says where they count")
     ok(Control("dcWaterShadows"):GetChecked() and Control("dcWaterShadows"):GetAlpha() == 0.5,
         "the sun's shadows on the water are ticked, and wait on the water")
     ok(Control("dcEndlessOcean"):GetChecked() and Control("dcEndlessOcean"):GetAlpha() == 1,
@@ -1373,6 +1380,13 @@ if hasFog then
     ok(Control("dcWaterPbrSky"):GetAlpha() == 1 and Control("dcWaterShadows"):GetAlpha() == 1, "the two new ones too")
     Control("dcWaterPbrSky"):SetValue(0.25)
     ok(CLIENT.cvars.dcWaterPbrSky == "0.25", "dcWaterPbrSky = " .. tostring(CLIENT.cvars.dcWaterPbrSky))
+    ok(Control("dcWaterVariety"):GetAlpha() == 1 and Control("dcWaterZoneColor"):IsMouseEnabled(), "the open sea's too")
+    Control("dcWaterVariety"):SetValue(0.52)
+    ok(CLIENT.cvars.dcWaterVariety == "0.5" and Label("dcWaterVariety") == "Calm and rough sea: 50%",
+        "the stretches apply on the step: " .. tostring(CLIENT.cvars.dcWaterVariety))
+    Control("dcWaterZoneColor"):SetValue(0)
+    ok(CLIENT.cvars.dcWaterZoneColor == "0", "the region's colour goes down to none: "
+        .. tostring(CLIENT.cvars.dcWaterZoneColor))
     Tick(Control("dcEndlessOcean"))
     ok(CLIENT.cvars.dcEndlessOcean == "0", "the open sea can be turned off")
     Control("dcWaterReflections"):SetValue(0.5)
@@ -1380,6 +1394,8 @@ if hasFog then
     ok(Control("dcWaterPbr"):GetChecked() and Control("dcWaterPbr"):GetAlpha() == 1, "WoW Forever's water is ticked and live")
     Tick(Control("dcWaterPbr"))
     ok(CLIENT.cvars.dcWaterPbr == "0", "it can be turned off at once")
+    ok(Control("dcWaterVariety"):GetAlpha() == 0.5 and not Control("dcWaterZoneColor"):IsMouseEnabled()
+        and Control("dcWaterWaves"):GetAlpha() == 1, "and only the open sea's two wait on it")
     ok(PageText("FogAndWater", "multisampling on") ~= nil, "its note says when the water above draws instead")
 
     section("Cancel puts Fog & Water back")
@@ -1393,6 +1409,7 @@ if hasFog then
         "the water too")
     ok(CLIENT.cvars.dcVolumetricFogHorizon == "0.9" and CLIENT.cvars.dcWaterPbrSky == "0.6"
         and CLIENT.cvars.dcEndlessOcean == "1", "and the horizon fade, the sky's colour and the open sea")
+    ok(CLIENT.cvars.dcWaterVariety == "1" and CLIENT.cvars.dcWaterZoneColor == "0.7", "and the sea's stretches and colour")
 
     section("Okay keeps Fog & Water")
     Open("FogAndWater")

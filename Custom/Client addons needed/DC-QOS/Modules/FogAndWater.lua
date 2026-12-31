@@ -99,10 +99,16 @@ local WATER_SLIDERS = {
     -- Lamps, torches and fires nearby: their reflections in the water and their light on its foam
     { key = "dcWaterLamps", label = "Lamps and fires", min = 0, max = 2, step = 0.05, format = Percent },
 }
+-- WoW Forever's water on the open sea only: how much it differs from place to place (0 the same waves and foam
+-- everywhere), and how much of its region's own colour it has by day and night (0 none)
+local SEA_SLIDERS = {
+    { key = "dcWaterVariety", label = "Calm and rough sea", min = 0, max = 1, step = 0.05, format = Percent },
+    { key = "dcWaterZoneColor", label = "Colour by region", min = 0, max = 1, step = 0.05, format = Percent },
+}
 
 local CVARS = { FOG_SLIDER.key, FOG_SHAFTS_CVAR, FOG_SUNLIT_CVAR, FOG_FOREVER_CVAR, FOG_FOREVER_DENSITY_SLIDER.key,
     LIGHT_CVAR, WATER_CVAR, WATER_PBR_CVAR, WATER_SHADOWS_CVAR, OCEAN_CVAR, MAGMA_CVAR }
-for _, list in ipairs({ FOG_DETAIL_SLIDERS, WATER_SLIDERS }) do
+for _, list in ipairs({ FOG_DETAIL_SLIDERS, WATER_SLIDERS, SEA_SLIDERS }) do
     for _, info in ipairs(list) do
         table.insert(CVARS, info.key)
     end
@@ -113,6 +119,7 @@ local boxes = {}            -- cvar -> check box
 local fogSlider, fogNote
 local fogDetails = {}       -- the fog's sliders and its shafts box, usable while it is on
 local waterDetails = {}     -- the water's sliders, usable while it is on
+local seaDetails = {}       -- the open sea's, usable while WoW Forever's water is on too
 local saved = {}
 
 local function ReadNumber(cvar)
@@ -156,6 +163,10 @@ local function UpdateAvailability()
     local waterOn = ReadNumber(WATER_CVAR) ~= 0
     for _, slider in ipairs(waterDetails) do
         addon:SetVideoControlEnabled(slider, waterOn)
+    end
+    local seaOn = waterOn and ReadNumber(WATER_PBR_CVAR) ~= 0
+    for _, slider in ipairs(seaDetails) do
+        addon:SetVideoControlEnabled(slider, seaOn)
     end
 end
 
@@ -268,6 +279,12 @@ function FogAndWater.CreateSettings(parent)
             y = y - 30
             addon:CreateVideoNote(parent, y + 6, "Needs a shadow quality above medium.")
             y = y - 24
+        end
+        if Exists(SEA_SLIDERS[1].key) or Exists(SEA_SLIDERS[2].key) then
+            y = y - 14
+            y = CreateSliderRows(parent, y, 1, SEA_SLIDERS, seaDetails)
+            addon:CreateVideoNote(parent, y + 12, "WoW Forever's water on the open sea: calm and rough stretches in place of the same waves and foam everywhere, and the colour the sea has in each region.")
+            y = y - 28
         end
     end
 
