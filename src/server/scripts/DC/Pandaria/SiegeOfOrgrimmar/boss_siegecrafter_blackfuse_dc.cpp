@@ -58,6 +58,7 @@
  */
 
 #include "ObjectMgr.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
@@ -997,7 +998,7 @@ struct npc_soo_blackfuse_helper : public ScriptedAI
         _time = 0;
         for (auto const& ref : me->GetMap()->GetPlayers())
             if (Player* player = ref.GetSource())
-                if (player->IsInWorld() && !player->IsGameMaster() && !player->IsBeingTeleported())
+                if (player->IsInWorld() && !player->IsGameMaster() && !player->GetMovementMgr().IsBeingTeleported())
                     WatchPlayer(instance, player);
 
         if (++_ticks % 4 == 0)
@@ -1109,7 +1110,8 @@ private:
         if (isOver)
             for (auto const& ref : me->GetMap()->GetPlayers())
                 if (Player* player = ref.GetSource())
-                    if (player->IsInWorld() && !player->IsBeingTeleported() && !player->IsAlive() && IsBot(player)
+                    if (player->IsInWorld() && !player->GetMovementMgr().IsBeingTeleported() && !player->IsAlive()
+                        && IsBot(player)
                         && !player->HasPlayerFlag(PLAYER_FLAGS_GHOST) && IsBehindPipes(player->GetPosition()))
                         bodies.push_back(player);
 

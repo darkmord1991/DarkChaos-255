@@ -45,6 +45,7 @@
 #include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "../pandaria_script_helpers.h"
@@ -271,7 +272,7 @@ public:
 
                 bool const isBot = DCPandariaSPM::IsBot(player);
                 hasHuman = hasHuman || !isBot;
-                if (player->IsAlive() && !player->IsBeingTeleported() &&
+                if (player->IsAlive() && !player->GetMovementMgr().IsBeingTeleported() &&
                     player->IsInAreaTriggerRadius(sObjectMgr->GetAreaTrigger(AREATRIGGER_BEFORE_SNOWDRIFT)))
                 {
                     isHumanThere = isHumanThere || !isBot;

@@ -54,6 +54,7 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -125,7 +126,7 @@ void TakeBotsAlong(GameObject* go, float radius, Position const& goal)
     {
         Player* player = ref.GetSource();
         if (player && player->IsInWorld() && IsBot(player) && !player->IsGameMaster() && !player->IsInCombat()
-            && !player->IsBeingTeleported() && player->IsWithinDist2d(go, radius)
+            && !player->GetMovementMgr().IsBeingTeleported() && player->IsWithinDist2d(go, radius)
             && std::abs(player->GetPositionZ() - go->GetPositionZ()) < 12.0f)
             SetDown(player, goal);
     }
@@ -427,7 +428,8 @@ private:
         for (auto const& ref : me->GetMap()->GetPlayers())
         {
             Player* player = ref.GetSource();
-            if (player && player->IsInWorld() && !player->IsGameMaster() && !player->IsBeingTeleported()
+            if (player && player->IsInWorld() && !player->IsGameMaster()
+                && !player->GetMovementMgr().IsBeingTeleported()
                 && player->GetPositionX() > 5530.0f && player->GetPositionX() < 5890.0f
                 && player->GetPositionY() > 3915.0f && player->GetPositionY() < 4275.0f
                 && player->GetPositionZ() > -60.0f && player->GetPositionZ() < 125.0f)
@@ -459,7 +461,8 @@ struct go_tot_ra_den_iris : public GameObjectAI
         // In every update: the way down takes two and a half seconds.
         for (Player* player : GetFighters(me->GetMap(), me->GetPosition(), 14.0f))
             if (player->IsFalling() && player->GetPositionZ() < me->GetPositionZ() + 5.0f)
-                player->SetFallInformation(uint32(GameTime::GetGameTime().count()), player->GetPositionZ());
+                player->GetMovementMgr().SetFallInformation(uint32(GameTime::GetGameTime().count()),
+                    player->GetPositionZ());
 
         _timer += diff;
         if (_timer < 1000)

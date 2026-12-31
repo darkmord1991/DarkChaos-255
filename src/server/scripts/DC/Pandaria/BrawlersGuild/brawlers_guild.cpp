@@ -36,6 +36,7 @@
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "PlayerScript.h"
 #include "QueryCallback.h"
 #include "ScriptMgr.h"
@@ -360,7 +361,7 @@ void MoveToStands(Player* player)
 bool CanFightNow(Player const* player)
 {
     return player && player->IsInWorld() && player->IsAlive() && !player->IsGameMaster()
-        && !player->IsBeingTeleported() && !player->duel && player->GetLevel() >= MinimumLevel;
+        && !player->GetMovementMgr().IsBeingTeleported() && !player->duel && player->GetLevel() >= MinimumLevel;
 }
 }
 
@@ -733,7 +734,7 @@ void BrawlArena::LookAround(Map* map)
     for (ObjectGuid const& guid : players)
     {
         Player* player = ObjectAccessor::GetPlayer(map, guid);
-        if (!player || !player->IsInWorld() || player->IsGameMaster() || player->IsBeingTeleported())
+        if (!player || !player->IsInWorld() || player->IsGameMaster() || player->GetMovementMgr().IsBeingTeleported())
             continue;
 
         if (_phase != Phase::Idle && guid == _fighter)
@@ -867,7 +868,7 @@ private:
             case ACTION_LEAVE:
                 CloseGossipMenuFor(player);
                 if (!BrawlArena::Instance().IsFighter(player->GetGUID()))
-                    player->TeleportTo(MapPandaria, Outside.GetPositionX(), Outside.GetPositionY(),
+                    player->GetMovementMgr().TeleportTo(MapPandaria, Outside.GetPositionX(), Outside.GetPositionY(),
                         Outside.GetPositionZ(), Outside.GetOrientation());
                 break;
             default:

@@ -43,6 +43,7 @@
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "return_to_karazhan_dc.h"
 
@@ -394,7 +395,7 @@ private:
         for (auto const& ref : instance->GetPlayers())
         {
             Player* player = ref.GetSource();
-            if (!player || player->IsGameMaster() || player->IsBeingTeleported())
+            if (!player || player->IsGameMaster() || player->GetMovementMgr().IsBeingTeleported())
                 continue;
 
             human |= !IsBot(player);

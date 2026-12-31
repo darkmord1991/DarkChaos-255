@@ -31,6 +31,7 @@
 #include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 
 #include <string>
@@ -249,7 +250,7 @@ namespace
                 return true;
 
             player->SpawnCorpseBones();
-            player->TeleportTo(map->GetId(), destination.GetPositionX(), destination.GetPositionY(),
+            player->GetMovementMgr().TeleportTo(map->GetId(), destination.GetPositionX(), destination.GetPositionY(),
                 destination.GetPositionZ(), destination.GetOrientation());
 
             ChatHandler(player->GetSession()).SendSysMessage(atCheckpoint

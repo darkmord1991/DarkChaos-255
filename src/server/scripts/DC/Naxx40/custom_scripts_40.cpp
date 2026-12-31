@@ -2,6 +2,7 @@
 #include "DBCStructure.h"
 #include "Group.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -78,16 +79,16 @@ public:
             // Naxx 10 and 25 entrances -- DC: stays map 533 (stock WotLK Naxxramas).
             // The 40-man lives on map 2921 and is entered via the EPL teleporter GO 361001.
             case 5191:
-                player->TeleportTo(533, 3005.68f, -3447.77f, 293.93f, 4.65f);
+                player->GetMovementMgr().TeleportTo(533, 3005.68f, -3447.77f, 293.93f, 4.65f);
                 break;
             case 5192:
-                player->TeleportTo(533, 3019.34f, -3434.36f, 293.99f, 6.27f);
+                player->GetMovementMgr().TeleportTo(533, 3019.34f, -3434.36f, 293.99f, 6.27f);
                 break;
             case 5193:
-                player->TeleportTo(533, 3005.9f, -3420.58f, 294.11f, 1.58f);
+                player->GetMovementMgr().TeleportTo(533, 3005.9f, -3420.58f, 294.11f, 1.58f);
                 break;
             case 5194:
-                player->TeleportTo(533, 2992.5f, -3434.42f, 293.94f, 3.13f);
+                player->GetMovementMgr().TeleportTo(533, 2992.5f, -3434.42f, 293.94f, 3.13f);
                 break;
         }
         return true;
@@ -102,23 +103,24 @@ public:
     bool OnTrigger(Player* player, AreaTrigger const* areaTrigger) override
     {
         if (player->GetMapId() == MAP_NAXX)
-            return player->TeleportTo(NAXX40_OUTSIDE_MAP, NAXX40_OUTSIDE[0], NAXX40_OUTSIDE[1], NAXX40_OUTSIDE[2],
+            return player->GetMovementMgr().TeleportTo(NAXX40_OUTSIDE_MAP, NAXX40_OUTSIDE[0], NAXX40_OUTSIDE[1],
+                NAXX40_OUTSIDE[2],
                 NAXX40_OUTSIDE[3]);
 
         switch (areaTrigger->entry)
         {
             // Naxx 10 and 25 exits
             case 5196:
-                player->TeleportTo(571, 3679.25f, -1278.58f, 243.55f, 2.39f);
+                player->GetMovementMgr().TeleportTo(571, 3679.25f, -1278.58f, 243.55f, 2.39f);
                 break;
             case 5197:
-                player->TeleportTo(571, 3679.03f, -1259.68f, 243.55f, 3.98f);
+                player->GetMovementMgr().TeleportTo(571, 3679.03f, -1259.68f, 243.55f, 3.98f);
                 break;
             case 5198:
-                player->TeleportTo(571, 3661.14f, -1279.55f, 243.55f, 0.82f);
+                player->GetMovementMgr().TeleportTo(571, 3661.14f, -1279.55f, 243.55f, 0.82f);
                 break;
             case 5199:
-                player->TeleportTo(571, 3660.01f, -1260.99f, 243.55f, 5.51f);
+                player->GetMovementMgr().TeleportTo(571, 3660.01f, -1260.99f, 243.55f, 5.51f);
                 break;
         }
         return true;

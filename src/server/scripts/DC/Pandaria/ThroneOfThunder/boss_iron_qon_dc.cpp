@@ -66,6 +66,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -652,7 +653,8 @@ private:
     void FetchBots()
     {
         for (Player* player : GetFighters(me->GetMap(), BehindGate, 90.0f))
-            if (IsBot(player) && std::abs(player->GetPositionZ() - 146.0f) < 15.0f && !player->IsBeingTeleported()
+            if (IsBot(player) && std::abs(player->GetPositionZ() - 146.0f) < 15.0f
+                && !player->GetMovementMgr().IsBeingTeleported()
                 && (player->GetPositionY() > 4787.0f
                 || (player->GetPositionX() < 6001.0f && player->GetPositionY() > 4745.0f)))
                 player->NearTeleportTo(BehindGate.GetPositionX(), BehindGate.GetPositionY(),
@@ -1520,7 +1522,7 @@ private:
 
         for (Player* player : qon->GetPlayers())
         {
-            if (IsBot(player) || player->GetVehicle() || player->IsBeingTeleported()
+            if (IsBot(player) || player->GetVehicle() || player->GetMovementMgr().IsBeingTeleported()
                 || player->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_ROOT))
                 continue;
 

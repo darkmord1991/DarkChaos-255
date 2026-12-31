@@ -44,6 +44,7 @@
  */
 
 #include "emerald_nightmare_dc.h"
+#include "PlayerMovementMgr.h"
 
 using namespace EmeraldNightmare;
 using namespace DCNightmare;
@@ -423,7 +424,7 @@ private:
             if (player->GetPositionZ() < BelowPlatforms)
             {
                 BringTo(player, Platforms[_platform], 8.0f);
-                player->SetFallInformation(0, Platforms[_platform].GetPositionZ());
+                player->GetMovementMgr().SetFallInformation(0, Platforms[_platform].GetPositionZ());
                 Unit::DealDamage(me, player, player->CountPctFromMaxHealth(25), nullptr, DIRECT_DAMAGE);
             }
     }

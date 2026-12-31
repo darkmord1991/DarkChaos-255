@@ -70,6 +70,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -492,7 +493,7 @@ struct boss_dark_animus : public BossAI
                 && (!other || fighter->GetExactDist2dSq(player) < other->GetExactDist2dSq(player)))
                 other = fighter;
 
-        if (!other || player->IsBeingTeleported() || other->IsBeingTeleported())
+        if (!other || player->GetMovementMgr().IsBeingTeleported() || other->GetMovementMgr().IsBeingTeleported())
             return;
 
         Position const place = player->GetPosition();
@@ -598,7 +599,7 @@ private:
         for (Player* player : GetFighters(me->GetMap(), BehindGate, 90.0f))
             if (IsBot(player) && player->GetPositionX() < 5650.0f && std::abs(player->GetPositionZ() - 77.0f) < 12.0f
                 && std::abs(player->GetPositionY() - BehindGate.GetPositionY()) < 40.0f
-                && !player->IsBeingTeleported())
+                && !player->GetMovementMgr().IsBeingTeleported())
                 player->NearTeleportTo(BehindGate.GetPositionX(), BehindGate.GetPositionY(),
                     BehindGate.GetPositionZ() + 0.5f, BehindGate.GetOrientation());
     }

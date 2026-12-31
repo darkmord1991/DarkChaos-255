@@ -33,6 +33,7 @@
 #include "ObjectAccessor.h"
 #include "PassiveAI.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -259,7 +260,8 @@ struct go_bot_twilights_hammer_portal : public GameObjectAI
         if (!instance || !me->GetMap()->IsHeroic() || instance->GetBossState(DATA_CHOGALL) != DONE)
             return true;
 
-        player->TeleportTo(MapBastionOfTwilight, SinestraLedgePos.GetPositionX(), SinestraLedgePos.GetPositionY(),
+        player->GetMovementMgr().TeleportTo(MapBastionOfTwilight, SinestraLedgePos.GetPositionX(),
+            SinestraLedgePos.GetPositionY(),
             SinestraLedgePos.GetPositionZ(), SinestraLedgePos.GetOrientation());
         return true;
     }

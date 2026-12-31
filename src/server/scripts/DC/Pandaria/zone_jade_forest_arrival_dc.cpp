@@ -66,6 +66,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "PlayerScript.h"
 #include "QuestDef.h"
 #include "ScriptMgr.h"
@@ -239,7 +240,7 @@ static void TeleportInZone(Player* player, Position const& dest)
     if (player->GetVehicle())
         player->ExitVehicle();
 
-    player->TeleportTo(MAP_PANDARIA, dest.GetPositionX(), dest.GetPositionY(), dest.GetPositionZ(),
+    player->GetMovementMgr().TeleportTo(MAP_PANDARIA, dest.GetPositionX(), dest.GetPositionY(), dest.GetPositionZ(),
         dest.GetOrientation());
 }
 

@@ -45,6 +45,7 @@
 #include "the_nighthold_dc.h"
 #include "DBCStores.h"
 #include "MoveSplineInit.h"
+#include "PlayerMovementMgr.h"
 
 using namespace Nighthold;
 using namespace DCNighthold;
@@ -464,7 +465,7 @@ private:
     {
         for (Player* player : Fighters())
         {
-            if (!IsOverSea(player) || player->IsBeingTeleported())
+            if (!IsOverSea(player) || player->GetMovementMgr().IsBeingTeleported())
                 continue;
 
             if (IsBot(player))

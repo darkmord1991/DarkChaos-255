@@ -1,6 +1,7 @@
 #include "ScriptMgr.h"
 #include "Player.h"
 #include "Creature.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedGossip.h"
 #include "WorldSession.h"
 #include "Chat.h"
@@ -235,7 +236,7 @@ public:
                 ChatHandler(player->GetSession()).PSendSysMessage("You must reach level {} to travel there.", level);
                 return true;
             }
-            player->TeleportTo(option.MapId, option.X, option.Y, option.Z, option.O);
+            player->GetMovementMgr().TeleportTo(option.MapId, option.X, option.Y, option.Z, option.O);
         }
         else if (option.Type == TELEPORTER_TYPE_GUILDHOUSE)
         {

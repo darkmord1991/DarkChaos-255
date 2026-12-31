@@ -4,6 +4,7 @@
 #include "Group.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SpellScript.h"
 #include "World.h"
@@ -97,7 +98,8 @@ bool Naxx40PrepareRaidDifficulty(Player* player, bool notify)
 
 bool Naxx40TeleportIn(Player* player)
 {
-    return player->TeleportTo(MAP_NAXX, NAXX40_ENTRANCE[0], NAXX40_ENTRANCE[1], NAXX40_ENTRANCE[2], NAXX40_ENTRANCE[3]);
+    return player->GetMovementMgr().TeleportTo(MAP_NAXX, NAXX40_ENTRANCE[0], NAXX40_ENTRANCE[1], NAXX40_ENTRANCE[2],
+        NAXX40_ENTRANCE[3]);
 }
 
 class gobject_naxx40_tele : public GameObjectScript

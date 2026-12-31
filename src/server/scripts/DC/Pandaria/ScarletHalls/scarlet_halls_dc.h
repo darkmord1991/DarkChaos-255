@@ -36,6 +36,7 @@
 #include "MotionMaster.h"
 #include "MoveSplineInitArgs.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Position.h"
 #include "Random.h"
 #include "WorldSession.h"
@@ -162,7 +163,7 @@ inline void GatherBots(Map* map, Position const& spot, float minX, float maxX, f
 {
     for (auto const& ref : map->GetPlayers())
         if (Player* player = ref.GetSource())
-            if (player->IsAlive() && IsBot(player) && !player->IsBeingTeleported()
+            if (player->IsAlive() && IsBot(player) && !player->GetMovementMgr().IsBeingTeleported()
                 && (player->GetPositionX() < minX || player->GetPositionX() > maxX
                     || player->GetPositionY() < minY || player->GetPositionY() > maxY))
                 player->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ(),

@@ -23,6 +23,7 @@ EndScriptData */
 #include "ScriptedEscortAI.h"
 #include "ScriptedFollowerAI.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Vehicle.h"
 #include "GameObject.h"
 #include "CreatureAI.h"
@@ -3728,7 +3729,7 @@ public:
                     if (auto player = ObjectAccessor::GetPlayer(*me, _playerGUID))
                     {
                         player->RemoveAura(SPELL_FADE_TO_BLACK);
-                        player->TeleportTo(750, 5360.246f, -2184.654f, 1287.916f, 5.919f); // dc Hyjal is map 750, not Kalimdor
+                        player->GetMovementMgr().TeleportTo(750, 5360.246f, -2184.654f, 1287.916f, 5.919f); // dc Hyjal is map 750, not Kalimdor
                     }
                     break;
                 default:

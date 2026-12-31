@@ -40,6 +40,7 @@
 #include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
@@ -158,8 +159,8 @@ bool IsOnBethtilacsWeb(Unit const* unit)
 {
     Position place = unit->GetPosition();
     if (Player const* player = unit->ToPlayer())
-        if (player->IsBeingTeleportedNear())
-            place = const_cast<Player*>(player)->GetTeleportDest(); // a getter that is not const
+        if (player->GetMovementMgr().IsBeingTeleportedNear())
+            place = const_cast<Player*>(player)->GetMovementMgr().GetTeleportDest(); // a getter that is not const
 
     return place.GetPositionZ() > BethtilacWebHeight && place.GetExactDist2d(BethtilacWebMiddle) < BethtilacWebRadius;
 }

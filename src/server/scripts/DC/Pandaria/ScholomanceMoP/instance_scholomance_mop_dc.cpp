@@ -43,6 +43,7 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "scholomance_mop_dc.h"
@@ -229,7 +230,7 @@ public:
                 return;
 
             Player* pupil = ObjectAccessor::GetPlayer(instance, guid);
-            if (!pupil || !pupil->IsAlive() || pupil->IsBeingTeleported())
+            if (!pupil || !pupil->IsAlive() || pupil->GetMovementMgr().IsBeingTeleported())
                 return;
 
             std::vector<uint8> const rooms = GetFreeRooms();
@@ -341,7 +342,7 @@ public:
             for (auto const& ref : instance->GetPlayers())
                 if (Player* player = ref.GetSource())
                 {
-                    if (player->IsGameMaster() || player->IsBeingTeleported())
+                    if (player->IsGameMaster() || player->GetMovementMgr().IsBeingTeleported())
                         continue;
 
                     uint8 const room = DCPandariaSMC::RoomOf(player->GetPosition());
@@ -366,7 +367,7 @@ public:
                 return;
             }
 
-            if (pupil->IsBeingTeleported() || DCPandariaSMC::RoomOf(pupil->GetPosition()) != room)
+            if (pupil->GetMovementMgr().IsBeingTeleported() || DCPandariaSMC::RoomOf(pupil->GetPosition()) != room)
             {
                 if (lesson.seconds > LessonGrace)
                     EndLesson(room);

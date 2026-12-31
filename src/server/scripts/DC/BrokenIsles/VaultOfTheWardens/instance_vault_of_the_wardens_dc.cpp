@@ -34,6 +34,7 @@
 
 #include "AreaBoundary.h"
 #include "InstanceMapScript.h"
+#include "PlayerMovementMgr.h"
 #include "vault_of_the_wardens_dc.h"
 #include <array>
 #include <map>
@@ -326,7 +327,7 @@ public:
 
                 Floors const floor = FloorOf(player);
                 Floors wanted = floor;
-                if (floor != FLOOR_NONE && !player->IsInCombat() && !player->IsBeingTeleported())
+                if (floor != FLOOR_NONE && !player->IsInCombat() && !player->GetMovementMgr().IsBeingTeleported())
                 {
                     if (people && !peopleOn[floor])
                     {
@@ -357,7 +358,7 @@ public:
         {
             for (Player* player : DCLegionFight::LivingPlayers(instance))
             {
-                if (player->IsBeingTeleported() || player->GetTransport())
+                if (player->GetMovementMgr().IsBeingTeleported() || player->GetTransport())
                     continue;
 
                 float const z = player->GetPositionZ();

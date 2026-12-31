@@ -38,6 +38,7 @@
 #include "MoveSplineInitArgs.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Position.h"
 #include "WorldSession.h"
 #include <cmath>
@@ -176,7 +177,7 @@ inline void GatherBots(Map* map, Position const& spot, float radius, float heigh
 {
     for (auto const& ref : map->GetPlayers())
         if (Player* player = ref.GetSource())
-            if (CanFight(player) && IsBot(player) && !player->IsBeingTeleported()
+            if (CanFight(player) && IsBot(player) && !player->GetMovementMgr().IsBeingTeleported()
                 && (!player->IsWithinDist2d(&spot, radius)
                     || std::fabs(player->GetPositionZ() - spot.GetPositionZ()) > height))
                 player->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ(),

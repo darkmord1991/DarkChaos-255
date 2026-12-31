@@ -45,6 +45,7 @@
  */
 
 #include "Containers.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -539,7 +540,7 @@ private:
     {
         for (Player* player : GetFightersInHall(me->GetMap()))
         {
-            if (player->GetPositionZ() > GalleryZ || player->IsBeingTeleported()
+            if (player->GetPositionZ() > GalleryZ || player->GetMovementMgr().IsBeingTeleported()
                 || std::fabs(player->GetPositionX() - me->GetPositionX()) > WallHalfWidth
                 || std::fabs(player->GetPositionY() - me->GetPositionY()) > WallHalfDepth)
                 continue;

@@ -2,6 +2,7 @@
 #include "Creature.h"
 #include "Player.h"
 #include "Chat.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedGossip.h"
 #include "dc_guildhouse.h"
 #include "DC/CrossSystem/CrossSystemCommon.h"
@@ -158,7 +159,7 @@ public:
         ChatHandler(player->GetSession()).PSendSysMessage("Teleporting to {}", poi.name);
         CloseGossipMenuFor(player);
 
-        player->TeleportTo(ghMap, poi.x, poi.y, poi.z, poi.o);
+        player->GetMovementMgr().TeleportTo(ghMap, poi.x, poi.y, poi.z, poi.o);
 
         return true;
     }

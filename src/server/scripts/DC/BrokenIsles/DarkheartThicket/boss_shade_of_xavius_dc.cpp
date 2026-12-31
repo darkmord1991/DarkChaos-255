@@ -41,6 +41,7 @@
  */
 
 #include "Containers.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedGossip.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
@@ -312,7 +313,8 @@ struct npc_dht_malfurion : public ScriptedAI
     {
         CloseGossipMenuFor(player);
         if (player->IsAlive() && !player->IsInCombat())
-            player->TeleportTo(MapDarkheartThicket, EntrancePos.GetPositionX(), EntrancePos.GetPositionY(),
+            player->GetMovementMgr().TeleportTo(MapDarkheartThicket, EntrancePos.GetPositionX(),
+                EntrancePos.GetPositionY(),
                 EntrancePos.GetPositionZ(), EntrancePos.GetOrientation());
     }
 

@@ -30,6 +30,7 @@
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Position.h"
 #include "WorldSession.h"
 #include <cmath>
@@ -98,7 +99,7 @@ inline void FaceNow(Unit* unit, WorldObject const* target)
 inline void GatherBots(Map* map, Position const& center, float radius, float height, Position const& place)
 {
     for (Player* player : LivingPlayers(map))
-        if (IsBot(player) && !player->IsBeingTeleported() && (!player->IsWithinDist2d(&center, radius)
+        if (IsBot(player) && !player->GetMovementMgr().IsBeingTeleported() && (!player->IsWithinDist2d(&center, radius)
             || std::fabs(player->GetPositionZ() - center.GetPositionZ()) > height))
             player->NearTeleportTo(place.GetPositionX(), place.GetPositionY(), place.GetPositionZ(),
                 place.GetOrientation());

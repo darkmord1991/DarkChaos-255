@@ -14,6 +14,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "StringConvert.h"
 #include "Tokenize.h"
@@ -207,7 +208,8 @@ namespace
         void OnPlayerUpdate(Player* player, uint32 /*diff*/) override
         {
             // Every player passes here on every update: the common case leaves on the first test.
-            if (player->m_InstanceValid || player->GetGroup() || player->IsGameMaster() || player->IsBeingTeleported())
+            if (player->m_InstanceValid || player->GetGroup() || player->IsGameMaster() ||
+                player->GetMovementMgr().IsBeingTeleported())
                 return;
 
             if (player->GetSession()->IsBot())

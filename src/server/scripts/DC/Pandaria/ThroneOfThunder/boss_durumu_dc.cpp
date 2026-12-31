@@ -68,6 +68,7 @@
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -780,7 +781,7 @@ private:
     {
         for (auto const& ref : me->GetMap()->GetPlayers())
             if (Player* player = ref.GetSource())
-                if (player->IsInWorld() && !player->IsGameMaster() && !player->IsBeingTeleported()
+                if (player->IsInWorld() && !player->IsGameMaster() && !player->GetMovementMgr().IsBeingTeleported()
                     && player->GetPositionZ() < PitTop && player->GetPositionZ() > PitBottom
                     && player->IsWithinDist2d(&Center, PitRadius))
                     BringIn(player);
@@ -789,7 +790,8 @@ private:
     void FetchBots()
     {
         for (Player* player : GetFighters(me->GetMap(), Center, LedgeRadius))
-            if (IsBot(player) && !player->IsBeingTeleported() && player->GetExactDist2d(&Center) > FloorRadius + 3.0f
+            if (IsBot(player) && !player->GetMovementMgr().IsBeingTeleported()
+                && player->GetExactDist2d(&Center) > FloorRadius + 3.0f
                 && std::abs(player->GetPositionZ() - Center.GetPositionZ()) < 8.0f)
                 BringIn(player);
     }

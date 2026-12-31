@@ -66,6 +66,7 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuras.h"
@@ -607,7 +608,7 @@ private:
     {
         for (Player* player : GetArenaFighters(me))
         {
-            if (player->GetPositionZ() < GalleryHeight || player->IsBeingTeleported())
+            if (player->GetPositionZ() < GalleryHeight || player->GetMovementMgr().IsBeingTeleported())
                 continue;
 
             Position const goal = DCPandariaMSV::PointFrom(ArenaCenter, 25.0f, ArenaCenter.GetAngle(player));

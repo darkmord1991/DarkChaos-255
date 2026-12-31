@@ -41,6 +41,7 @@
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "TaskScheduler.h"
@@ -215,7 +216,7 @@ public:
                     continue;
 
                 Position spot;
-                bool const stray = bot->IsAlive() && !bot->IsInCombat() && !bot->IsBeingTeleported()
+                bool const stray = bot->IsAlive() && !bot->IsInCombat() && !bot->GetMovementMgr().IsBeingTeleported()
                     && IsStrayFromHuman(bot, spot);
 
                 uint32& time = _strayTime[bot->GetGUID()];
@@ -244,7 +245,7 @@ public:
                 if (!bot || !bot->IsAlive())
                     continue;
 
-                if (bot->IsInCombat() || bot->isMoving() || bot->IsBeingTeleported())
+                if (bot->IsInCombat() || bot->isMoving() || bot->GetMovementMgr().IsBeingTeleported())
                     isBusy = true;
                 else if (IsStrayAlone(bot, spot))
                     strays.push_back(bot);
@@ -275,7 +276,8 @@ public:
             }
 
             // Not while the human rides the lift or falls: there is no ground to stand on.
-            if (!leader || leader->GetTransport() || leader->IsFalling() || leader->IsBeingTeleported())
+            if (!leader || leader->GetTransport() || leader->IsFalling() ||
+                leader->GetMovementMgr().IsBeingTeleported())
                 return false;
 
             if (leader->GetPositionZ() > 0.0f && leader->GetPositionX() > -4331.0f)

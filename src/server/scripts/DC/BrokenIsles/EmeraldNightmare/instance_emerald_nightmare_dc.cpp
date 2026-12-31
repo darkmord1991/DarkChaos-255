@@ -40,6 +40,7 @@
 #include "GameTime.h"
 #include "Group.h"
 #include "InstanceMapScript.h"
+#include "PlayerMovementMgr.h"
 #include "TaskScheduler.h"
 #include "emerald_nightmare_dc.h"
 #include <unordered_map>
@@ -362,7 +363,8 @@ public:
             Position const spot = PointFrom(goal, frand(0.0f, 2.5f), RandomAngle());
             player->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), goal.GetPositionZ() + 0.5f,
                 goal.GetOrientation());
-            player->SetFallInformation(uint32(GameTime::GetGameTime().count()), goal.GetPositionZ() + 0.5f);
+            player->GetMovementMgr().SetFallInformation(uint32(GameTime::GetGameTime().count()),
+                goal.GetPositionZ() + 0.5f);
         }
 
         bool AreFirstFiveDone() const
@@ -429,7 +431,7 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || !player->IsInWorld() || player->IsBeingTeleported())
+                if (!player || !player->IsInWorld() || player->GetMovementMgr().IsBeingTeleported())
                     continue;
 
                 // Dead bots go the same way as the living: nobody can walk back to them.

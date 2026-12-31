@@ -31,6 +31,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Position.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
@@ -140,7 +141,7 @@ inline bool IsBot(Unit const* unit)
 
 inline bool CanFight(Player const* player)
 {
-    return player && player->IsAlive() && !player->IsGameMaster() && !player->IsBeingTeleported();
+    return player && player->IsAlive() && !player->IsGameMaster() && !player->GetMovementMgr().IsBeingTeleported();
 }
 
 // The living players of the map who are no game masters. A copy: a teleport or a death may change the map's list.

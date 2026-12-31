@@ -31,6 +31,7 @@
 #include "MotionMaster.h"
 #include "MoveSplineInitArgs.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Position.h"
 #include "SpellInfo.h"
 #include "WorldSession.h"
@@ -203,7 +204,7 @@ inline bool IsBot(Unit const* unit)
 
 inline bool CanFight(Player const* player)
 {
-    return player && player->IsAlive() && !player->IsGameMaster() && !player->IsBeingTeleported();
+    return player && player->IsAlive() && !player->IsGameMaster() && !player->GetMovementMgr().IsBeingTeleported();
 }
 
 // Which of the places a creature was put at; the number of places when it is none of them.

@@ -29,6 +29,7 @@
 #include "Opcodes.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "QuestDef.h"
 #include "SpellHistory.h"
 #include "StringFormat.h"
@@ -833,9 +834,9 @@ namespace DC::GameplayTest
         if (!player || actor.session->PlayerLoading())
             return;
 
-        if (player->IsBeingTeleportedFar())
+        if (player->GetMovementMgr().IsBeingTeleportedFar())
             actor.session->HandleMoveWorldportAck();
-        else if (player->IsBeingTeleportedNear() && player->IsInWorld())
+        else if (player->GetMovementMgr().IsBeingTeleportedNear() && player->IsInWorld())
             actor.session->CompleteNearTeleport();
     }
 
@@ -1127,7 +1128,7 @@ namespace DC::GameplayTest
                     return;
                 }
 
-                if (!player->TeleportTo(destination.mapId, destination.x, destination.y, destination.z,
+                if (!player->GetMovementMgr().TeleportTo(destination.mapId, destination.x, destination.y, destination.z,
                     destination.o))
                     return fail(Acore::StringFormat("teleport of '{}' to map {} was refused", actor.name,
                         destination.mapId));
@@ -1143,7 +1144,8 @@ namespace DC::GameplayTest
                 if (!player)
                     return fail("'" + actor.name + "' logged out during setup");
 
-                if (player->IsInWorld() && !player->IsBeingTeleported() && player->GetMapId() == run.location.mapId)
+                if (player->IsInWorld() && !player->GetMovementMgr().IsBeingTeleported() &&
+                    player->GetMapId() == run.location.mapId)
                 {
                     EnforcePhase(run, player);
                     actor.stage = ActorStage::Ready;
@@ -1190,7 +1192,7 @@ namespace DC::GameplayTest
                 Fail(run, "actor " + actor.id + " (" + actor.name + ") left the world");
                 return;
             }
-            if (player->IsInWorld() && !player->IsBeingTeleported())
+            if (player->IsInWorld() && !player->GetMovementMgr().IsBeingTeleported())
                 EnforcePhase(run, player);
         }
 
@@ -1415,7 +1417,7 @@ namespace DC::GameplayTest
                 if (run.cleanup.restorePosition && actor.captured)
                 {
                     Location const& home = actor.originalLocation;
-                    player->TeleportTo(home.mapId, home.x, home.y, home.z, home.o);
+                    player->GetMovementMgr().TeleportTo(home.mapId, home.x, home.y, home.z, home.o);
                 }
             }
             else if (run.cleanup.restorePosition)
@@ -1425,7 +1427,7 @@ namespace DC::GameplayTest
                 // layer applies, and that should not be a starting zone or a dungeon.
                 Location const& lab = run.location;
                 if (player->GetMapId() != lab.mapId || player->GetDistance(lab.x, lab.y, lab.z) > 30.0f)
-                    player->TeleportTo(lab.mapId, lab.x, lab.y, lab.z, lab.o);
+                    player->GetMovementMgr().TeleportTo(lab.mapId, lab.x, lab.y, lab.z, lab.o);
             }
 
             CleanupNote(run, "restore " + actor.id, true);
@@ -1496,7 +1498,7 @@ namespace DC::GameplayTest
             bool moving = false;
             for (ActorState const& actor : run.actors)
                 if (Player* player = ActorPlayer(actor))
-                    if (player->IsBeingTeleported())
+                    if (player->GetMovementMgr().IsBeingTeleported())
                         moving = true;
 
             if (moving && run.NowMs() < run.stepsDoneMs + CLEANUP_SETTLE_MS)
@@ -1512,7 +1514,7 @@ namespace DC::GameplayTest
             bool settled = true;
             for (ActorState const& actor : run.actors)
                 if (Player* player = ActorPlayer(actor))
-                    if (player->IsBeingTeleported())
+                    if (player->GetMovementMgr().IsBeingTeleported())
                         settled = false;
 
             if (!settled && run.NowMs() < run.cleanupStageMs + CLEANUP_SETTLE_MS)

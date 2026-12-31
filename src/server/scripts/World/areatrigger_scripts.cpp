@@ -20,6 +20,7 @@
 #include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedCreature.h"
 #include <array>
 
@@ -202,7 +203,7 @@ public:
                 return false;
         }
 
-        player->TeleportTo(pPosition);
+        player->GetMovementMgr().TeleportTo(pPosition);
 
         return false;
     }

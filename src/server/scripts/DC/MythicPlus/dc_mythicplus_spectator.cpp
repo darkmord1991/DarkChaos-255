@@ -22,6 +22,7 @@
 #include "ObjectMgr.h"
 #include "InstanceScript.h"
 #include "Log.h"
+#include "PlayerMovementMgr.h"
 #include "WorldPacket.h"
 #include "dc_mythicplus_run_manager.h"
 #include "SpellAuras.h"
@@ -676,7 +677,7 @@ bool MythicSpectatorManager::CanSpectate(Player* player, uint32 instanceId, std:
     }
 
     // Player state checks (similar to ArenaSpectator)
-    if (player->IsBeingTeleported() || !player->IsInWorld())
+    if (player->GetMovementMgr().IsBeingTeleported() || !player->IsInWorld())
     {
         error = "Can't spectate while being teleported.";
         return false;
@@ -811,7 +812,7 @@ bool MythicSpectatorManager::StartSpectating(Player* player, uint32 instanceId)
     // Teleport to the dungeon. TELE_TO_GM_MODE skips the entry requirements
     // (level, attunement, lockout checks) a spectator never has to meet.
     float z = targetPlayer->GetPositionZ() + 0.25f;
-    if (!player->TeleportTo(run.mapId, targetPlayer->GetPositionX(), targetPlayer->GetPositionY(),
+    if (!player->GetMovementMgr().TeleportTo(run.mapId, targetPlayer->GetPositionX(), targetPlayer->GetPositionY(),
                             z, targetPlayer->GetOrientation(), TELE_TO_GM_MODE))
     {
         // Undo everything StartSpectating set, the flag included: CanSpectate
@@ -1038,7 +1039,7 @@ void MythicSpectatorManager::UnwatchPlayer(Player* spectator, bool moveToWatched
         }
     }
 
-    if (!moveToWatched || watched.IsEmpty() || spectator->IsBeingTeleported())
+    if (!moveToWatched || watched.IsEmpty() || spectator->GetMovementMgr().IsBeingTeleported())
         return;
 
     Player* target = ObjectAccessor::GetPlayer(spectator->GetMap(), watched);
@@ -1186,7 +1187,7 @@ void MythicSpectatorManager::Update(uint32 diff)
             continue;
         }
 
-        if (player->IsBeingTeleported() || !player->IsInWorld())
+        if (player->GetMovementMgr().IsBeingTeleported() || !player->IsInWorld())
             continue;
 
         if (player->GetMapId() != state.targetMapId || player->GetInstanceId() != state.targetInstanceId)
@@ -1294,7 +1295,7 @@ void MythicSpectatorManager::SaveSpectatorPosition(Player* player, SpectatorStat
 
 void MythicSpectatorManager::RestoreSpectatorPosition(Player* player, SpectatorState const& state)
 {
-    player->TeleportTo(state.savedMapId, state.savedPosition.GetPositionX(),
+    player->GetMovementMgr().TeleportTo(state.savedMapId, state.savedPosition.GetPositionX(),
                        state.savedPosition.GetPositionY(), state.savedPosition.GetPositionZ(),
                        state.savedPosition.GetOrientation());
 }

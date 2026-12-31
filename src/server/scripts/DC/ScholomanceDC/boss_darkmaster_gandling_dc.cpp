@@ -34,6 +34,7 @@
 #include "CreatureScript.h"
 #include "Map.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "scholomance_dc.h"
@@ -335,7 +336,7 @@ public:
                 if (Player* player = target->ToPlayer())
                 {
                     GandlingRoomDest const& dest = GandlingRoomDestinations[room];
-                    player->TeleportTo(MAP_SCHOLOMANCE_DC, dest.x, dest.y, dest.z, dest.o);
+                    player->GetMovementMgr().TeleportTo(MAP_SCHOLOMANCE_DC, dest.x, dest.y, dest.z, dest.o);
                 }
 
                 auto victim = me->GetVictim();

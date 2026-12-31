@@ -23,6 +23,7 @@
 #include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "StringFormat.h"
 #include "TC9Sidecar.h"
 #include "Timer.h"
@@ -964,7 +965,7 @@ bool MapLayerMgr::HasFightWithPets(Player const* player, bool& isPvP)
 
 MapLayerMgr::Blocker MapLayerMgr::GetBlocker(Player const* player) const
 {
-    if (!player->IsInWorld() || player->IsBeingTeleported() || player->GetSession()->PlayerLogout() ||
+    if (!player->IsInWorld() || player->GetMovementMgr().IsBeingTeleported() || player->GetSession()->PlayerLogout() ||
         !Acore::IsValidMapCoord(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ()))
         return Blocker::NotInWorld;
 
@@ -1075,7 +1076,8 @@ bool MapLayerMgr::ChangeLayer(Player* player, Map* to, bool takesBelongings)
         player->SetChangingLayer(false);
         LOG_ERROR("dc.layers", "{} ({}) could not enter {} and goes home.", player->GetName(),
             player->GetGUID().ToString(), DarkChaos::MapLayer::Name(to));
-        player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ,
+        player->GetMovementMgr().TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY,
+            player->m_homebindZ,
             player->GetOrientation(), 0, nullptr, true);
         return false;
     }

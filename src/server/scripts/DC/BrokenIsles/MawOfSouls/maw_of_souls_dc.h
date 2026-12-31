@@ -34,6 +34,7 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Position.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -232,7 +233,8 @@ inline bool IsAnybodyNear(Map* map, Position const& center, float distance, floa
 inline void PullBotsInside(Map* map, Position const& center, float insideRadius, Position const& place)
 {
     for (Player* player : LivingPlayers(map))
-        if (IsBot(player) && !player->IsBeingTeleported() && !player->IsWithinDist2d(&center, insideRadius)
+        if (IsBot(player) && !player->GetMovementMgr().IsBeingTeleported()
+            && !player->IsWithinDist2d(&center, insideRadius)
             && (GetRegion(player) == REGION_CLIFFS) == (GetRegion(&center) == REGION_CLIFFS))
             player->NearTeleportTo(place.GetPositionX(), place.GetPositionY(), place.GetPositionZ(),
                 place.GetOrientation());

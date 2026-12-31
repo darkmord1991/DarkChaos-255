@@ -46,6 +46,7 @@
 // entirely in AreaTrigger.dbc and have no WMO component to edit.
 
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptMgr.h"
 #include "sfk_cata.h"
@@ -102,7 +103,8 @@ struct npc_sfk_cata_portal_triggerAI : public ScriptedAI
         scheduler.Schedule(DCPortalTriggerGhosts::POLL_INTERVAL, [this](TaskContext context)
         {
             for (Player* ghost : DCPortalTriggerGhosts::FindGhostsBoundFor(me, PORTAL_RADIUS_IN, MapShadowfangKeepCata))
-                ghost->TeleportTo(MapShadowfangKeepCata, SFK_INSIDE_X, SFK_INSIDE_Y, SFK_INSIDE_Z, SFK_INSIDE_O);
+                ghost->GetMovementMgr().TeleportTo(MapShadowfangKeepCata, SFK_INSIDE_X, SFK_INSIDE_Y, SFK_INSIDE_Z,
+                    SFK_INSIDE_O);
 
             context.Repeat();
         });
@@ -133,7 +135,7 @@ struct npc_sfk_cata_portal_triggerAI : public ScriptedAI
         // GridNotifiers.cpp returns first), so corpse runs come through Reset()'s poll.
         // Since the areatriggers do not fire on this fork's custom maps (see the header),
         // these NPCs are the only door the instance has.
-        if (player->IsBeingTeleported())
+        if (player->GetMovementMgr().IsBeingTeleported())
             return;
 
         if (isEntrance)
@@ -144,13 +146,13 @@ struct npc_sfk_cata_portal_triggerAI : public ScriptedAI
             // standard "you must be level N" message. Repeating the check here would be a
             // second copy of the number to keep in step through the level rescale, and a
             // worse message.
-            player->TeleportTo(MapShadowfangKeepCata,
+            player->GetMovementMgr().TeleportTo(MapShadowfangKeepCata,
                                SFK_INSIDE_X, SFK_INSIDE_Y, SFK_INSIDE_Z, SFK_INSIDE_O);
         }
         else
         {
             // No level gate on the way out -- someone inside must always be able to leave.
-            player->TeleportTo(MAP_SILVERPINE_751,
+            player->GetMovementMgr().TeleportTo(MAP_SILVERPINE_751,
                                SFK_OUTSIDE_X, SFK_OUTSIDE_Y, SFK_OUTSIDE_Z, SFK_OUTSIDE_O);
         }
     }

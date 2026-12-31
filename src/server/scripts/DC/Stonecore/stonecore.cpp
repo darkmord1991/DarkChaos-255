@@ -32,6 +32,7 @@
 #include "MoveSpline.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -323,7 +324,7 @@ public:
             return true;
         }
 
-        player->TeleportTo(creature->GetMapId(), dest.pos.GetPositionX(), dest.pos.GetPositionY(),
+        player->GetMovementMgr().TeleportTo(creature->GetMapId(), dest.pos.GetPositionX(), dest.pos.GetPositionY(),
             dest.pos.GetPositionZ(), dest.pos.GetOrientation());
         return true;
     }

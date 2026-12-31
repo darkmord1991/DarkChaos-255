@@ -48,6 +48,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Random.h"
 #include "ScriptMgr.h"
 #include "ScriptedGossip.h"
@@ -959,7 +960,8 @@ namespace
         std::vector<Player*> bots;
         std::shared_lock<std::shared_mutex> playersLock(*HashMapHolder<Player>::GetLock());
         for (auto const& [guid, player] : ObjectAccessor::GetPlayers())
-            if (player && player->IsInWorld() && !player->IsBeingTeleported() && DCProfessions::IsBot(player))
+            if (player && player->IsInWorld() && !player->GetMovementMgr().IsBeingTeleported() &&
+                DCProfessions::IsBot(player))
                 bots.push_back(player);
 
         return bots;

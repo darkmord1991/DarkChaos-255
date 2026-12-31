@@ -63,6 +63,7 @@
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -531,7 +532,8 @@ private:
     {
         for (Player* player : GetFighters(me->GetMap(), Center, 130.0f))
             if (IsBot(player) && player->GetExactDist2d(&Center) > FloorRadius + 4.0f
-                && std::abs(player->GetPositionZ() - Center.GetPositionZ()) < 25.0f && !player->IsBeingTeleported())
+                && std::abs(player->GetPositionZ() - Center.GetPositionZ()) < 25.0f &&
+                    !player->GetMovementMgr().IsBeingTeleported())
             {
                 Position const place = PointFrom(Center, 40.0f, Center.GetAngle(player));
                 player->NearTeleportTo(place.GetPositionX(), place.GetPositionY(), place.GetPositionZ() + 0.5f,

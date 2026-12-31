@@ -58,6 +58,7 @@
 #include "Player.h"
 #include "Chat.h"
 #include "GossipDef.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedGossip.h"
 #include "WorldPacket.h"
 #include "Opcodes.h"
@@ -202,7 +203,7 @@ public:
         ChatHandler(player->GetSession()).PSendSysMessage("Teleporting to {}", poiPrefix + std::string(poi.name));
 
         // Execute teleport
-        player->TeleportTo(poi.map, poi.x, poi.y, poi.z, poi.o);
+        player->GetMovementMgr().TeleportTo(poi.map, poi.x, poi.y, poi.z, poi.o);
 
         return true;
     }

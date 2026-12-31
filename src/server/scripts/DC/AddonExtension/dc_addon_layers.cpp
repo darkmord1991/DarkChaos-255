@@ -24,6 +24,7 @@
 #include "ObjectAccessor.h"
 #include "Optional.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "UpdateTime.h"
 #include "WorldSession.h"
@@ -299,7 +300,7 @@ namespace Layers
                 sMapLayerMgr->SetShowsNotices(player->GetGUID(), false);
             }
 
-            if (!player->IsInWorld() || player->IsBeingTeleported())
+            if (!player->IsInWorld() || player->GetMovementMgr().IsBeingTeleported())
                 return;
 
             MapLayerMgr::PlayerState const state = sMapLayerMgr->GetState(player);

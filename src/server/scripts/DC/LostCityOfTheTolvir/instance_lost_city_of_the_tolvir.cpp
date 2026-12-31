@@ -45,6 +45,7 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "TemporarySummon.h"
 #include "Weather.h"
@@ -324,7 +325,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || !player->IsAlive() || player->IsBeingTeleported() || player->IsGameMaster() ||
+                if (!player || !player->IsAlive() || player->GetMovementMgr().IsBeingTeleported() ||
+                    player->IsGameMaster() ||
                     player->GetVehicle() || player->IsInFlight())
                     continue;
 

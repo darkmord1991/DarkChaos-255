@@ -47,6 +47,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "PlayerCommand.h"
+#include "PlayerMovementMgr.h"
 #include "PoolMgr.h"
 #include "RBAC.h"
 #include "Realm.h"
@@ -312,7 +313,7 @@ public:
                 break;
             }
 
-            if (!plr->IsInWorld() || !plr->FindMap() || plr->IsBeingTeleported())
+            if (!plr->IsInWorld() || !plr->FindMap() || plr->GetMovementMgr().IsBeingTeleported())
             {
                 error = 2;
                 break;
@@ -890,7 +891,7 @@ public:
                 _player->CleanupAfterTaxiFlight();
             }
             else // save only in non-flight case
-                _player->SaveRecallPosition();
+                _player->GetMovementMgr().SaveRecallPosition();
 
             sMapLayerMgr->Follow(_player, targetPlayer); // DarkChaos: to the layer of the target
 
@@ -923,12 +924,12 @@ public:
 
                 transport->AddPassenger(_player, false);
 
-                if (_player->TeleportTo(transport->GetMapId(), worldX, worldY, worldZ + 0.25f, worldO, TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_GM_MODE, targetPlayer))
+                if (_player->GetMovementMgr().TeleportTo(transport->GetMapId(), worldX, worldY, worldZ + 0.25f, worldO, TELE_TO_NOT_LEAVE_TRANSPORT | TELE_TO_GM_MODE, targetPlayer))
                     _player->SetPhaseMask(targetPlayer->GetPhaseMask() | 1, false);
             }
             else
             {
-                if (_player->TeleportTo(targetPlayer->GetMapId(), targetPlayer->GetPositionX(), targetPlayer->GetPositionY(), targetPlayer->GetPositionZ() + 0.25f, _player->GetOrientation(), TELE_TO_GM_MODE, targetPlayer))
+                if (_player->GetMovementMgr().TeleportTo(targetPlayer->GetMapId(), targetPlayer->GetPositionX(), targetPlayer->GetPositionY(), targetPlayer->GetPositionZ() + 0.25f, _player->GetOrientation(), TELE_TO_GM_MODE, targetPlayer))
                     _player->SetPhaseMask(targetPlayer->GetPhaseMask() | 1, false);
             }
         }
@@ -961,10 +962,10 @@ public:
             // save only in non-flight case
             else
             {
-                _player->SaveRecallPosition();
+                _player->GetMovementMgr().SaveRecallPosition();
             }
 
-            _player->TeleportTo(map, x, y, z, _player->GetOrientation());
+            _player->GetMovementMgr().TeleportTo(map, x, y, z, _player->GetOrientation());
         }
 
         return true;
@@ -1274,7 +1275,7 @@ public:
             return false;
         }
 
-        if (targetPlayer->IsBeingTeleported())
+        if (targetPlayer->GetMovementMgr().IsBeingTeleported())
         {
             handler->SendErrorMessage(LANG_IS_TELEPORTED, handler->playerLink(target->GetName()));
             return false;
@@ -1287,7 +1288,7 @@ public:
             targetPlayer->CleanupAfterTaxiFlight();
         }
 
-        targetPlayer->TeleportTo(targetPlayer->m_recallMap, targetPlayer->m_recallX, targetPlayer->m_recallY, targetPlayer->m_recallZ, targetPlayer->m_recallO);
+        targetPlayer->GetMovementMgr().TeleportTo(targetPlayer->GetMovementMgr().GetRecallPosition());
         return true;
     }
 
@@ -1434,7 +1435,7 @@ public:
 
         if (location->empty() || *location == "inn")
         {
-            player->TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
+            player->GetMovementMgr().TeleportTo(player->m_homebindMapId, player->m_homebindX, player->m_homebindY, player->m_homebindZ, player->GetOrientation());
             return true;
         }
 
@@ -1446,7 +1447,7 @@ public:
 
         if (*location == "startzone")
         {
-            player->TeleportTo(player->GetStartPosition());
+            player->GetMovementMgr().TeleportTo(player->GetStartPosition());
             return true;
         }
 

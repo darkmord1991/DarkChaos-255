@@ -48,6 +48,7 @@
  */
 
 #include "GameTime.h"
+#include "PlayerMovementMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
@@ -860,7 +861,7 @@ struct npc_votw_drelanim_outro : public ScriptedAI
     void sGossipSelect(Player* player, uint32 /*sender*/, uint32 /*action*/) override
     {
         CloseGossipMenuFor(player);
-        player->TeleportTo(MapBrokenIsles, DungeonExit.GetPositionX(), DungeonExit.GetPositionY(),
+        player->GetMovementMgr().TeleportTo(MapBrokenIsles, DungeonExit.GetPositionX(), DungeonExit.GetPositionY(),
             DungeonExit.GetPositionZ(), DungeonExit.GetOrientation());
     }
 

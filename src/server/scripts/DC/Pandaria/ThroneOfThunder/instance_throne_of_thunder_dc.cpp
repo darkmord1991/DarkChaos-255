@@ -46,6 +46,7 @@
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "TaskScheduler.h"
@@ -634,7 +635,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || !player->IsInWorld() || player->IsGameMaster() || player->IsBeingTeleported())
+                if (!player || !player->IsInWorld() || player->IsGameMaster() ||
+                    player->GetMovementMgr().IsBeingTeleported())
                     continue;
 
                 if (player->IsAlive())
@@ -656,7 +658,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
                 if (Player* player = ref.GetSource())
                     if (player->IsInWorld() && player->IsFalling() && JiKunHall.Contains(player->GetPosition()))
-                        player->SetFallInformation(uint32(GameTime::GetGameTime().count()), player->GetPositionZ());
+                        player->GetMovementMgr().SetFallInformation(uint32(GameTime::GetGameTime().count()),
+                            player->GetPositionZ());
         }
 
         static void WatchWings(Player* player)

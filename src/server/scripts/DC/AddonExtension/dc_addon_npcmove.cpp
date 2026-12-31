@@ -8,6 +8,7 @@
 #include "dc_addon_namespace.h"
 #include "ScriptMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Creature.h"
 #include "ObjectMgr.h"
 #include "MapMgr.h"
@@ -285,8 +286,8 @@ namespace DCAddon
                             if (player->IsInFlight())
                                 player->CleanupAfterTaxiFlight();
                             else
-                                player->SaveRecallPosition();
-                            player->TeleportTo(target->GetMapId(), x, y, z, o);
+                                player->GetMovementMgr().SaveRecallPosition();
+                            player->GetMovementMgr().TeleportTo(target->GetMapId(), x, y, z, o);
                         } break;
                         case GROUND:
                         {

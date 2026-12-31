@@ -31,6 +31,7 @@
 #include "Pet.h"
 #include "PetPackets.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "QuestDef.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
@@ -2096,7 +2097,8 @@ namespace DC::GameplayTest
                     float(step.GetNumber("z")), float(step.GetNumber("o")) };
 
             uint32 const options = step.GetBool("force", false) ? TELE_TO_GM_MODE : 0;
-            if (!player->TeleportTo(destination.mapId, destination.x, destination.y, destination.z, destination.o,
+            if (!player->GetMovementMgr().TeleportTo(destination.mapId, destination.x, destination.y, destination.z,
+                destination.o,
                 options))
                 return StepFail(record, Acore::StringFormat("teleport to map {} was refused", destination.mapId));
 
@@ -2113,7 +2115,8 @@ namespace DC::GameplayTest
         if (!player)
             return StepError(record, "actor '" + actorId + "' logged out during the teleport");
 
-        if (!player->IsInWorld() || player->IsBeingTeleported() || player->GetMapId() != run.scratch.destination.mapId)
+        if (!player->IsInWorld() || player->GetMovementMgr().IsBeingTeleported() ||
+            player->GetMapId() != run.scratch.destination.mapId)
             return Outcome::Running;
 
         EnforcePhase(run, player);
@@ -3082,7 +3085,7 @@ namespace DC::GameplayTest
         Player* player = ActorPlayer(*actor);
         if (!player)
             return StepError(record, "actor logged out during the prestige");
-        if (!player->IsInWorld() || player->IsBeingTeleported())
+        if (!player->IsInWorld() || player->GetMovementMgr().IsBeingTeleported())
             return Outcome::Running;
 
         EnforcePhase(run, player);

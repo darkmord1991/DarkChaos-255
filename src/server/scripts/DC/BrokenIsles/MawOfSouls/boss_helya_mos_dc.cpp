@@ -45,6 +45,7 @@
  */
 
 #include "Containers.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -520,7 +521,7 @@ private:
         bool areBotsReady = _hasTentacles;
         for (Player* player : LivingPlayers(me->GetMap()))
         {
-            bool const isOnBow = GetRegion(player) == REGION_BOW && !player->IsBeingTeleported();
+            bool const isOnBow = GetRegion(player) == REGION_BOW && !player->GetMovementMgr().IsBeingTeleported();
             if (isOnBow)
             {
                 isSomebodyThere = true;

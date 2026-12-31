@@ -32,6 +32,7 @@
 #include "Map.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "stonecore.h"
 
@@ -290,7 +291,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || !player->IsAlive() || player->IsBeingTeleported() || player->IsGameMaster())
+                if (!player || !player->IsAlive() || player->GetMovementMgr().IsBeingTeleported() ||
+                    player->IsGameMaster())
                     continue;
 
                 if (_eventIndex < EVENT_INDEX_CORBORUS_INTRO && IsInIntroTrigger(player, AREATRIGGER_CORBORUS_INTRO))

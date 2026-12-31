@@ -42,6 +42,7 @@
 #include "GameTime.h"
 #include "InstanceMapScript.h"
 #include "ObjectAccessor.h"
+#include "PlayerMovementMgr.h"
 #include "TaskScheduler.h"
 #include "tomb_of_sargeras_dc.h"
 #include <unordered_map>
@@ -476,7 +477,8 @@ public:
             Position const spot = PointFrom(goal, frand(0.0f, 2.5f), angle);
             player->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), goal.GetPositionZ() + 0.5f,
                 goal.GetOrientation());
-            player->SetFallInformation(uint32(GameTime::GetGameTime().count()), goal.GetPositionZ() + 0.5f);
+            player->GetMovementMgr().SetFallInformation(uint32(GameTime::GetGameTime().count()),
+                goal.GetPositionZ() + 0.5f);
         }
 
         // The Hammer, the Tears and the Tidestone lock their pillars; the lids open with the death of the keeper.
@@ -533,7 +535,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || !player->IsInWorld() || player->IsGameMaster() || player->IsBeingTeleported())
+                if (!player || !player->IsInWorld() || player->IsGameMaster() ||
+                    player->GetMovementMgr().IsBeingTeleported())
                     continue;
 
                 // Dead bots go the same way as the living: nobody can walk back to them.

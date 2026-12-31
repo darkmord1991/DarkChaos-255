@@ -37,6 +37,7 @@
 #include "MoveSplineInitArgs.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Position.h"
 #include "Vehicle.h"
 #include "WorldSession.h"
@@ -245,7 +246,8 @@ inline void PullBotsInside(Map* map, Position const& center, float insideRadius,
 {
     for (auto const& ref : map->GetPlayers())
         if (Player* player = ref.GetSource())
-            if (IsBot(player) && player->IsAlive() && !player->GetVehicle() && !player->IsBeingTeleported()
+            if (IsBot(player) && player->IsAlive() && !player->GetVehicle()
+                && !player->GetMovementMgr().IsBeingTeleported()
                 && !player->IsWithinDist2d(&center, insideRadius) && player->IsWithinDist2d(&center, outsideRadius))
                 player->NearTeleportTo(place.GetPositionX(), place.GetPositionY(), place.GetPositionZ(),
                     place.GetOrientation());

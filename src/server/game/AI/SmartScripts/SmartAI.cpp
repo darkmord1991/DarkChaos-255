@@ -24,6 +24,7 @@
 #include "Group.h"
 #include "Map.h"
 #include "MapLayer.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"

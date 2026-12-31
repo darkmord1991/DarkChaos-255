@@ -50,6 +50,7 @@
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "TaskScheduler.h"
@@ -942,7 +943,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || !player->IsInWorld() || player->IsGameMaster() || player->IsBeingTeleported())
+                if (!player || !player->IsInWorld() || player->IsGameMaster() ||
+                    player->GetMovementMgr().IsBeingTeleported())
                     continue;
 
                 if (player->IsAlive())
@@ -993,7 +995,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || !player->IsInWorld() || player->IsGameMaster() || player->IsBeingTeleported())
+                if (!player || !player->IsInWorld() || player->IsGameMaster() ||
+                    player->GetMovementMgr().IsBeingTeleported())
                     continue;
 
                 bool const isBehind = crossing.Behind.Contains(player->GetPosition());

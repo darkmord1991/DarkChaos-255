@@ -29,6 +29,7 @@
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Position.h"
 #include "ScriptMgr.h"
 #include "WorldPacket.h"
@@ -139,7 +140,7 @@ namespace
             return false;
         }
 
-        if (player->IsBeingTeleported() || !player->IsInWorld())
+        if (player->GetMovementMgr().IsBeingTeleported() || !player->IsInWorld())
         {
             error = "Can't spectate while being teleported.";
             return false;
@@ -251,7 +252,7 @@ namespace
         // map, and login places it at that entry point (SetEntryPoint).
         if (onMatchMap && !loggingOut)
         {
-            player->TeleportTo(session.savedMapId,
+            player->GetMovementMgr().TeleportTo(session.savedMapId,
                 session.savedPosition.GetPositionX(),
                 session.savedPosition.GetPositionY(),
                 session.savedPosition.GetPositionZ(),
@@ -328,7 +329,7 @@ bool StartSpectating(Player* player, uint32 instanceId, std::string& error)
     player->SetEntryPoint();
 
     // TELE_TO_GM_MODE skips PlayerCannotEnter, as the core arena spectator does.
-    if (!player->TeleportTo(target->GetMapId(), target->GetPositionX(),
+    if (!player->GetMovementMgr().TeleportTo(target->GetMapId(), target->GetPositionX(),
             target->GetPositionY(), target->GetPositionZ() + 0.25f,
             target->GetOrientation(), TELE_TO_GM_MODE))
     {
@@ -365,7 +366,7 @@ bool StopSpectating(Player* player)
     // battleground id now would make the pending worldport ack fail and port
     // them home. Finish once they have landed. A logout never gets here in
     // transit, because LogoutPlayer completes pending transfers first.
-    if (player->IsBeingTeleportedFar())
+    if (player->GetMovementMgr().IsBeingTeleportedFar())
     {
         std::lock_guard<std::mutex> lock(sSessionsMutex);
         auto it = sSessions.find(player->GetGUID());
@@ -532,7 +533,7 @@ namespace
                     continue;
                 }
 
-                if (spectator->IsBeingTeleportedFar() || !spectator->IsInWorld())
+                if (spectator->GetMovementMgr().IsBeingTeleportedFar() || !spectator->IsInWorld())
                     continue;
 
                 MarkArrived(spectator);

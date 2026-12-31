@@ -6,6 +6,7 @@
 #include "Pet.h"
 #include "PetState.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Timer.h"
 #include "Transport.h"
 #include "World.h"
@@ -75,7 +76,7 @@ float DarkChaos::GetPetLeash(Player const* owner)
 bool DarkChaos::MayPlacePet(Pet* pet, Player const* owner)
 {
     if (!owner->IsAlive() || owner->IsInCombat() || owner->IsInFlight() || owner->IsFlying() ||
-        owner->GetTransport() || owner->GetVehicle() || owner->IsBeingTeleported())
+        owner->GetTransport() || owner->GetVehicle() || owner->GetMovementMgr().IsBeingTeleported())
         return false;
 
     if (pet->IsInCombat() || pet->GetVictim() || pet->GetTransport() || pet->isPossessed() ||

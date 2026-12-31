@@ -43,6 +43,7 @@
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "PlayerMovementMgr.h"
 #include "Random.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -588,7 +589,7 @@ public:
                 if (player->GetQuestStatus(QUEST_LIGHTING_THE_WAY) == QUEST_STATUS_INCOMPLETE)
                     player->KilledMonsterCredit(NPC_BRAZIER_CREDIT);
 
-                if (player->IsAlive() && !player->GetVehicle() && !player->IsBeingTeleported())
+                if (player->IsAlive() && !player->GetVehicle() && !player->GetMovementMgr().IsBeingTeleported())
                     player->NearTeleportTo(BrazierGroupPos.GetPositionX(), BrazierGroupPos.GetPositionY(),
                         BrazierGroupPos.GetPositionZ(), BrazierGroupPos.GetOrientation());
             }
@@ -665,7 +666,7 @@ public:
         static bool CanBeMoved(Player* player)
         {
             return player && player->IsAlive() && DCPandariaGSS::IsBot(player) && !player->IsInCombat()
-                && !player->GetVehicle() && !player->IsBeingTeleported();
+                && !player->GetVehicle() && !player->GetMovementMgr().IsBeingTeleported();
         }
 
         static void MoveBot(Player* bot, Position const& place)

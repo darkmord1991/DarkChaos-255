@@ -20,6 +20,7 @@
 #include "ScriptedCreature.h"
 #include "GuardAI.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ObjectAccessor.h"
 #include "ScriptedGossip.h"
 #include "Chat.h"
@@ -122,7 +123,7 @@ public:
                     ChatHandler(player->GetSession()).SendSysMessage(refusal);
                     return true;
                 }
-                player->TeleportTo(tp.map, tp.x, tp.y, tp.z, tp.o);
+                player->GetMovementMgr().TeleportTo(tp.map, tp.x, tp.y, tp.z, tp.o);
                 return true;
             }
         }

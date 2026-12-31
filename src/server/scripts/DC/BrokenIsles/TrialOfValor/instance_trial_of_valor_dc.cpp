@@ -45,6 +45,7 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -392,7 +393,7 @@ public:
             for (Player* player : players)
             {
                 resting &= !player->IsInCombat();
-                if (player->IsBeingTeleported())
+                if (player->GetMovementMgr().IsBeingTeleported())
                     continue;
 
                 if (IsInHallPart(player->GetPosition()))
@@ -492,7 +493,7 @@ struct npc_victory_odyn_tov : public ScriptedAI
             return;
 
         CloseGossipMenuFor(player);
-        player->TeleportTo(MapBrokenIsles, StormheimPos.GetPositionX(), StormheimPos.GetPositionY(),
+        player->GetMovementMgr().TeleportTo(MapBrokenIsles, StormheimPos.GetPositionX(), StormheimPos.GetPositionY(),
             StormheimPos.GetPositionZ(), StormheimPos.GetOrientation());
     }
 

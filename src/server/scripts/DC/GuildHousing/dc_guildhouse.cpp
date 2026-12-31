@@ -3,6 +3,7 @@
 #include "Configuration/Config.h"
 #include "Creature.h"
 #include "Guild.h"
+#include "PlayerMovementMgr.h"
 #include "SpellAuraEffects.h"
 #include "Chat.h"
 #include "ScriptedCreature.h"
@@ -141,7 +142,7 @@ namespace
         player->RemoveByteFlag(PLAYER_FIELD_BYTES, 0,
                                PLAYER_FIELD_BYTE_RELEASE_TIMER);
         player->SpawnCorpseBones();
-        player->TeleportTo(houseData.map, targetX, targetY, targetZ, targetO);
+        player->GetMovementMgr().TeleportTo(houseData.map, targetX, targetY, targetZ, targetO);
 
         if (message && *message)
             ChatHandler(player->GetSession()).PSendSysMessage(message);

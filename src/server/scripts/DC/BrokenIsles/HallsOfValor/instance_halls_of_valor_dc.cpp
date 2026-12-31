@@ -37,6 +37,7 @@
 #include "GameObjectAI.h"
 #include "GameObjectScript.h"
 #include "InstanceMapScript.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
@@ -291,7 +292,8 @@ public:
         {
             for (Player* player : LivingPlayers(instance))
             {
-                if (IsOnTheHunt(player) || player->GetPositionZ() > HallsLowestFloor || player->IsBeingTeleported())
+                if (IsOnTheHunt(player) || player->GetPositionZ() > HallsLowestFloor ||
+                    player->GetMovementMgr().IsBeingTeleported())
                     continue;
 
                 if (IsBot(player))
@@ -315,9 +317,9 @@ public:
             bool isBusy = players.empty();
             for (Player* player : players)
             {
-                if (!leader && !IsBot(player) && !player->IsFalling() && !player->IsBeingTeleported())
+                if (!leader && !IsBot(player) && !player->IsFalling() && !player->GetMovementMgr().IsBeingTeleported())
                     leader = player;
-                if (player->IsInCombat() || player->IsBeingTeleported())
+                if (player->IsInCombat() || player->GetMovementMgr().IsBeingTeleported())
                     isBusy = true;
             }
 
@@ -338,7 +340,7 @@ public:
                     continue;
 
                 bool const isStray = IsOnTheHunt(player) != IsOnTheHunt(leader) && !player->IsInCombat()
-                    && !player->IsBeingTeleported();
+                    && !player->GetMovementMgr().IsBeingTeleported();
                 uint32& time = _strayTime[player->GetGUID()];
                 time = isStray ? time + uint32(HelpInterval.count()) : 0;
                 if (time < StrayTimeWithHuman)

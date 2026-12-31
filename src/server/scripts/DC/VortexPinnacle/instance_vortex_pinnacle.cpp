@@ -41,6 +41,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "TemporarySummon.h"
 #include "WaypointMgr.h"
@@ -329,7 +330,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || !player->IsAlive() || player->IsBeingTeleported() || player->IsGameMaster())
+                if (!player || !player->IsAlive() || player->GetMovementMgr().IsBeingTeleported() ||
+                    player->IsGameMaster())
                     continue;
 
                 if (player->GetPositionZ() < FallCatchZ)

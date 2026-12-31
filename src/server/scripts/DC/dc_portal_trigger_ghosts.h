@@ -40,6 +40,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 
 #include <list>
 
@@ -61,7 +62,7 @@ namespace DCPortalTriggerGhosts
         players.remove_if([trigger, radius, destMapId](Player* player)
         {
             return !player->HasPlayerFlag(PLAYER_FLAGS_GHOST)
-                || player->IsBeingTeleported()
+                || player->GetMovementMgr().IsBeingTeleported()
                 || !player->HasCorpse()
                 || player->GetCorpseLocation().GetMapId() != destMapId
                 || trigger->GetExactDist(player) > radius;

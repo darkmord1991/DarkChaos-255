@@ -34,6 +34,7 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Position.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
@@ -221,7 +222,8 @@ inline bool HasHuman(Map* map)
 inline void PullBotsInside(Map* map, Position const& center, float insideRadius, Position const& place)
 {
     for (Player* player : LivingPlayers(map))
-        if (IsBot(player) && !player->IsBeingTeleported() && !player->IsWithinDist2d(&center, insideRadius)
+        if (IsBot(player) && !player->GetMovementMgr().IsBeingTeleported()
+            && !player->IsWithinDist2d(&center, insideRadius)
             && IsOnTheHunt(player) == IsOnTheHunt(&center))
             player->NearTeleportTo(place.GetPositionX(), place.GetPositionY(), place.GetPositionZ(),
                 place.GetOrientation());

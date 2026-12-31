@@ -18,6 +18,7 @@
 #include "Player.h"
 #include "Config.h"
 #include "Chat.h"
+#include "PlayerMovementMgr.h"
 #include "World.h"
 #include "DatabaseEnv.h"
 #include "LFGMgr.h"
@@ -684,7 +685,8 @@ public:
 
         LOG_INFO("scripts.dc", "Prestige: Player {} completed prestige to level {}", playerName, newPrestige);
 
-        if (!player->TeleportTo(start->mapId, start->positionX, start->positionY, start->positionZ, start->orientation))
+        if (!player->GetMovementMgr().TeleportTo(start->mapId, start->positionX, start->positionY, start->positionZ,
+            start->orientation))
             LOG_ERROR("scripts.dc", "Prestige: {} prestiged but could not be sent to the starting location (map {}).",
                 playerName, start->mapId);
 

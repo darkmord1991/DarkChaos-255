@@ -4,6 +4,7 @@
 #include "Group.h"
 #include "Map.h"
 #include "DBCStores.h"
+#include "PlayerMovementMgr.h"
 #include "SpellInfo.h"
 
 #include <cmath>
@@ -265,7 +266,7 @@ public:
                 float x;
                 float y;
                 if (mapEntry->GetEntrancePos(entranceMapId, x, y))
-                    player->TeleportTo(static_cast<uint32>(entranceMapId), x, y, player->GetPositionZ(), player->GetOrientation());
+                    player->GetMovementMgr().TeleportTo(static_cast<uint32>(entranceMapId), x, y, player->GetPositionZ(), player->GetOrientation());
             }
         }
     }

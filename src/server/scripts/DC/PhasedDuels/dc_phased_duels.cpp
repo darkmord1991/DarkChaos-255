@@ -22,6 +22,7 @@
 #include "MapLayerMgr.h"
 #include "GameObject.h"
 #include "DBCStores.h"
+#include "PlayerMovementMgr.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -367,7 +368,7 @@ namespace DCPhasedDuels
             DCSpectator::ReleaseSpectatorFlag(spectator);
 
         spectator->ClearPhaseLayer(DarkChaos::PhaseLayers::PhasedDuelSpectator);
-        spectator->TeleportTo(state.savedMapId,
+        spectator->GetMovementMgr().TeleportTo(state.savedMapId,
             state.savedPosition.GetPositionX(),
             state.savedPosition.GetPositionY(),
             state.savedPosition.GetPositionZ(),
@@ -651,7 +652,7 @@ namespace DCPhasedDuels
             return false;
         }
 
-        if (spectator->IsBeingTeleported() || !spectator->IsInWorld())
+        if (spectator->GetMovementMgr().IsBeingTeleported() || !spectator->IsInWorld())
         {
             error = "You cannot spectate while being teleported.";
             return false;
@@ -730,7 +731,7 @@ namespace DCPhasedDuels
         }
 
         spectator->SetPhaseLayer(DarkChaos::PhaseLayers::PhasedDuelSpectator, duel->phaseId, true);
-        if (!spectator->TeleportTo(watchedPlayer->GetMapId(),
+        if (!spectator->GetMovementMgr().TeleportTo(watchedPlayer->GetMapId(),
                 watchedPlayer->GetPositionX(), watchedPlayer->GetPositionY(),
                 watchedPlayer->GetPositionZ() + 0.25f,
                 watchedPlayer->GetOrientation()))
@@ -777,7 +778,7 @@ namespace DCPhasedDuels
             // On the loading screen GetMapId() still is the map the spectator came from. The way back
             // would then be taken as a move on that same map, which cancels the running teleport and
             // leaves the client without a map. A logout never gets here in transit.
-            if (spectator->IsBeingTeleportedFar())
+            if (spectator->GetMovementMgr().IsBeingTeleportedFar())
             {
                 it->second.stopRequested = true;
                 it->second.stopReason = reason;
@@ -822,7 +823,7 @@ namespace DCPhasedDuels
                 continue;
             }
 
-            if (!spectator->IsBeingTeleportedFar() && spectator->IsInWorld())
+            if (!spectator->GetMovementMgr().IsBeingTeleportedFar() && spectator->IsInWorld())
                 StopSpectating(spectator, reason);
         }
     }

@@ -27,6 +27,7 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "TaskScheduler.h"
 #include "antorus_dc.h"
 #include <array>
@@ -294,7 +295,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
                 if (Player* player = ref.GetSource())
                     if (player->IsInWorld() && player->IsFalling() && CellJump.Contains(player->GetPosition()))
-                        player->SetFallInformation(uint32(GameTime::GetGameTime().count()), player->GetPositionZ());
+                        player->GetMovementMgr().SetFallInformation(uint32(GameTime::GetGameTime().count()),
+                            player->GetPositionZ());
         }
 
         void OnPlayerEnter(Player* player) override
@@ -462,7 +464,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || !player->IsInWorld() || player->IsGameMaster() || player->IsBeingTeleported())
+                if (!player || !player->IsInWorld() || player->IsGameMaster() ||
+                    player->GetMovementMgr().IsBeingTeleported())
                     continue;
 
                 WatchFall(player);
@@ -505,7 +508,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || !player->IsInWorld() || player->IsGameMaster() || player->IsBeingTeleported())
+                if (!player || !player->IsInWorld() || player->IsGameMaster() ||
+                    player->GetMovementMgr().IsBeingTeleported())
                     continue;
 
                 bool const isBehind = crossing.Behind.Contains(player->GetPosition())

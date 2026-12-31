@@ -21,6 +21,7 @@
 #include "CreatureAI.h"
 #include "GameTime.h"
 #include "HalfTest.h"
+#include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "Pet.h"
 #include "PetMovement.h"

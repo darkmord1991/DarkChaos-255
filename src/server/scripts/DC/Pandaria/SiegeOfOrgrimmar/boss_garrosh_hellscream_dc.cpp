@@ -64,6 +64,7 @@
 #include "EventMap.h"
 #include "MoveSplineInit.h"
 #include "PassiveAI.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -816,7 +817,7 @@ private:
         for (GarroshPlace place : { PLACE_CHAMBER, PLACE_SERPENT, PLACE_SPRING, PLACE_CRANE })
             if (place != _place)
                 for (Player* player : GetFightersAt(me->GetMap(), place))
-                    if (!player->IsBeingTeleported())
+                    if (!player->GetMovementMgr().IsBeingTeleported())
                         Bring(player, Places[_place].Arrival, isChamber ? 5.0f : 0.0f, isChamber ? 14.0f : 4.0f);
 
         return !IsSomebodyLeft();
@@ -2222,7 +2223,7 @@ struct npc_soo_garrosh_sha_vortex : public NullCreatureAI
         for (GarroshPlace place : { PLACE_SERPENT, PLACE_SPRING, PLACE_CRANE })
             if (IsAt(place, me->GetPosition()))
                 for (Player* player : GetFightersAt(me->GetMap(), place))
-                    if (!player->IsBeingTeleported())
+                    if (!player->GetMovementMgr().IsBeingTeleported())
                         Bring(player, Places[PLACE_CHAMBER].Arrival, 5.0f, 12.0f);
     }
 
@@ -2254,7 +2255,7 @@ struct npc_soo_garrosh_fleet_cannon : public NullCreatureAI
         std::vector<Player*> strays;
         for (auto const& ref : me->GetMap()->GetPlayers())
             if (Player* player = ref.GetSource())
-                if (!player->IsGameMaster() && !player->IsBeingTeleported()
+                if (!player->IsGameMaster() && !player->GetMovementMgr().IsBeingTeleported()
                     && IsAt(PLACE_STORMWIND, player->GetPosition()))
                     strays.push_back(player);
         if (strays.empty())

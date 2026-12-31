@@ -60,6 +60,7 @@
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -952,7 +953,7 @@ private:
         std::list<Player*> onBridge;
         for (auto const& ref : me->GetMap()->GetPlayers())
             if (Player* player = ref.GetSource())
-                if (player->IsInWorld() && !player->IsGameMaster() && !player->IsBeingTeleported()
+                if (player->IsInWorld() && !player->IsGameMaster() && !player->GetMovementMgr().IsBeingTeleported()
                     && player->GetPositionX() >= BridgeMinX && player->GetPositionX() <= BridgeMaxX
                     && player->GetPositionY() >= BridgeMinY && player->GetPositionY() <= BridgeMaxY
                     && player->GetPositionZ() >= BridgeMinZ)

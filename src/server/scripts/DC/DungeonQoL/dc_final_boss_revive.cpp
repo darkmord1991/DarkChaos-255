@@ -54,6 +54,7 @@
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 
 #include <algorithm>
@@ -213,7 +214,7 @@ namespace
         for (auto const& ref : map->GetPlayers())
         {
             Player* player = ref.GetSource();
-            if (player && player->IsInWorld() && !player->IsAlive() && !player->IsBeingTeleported())
+            if (player && player->IsInWorld() && !player->IsAlive() && !player->GetMovementMgr().IsBeingTeleported())
                 dead.push_back(player);
         }
 
@@ -257,7 +258,7 @@ namespace
 
     bool IsBetweenMaps(Player const* player)
     {
-        return !player->IsInWorld() || player->IsBeingTeleported();
+        return !player->IsInWorld() || player->GetMovementMgr().IsBeingTeleported();
     }
 
     // World thread only.
@@ -269,7 +270,7 @@ namespace
         marker->expiresAtMs = NowMs() + RESTORE_MARKER_LIFETIME_MS;
 
         WorldLocation const corpse = player->GetCorpseLocation();
-        if (!player->TeleportTo(corpse.GetMapId(), corpse.GetPositionX(), corpse.GetPositionY(),
+        if (!player->GetMovementMgr().TeleportTo(corpse.GetMapId(), corpse.GetPositionX(), corpse.GetPositionY(),
             corpse.GetPositionZ(), corpse.GetOrientation()))
         {
             player->CustomData.Erase(RESTORE_MARKER_KEY);

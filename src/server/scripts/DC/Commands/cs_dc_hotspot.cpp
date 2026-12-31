@@ -3,6 +3,7 @@
 #include "CommandScript.h"
 #include "Player.h"
 #include "GameTime.h"
+#include "PlayerMovementMgr.h"
 #include "StringConvert.h"
 #include "DC/Hotspot/HotspotMgr.h"
 #include "DC/Hotspot/HotspotDefines.h"
@@ -180,7 +181,7 @@ public:
         if (!target)
             target = &all.front();
 
-        player->TeleportTo(target->mapId, target->x, target->y, target->z, player->GetOrientation());
+        player->GetMovementMgr().TeleportTo(target->mapId, target->x, target->y, target->z, player->GetOrientation());
         handler->PSendSysMessage("Teleporting to hotspot #{}.", target->id);
         return true;
     }

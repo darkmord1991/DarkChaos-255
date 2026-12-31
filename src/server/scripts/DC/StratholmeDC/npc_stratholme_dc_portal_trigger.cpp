@@ -43,6 +43,7 @@
 // 07_portals.sql and all four portals go dead silently.
 
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptMgr.h"
 #include "stratholme_dc.h"
@@ -141,7 +142,7 @@ struct npc_stratholme_dc_portal_triggerAI : public ScriptedAI
         scheduler.Schedule(DCPortalTriggerGhosts::POLL_INTERVAL, [this](TaskContext context)
         {
             for (Player* ghost : DCPortalTriggerGhosts::FindGhostsBoundFor(me, _dest->radius, _dest->map))
-                ghost->TeleportTo(_dest->map, _dest->x, _dest->y, _dest->z, _dest->o);
+                ghost->GetMovementMgr().TeleportTo(_dest->map, _dest->x, _dest->y, _dest->z, _dest->o);
 
             context.Repeat();
         });
@@ -174,7 +175,7 @@ struct npc_stratholme_dc_portal_triggerAI : public ScriptedAI
         // A player mid-teleport is briefly still in range; without this they are grabbed
         // again before the first teleport resolves and the destination never settles.
         // Only the living reach this hook at all; ghosts come through Reset()'s poll.
-        if (player->IsBeingTeleported())
+        if (player->GetMovementMgr().IsBeingTeleported())
             return;
 
         // NO level check here on purpose, in either direction. Player::TeleportTo already
@@ -184,7 +185,7 @@ struct npc_stratholme_dc_portal_triggerAI : public ScriptedAI
         // number to keep in step through the 130-160 rescale, and a worse message.
         //
         // The exit is never gated -- someone inside must always be able to leave.
-        player->TeleportTo(_dest->map, _dest->x, _dest->y, _dest->z, _dest->o);
+        player->GetMovementMgr().TeleportTo(_dest->map, _dest->x, _dest->y, _dest->z, _dest->o);
     }
 
 private:

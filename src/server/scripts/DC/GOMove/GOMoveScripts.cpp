@@ -21,6 +21,7 @@ http://rochet2.github.io/
 #include "Object.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Position.h"
 #include "ScriptMgr.h"
 #include "SpellScript.h"
@@ -101,8 +102,8 @@ public:
                         if (player->IsInFlight())
                             player->CleanupAfterTaxiFlight();
                         else
-                            player->SaveRecallPosition(); // save only in non-flight case
-                        player->TeleportTo(target->GetMapId(), x, y, z, o);
+                            player->GetMovementMgr().SaveRecallPosition(); // save only in non-flight case
+                        player->GetMovementMgr().TeleportTo(target->GetMapId(), x, y, z, o);
                     } break;
                     case GROUND:
                     {

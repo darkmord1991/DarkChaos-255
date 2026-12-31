@@ -18,6 +18,7 @@
 #include "ScriptedEscortAI.h"
 #include "Group.h"
 #include "MapLayer.h"
+#include "MoveSpline.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 

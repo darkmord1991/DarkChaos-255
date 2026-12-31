@@ -43,6 +43,7 @@
  */
 
 #include "GameTime.h"
+#include "PlayerMovementMgr.h"
 #include "tomb_of_sargeras_dc.h"
 
 using namespace TombOfSargeras;
@@ -402,7 +403,8 @@ private:
     {
         player->NearTeleportTo(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ() + 0.5f,
             goal.GetOrientation());
-        player->SetFallInformation(uint32(GameTime::GetGameTime().count()), goal.GetPositionZ() + 0.5f);
+        player->GetMovementMgr().SetFallInformation(uint32(GameTime::GetGameTime().count()),
+            goal.GetPositionZ() + 0.5f);
     }
 
     Creature* GetMaiden() const

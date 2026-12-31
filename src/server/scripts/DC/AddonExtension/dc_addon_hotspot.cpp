@@ -11,6 +11,7 @@
 #include "dc_addon_namespace.h"
 #include "ScriptMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "WorldSession.h"
 #include "WorldPacket.h"
 #include "Opcodes.h"
@@ -264,7 +265,8 @@ namespace Hotspot
             return;
         }
 
-        player->TeleportTo(hotspot->mapId, hotspot->x, hotspot->y, hotspot->z, player->GetOrientation());
+        player->GetMovementMgr().TeleportTo(hotspot->mapId, hotspot->x, hotspot->y, hotspot->z,
+            player->GetOrientation());
 
         SendHotspotMessage(player,
             JsonMessage(MODULE_HOTSPOT, Opcode::Hotspot::SMSG_TELEPORT_RESULT)

@@ -43,6 +43,7 @@
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "TaskScheduler.h"
@@ -241,7 +242,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
                 if (Player* player = ref.GetSource())
                     if (player->IsInWorld() && player->IsFalling() && WalkwayJump.Contains(player->GetPosition()))
-                        player->SetFallInformation(uint32(GameTime::GetGameTime().count()), player->GetPositionZ());
+                        player->GetMovementMgr().SetFallInformation(uint32(GameTime::GetGameTime().count()),
+                            player->GetPositionZ());
         }
 
         void OnPlayerEnter(Player* player) override
@@ -548,7 +550,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || !player->IsInWorld() || player->IsGameMaster() || player->IsBeingTeleported())
+                if (!player || !player->IsInWorld() || player->IsGameMaster() ||
+                    player->GetMovementMgr().IsBeingTeleported())
                     continue;
 
                 if (player->IsAlive() && IsBossDone(DATA_TRILLIAX) && GetData(DATA_GATE_EVENT) != DONE

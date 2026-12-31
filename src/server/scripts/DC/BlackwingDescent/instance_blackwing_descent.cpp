@@ -33,6 +33,7 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SpellAuras.h"
 #include "TemporarySummon.h"
@@ -652,7 +653,7 @@ public:
                     continue;
 
                 // Without Finkle's mixture the first Massacre kills everybody, so he is asked in the fight as well.
-                if (player->IsBeingTeleported() || (player->IsInCombat() && step != BOT_STEP_FINKLE))
+                if (player->GetMovementMgr().IsBeingTeleported() || (player->IsInCombat() && step != BOT_STEP_FINKLE))
                 {
                     _botSeconds = 0;
                     return;
@@ -815,7 +816,8 @@ public:
         // the flight from everybody who was put back, so he fell through the platform again, second after second.
         bool IsOnNefarianPlatform(Player* player) const
         {
-            Position const place = player->IsBeingTeleportedNear() ? player->GetTeleportDest() : player->GetPosition();
+            Position const place = player->GetMovementMgr().IsBeingTeleportedNear()
+                ? player->GetMovementMgr().GetTeleportDest() : player->GetPosition();
             return place.GetExactDist2d(&NefarianPlatformMiddle) < NefarianPlatformRadius &&
                 place.GetPositionZ() > NefarianPlatformMinZ && place.GetPositionZ() < NefarianPlatformMaxZ;
         }
@@ -878,7 +880,7 @@ public:
             _botStep = BOT_STEP_NONE;
             for (auto const& ref : instance->GetPlayers())
                 if (Player* player = ref.GetSource())
-                    if (player->IsAlive() && !player->IsGameMaster() && !player->IsBeingTeleported() &&
+                    if (player->IsAlive() && !player->IsGameMaster() && !player->GetMovementMgr().IsBeingTeleported() &&
                         !IsOnNefarianPlatform(player))
                         PutBotAt(player, NefarianPlatformLanding);
 

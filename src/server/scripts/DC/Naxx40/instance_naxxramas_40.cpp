@@ -24,6 +24,7 @@
 #include "PassiveAI.h"
 #include "Player.h"
 #include "naxx40_instance.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "Map.h"
 #include "WorldSession.h"
@@ -859,7 +860,7 @@ public:
             (instance->GetBossState(BOSS_HORSEMAN) != DONE))
             return false;
 
-        player->TeleportTo(SapphironTeleportPos);
+        player->GetMovementMgr().TeleportTo(SapphironTeleportPos);
         return true;
     }
 };

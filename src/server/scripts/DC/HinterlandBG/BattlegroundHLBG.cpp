@@ -9,6 +9,7 @@
 #include "MapMgr.h"
 #include "Player.h"
 #include "Time/GameTime.h"
+#include "PlayerMovementMgr.h"
 #include "Weather.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -1394,7 +1395,7 @@ void BattlegroundHLBG::TeleportPlayerToTeamStart(Player* player) const
         return;
 
     if (Position const* startPosition = GetTeamStartPosition(player->GetBgTeamId()))
-        player->TeleportTo(GetMapId(), startPosition->GetPositionX(), startPosition->GetPositionY(), startPosition->GetPositionZ(), startPosition->GetOrientation());
+        player->GetMovementMgr().TeleportTo(GetMapId(), startPosition->GetPositionX(), startPosition->GetPositionY(), startPosition->GetPositionZ(), startPosition->GetOrientation());
 }
 
 // Flags the player as AFK and applies the escalating penalty: the first

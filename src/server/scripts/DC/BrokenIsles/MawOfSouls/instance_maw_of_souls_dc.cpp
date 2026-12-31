@@ -41,6 +41,7 @@
 #include "GameObjectAI.h"
 #include "GameObjectScript.h"
 #include "InstanceMapScript.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "TemporarySummon.h"
 #include "maw_of_souls_dc.h"
@@ -226,7 +227,7 @@ public:
             {
                 _isShipComing = false;
                 for (Player* player : LivingPlayers(instance))
-                    if (GetRegion(player) == REGION_CLIFFS && !player->IsBeingTeleported())
+                    if (GetRegion(player) == REGION_CLIFFS && !player->GetMovementMgr().IsBeingTeleported())
                         MoveTo(player, ShipPos());
             });
         }
@@ -290,7 +291,7 @@ public:
         {
             for (Player* player : LivingPlayers(instance))
             {
-                if (player->IsBeingTeleported())
+                if (player->GetMovementMgr().IsBeingTeleported())
                     continue;
 
                 if (GetRegion(player) == REGION_CLIFFS)
@@ -310,7 +311,7 @@ public:
                 return;
 
             for (Player* player : LivingPlayers(instance))
-                if (_arrivals.count(player->GetGUID()) && !player->IsBeingTeleported())
+                if (_arrivals.count(player->GetGUID()) && !player->GetMovementMgr().IsBeingTeleported())
                 {
                     _arrivals.erase(player->GetGUID());
                     if (GetRegion(player) == REGION_CLIFFS)
@@ -357,10 +358,10 @@ public:
             bool isBusy = players.empty();
             for (Player* player : players)
             {
-                if (!leader && !IsBot(player) && !player->IsFalling() && !player->IsBeingTeleported()
+                if (!leader && !IsBot(player) && !player->IsFalling() && !player->GetMovementMgr().IsBeingTeleported()
                     && !_arrivals.count(player->GetGUID()))
                     leader = player;
-                if (player->IsInCombat() || player->IsBeingTeleported())
+                if (player->IsInCombat() || player->GetMovementMgr().IsBeingTeleported())
                     isBusy = true;
             }
 
@@ -381,7 +382,7 @@ public:
                     continue;
 
                 bool const isStray = GetRegion(player) != GetRegion(leader) && !player->IsInCombat()
-                    && !player->IsBeingTeleported();
+                    && !player->GetMovementMgr().IsBeingTeleported();
                 uint32& time = _strayTime[player->GetGUID()];
                 time = isStray ? time + uint32(HelpInterval.count()) : 0;
                 if (time < StrayTimeWithHuman)
@@ -461,7 +462,7 @@ struct go_mos_portal : public GameObjectAI
             return false;
 
         if (!player->IsInCombat())
-            player->TeleportTo(MapBrokenIsles, OutsidePos.GetPositionX(), OutsidePos.GetPositionY(),
+            player->GetMovementMgr().TeleportTo(MapBrokenIsles, OutsidePos.GetPositionX(), OutsidePos.GetPositionY(),
                 OutsidePos.GetPositionZ(), OutsidePos.GetOrientation());
 
         return true;

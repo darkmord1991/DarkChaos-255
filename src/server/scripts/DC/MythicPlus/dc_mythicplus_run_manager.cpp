@@ -36,6 +36,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "StringFormat.h"
 
 #include "World.h"
@@ -885,7 +886,7 @@ bool MythicPlusRunManager::RespawnPlayerAtEntrance(Player* player,
     Position checkpoint;
     bool const useCheckpoint = DC::DungeonQoL::GetMythicPlusReleaseCheckpoint(map, checkpoint);
     if (useCheckpoint)
-        player->TeleportTo(map->GetId(), checkpoint.GetPositionX(), checkpoint.GetPositionY(),
+        player->GetMovementMgr().TeleportTo(map->GetId(), checkpoint.GetPositionX(), checkpoint.GetPositionY(),
             checkpoint.GetPositionZ(), checkpoint.GetOrientation());
     else
         TeleportPlayerToEntrance(player, map);
@@ -3465,7 +3466,7 @@ bool MythicPlusRunManager::VoteToCancelRun(Player* player, Map* map)
         for (ObjectGuid const& guid : toEject)
         {
             if (Player* member = ObjectAccessor::FindPlayer(guid))
-                member->TeleportToEntryPoint();
+                member->GetMovementMgr().TeleportToEntryPoint();
         }
 
         LOG_INFO("mythic.run", "Cancelled run on map {} instance {}: ejected {} player(s), dungeon reset",
@@ -3629,7 +3630,7 @@ void MythicPlusRunManager::TeleportPlayerToEntrance(Player* player, Map* map)
         return;
     }
 
-    player->TeleportTo(map->GetId(), x, y, z, o);
+    player->GetMovementMgr().TeleportTo(map->GetId(), x, y, z, o);
     ChatHandler(player->GetSession()).SendSysMessage("|cff00ff00Teleported to dungeon entrance.|r");
 
     LOG_DEBUG("mythic.run", "Teleported {} to entrance of map {} at ({}, {}, {})",

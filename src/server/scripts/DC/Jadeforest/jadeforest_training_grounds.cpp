@@ -20,6 +20,7 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -1654,7 +1655,7 @@ public:
                 }
 
                 // Teleport player to the fixed training spot, then start after 3 seconds.
-                player->TeleportTo(player->GetMapId(), TRAINING_TELEPORT_ANCHOR.x, TRAINING_TELEPORT_ANCHOR.y, TRAINING_TELEPORT_ANCHOR.z, TRAINING_TELEPORT_ANCHOR.o);
+                player->GetMovementMgr().TeleportTo(player->GetMapId(), TRAINING_TELEPORT_ANCHOR.x, TRAINING_TELEPORT_ANCHOR.y, TRAINING_TELEPORT_ANCHOR.z, TRAINING_TELEPORT_ANCHOR.o);
                 ChatHandler(player->GetSession()).PSendSysMessage("Training starts in 3 seconds...");
 
                 s_spawnCenterOverrideByPlayer[player->GetGUID()] = center;

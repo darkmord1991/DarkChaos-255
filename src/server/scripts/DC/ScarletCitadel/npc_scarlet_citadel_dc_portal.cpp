@@ -23,6 +23,7 @@
 
 #include "DC/dc_portal_trigger_ghosts.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "scarlet_citadel_dc.h"
@@ -92,7 +93,7 @@ struct npc_scarlet_citadel_dc_portal : public ScriptedAI
             return;
 
         Player* player = who->ToPlayer();
-        if (!player->IsBeingTeleported())
+        if (!player->GetMovementMgr().IsBeingTeleported())
             Send(player);
     }
 
@@ -100,7 +101,7 @@ private:
     // TeleportTo checks the level (dungeon_access_template) and tells the player.
     void Send(Player* player) const
     {
-        player->TeleportTo(_dest->map, _dest->x, _dest->y, _dest->z, _dest->o);
+        player->GetMovementMgr().TeleportTo(_dest->map, _dest->x, _dest->y, _dest->z, _dest->o);
     }
 
     PortalDest const* const _dest;

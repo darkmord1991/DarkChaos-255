@@ -262,16 +262,12 @@ void utf8truncate(std::string& utf8str, std::size_t len)
 {
     try
     {
-        // Cut after `len` code points, in place. The UTF-16 round trip this replaces sized its buffer by code points,
-        // but a character outside the BMP (an emoji) takes two UTF-16 units: client text such as a friend note or a
-        // guild bank tab overflowed the heap.
-        char const* const begin = utf8str.c_str();
-        char const* const end = begin + utf8str.size();
-        char const* it = begin;
-        for (std::size_t i = 0; i < len && it != end; ++i)
-            utf8::next(it, end);
+        if (std::size_t(utf8::distance(utf8str.begin(), utf8str.end())) <= len)
+            return;
 
-        utf8str.resize(it - begin);
+        std::string::iterator end = utf8str.begin();
+        utf8::advance(end, len, utf8str.end());
+        utf8str.erase(end, utf8str.end());
     }
     catch (std::exception const&)
     {

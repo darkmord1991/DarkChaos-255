@@ -15,6 +15,7 @@
 #include "Map.h"
 #include "MapMgr.h"
 #include "ObjectMgr.h"
+#include "PlayerMovementMgr.h"
 #include "TemporarySummon.h"
 
 #include <cmath>
@@ -679,7 +680,7 @@ bool GuildHouseManager::TeleportToGuildHouse(Player* player, uint32 guildId)
     {
         x = data->posX; y = data->posY; z = data->posZ; o = data->ori;
     }
-    return player->TeleportTo(ghMap, x, y, z, o);
+    return player->GetMovementMgr().TeleportTo(ghMap, x, y, z, o);
 }
 
 bool GuildHouseManager::RemoveGuildHouse(Guild* guild)

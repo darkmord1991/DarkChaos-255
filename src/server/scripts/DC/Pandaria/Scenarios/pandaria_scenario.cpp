@@ -19,6 +19,7 @@
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedGossip.h"
 #include "WorldSession.h"
@@ -83,7 +84,8 @@ ScenarioGuide const* FindGuideOfMap(uint32 mapId)
 
 bool CanTravel(Player const* player)
 {
-    return player->IsAlive() && !player->IsInCombat() && !player->GetVehicle() && !player->IsBeingTeleported();
+    return player->IsAlive() && !player->IsInCombat() && !player->GetVehicle() &&
+        !player->GetMovementMgr().IsBeingTeleported();
 }
 
 // Playerbots do not follow through a gossip option, so those of the group who stand near come along.
@@ -99,7 +101,7 @@ void Travel(Player* player, WorldLocation const& where, uint8 minLevel)
                     travellers.push_back(member);
 
     for (Player* traveller : travellers)
-        traveller->TeleportTo(where);
+        traveller->GetMovementMgr().TeleportTo(where);
 }
 
 // A copy lives for days and the quests are dailies: without this the guide would lead back into yesterday's finished
@@ -374,7 +376,7 @@ void ScenarioInstance::ReviveFallen()
     _fallenTime = 0;
     instance->DoForAllPlayers([this](Player* player)
     {
-        if (player->IsAlive() || player->IsGameMaster() || player->IsBeingTeleported())
+        if (player->IsAlive() || player->IsGameMaster() || player->GetMovementMgr().IsBeingTeleported())
             return;
 
         player->ResurrectPlayer(1.0f);

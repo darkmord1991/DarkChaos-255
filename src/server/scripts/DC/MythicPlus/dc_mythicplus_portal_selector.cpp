@@ -8,6 +8,7 @@
 
 #include "ScriptMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedGossip.h"
 #include "dc_mythicplus_difficulty_scaling.h"
 #include "WorldSession.h"
@@ -233,7 +234,7 @@ static void TeleportToDungeonEntranceByDungeonMap(Player* player, uint32 dungeon
     // Preserve small map-specific z fixes
     z += GetDungeonZOffset(dungeonMapId);
 
-    if (player->TeleportTo(entranceMap, x, y, z, o))
+    if (player->GetMovementMgr().TeleportTo(entranceMap, x, y, z, o))
     {
         LOG_INFO("mythic.portal", "Player {} teleported to seasonal dungeon {}", player->GetName(), dungeonMapId);
     }

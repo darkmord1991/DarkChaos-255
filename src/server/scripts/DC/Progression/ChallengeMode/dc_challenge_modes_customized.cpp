@@ -10,6 +10,7 @@
  */
 
 #include "dc_challenge_modes.h"
+#include "PlayerMovementMgr.h"
 #include "World.h"
 #include "WorldSessionMgr.h"
 #include "ObjectMgr.h"
@@ -455,7 +456,7 @@ public:
                 float x;
                 float y;
                 if (mapEntry->GetEntrancePos(entranceMapId, x, y))
-                    player->TeleportTo(static_cast<uint32>(entranceMapId), x, y, player->GetPositionZ(), player->GetOrientation());
+                    player->GetMovementMgr().TeleportTo(static_cast<uint32>(entranceMapId), x, y, player->GetPositionZ(), player->GetOrientation());
             }
         }
     }

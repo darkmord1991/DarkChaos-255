@@ -53,6 +53,7 @@
 #include "ObjectMgr.h"
 #include "PassiveAI.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "PlayerScript.h"
 #include "QuestDef.h"
 #include "ScriptMgr.h"
@@ -211,7 +212,8 @@ static void PutDownAt(Player* player, Position const& dest)
     if (player->GetVehicle())
         player->ExitVehicle();
 
-    player->TeleportTo(MAP_PANDARIA_ALLIANCE_ARRIVAL, dest.GetPositionX(), dest.GetPositionY(), dest.GetPositionZ(),
+    player->GetMovementMgr().TeleportTo(MAP_PANDARIA_ALLIANCE_ARRIVAL, dest.GetPositionX(), dest.GetPositionY(),
+        dest.GetPositionZ(),
         dest.GetOrientation());
 }
 

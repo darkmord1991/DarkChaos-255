@@ -18,6 +18,7 @@
 #include "Common.h"
 #include "ScriptMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "ObjectAccessor.h"
@@ -2578,7 +2579,7 @@ namespace Matchmaking
             // already in transit it clears the far teleport, which hangs the loading screen.
             // Leaving the old group inside a dungeon marks a player as uninvited there, and the core
             // clears that only on the way to the open world: it must not follow them into the new run.
-            if (at && p->TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z,
+            if (at && p->GetMovementMgr().TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z,
                 at->target_Orientation, 0, nullptr, at->target_mapId == p->GetMapId()))
                 p->m_InstanceValid = true;
 
@@ -2722,10 +2723,10 @@ namespace Matchmaking
         // the instance forever). TeleportToEntryPoint falls back to homebind
         // when no entry point was recorded.
         if (player->GetMapId() == snapshot.mapId && player->GetMap() && player->GetMap()->IsDungeon()
-            && !player->IsBeingTeleportedFar())
+            && !player->GetMovementMgr().IsBeingTeleportedFar())
         {
             SuppressInstanceBootPopup(player);
-            player->TeleportToEntryPoint();
+            player->GetMovementMgr().TeleportToEntryPoint();
         }
     }
 
@@ -2755,8 +2756,8 @@ namespace Matchmaking
             if (group)
                 bot->RemoveFromGroup();
 
-            if (bot->GetMap() && bot->GetMap()->IsDungeon() && !bot->IsBeingTeleportedFar())
-                bot->TeleportToEntryPoint();
+            if (bot->GetMap() && bot->GetMap()->IsDungeon() && !bot->GetMovementMgr().IsBeingTeleportedFar())
+                bot->GetMovementMgr().TeleportToEntryPoint();
         }
     }
 

@@ -38,6 +38,7 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "Position.h"
 #include "ScriptedCreature.h"
 #include "SpellAuras.h"
@@ -227,7 +228,7 @@ inline std::vector<Player*> LivingPlayers(Map* map)
     std::vector<Player*> players;
     for (auto const& ref : map->GetPlayers())
         if (Player* player = ref.GetSource())
-            if (player->IsAlive() && !player->IsGameMaster() && !player->IsBeingTeleported())
+            if (player->IsAlive() && !player->IsGameMaster() && !player->GetMovementMgr().IsBeingTeleported())
                 players.push_back(player);
 
     return players;

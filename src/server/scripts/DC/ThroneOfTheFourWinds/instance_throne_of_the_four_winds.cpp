@@ -53,6 +53,7 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "TemporarySummon.h"
 #include "Weather.h"
@@ -610,7 +611,7 @@ public:
                 if (!player || player->IsGameMaster())
                     continue;
 
-                if (player->IsBeingTeleported() || player->IsInCombat())
+                if (player->GetMovementMgr().IsBeingTeleported() || player->IsInCombat())
                 {
                     _botSeconds = 0;
                     return;
@@ -640,7 +641,7 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || player->IsGameMaster() || player->IsBeingTeleported() ||
+                if (!player || player->IsGameMaster() || player->GetMovementMgr().IsBeingTeleported() ||
                     player->GetExactDist2d(&platform) <= radius)
                     continue;
 
@@ -682,7 +683,8 @@ public:
             for (auto const& ref : instance->GetPlayers())
             {
                 Player* player = ref.GetSource();
-                if (!player || !player->IsAlive() || player->IsBeingTeleported() || player->IsGameMaster())
+                if (!player || !player->IsAlive() || player->GetMovementMgr().IsBeingTeleported() ||
+                    player->IsGameMaster())
                     continue;
 
                 if (_alakirPhase == ALAKIR_PHASE_THREE && !_botsAlone)
