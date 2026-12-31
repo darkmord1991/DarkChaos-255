@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "name": "A hunter keeps the pet: dismiss, call, store, take out",
+  "description": "Under a minute, part of the check after every deploy. One wolf, fed once, and the number of rows in character_pet never changes.",
+  "timeout_ms": 90000,
+  "stop_on_failure": false,
+  "location": { "map": 1, "x": 295.4, "y": -4563.5, "z": 37.5 },
+  "actors": [
+    { "id": "hunter", "name": "Gthunter", "create": { "race": 2, "class": 3 }, "level": 80 }
+  ],
+  "steps": [
+    { "action": "pet_create", "label": "A wolf", "entry": 299 },
+    { "action": "assert", "label": "New pet: stabled", "metric": "pets_stabled", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "New pet: dismissed", "metric": "pets_dismissed", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "New pet: rows in the database", "metric": "pet_rows", "equals": 1, "within_ms": 5000 },
+    { "action": "assert", "label": "New pet: a temperament", "unit": "hunter.pet", "metric": "pet_nature", "min": 1, "within_ms": 5000 },
+    { "action": "assert", "label": "New pet: a quirk", "unit": "hunter.pet", "metric": "pet_quirk", "min": 1, "within_ms": 5000 },
+    { "action": "assert", "label": "New pet: not fed", "unit": "hunter.pet", "metric": "pet_food", "equals": 0, "within_ms": 5000 },
+    { "action": "pet_feed", "label": "Meat for the wolf", "item": 117 },
+    { "action": "assert", "label": "Fed: the bonus of meat", "unit": "hunter.pet", "metric": "pet_food", "equals": 1, "within_ms": 5000 },
+    { "action": "pet_dismiss", "label": "Dismiss" },
+    { "action": "assert", "label": "Dismissed: stabled", "metric": "pets_stabled", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "Dismissed: dismissed", "metric": "pets_dismissed", "equals": 1, "within_ms": 5000 },
+    { "action": "assert", "label": "Dismissed: rows in the database", "metric": "pet_rows", "equals": 1, "within_ms": 5000 },
+    { "action": "pet_call", "label": "Call" },
+    { "action": "assert", "label": "Called: stabled", "metric": "pets_stabled", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "Called: dismissed", "metric": "pets_dismissed", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "Called: rows in the database", "metric": "pet_rows", "equals": 1, "within_ms": 5000 },
+    { "action": "assert", "label": "Called: still fed", "unit": "hunter.pet", "metric": "pet_food", "equals": 1, "within_ms": 5000 },
+    { "action": "pet_stable_store", "label": "Store" },
+    { "action": "assert", "label": "Stored: stabled", "metric": "pets_stabled", "equals": 1, "within_ms": 5000 },
+    { "action": "assert", "label": "Stored: dismissed", "metric": "pets_dismissed", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "Stored: rows in the database", "metric": "pet_rows", "equals": 1, "within_ms": 5000 },
+    { "action": "pet_stable_store", "label": "Nothing left to store", "code": 5 },
+    { "action": "pet_stable_take", "label": "Take out", "stable": 1 },
+    { "action": "assert", "label": "Taken out: stabled", "metric": "pets_stabled", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "Taken out: dismissed", "metric": "pets_dismissed", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "Taken out: rows in the database", "metric": "pet_rows", "equals": 1, "within_ms": 5000 },
+    { "action": "assert", "label": "The pet has its level", "unit": "hunter.pet", "metric": "level", "equals": 80, "within_ms": 5000 }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "name": "Our attacks are worth what a family's attack is worth",
+  "description": "Written by tools/pets/gen_pet_abilities.py. Of the special attacks only one runs by itself, so ours take the place of the family's. The whole damage of the pet has to stay within a quarter: in 50 seconds chance alone makes up to a sixth. The exact numbers come from the combat meter.",
+  "timeout_ms": 480000,
+  "stop_on_failure": false,
+  "location": {
+    "map": 1,
+    "x": 295.4,
+    "y": -4563.5,
+    "z": 37.5
+  },
+  "actors": [
+    {
+      "id": "hunter",
+      "name": "Gthunter",
+      "create": {
+        "race": 2,
+        "class": 3
+      },
+      "level": 100
+    }
+  ],
+  "steps": [
+    {"action": "set_level", "level": 100},
+    {"action": "pet_create", "label": "A cat of level 100", "entry": 14430},
+    {"action": "spawn", "id": "dummy_100", "entry": 36, "distance": 3, "level": 100, "health": 100000000, "faction": 14, "passive": true},
+    {"action": "pet_attack", "target": "dummy_100"},
+    {"action": "snapshot", "unit": "dummy_100", "metric": "health", "save_as": "before_family_100"},
+    {"action": "wait", "ms": 50000},
+    {"action": "snapshot", "unit": "dummy_100", "metric": "health", "relative_to": "before_family_100", "save_as": "family_100"},
+    {"action": "pet_autocast", "spell": 970302},
+    {"action": "snapshot", "unit": "dummy_100", "metric": "health", "save_as": "before_second_100"},
+    {"action": "wait", "ms": 50000},
+    {"action": "assert", "label": "Level 100: Deep Gash in the place of the family's attack", "unit": "dummy_100", "metric": "health", "relative_to": "before_second_100", "ratio_to": "family_100", "min": 0.75, "max": 1.25},
+    {"action": "pet_autocast", "spell": 970452},
+    {"action": "snapshot", "unit": "dummy_100", "metric": "health", "save_as": "before_signature_100"},
+    {"action": "wait", "ms": 50000},
+    {"action": "assert", "label": "Level 100: Crimson Talons in the place of the family's attack", "unit": "dummy_100", "metric": "health", "relative_to": "before_signature_100", "ratio_to": "family_100", "min": 0.75, "max": 1.25},
+    {"action": "despawn", "target": "dummy_100"},
+    {"action": "set_level", "level": 230},
+    {"action": "pet_create", "label": "A cat of level 230", "entry": 14430},
+    {"action": "spawn", "id": "dummy_230", "entry": 36, "distance": 3, "level": 230, "health": 100000000, "faction": 14, "passive": true},
+    {"action": "pet_attack", "target": "dummy_230"},
+    {"action": "snapshot", "unit": "dummy_230", "metric": "health", "save_as": "before_family_230"},
+    {"action": "wait", "ms": 50000},
+    {"action": "snapshot", "unit": "dummy_230", "metric": "health", "relative_to": "before_family_230", "save_as": "family_230"},
+    {"action": "pet_autocast", "spell": 970302},
+    {"action": "snapshot", "unit": "dummy_230", "metric": "health", "save_as": "before_second_230"},
+    {"action": "wait", "ms": 50000},
+    {"action": "assert", "label": "Level 230: Deep Gash in the place of the family's attack", "unit": "dummy_230", "metric": "health", "relative_to": "before_second_230", "ratio_to": "family_230", "min": 0.75, "max": 1.25},
+    {"action": "pet_autocast", "spell": 970452},
+    {"action": "snapshot", "unit": "dummy_230", "metric": "health", "save_as": "before_signature_230"},
+    {"action": "wait", "ms": 50000},
+    {"action": "assert", "label": "Level 230: Crimson Talons in the place of the family's attack", "unit": "dummy_230", "metric": "health", "relative_to": "before_signature_230", "ratio_to": "family_230", "min": 0.75, "max": 1.25},
+    {"action": "despawn", "target": "dummy_230"}
+  ]
+}

@@ -1,0 +1,318 @@
+{
+  "schema": 1,
+  "name": "Balance: combat rating percentages follow gtCombatRatings at levels 80 to 200",
+  "description": "Two rings (Bloodshed Band 47729, Band of the Violent Temperment 46959) give 104 crit, 44 hit and 50 haste rating. At each level the points stay the same and the percent is points / gtCombatRatings: the 11-24 curve (rating cost x0.8 from 90, ramp 81-90), then the 12-12 band re-curve (161-190, x1.405 at 190) that is flat from level 190. The rings are taken off for a bare spell crit snapshot at each level, so the crit check covers the whole path from rating to the spell crit chance. Expected values come from the world gtcombatratings_dbc table; regenerate it with gen_balance_scenarios.py when the curve changes.",
+  "timeout_ms": 240000,
+  "cleanup": {"restore_level": true},
+  "actors": [
+    {"id": "mage", "name": "Gtmage", "create": {"race": 1, "class": 8}, "level": 80}
+  ],
+  "steps": [
+    {"action": "unequip", "label": "Bare mage: every slot empty, whatever the lab character wears", "slot": 0},
+    {"action": "unequip", "slot": 1},
+    {"action": "unequip", "slot": 2},
+    {"action": "unequip", "slot": 3},
+    {"action": "unequip", "slot": 4},
+    {"action": "unequip", "slot": 5},
+    {"action": "unequip", "slot": 6},
+    {"action": "unequip", "slot": 7},
+    {"action": "unequip", "slot": 8},
+    {"action": "unequip", "slot": 9},
+    {"action": "unequip", "slot": 10},
+    {"action": "unequip", "slot": 11},
+    {"action": "unequip", "slot": 12},
+    {"action": "unequip", "slot": 13},
+    {"action": "unequip", "slot": 14},
+    {"action": "unequip", "slot": 15},
+    {"action": "unequip", "slot": 16},
+    {"action": "unequip", "slot": 17},
+    {"action": "unequip", "slot": 18},
+    {"action": "log", "message": "Level 80"},
+    {"action": "snapshot", "metric": "crit_pct", "attack": "spell", "save_as": "crit80"},
+    {"action": "equip", "item": 47729},
+    {"action": "equip", "item": 46959},
+    {
+      "action": "assert", "label": "Item rating points do not change with level (80)", "metric": "rating",
+      "rating": "crit_spell", "equals": 104
+    },
+    {"action": "assert", "metric": "rating", "rating": "hit_spell", "equals": 44},
+    {"action": "assert", "metric": "rating", "rating": "haste_spell", "equals": 50},
+    {
+      "action": "assert", "label": "104 crit rating = 2.2655% at level 80", "metric": "rating_pct",
+      "rating": "crit_spell", "equals": 2.2655, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "44 hit rating = 1.6773% at level 80", "metric": "rating_pct",
+      "rating": "hit_spell", "equals": 1.6773, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "50 haste rating = 1.5249% at level 80", "metric": "rating_pct",
+      "rating": "haste_spell", "equals": 1.5249, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "The crit rating reaches the spell crit chance (80)", "metric": "crit_pct",
+      "attack": "spell", "relative_to": "crit80", "equals": 2.2655, "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "log", "message": "Level 81"},
+    {"action": "set_level", "level": 81},
+    {"action": "remove_item", "item": 47729},
+    {"action": "remove_item", "item": 46959},
+    {"action": "snapshot", "metric": "crit_pct", "attack": "spell", "save_as": "crit81"},
+    {"action": "equip", "item": 47729},
+    {"action": "equip", "item": 46959},
+    {
+      "action": "assert", "label": "Item rating points do not change with level (81)", "metric": "rating",
+      "rating": "crit_spell", "equals": 104
+    },
+    {"action": "assert", "metric": "rating", "rating": "hit_spell", "equals": 44},
+    {"action": "assert", "metric": "rating", "rating": "haste_spell", "equals": 50},
+    {
+      "action": "assert", "label": "104 crit rating = 2.206% at level 81", "metric": "rating_pct",
+      "rating": "crit_spell", "equals": 2.206, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "44 hit rating = 1.6333% at level 81", "metric": "rating_pct",
+      "rating": "hit_spell", "equals": 1.6333, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "50 haste rating = 1.4848% at level 81", "metric": "rating_pct",
+      "rating": "haste_spell", "equals": 1.4848, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "The crit rating reaches the spell crit chance (81)", "metric": "crit_pct",
+      "attack": "spell", "relative_to": "crit81", "equals": 2.206, "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "log", "message": "Level 85"},
+    {"action": "set_level", "level": 85},
+    {"action": "remove_item", "item": 47729},
+    {"action": "remove_item", "item": 46959},
+    {"action": "snapshot", "metric": "crit_pct", "attack": "spell", "save_as": "crit85"},
+    {"action": "equip", "item": 47729},
+    {"action": "equip", "item": 46959},
+    {
+      "action": "assert", "label": "Item rating points do not change with level (85)", "metric": "rating",
+      "rating": "crit_spell", "equals": 104
+    },
+    {"action": "assert", "metric": "rating", "rating": "hit_spell", "equals": 44},
+    {"action": "assert", "metric": "rating", "rating": "haste_spell", "equals": 50},
+    {
+      "action": "assert", "label": "104 crit rating = 1.9918% at level 85", "metric": "rating_pct",
+      "rating": "crit_spell", "equals": 1.9918, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "44 hit rating = 1.4747% at level 85", "metric": "rating_pct",
+      "rating": "hit_spell", "equals": 1.4747, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "50 haste rating = 1.3407% at level 85", "metric": "rating_pct",
+      "rating": "haste_spell", "equals": 1.3407, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "The crit rating reaches the spell crit chance (85)", "metric": "crit_pct",
+      "attack": "spell", "relative_to": "crit85", "equals": 1.9918, "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "log", "message": "Level 90"},
+    {"action": "set_level", "level": 90},
+    {"action": "remove_item", "item": 47729},
+    {"action": "remove_item", "item": 46959},
+    {"action": "snapshot", "metric": "crit_pct", "attack": "spell", "save_as": "crit90"},
+    {"action": "equip", "item": 47729},
+    {"action": "equip", "item": 46959},
+    {
+      "action": "assert", "label": "Item rating points do not change with level (90)", "metric": "rating",
+      "rating": "crit_spell", "equals": 104
+    },
+    {"action": "assert", "metric": "rating", "rating": "hit_spell", "equals": 44},
+    {"action": "assert", "metric": "rating", "rating": "haste_spell", "equals": 50},
+    {
+      "action": "assert", "label": "104 crit rating = 1.743% at level 90", "metric": "rating_pct",
+      "rating": "crit_spell", "equals": 1.743, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "44 hit rating = 1.2905% at level 90", "metric": "rating_pct",
+      "rating": "hit_spell", "equals": 1.2905, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "50 haste rating = 1.1732% at level 90", "metric": "rating_pct",
+      "rating": "haste_spell", "equals": 1.1732, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "The crit rating reaches the spell crit chance (90)", "metric": "crit_pct",
+      "attack": "spell", "relative_to": "crit90", "equals": 1.743, "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "log", "message": "Level 100"},
+    {"action": "set_level", "level": 100},
+    {"action": "remove_item", "item": 47729},
+    {"action": "remove_item", "item": 46959},
+    {"action": "snapshot", "metric": "crit_pct", "attack": "spell", "save_as": "crit100"},
+    {"action": "equip", "item": 47729},
+    {"action": "equip", "item": 46959},
+    {
+      "action": "assert", "label": "Item rating points do not change with level (100)", "metric": "rating",
+      "rating": "crit_spell", "equals": 104
+    },
+    {"action": "assert", "metric": "rating", "rating": "hit_spell", "equals": 44},
+    {"action": "assert", "metric": "rating", "rating": "haste_spell", "equals": 50},
+    {
+      "action": "assert", "label": "104 crit rating = 1.4041% at level 100", "metric": "rating_pct",
+      "rating": "crit_spell", "equals": 1.4041, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "44 hit rating = 1.0396% at level 100", "metric": "rating_pct",
+      "rating": "hit_spell", "equals": 1.0396, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "50 haste rating = 0.9451% at level 100", "metric": "rating_pct",
+      "rating": "haste_spell", "equals": 0.9451, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "The crit rating reaches the spell crit chance (100)", "metric": "crit_pct",
+      "attack": "spell", "relative_to": "crit100", "equals": 1.4041, "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "log", "message": "Level 130"},
+    {"action": "set_level", "level": 130},
+    {"action": "remove_item", "item": 47729},
+    {"action": "remove_item", "item": 46959},
+    {"action": "snapshot", "metric": "crit_pct", "attack": "spell", "save_as": "crit130"},
+    {"action": "equip", "item": 47729},
+    {"action": "equip", "item": 46959},
+    {
+      "action": "assert", "label": "Item rating points do not change with level (130)", "metric": "rating",
+      "rating": "crit_spell", "equals": 104
+    },
+    {"action": "assert", "metric": "rating", "rating": "hit_spell", "equals": 44},
+    {"action": "assert", "metric": "rating", "rating": "haste_spell", "equals": 50},
+    {
+      "action": "assert", "label": "104 crit rating = 0.9511% at level 130", "metric": "rating_pct",
+      "rating": "crit_spell", "equals": 0.9511, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "44 hit rating = 0.7042% at level 130", "metric": "rating_pct",
+      "rating": "hit_spell", "equals": 0.7042, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "50 haste rating = 0.6401% at level 130", "metric": "rating_pct",
+      "rating": "haste_spell", "equals": 0.6401, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "The crit rating reaches the spell crit chance (130)", "metric": "crit_pct",
+      "attack": "spell", "relative_to": "crit130", "equals": 0.9511, "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "log", "message": "Level 160"},
+    {"action": "set_level", "level": 160},
+    {"action": "remove_item", "item": 47729},
+    {"action": "remove_item", "item": 46959},
+    {"action": "snapshot", "metric": "crit_pct", "attack": "spell", "save_as": "crit160"},
+    {"action": "equip", "item": 47729},
+    {"action": "equip", "item": 46959},
+    {
+      "action": "assert", "label": "Item rating points do not change with level (160)", "metric": "rating",
+      "rating": "crit_spell", "equals": 104
+    },
+    {"action": "assert", "metric": "rating", "rating": "hit_spell", "equals": 44},
+    {"action": "assert", "metric": "rating", "rating": "haste_spell", "equals": 50},
+    {
+      "action": "assert", "label": "104 crit rating = 0.636% at level 160", "metric": "rating_pct",
+      "rating": "crit_spell", "equals": 0.636, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "44 hit rating = 0.4709% at level 160", "metric": "rating_pct",
+      "rating": "hit_spell", "equals": 0.4709, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "50 haste rating = 0.4281% at level 160", "metric": "rating_pct",
+      "rating": "haste_spell", "equals": 0.4281, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "The crit rating reaches the spell crit chance (160)", "metric": "crit_pct",
+      "attack": "spell", "relative_to": "crit160", "equals": 0.636, "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "log", "message": "Level 170"},
+    {"action": "set_level", "level": 170},
+    {"action": "remove_item", "item": 47729},
+    {"action": "remove_item", "item": 46959},
+    {"action": "snapshot", "metric": "crit_pct", "attack": "spell", "save_as": "crit170"},
+    {"action": "equip", "item": 47729},
+    {"action": "equip", "item": 46959},
+    {
+      "action": "assert", "label": "Item rating points do not change with level (170)", "metric": "rating",
+      "rating": "crit_spell", "equals": 104
+    },
+    {"action": "assert", "metric": "rating", "rating": "hit_spell", "equals": 44},
+    {"action": "assert", "metric": "rating", "rating": "haste_spell", "equals": 50},
+    {
+      "action": "assert", "label": "104 crit rating = 0.5644% at level 170", "metric": "rating_pct",
+      "rating": "crit_spell", "equals": 0.5644, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "44 hit rating = 0.4179% at level 170", "metric": "rating_pct",
+      "rating": "hit_spell", "equals": 0.4179, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "50 haste rating = 0.3799% at level 170", "metric": "rating_pct",
+      "rating": "haste_spell", "equals": 0.3799, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "The crit rating reaches the spell crit chance (170)", "metric": "crit_pct",
+      "attack": "spell", "relative_to": "crit170", "equals": 0.5644, "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "log", "message": "Level 190"},
+    {"action": "set_level", "level": 190},
+    {"action": "remove_item", "item": 47729},
+    {"action": "remove_item", "item": 46959},
+    {"action": "snapshot", "metric": "crit_pct", "attack": "spell", "save_as": "crit190"},
+    {"action": "equip", "item": 47729},
+    {"action": "equip", "item": 46959},
+    {
+      "action": "assert", "label": "Item rating points do not change with level (190)", "metric": "rating",
+      "rating": "crit_spell", "equals": 104
+    },
+    {"action": "assert", "metric": "rating", "rating": "hit_spell", "equals": 44},
+    {"action": "assert", "metric": "rating", "rating": "haste_spell", "equals": 50},
+    {
+      "action": "assert", "label": "104 crit rating = 0.4527% at level 190", "metric": "rating_pct",
+      "rating": "crit_spell", "equals": 0.4527, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "44 hit rating = 0.3352% at level 190", "metric": "rating_pct",
+      "rating": "hit_spell", "equals": 0.3352, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "50 haste rating = 0.3047% at level 190", "metric": "rating_pct",
+      "rating": "haste_spell", "equals": 0.3047, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "The crit rating reaches the spell crit chance (190)", "metric": "crit_pct",
+      "attack": "spell", "relative_to": "crit190", "equals": 0.4527, "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "log", "message": "Level 200"},
+    {"action": "set_level", "level": 200},
+    {"action": "remove_item", "item": 47729},
+    {"action": "remove_item", "item": 46959},
+    {"action": "snapshot", "metric": "crit_pct", "attack": "spell", "save_as": "crit200"},
+    {"action": "equip", "item": 47729},
+    {"action": "equip", "item": 46959},
+    {
+      "action": "assert", "label": "Item rating points do not change with level (200)", "metric": "rating",
+      "rating": "crit_spell", "equals": 104
+    },
+    {"action": "assert", "metric": "rating", "rating": "hit_spell", "equals": 44},
+    {"action": "assert", "metric": "rating", "rating": "haste_spell", "equals": 50},
+    {
+      "action": "assert", "label": "104 crit rating = 0.4087% at level 200", "metric": "rating_pct",
+      "rating": "crit_spell", "equals": 0.4087, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "44 hit rating = 0.3026% at level 200", "metric": "rating_pct",
+      "rating": "hit_spell", "equals": 0.3026, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "50 haste rating = 0.2751% at level 200", "metric": "rating_pct",
+      "rating": "haste_spell", "equals": 0.2751, "tolerance": 0.002
+    },
+    {
+      "action": "assert", "label": "The crit rating reaches the spell crit chance (200)", "metric": "crit_pct",
+      "attack": "spell", "relative_to": "crit200", "equals": 0.4087, "tolerance": 0.002, "within_ms": 2000
+    }
+  ]
+}

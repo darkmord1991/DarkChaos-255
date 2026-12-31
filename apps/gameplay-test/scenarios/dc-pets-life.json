@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "name": "A pet greets, rests, is proud of a boss and worried about its hunter",
+  "description": "Written by tools/pets/gen_pet_life.py. Counts the lines, those of all players, so nobody else may be online, and looks at the pose. Needs DC.Pets.Behaviour.RestSeconds = 45.",
+  "timeout_ms": 300000,
+  "stop_on_failure": false,
+  "location": {
+    "map": 1,
+    "x": 295.4,
+    "y": -4563.5,
+    "z": 37.5
+  },
+  "actors": [
+    {
+      "id": "hunter",
+      "name": "Gthunter",
+      "create": {
+        "race": 2,
+        "class": 3
+      },
+      "level": 80
+    }
+  ],
+  "steps": [
+    {"action": "snapshot", "unit": "hunter", "metric": "pet_lines", "mood": 1, "save_as": "lines_1"},
+    {"action": "snapshot", "unit": "hunter", "metric": "pet_lines", "mood": 2, "save_as": "lines_2"},
+    {"action": "snapshot", "unit": "hunter", "metric": "pet_lines", "mood": 3, "save_as": "lines_3"},
+    {"action": "snapshot", "unit": "hunter", "metric": "pet_lines", "mood": 4, "save_as": "lines_4"},
+    {"action": "pet_create", "label": "A bear", "entry": 822},
+    {"action": "assert", "label": "It greets its hunter", "unit": "hunter", "metric": "pet_lines", "within_ms": 12000, "equals": 1, "mood": 1, "relative_to": "lines_1"},
+    {"action": "pet_dismiss"},
+    {"action": "pet_call"},
+    {"action": "wait", "ms": 6000},
+    {"action": "assert", "label": "Called again: no second greeting", "unit": "hunter", "metric": "pet_lines", "within_ms": 0, "equals": 1, "mood": 1, "relative_to": "lines_1"},
+    {"action": "assert", "label": "It stands", "unit": "hunter.pet", "metric": "stand_state", "within_ms": 5000, "equals": 0},
+    {"action": "assert", "label": "The hunter waits: it lies down", "unit": "hunter.pet", "metric": "stand_state", "within_ms": 60000, "equals": 3},
+    {"action": "assert", "label": "And says so", "unit": "hunter", "metric": "pet_lines", "within_ms": 5000, "equals": 1, "mood": 2, "relative_to": "lines_2"},
+    {"action": "teleport", "label": "The hunter takes a few steps", "x": 298.4, "y": -4563.5, "z": 37.5, "map": 1},
+    {"action": "assert", "label": "It gets up", "unit": "hunter.pet", "metric": "stand_state", "within_ms": 5000, "equals": 0},
+    {"action": "assert", "label": "It lies down again", "unit": "hunter.pet", "metric": "stand_state", "within_ms": 60000, "equals": 3},
+    {"action": "assert", "label": "But says nothing the second time", "unit": "hunter", "metric": "pet_lines", "within_ms": 0, "equals": 1, "mood": 2, "relative_to": "lines_2"},
+    {"action": "spawn", "id": "enemy", "entry": 36, "distance": 4, "level": 80, "health": 100000000, "faction": 14, "passive": true},
+    {"action": "pet_attack", "target": "enemy"},
+    {"action": "assert", "label": "It gets up to fight", "unit": "hunter.pet", "metric": "stand_state", "within_ms": 5000, "equals": 0},
+    {"action": "assert", "label": "The hunter fights as well", "unit": "hunter", "metric": "in_combat", "within_ms": 5000, "equals": 1},
+    {"action": "wait", "ms": 5000},
+    {"action": "assert", "label": "A healthy hunter: not a word", "unit": "hunter", "metric": "pet_lines", "within_ms": 0, "equals": 0, "mood": 4, "relative_to": "lines_4"},
+    {"action": "set_health", "label": "The hunter is badly hurt", "target": "hunter", "pct": 20},
+    {"action": "assert", "label": "The pet notices", "unit": "hunter", "metric": "pet_lines", "within_ms": 5000, "equals": 1, "mood": 4, "relative_to": "lines_4"},
+    {"action": "set_health", "target": "hunter", "pct": 100},
+    {"action": "wait", "ms": 5000},
+    {"action": "set_health", "target": "hunter", "pct": 20},
+    {"action": "wait", "ms": 5000},
+    {"action": "assert", "label": "Again a moment later: nothing", "unit": "hunter", "metric": "pet_lines", "within_ms": 0, "equals": 1, "mood": 4, "relative_to": "lines_4"},
+    {"action": "set_health", "target": "hunter", "pct": 100},
+    {"action": "despawn", "target": "enemy"},
+    {"action": "spawn", "id": "boss", "entry": 14831, "distance": 8, "level": 80, "health": 1000, "faction": 14, "passive": true},
+    {"action": "kill", "label": "A boss dies", "actor": "hunter", "target": "boss"},
+    {"action": "assert", "label": "The pet is proud", "unit": "hunter", "metric": "pet_lines", "within_ms": 5000, "equals": 1, "mood": 3, "relative_to": "lines_3"},
+    {"action": "pet_stable_store", "label": "The player's pet goes"},
+    {"action": "pet_stable_release", "stable": 1},
+    {"action": "pet_as_bot", "label": "From now on a random bot", "enabled": true},
+    {"action": "pet_create", "label": "Bot: a bear", "entry": 822},
+    {"action": "wait", "ms": 10000},
+    {"action": "assert", "label": "Bot: not a word", "unit": "hunter", "metric": "pet_lines", "within_ms": 0, "equals": 1, "mood": 1, "relative_to": "lines_1"},
+    {"action": "wait", "ms": 50000},
+    {"action": "assert", "label": "Bot: it does not lie down", "unit": "hunter.pet", "metric": "stand_state", "within_ms": 5000, "equals": 0},
+    {"action": "pet_as_bot", "label": "A player again", "enabled": false}
+  ]
+}

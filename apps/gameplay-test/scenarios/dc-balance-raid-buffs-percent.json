@@ -1,0 +1,311 @@
+{
+  "schema": 1,
+  "name": "Balance: raid buffs give the same percentage at level 80 and level 200",
+  "description": "The raid buffs converted to percentage auras by Balance/00_spell_dbc_buff_percent_scaling.sql (aura 137 stats, 133 max health, 166/167 attack power). A flat buff fades to nothing above 80; these must give the same share at every level: all stats +10% (Blessing of Kings 20217, Mark of the Wild 48469), stamina +10% (Power Word: Fortitude 48161), strength and agility +5% (Horn of Winter 57623), max health +10% (Commanding Shout 47440), attack power +10% (Battle Shout 47436), intellect +10% (Arcane Intellect 42995), spirit +10% (Divine Spirit 48073). Stats are whole numbers, so stat ratios carry a 0.01 tolerance. Each buff is removed and the stat checked back at its snapshot before the next one.",
+  "timeout_ms": 240000,
+  "cleanup": {"restore_level": true},
+  "actors": [
+    {"id": "warrior", "name": "Gtwarrior", "create": {"race": 1, "class": 1}, "level": 80},
+    {"id": "mage", "name": "Gtmage", "create": {"race": 1, "class": 8}, "level": 80}
+  ],
+  "steps": [
+    {"action": "log", "message": "Level 80"},
+    {"action": "snapshot", "unit": "warrior", "metric": "stat", "stat": "strength", "save_as": "w_str80"},
+    {"action": "snapshot", "unit": "warrior", "metric": "stat", "stat": "agility", "save_as": "w_agi80"},
+    {"action": "snapshot", "unit": "warrior", "metric": "stat", "stat": "stamina", "save_as": "w_sta80"},
+    {"action": "snapshot", "unit": "warrior", "metric": "max_health", "save_as": "w_hp80"},
+    {"action": "snapshot", "unit": "warrior", "metric": "attack_power", "save_as": "w_ap80"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "intellect", "save_as": "m_int80"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "spirit", "save_as": "m_spi80"},
+    {
+      "action": "add_aura", "label": "Blessing of Kings: all stats +10% (level 80)", "target": "warrior",
+      "spell": 20217
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str80",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "stamina", "ratio_to": "w_sta80",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 20217},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str80",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "stamina", "ratio_to": "w_sta80",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {"action": "add_aura", "label": "Blessing of Kings on the mage (level 80)", "target": "mage", "spell": 20217},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "intellect", "ratio_to": "m_int80", "equals": 1.1,
+      "tolerance": 0.01, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "spirit", "ratio_to": "m_spi80", "equals": 1.1,
+      "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "mage", "spell": 20217},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "intellect", "ratio_to": "m_int80", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "spirit", "ratio_to": "m_spi80", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Mark of the Wild: all stats +10% (level 80)", "target": "warrior",
+      "spell": 48469
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str80",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "agility", "ratio_to": "w_agi80",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 48469},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str80",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "agility", "ratio_to": "w_agi80",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Power Word: Fortitude: stamina +10% (level 80)", "target": "warrior",
+      "spell": 48161
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "stamina", "ratio_to": "w_sta80",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 48161},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "stamina", "ratio_to": "w_sta80",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Horn of Winter: strength and agility +5% (level 80)", "target": "warrior",
+      "spell": 57623
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str80",
+      "equals": 1.05, "tolerance": 0.01, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "agility", "ratio_to": "w_agi80",
+      "equals": 1.05, "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 57623},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str80",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "agility", "ratio_to": "w_agi80",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Commanding Shout: max health +10% (level 80)", "target": "warrior",
+      "spell": 47440
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "max_health", "ratio_to": "w_hp80", "equals": 1.1,
+      "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 47440},
+    {
+      "action": "assert", "unit": "warrior", "metric": "max_health", "ratio_to": "w_hp80", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Battle Shout: attack power +10% (level 80)", "target": "warrior",
+      "spell": 47436
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "attack_power", "ratio_to": "w_ap80", "equals": 1.1,
+      "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 47436},
+    {
+      "action": "assert", "unit": "warrior", "metric": "attack_power", "ratio_to": "w_ap80", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    },
+    {"action": "add_aura", "label": "Arcane Intellect: intellect +10% (level 80)", "target": "mage", "spell": 42995},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "intellect", "ratio_to": "m_int80", "equals": 1.1,
+      "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "mage", "spell": 42995},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "intellect", "ratio_to": "m_int80", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    },
+    {"action": "add_aura", "label": "Divine Spirit: spirit +10% (level 80)", "target": "mage", "spell": 48073},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "spirit", "ratio_to": "m_spi80", "equals": 1.1,
+      "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "mage", "spell": 48073},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "spirit", "ratio_to": "m_spi80", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    },
+    {"action": "log", "message": "Level 200"},
+    {"action": "set_level", "actor": "warrior", "level": 200},
+    {"action": "set_level", "actor": "mage", "level": 200},
+    {"action": "snapshot", "unit": "warrior", "metric": "stat", "stat": "strength", "save_as": "w_str200"},
+    {"action": "snapshot", "unit": "warrior", "metric": "stat", "stat": "agility", "save_as": "w_agi200"},
+    {"action": "snapshot", "unit": "warrior", "metric": "stat", "stat": "stamina", "save_as": "w_sta200"},
+    {"action": "snapshot", "unit": "warrior", "metric": "max_health", "save_as": "w_hp200"},
+    {"action": "snapshot", "unit": "warrior", "metric": "attack_power", "save_as": "w_ap200"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "intellect", "save_as": "m_int200"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "spirit", "save_as": "m_spi200"},
+    {
+      "action": "add_aura", "label": "Blessing of Kings: all stats +10% (level 200)", "target": "warrior",
+      "spell": 20217
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str200",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "stamina", "ratio_to": "w_sta200",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 20217},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str200",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "stamina", "ratio_to": "w_sta200",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {"action": "add_aura", "label": "Blessing of Kings on the mage (level 200)", "target": "mage", "spell": 20217},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "intellect", "ratio_to": "m_int200",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "spirit", "ratio_to": "m_spi200", "equals": 1.1,
+      "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "mage", "spell": 20217},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "intellect", "ratio_to": "m_int200",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "spirit", "ratio_to": "m_spi200", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Mark of the Wild: all stats +10% (level 200)", "target": "warrior",
+      "spell": 48469
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str200",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "agility", "ratio_to": "w_agi200",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 48469},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str200",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "agility", "ratio_to": "w_agi200",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Power Word: Fortitude: stamina +10% (level 200)", "target": "warrior",
+      "spell": 48161
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "stamina", "ratio_to": "w_sta200",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 48161},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "stamina", "ratio_to": "w_sta200",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Horn of Winter: strength and agility +5% (level 200)", "target": "warrior",
+      "spell": 57623
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str200",
+      "equals": 1.05, "tolerance": 0.01, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "agility", "ratio_to": "w_agi200",
+      "equals": 1.05, "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 57623},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str200",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "agility", "ratio_to": "w_agi200",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Commanding Shout: max health +10% (level 200)", "target": "warrior",
+      "spell": 47440
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "max_health", "ratio_to": "w_hp200", "equals": 1.1,
+      "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 47440},
+    {
+      "action": "assert", "unit": "warrior", "metric": "max_health", "ratio_to": "w_hp200", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Battle Shout: attack power +10% (level 200)", "target": "warrior",
+      "spell": 47436
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "attack_power", "ratio_to": "w_ap200", "equals": 1.1,
+      "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 47436},
+    {
+      "action": "assert", "unit": "warrior", "metric": "attack_power", "ratio_to": "w_ap200", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    },
+    {"action": "add_aura", "label": "Arcane Intellect: intellect +10% (level 200)", "target": "mage", "spell": 42995},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "intellect", "ratio_to": "m_int200",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "mage", "spell": 42995},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "intellect", "ratio_to": "m_int200",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {"action": "add_aura", "label": "Divine Spirit: spirit +10% (level 200)", "target": "mage", "spell": 48073},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "spirit", "ratio_to": "m_spi200", "equals": 1.1,
+      "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "mage", "spell": 48073},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "spirit", "ratio_to": "m_spi200", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "name": "DC professions: Pandaria gathering materials (phase 5.4)",
+  "description": "Smelts Ghost Iron and Trillium at a spawned forge with Mining 750, and casts the Mote of Harmony use spell (9 motes -> Spirit of Harmony). Reagents must be used up and the products must arrive. Cleanup removes the profession and the recipes. Written for phase 5.4 (rev_...283100-283500).",
+  "timeout_ms": 30000,
+  "actors": [
+    {"id": "crafter", "name": "Gtcrafter", "create": {"race": 1, "class": 1}, "level": 160}
+  ],
+  "steps": [
+    {"action": "set_xp_gain", "label": "XP off: first-craft XP would level the crafter", "enabled": false},
+    {"action": "learn", "label": "Mining: apprentice", "spell": 2575},
+    {"action": "set_skill", "label": "Mining: skill 750", "skill": 186, "value": 750, "max": 750, "step": 10},
+    {"action": "spawn_object", "label": "spell focus 3", "id": "forge", "entry": 30, "distance": 3},
+    {"action": "learn", "label": "Smelt Ghost Iron", "spell": 102165},
+    {"action": "add_item", "label": "Smelt Ghost Iron reagent", "item": 72092, "count": 2},
+    {"action": "cast", "label": "Smelt Ghost Iron", "spell": 102165},
+    {
+      "action": "wait", "label": "Smelt Ghost Iron product", "timeout_ms": 6500,
+      "until": {"metric": "item_count", "item": 72096, "min": 1}
+    },
+    {
+      "action": "assert", "label": "Smelt Ghost Iron used its reagents", "metric": "item_count", "item": 72092,
+      "equals": 0
+    },
+    {"action": "remove_item", "label": "Smelt Ghost Iron product", "item": 72096, "all": true},
+    {"action": "learn", "label": "Smelt Trillium", "spell": 102167},
+    {"action": "add_item", "label": "Smelt Trillium reagent", "item": 72094, "count": 2},
+    {"action": "add_item", "label": "Smelt Trillium reagent", "item": 72103, "count": 2},
+    {"action": "cast", "label": "Smelt Trillium", "spell": 102167},
+    {
+      "action": "wait", "label": "Smelt Trillium product", "timeout_ms": 6500,
+      "until": {"metric": "item_count", "item": 72095, "min": 1}
+    },
+    {
+      "action": "assert", "label": "Smelt Trillium used its reagents", "metric": "item_count", "item": 72094,
+      "equals": 0
+    },
+    {
+      "action": "assert", "label": "Smelt Trillium used its reagents", "metric": "item_count", "item": 72103,
+      "equals": 0
+    },
+    {"action": "remove_item", "label": "Smelt Trillium product", "item": 72095, "all": true},
+    {"action": "add_item", "label": "ten Motes of Harmony", "item": 89112, "count": 10},
+    {
+      "action": "cast", "label": "Create Spirit of Harmony (the mote's use spell)", "spell": 129352,
+      "require_known": false
+    },
+    {
+      "action": "wait", "label": "Spirit of Harmony", "timeout_ms": 3000,
+      "until": {"metric": "item_count", "item": 76061, "min": 1}
+    },
+    {"action": "assert", "label": "the spell took nine motes", "metric": "item_count", "item": 89112, "equals": 1},
+    {"action": "remove_item", "label": "Spirit of Harmony", "item": 76061, "all": true},
+    {"action": "remove_item", "label": "last mote", "item": 89112, "all": true}
+  ]
+}

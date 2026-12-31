@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "name": "The introduction line can be done, by those it is for",
+  "description": "Written by tools/pets/gen_pet_intro.py. Offers by level, class and pet, the credit of each of the five quests, the achievements for meals and bond. Needs DC.Pets.Bond.Rate = 1.",
+  "timeout_ms": 240000,
+  "stop_on_failure": false,
+  "location": {
+    "map": 1,
+    "x": 295.4,
+    "y": -4563.5,
+    "z": 37.5
+  },
+  "actors": [
+    {
+      "id": "hunter",
+      "name": "Gthunter",
+      "create": {
+        "race": 2,
+        "class": 3
+      },
+      "level": 80
+    },
+    {
+      "id": "warlock",
+      "name": "Gtwarlock",
+      "create": {
+        "race": 5,
+        "class": 9
+      },
+      "level": 80
+    },
+    {
+      "id": "knight",
+      "name": "Gtknight",
+      "create": {
+        "race": 2,
+        "class": 6
+      },
+      "level": 80
+    }
+  ],
+  "steps": [
+    {"action": "set_level", "label": "Level 79", "level": 79},
+    {"action": "assert", "label": "Level 79: no offer", "unit": "hunter", "metric": "quest_available", "equals": 0, "within_ms": 5000, "quest": 305000},
+    {"action": "set_level", "label": "Level 80", "level": 80},
+    {"action": "assert", "label": "Level 80: an offer", "unit": "hunter", "metric": "quest_available", "equals": 1, "within_ms": 5000, "quest": 305000},
+    {"action": "assert", "label": "The second needs the first", "unit": "hunter", "metric": "quest_available", "equals": 0, "within_ms": 5000, "quest": 305001},
+    {"action": "assert", "label": "A warlock: an offer", "unit": "warlock", "metric": "quest_available", "equals": 1, "within_ms": 5000, "quest": 305000},
+    {"action": "assert", "label": "A death knight whose ghoul does not stay: no offer", "unit": "knight", "metric": "quest_available", "equals": 0, "within_ms": 5000, "quest": 305000},
+    {"action": "learn", "actor": "knight", "label": "Master of Ghouls", "spell": 52143},
+    {"action": "assert", "label": "A death knight whose ghoul stays: an offer", "unit": "knight", "metric": "quest_available", "equals": 1, "within_ms": 5000, "quest": 305000},
+    {"action": "quest_add", "label": "Take: A Bond Worth Keeping", "quest": 305000},
+    {"action": "spawn", "id": "haro", "entry": 880000, "distance": 3},
+    {"action": "talk", "label": "Talk without a pet", "target": "haro"},
+    {"action": "assert", "label": "Without a pet: not done", "unit": "hunter", "metric": "quest_status", "equals": 3, "within_ms": 5000, "quest": 305000},
+    {"action": "pet_create", "label": "A bear", "entry": 822},
+    {"action": "talk", "label": "Talk with the bear", "target": "haro"},
+    {"action": "assert", "label": "Shown: done", "unit": "hunter", "metric": "quest_status", "equals": 1, "within_ms": 5000, "quest": 305000},
+    {"action": "pet_set", "label": "Bond level 1", "bond_level": 1, "nature": 1, "quirk": 8, "food": 2},
+    {"action": "quest_add", "label": "Take: Fed and Ready", "quest": 305001},
+    {"action": "assert", "label": "Not fed: not done", "unit": "hunter", "metric": "quest_status", "equals": 3, "within_ms": 5000, "quest": 305001},
+    {"action": "pet_feed", "label": "Food: Meat", "item": 117},
+    {"action": "assert", "label": "Fed: done", "unit": "hunter", "metric": "quest_status", "equals": 1, "within_ms": 5000, "quest": 305001},
+    {"action": "pet_feed", "label": "Food: Fish", "item": 787},
+    {"action": "pet_feed", "label": "Food: Cheese", "item": 2070},
+    {"action": "pet_feed", "label": "Food: Bread", "item": 4540},
+    {"action": "pet_feed", "label": "Food: Fungus", "item": 4604},
+    {"action": "pet_feed", "label": "Food: Fruit", "item": 4536},
+    {"action": "assert", "label": "Six kinds of food", "unit": "hunter", "metric": "has_achievement", "equals": 1, "within_ms": 5000, "achievement": 11003},
+    {"action": "quest_add", "label": "Take: Room for More", "quest": 305002},
+    {"action": "pet_stable_store", "label": "Store"},
+    {"action": "assert", "label": "Stored: done", "unit": "hunter", "metric": "quest_status", "equals": 1, "within_ms": 5000, "quest": 305002},
+    {"action": "quest_add", "label": "Take: Old Friends", "quest": 305003},
+    {"action": "pet_favourite", "label": "A favorite", "stable": 1},
+    {"action": "assert", "label": "Not called: not done", "unit": "hunter", "metric": "quest_status", "equals": 3, "within_ms": 5000, "quest": 305003},
+    {"action": "pet_call_favourite", "label": "Call it", "stable": 1},
+    {"action": "assert", "label": "Called: done", "unit": "hunter", "metric": "quest_status", "equals": 1, "within_ms": 5000, "quest": 305003},
+    {"action": "pet_set", "label": "Bond level 1 again", "bond_level": 1, "nature": 1, "quirk": 8, "food": 2},
+    {"action": "quest_add", "label": "Take: Stronger Together", "quest": 305004},
+    {"action": "assert", "label": "Bond level 1: not done", "unit": "hunter", "metric": "quest_status", "equals": 3, "within_ms": 5000, "quest": 305004},
+    {"action": "spawn", "id": "boss1", "entry": 14831, "distance": 8, "level": 80, "health": 1000, "faction": 14, "passive": true},
+    {"action": "kill", "label": "Boss 1 of 2", "actor": "hunter", "target": "boss1"},
+    {"action": "spawn", "id": "boss2", "entry": 14831, "distance": 8, "level": 80, "health": 1000, "faction": 14, "passive": true},
+    {"action": "kill", "label": "Boss 2 of 2", "actor": "hunter", "target": "boss2"},
+    {"action": "assert", "label": "Bond level 2 by kills: done", "unit": "hunter", "metric": "quest_status", "equals": 1, "within_ms": 5000, "quest": 305004},
+    {"action": "quest_remove", "label": "Drop it", "quest": 305004},
+    {"action": "quest_add", "label": "Take it with a pet of bond level 2", "quest": 305004},
+    {"action": "assert", "label": "Already there: done at once", "unit": "hunter", "metric": "quest_status", "equals": 1, "within_ms": 5000, "quest": 305004},
+    {"action": "pet_set", "label": "Bond level 10", "bond_level": 10},
+    {"action": "pet_dismiss", "label": "Dismiss"},
+    {"action": "pet_call", "label": "Call"},
+    {"action": "assert", "label": "A pet with bond level 5 or more", "unit": "hunter", "metric": "has_achievement", "equals": 1, "within_ms": 5000, "achievement": 11005},
+    {"action": "assert", "label": "A pet with bond level 10", "unit": "hunter", "metric": "has_achievement", "equals": 1, "within_ms": 5000, "achievement": 11006},
+    {"action": "quest_remove", "label": "Drop the stable quest", "quest": 305002},
+    {"action": "pet_as_bot", "label": "From now on a random bot", "enabled": true},
+    {"action": "quest_add", "label": "A bot takes one", "quest": 305002},
+    {"action": "assert", "label": "Bot: done at once", "unit": "hunter", "metric": "quest_status", "equals": 1, "within_ms": 5000, "quest": 305002},
+    {"action": "pet_as_bot", "label": "A player again", "enabled": false}
+  ]
+}

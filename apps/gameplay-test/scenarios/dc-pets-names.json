@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "name": "From bond level 5 on demons, ghouls and elementals have a name of their own",
+  "description": "Written by tools/pets/gen_pet_bond.py. The name stays with the next summon; a ghoul without one gets another each time. Codes: DCPets::BondAnswer (36 the bond is too low, 37 not a name).",
+  "timeout_ms": 240000,
+  "stop_on_failure": false,
+  "location": {
+    "map": 1,
+    "x": 295.4,
+    "y": -4563.5,
+    "z": 37.5
+  },
+  "actors": [
+    {
+      "id": "warlock",
+      "name": "Gtwarlock",
+      "create": {
+        "race": 5,
+        "class": 9
+      },
+      "level": 80
+    },
+    {
+      "id": "knight",
+      "name": "Gtknight",
+      "create": {
+        "race": 2,
+        "class": 6
+      },
+      "level": 80
+    },
+    {
+      "id": "mage",
+      "name": "Gtmagepet",
+      "create": {
+        "race": 5,
+        "class": 8
+      },
+      "level": 80
+    }
+  ],
+  "steps": [
+    {"action": "pet_call", "actor": "warlock", "label": "Summon the imp", "spell": 688},
+    {"action": "assert", "label": "imp: defends its owner from the first summon on", "unit": "warlock.pet", "metric": "pet_stance", "equals": 1, "within_ms": 5000},
+    {"action": "pet_set", "actor": "warlock", "label": "imp: bond level 4", "bond_level": 4},
+    {"action": "pet_set_name", "actor": "warlock", "label": "imp: no name yet", "name": "Kerbo", "code": 36},
+    {"action": "pet_set", "actor": "warlock", "label": "imp: bond level 5", "bond_level": 5},
+    {"action": "pet_set_name", "actor": "warlock", "label": "imp: a name with a number", "name": "Kerbo7", "code": 37},
+    {"action": "pet_set_name", "actor": "warlock", "label": "imp: a name", "name": "Kerbo", "code": 0},
+    {"action": "assert", "label": "imp: has the name", "unit": "warlock.pet", "metric": "pet_named", "equals": 1, "within_ms": 5000, "name": "Kerbo"},
+    {"action": "wait", "ms": 1000},
+    {"action": "pet_dismiss", "actor": "warlock", "label": "Dismiss the imp"},
+    {"action": "pet_call", "actor": "warlock", "label": "Summon the imp again", "spell": 688},
+    {"action": "assert", "label": "imp: still has the name", "unit": "warlock.pet", "metric": "pet_named", "equals": 1, "within_ms": 5000, "name": "Kerbo"},
+    {"action": "assert", "label": "imp: still has the bond", "unit": "warlock.pet", "metric": "pet_bond_level", "equals": 5, "within_ms": 5000},
+    {"action": "pet_dismiss", "actor": "warlock", "label": "Send the imp away"},
+    {"action": "learn", "actor": "knight", "label": "Master of Ghouls", "spell": 52143},
+    {"action": "pet_call", "actor": "knight", "label": "Summon the ghoul", "spell": 52150},
+    {"action": "assert", "label": "ghoul: defends its owner from the first summon on", "unit": "knight.pet", "metric": "pet_stance", "equals": 1, "within_ms": 5000},
+    {"action": "pet_set", "actor": "knight", "label": "ghoul: bond level 4", "bond_level": 4},
+    {"action": "pet_set_name", "actor": "knight", "label": "ghoul: no name yet", "name": "Kerbo", "code": 36},
+    {"action": "pet_set", "actor": "knight", "label": "ghoul: bond level 5", "bond_level": 5},
+    {"action": "pet_set_name", "actor": "knight", "label": "ghoul: a name with a number", "name": "Kerbo7", "code": 37},
+    {"action": "pet_set_name", "actor": "knight", "label": "ghoul: a name", "name": "Kerbo", "code": 0},
+    {"action": "assert", "label": "ghoul: has the name", "unit": "knight.pet", "metric": "pet_named", "equals": 1, "within_ms": 5000, "name": "Kerbo"},
+    {"action": "wait", "ms": 1000},
+    {"action": "pet_dismiss", "actor": "knight", "label": "Dismiss the ghoul"},
+    {"action": "pet_call", "actor": "knight", "label": "Summon the ghoul again", "spell": 52150},
+    {"action": "assert", "label": "ghoul: still has the name", "unit": "knight.pet", "metric": "pet_named", "equals": 1, "within_ms": 5000, "name": "Kerbo"},
+    {"action": "assert", "label": "ghoul: still has the bond", "unit": "knight.pet", "metric": "pet_bond_level", "equals": 5, "within_ms": 5000},
+    {"action": "pet_dismiss", "actor": "knight", "label": "Send the ghoul away"},
+    {"action": "pet_call", "actor": "mage", "label": "Summon the elemental", "spell": 70908},
+    {"action": "assert", "label": "elemental: defends its owner from the first summon on", "unit": "mage.pet", "metric": "pet_stance", "equals": 1, "within_ms": 5000},
+    {"action": "pet_set", "actor": "mage", "label": "elemental: bond level 4", "bond_level": 4},
+    {"action": "pet_set_name", "actor": "mage", "label": "elemental: no name yet", "name": "Kerbo", "code": 36},
+    {"action": "pet_set", "actor": "mage", "label": "elemental: bond level 5", "bond_level": 5},
+    {"action": "pet_set_name", "actor": "mage", "label": "elemental: a name with a number", "name": "Kerbo7", "code": 37},
+    {"action": "pet_set_name", "actor": "mage", "label": "elemental: a name", "name": "Kerbo", "code": 0},
+    {"action": "assert", "label": "elemental: has the name", "unit": "mage.pet", "metric": "pet_named", "equals": 1, "within_ms": 5000, "name": "Kerbo"},
+    {"action": "wait", "ms": 1000},
+    {"action": "pet_dismiss", "actor": "mage", "label": "Dismiss the elemental"},
+    {"action": "pet_call", "actor": "mage", "label": "Summon the elemental again", "spell": 70908},
+    {"action": "assert", "label": "elemental: still has the name", "unit": "mage.pet", "metric": "pet_named", "equals": 1, "within_ms": 5000, "name": "Kerbo"},
+    {"action": "assert", "label": "elemental: still has the bond", "unit": "mage.pet", "metric": "pet_bond_level", "equals": 5, "within_ms": 5000},
+    {"action": "pet_dismiss", "actor": "mage", "label": "Send the elemental away"}
+  ]
+}

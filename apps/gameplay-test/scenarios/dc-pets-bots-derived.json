@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "name": "The pets of bots are somebody too, without a row",
+  "description": "A bot's pet gets its temperament, quirk and size from the bot and the creature, so they are the same every time and nothing is stored. Codes: DCPets::RerollAnswer (33 no identity).",
+  "timeout_ms": 180000,
+  "stop_on_failure": false,
+  "location": { "map": 1, "x": 247.5, "y": -4843.6, "z": 13.8, "o": 0 },
+  "actors": [
+    { "id": "hunter", "name": "Gthunter", "create": { "race": 2, "class": 3 }, "level": 80 }
+  ],
+  "steps": [
+    { "action": "pet_as_bot", "label": "From now on a random bot", "enabled": true },
+    { "action": "pet_create", "label": "A wolf", "entry": 299 },
+    { "action": "assert", "label": "Bot: a temperament", "unit": "hunter.pet", "metric": "pet_nature", "min": 1, "max": 12, "within_ms": 5000 },
+    { "action": "assert", "label": "Bot: a quirk", "unit": "hunter.pet", "metric": "pet_quirk", "min": 1, "max": 26, "within_ms": 5000 },
+    { "action": "assert", "label": "Bot: a size", "unit": "hunter.pet", "metric": "pet_size_pct", "min": 85, "max": 118, "within_ms": 5000 },
+    { "action": "snapshot", "unit": "hunter.pet", "metric": "pet_nature", "save_as": "pet_nature" },
+    { "action": "snapshot", "unit": "hunter.pet", "metric": "pet_quirk", "save_as": "pet_quirk" },
+    { "action": "snapshot", "unit": "hunter.pet", "metric": "pet_size_pct", "save_as": "pet_size_pct" },
+    { "action": "snapshot", "unit": "hunter.pet", "metric": "scale", "save_as": "scale" },
+    { "action": "pet_dismiss", "label": "Dismiss" },
+    { "action": "pet_call", "label": "Call" },
+    { "action": "assert", "label": "Called: the same pet_nature", "unit": "hunter.pet", "metric": "pet_nature", "relative_to": "pet_nature", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "Called: the same pet_quirk", "unit": "hunter.pet", "metric": "pet_quirk", "relative_to": "pet_quirk", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "Called: the same pet_size_pct", "unit": "hunter.pet", "metric": "pet_size_pct", "relative_to": "pet_size_pct", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "Called: the same scale", "unit": "hunter.pet", "metric": "scale", "ratio_to": "scale", "equals": 1, "tolerance": 0.01, "within_ms": 5000 },
+    { "action": "pet_create", "label": "A boar in between", "entry": 113 },
+    { "action": "pet_create", "label": "A new wolf, as after a re-roll of the bot", "entry": 299 },
+    { "action": "assert", "label": "New wolf: the same pet_nature", "unit": "hunter.pet", "metric": "pet_nature", "relative_to": "pet_nature", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "New wolf: the same pet_quirk", "unit": "hunter.pet", "metric": "pet_quirk", "relative_to": "pet_quirk", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "New wolf: the same pet_size_pct", "unit": "hunter.pet", "metric": "pet_size_pct", "relative_to": "pet_size_pct", "equals": 0, "within_ms": 5000 },
+    { "action": "assert", "label": "No row in the database", "metric": "pet_identity_rows", "equals": 0 },
+    { "action": "pet_reroll", "label": "No tonic for bots", "code": 33 },
+    { "action": "pet_as_bot", "label": "A player again", "enabled": false },
+    { "action": "pet_create", "label": "A wolf", "entry": 299 },
+    { "action": "assert", "label": "Now it has a row", "metric": "pet_identity_rows", "equals": 1, "within_ms": 5000 }
+  ]
+}

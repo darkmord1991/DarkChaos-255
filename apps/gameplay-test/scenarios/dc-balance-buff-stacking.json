@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "name": "Balance: two buffs of the same category do not multiply",
+  "description": "Two aura-137 buffs with the same stat multiply (GetTotalAuraMultiplier), so every category needs a spell_group stack rule. Pairs from one category must give the single buff's percentage: groups 1006 (Kings, Mark of the Wild), 1088 (Horn of Winter, Strength of Earth), 1093 (Commanding Shout, Blood Pact), 1004 (Battle Shout, Blessing of Might), 1124/1125 (Arcane Intellect, Fel Intelligence, Divine Spirit). Kings plus Fortitude is the control: different categories, +21% stamina. Whether the second buff is refused or replaces the first does not matter, only the stat.",
+  "timeout_ms": 120000,
+  "stop_on_failure": false,
+  "actors": [
+    {"id": "warrior", "name": "Gtwarrior", "create": {"race": 1, "class": 1}, "level": 80},
+    {"id": "mage", "name": "Gtmage", "create": {"race": 1, "class": 8}, "level": 80}
+  ],
+  "steps": [
+    {"action": "snapshot", "unit": "warrior", "metric": "stat", "stat": "strength", "save_as": "w_str80"},
+    {"action": "snapshot", "unit": "warrior", "metric": "stat", "stat": "agility", "save_as": "w_agi80"},
+    {"action": "snapshot", "unit": "warrior", "metric": "stat", "stat": "stamina", "save_as": "w_sta80"},
+    {"action": "snapshot", "unit": "warrior", "metric": "max_health", "save_as": "w_hp80"},
+    {"action": "snapshot", "unit": "warrior", "metric": "attack_power", "save_as": "w_ap80"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "intellect", "save_as": "m_int80"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "spirit", "save_as": "m_spi80"},
+    {
+      "action": "add_aura", "label": "Kings and Mark of the Wild share spell_group 1006: +10%, not +21%",
+      "target": "warrior", "spell": 20217
+    },
+    {"action": "add_aura", "target": "warrior", "spell": 48469},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str80",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "agility", "ratio_to": "w_agi80",
+      "equals": 1.1, "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 20217},
+    {"action": "remove_aura", "target": "warrior", "spell": 48469},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str80",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "agility", "ratio_to": "w_agi80",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura",
+      "label": "Control: Kings (all stats) and Fortitude (stamina) are different categories and multiply",
+      "target": "warrior", "spell": 20217
+    },
+    {"action": "add_aura", "target": "warrior", "spell": 48161},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "stamina", "ratio_to": "w_sta80",
+      "equals": 1.21, "tolerance": 0.012, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 20217},
+    {"action": "remove_aura", "target": "warrior", "spell": 48161},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "stamina", "ratio_to": "w_sta80",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Horn of Winter and Strength of Earth (group 1088): +5% once",
+      "target": "warrior", "spell": 57623
+    },
+    {"action": "add_aura", "target": "warrior", "spell": 58646},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str80",
+      "equals": 1.05, "tolerance": 0.01, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "agility", "ratio_to": "w_agi80",
+      "equals": 1.05, "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 57623},
+    {"action": "remove_aura", "target": "warrior", "spell": 58646},
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "strength", "ratio_to": "w_str80",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "warrior", "metric": "stat", "stat": "agility", "ratio_to": "w_agi80",
+      "equals": 1.0, "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Commanding Shout and Blood Pact (group 1093): +10% health once",
+      "target": "warrior", "spell": 47440
+    },
+    {"action": "add_aura", "target": "warrior", "spell": 47982},
+    {
+      "action": "assert", "unit": "warrior", "metric": "max_health", "ratio_to": "w_hp80", "equals": 1.1,
+      "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 47440},
+    {"action": "remove_aura", "target": "warrior", "spell": 47982},
+    {
+      "action": "assert", "unit": "warrior", "metric": "max_health", "ratio_to": "w_hp80", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura", "label": "Battle Shout and Blessing of Might (group 1004): +10% attack power once",
+      "target": "warrior", "spell": 47436
+    },
+    {"action": "add_aura", "target": "warrior", "spell": 48932},
+    {
+      "action": "assert", "unit": "warrior", "metric": "attack_power", "ratio_to": "w_ap80", "equals": 1.1,
+      "tolerance": 0.002, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "warrior", "spell": 47436},
+    {"action": "remove_aura", "target": "warrior", "spell": 48932},
+    {
+      "action": "assert", "unit": "warrior", "metric": "attack_power", "ratio_to": "w_ap80", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "add_aura",
+      "label": "Arcane Intellect, Fel Intelligence, Divine Spirit (groups 1124/1125): +10% once each",
+      "target": "mage", "spell": 42995
+    },
+    {"action": "add_aura", "target": "mage", "spell": 57567},
+    {"action": "add_aura", "target": "mage", "spell": 48073},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "intellect", "ratio_to": "m_int80", "equals": 1.1,
+      "tolerance": 0.01, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "spirit", "ratio_to": "m_spi80", "equals": 1.1,
+      "tolerance": 0.01, "within_ms": 2000
+    },
+    {"action": "remove_aura", "target": "mage", "spell": 42995},
+    {"action": "remove_aura", "target": "mage", "spell": 57567},
+    {"action": "remove_aura", "target": "mage", "spell": 48073},
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "intellect", "ratio_to": "m_int80", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    },
+    {
+      "action": "assert", "unit": "mage", "metric": "stat", "stat": "spirit", "ratio_to": "m_spi80", "equals": 1.0,
+      "tolerance": 0.0001, "within_ms": 2000
+    }
+  ]
+}

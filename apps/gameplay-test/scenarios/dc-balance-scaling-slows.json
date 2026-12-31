@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "name": "Level-scaling creature slows stop at level 80 and never go below -90%",
+  "description": "Thunderclap 8078 (-40% at level 20, -0.5% per caster level), Slowing Poison 7992, Trample 48783 and Lacerate 5422 have no MaxLevel. Uncapped, a level 140+ caster slowed by 100% or more: speed 0, the target could not move and every spline launch logged MoveSplineInitArgs 'velocity > 0.01f'. SpellEffectInfo::CalcValue stops the level term at 80 and floors the slow at -90% (DC_SCALING_SLOW_FLOOR). Levels 1-80 keep their stock values, except Lacerate, which was past -100% from level 64.",
+  "timeout_ms": 60000,
+  "actors": [
+    { "id": "hero", "name": "Gtwarrior", "create": { "race": 1, "class": 1 }, "level": 160 }
+  ],
+  "steps": [
+    {
+      "action": "spawn", "id": "golem", "entry": 36, "distance": 30,
+      "level": 160, "health": 2000000, "faction": 14
+    },
+    { "action": "snapshot", "label": "Velocity errors for the golem's entry so far", "metric": "log_count", "category": "misc.movesplineinitargs", "text": "Entry: 36 ", "save_as": "golem_errors" },
+
+    { "action": "add_aura", "label": "Thunderclap from a level 160 caster", "target": "golem", "spell": 8078, "caster": "hero" },
+    { "action": "assert", "label": "Thunderclap: the level 80 value, -70%", "unit": "golem", "metric": "aura_amount", "spell": 8078, "effect": 1, "equals": -70 },
+    { "action": "assert", "label": "The golem can still move", "unit": "golem", "metric": "speed_rate", "move": "run", "min": 0.2 },
+    { "action": "remove_aura", "target": "golem", "spell": 8078 },
+
+    { "action": "add_aura", "label": "Slowing Poison from a level 160 caster", "target": "golem", "spell": 7992, "caster": "hero" },
+    { "action": "assert", "label": "Slowing Poison: the level 80 value, -90%", "unit": "golem", "metric": "aura_amount", "spell": 7992, "effect": 1, "equals": -90 },
+    { "action": "remove_aura", "target": "golem", "spell": 7992 },
+
+    { "action": "add_aura", "label": "Trample from a level 160 caster", "target": "golem", "spell": 48783, "caster": "hero" },
+    { "action": "assert", "label": "Trample: the level 80 value, -90%", "unit": "golem", "metric": "aura_amount", "spell": 48783, "effect": 1, "equals": -90 },
+    { "action": "remove_aura", "target": "golem", "spell": 48783 },
+
+    { "action": "add_aura", "label": "Lacerate from a level 160 caster", "target": "golem", "spell": 5422, "caster": "hero" },
+    { "action": "assert", "label": "Lacerate: floored at -90%", "unit": "golem", "metric": "aura_amount", "spell": 5422, "effect": 1, "equals": -90 },
+    { "action": "assert", "label": "The golem can still move at the floor", "unit": "golem", "metric": "speed_rate", "move": "run", "min": 0.05 },
+    { "action": "cast", "label": "Heroic Throw pulls the golem, which chases while slowed", "spell": 57755, "target": "golem", "triggered": true },
+    { "action": "wait", "ms": 2500 },
+    {
+      "action": "assert", "label": "The slowed chase logs no velocity error",
+      "metric": "log_count", "category": "misc.movesplineinitargs", "text": "Entry: 36 ",
+      "relative_to": "golem_errors", "equals": 0
+    },
+    { "action": "remove_aura", "target": "golem", "spell": 5422 },
+
+    { "action": "add_aura", "label": "Lacerate on the player", "target": "hero", "spell": 5422, "caster": "hero" },
+    { "action": "assert", "label": "A player at the floor keeps 10% run speed", "metric": "speed_rate", "move": "run", "min": 0.09, "max": 0.11 },
+    { "action": "remove_aura", "target": "hero", "spell": 5422 },
+
+    { "action": "set_level", "level": 255 },
+    { "action": "add_aura", "label": "Thunderclap from a level 255 caster", "target": "hero", "spell": 8078, "caster": "hero" },
+    { "action": "assert", "label": "Level 255: still -70%", "metric": "aura_amount", "spell": 8078, "effect": 1, "equals": -70 },
+    { "action": "remove_aura", "target": "hero", "spell": 8078 },
+
+    { "action": "set_level", "level": 80 },
+    { "action": "add_aura", "label": "Thunderclap from a level 80 caster", "target": "hero", "spell": 8078, "caster": "hero" },
+    { "action": "assert", "label": "Level 80: -70%, as in stock", "metric": "aura_amount", "spell": 8078, "effect": 1, "equals": -70 },
+    { "action": "assert", "label": "30% run speed left", "metric": "speed_rate", "move": "run", "min": 0.29, "max": 0.31 },
+    { "action": "remove_aura", "target": "hero", "spell": 8078 },
+
+    { "action": "set_level", "level": 20 },
+    { "action": "add_aura", "label": "Thunderclap from a level 20 caster", "target": "hero", "spell": 8078, "caster": "hero" },
+    { "action": "assert", "label": "Level 20: the spell's base -40%, as in stock", "metric": "aura_amount", "spell": 8078, "effect": 1, "equals": -40 },
+    { "action": "remove_aura", "target": "hero", "spell": 8078 },
+
+    { "action": "kill", "actor": "hero", "target": "golem" }
+  ]
+}

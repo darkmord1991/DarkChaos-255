@@ -1,0 +1,703 @@
+{
+  "schema": 1,
+  "name": "The new retail looks work as pets",
+  "description": "One creature of 14_retail_pets_1.sql for each family (32). Each becomes a pet at level 80, gets its temperament and knows Growl.",
+  "timeout_ms": 400000,
+  "stop_on_failure": false,
+  "location": {
+    "map": 1,
+    "x": 295.4,
+    "y": -4563.5,
+    "z": 37.5
+  },
+  "actors": [
+    {
+      "id": "hunter",
+      "name": "Gthunter",
+      "create": {
+        "race": 2,
+        "class": 3
+      },
+      "level": 80
+    }
+  ],
+  "steps": [
+    {
+      "action": "learn",
+      "label": "Exotic beasts too",
+      "spell": 53270
+    },
+    {
+      "action": "pet_create",
+      "label": "Deathmaw Wolf",
+      "entry": 3470000
+    },
+    {
+      "action": "assert",
+      "label": "Deathmaw Wolf: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Deathmaw Wolf: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Curious Kitten",
+      "entry": 3470006
+    },
+    {
+      "action": "assert",
+      "label": "Curious Kitten: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Curious Kitten: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Frost Crawler",
+      "entry": 3470018
+    },
+    {
+      "action": "assert",
+      "label": "Frost Crawler: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Frost Crawler: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Tula'rhun the Wanderer",
+      "entry": 3470036
+    },
+    {
+      "action": "assert",
+      "label": "Tula'rhun the Wanderer: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Tula'rhun the Wanderer: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Hulking Helboar",
+      "entry": 3470040
+    },
+    {
+      "action": "assert",
+      "label": "Hulking Helboar: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Hulking Helboar: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Bonepicker Felfeeder",
+      "entry": 3470054
+    },
+    {
+      "action": "assert",
+      "label": "Bonepicker Felfeeder: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Bonepicker Felfeeder: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Blueblood Crawler",
+      "entry": 3470062
+    },
+    {
+      "action": "assert",
+      "label": "Blueblood Crawler: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Blueblood Crawler: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Pale Saurid",
+      "entry": 3470099
+    },
+    {
+      "action": "assert",
+      "label": "Pale Saurid: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Pale Saurid: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Nergazurai",
+      "entry": 3470113
+    },
+    {
+      "action": "assert",
+      "label": "Nergazurai: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Nergazurai: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Azsuna Tortoise",
+      "entry": 3470114
+    },
+    {
+      "action": "assert",
+      "label": "Azsuna Tortoise: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Azsuna Tortoise: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Redrock Screecher",
+      "entry": 3470119
+    },
+    {
+      "action": "assert",
+      "label": "Redrock Screecher: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Redrock Screecher: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Dappled Cragdiver",
+      "entry": 3470124
+    },
+    {
+      "action": "assert",
+      "label": "Dappled Cragdiver: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Dappled Cragdiver: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Etherwyrm Shadewing",
+      "entry": 3470157
+    },
+    {
+      "action": "assert",
+      "label": "Etherwyrm Shadewing: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Etherwyrm Shadewing: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Amani Dragonhawk",
+      "entry": 3470163
+    },
+    {
+      "action": "assert",
+      "label": "Amani Dragonhawk: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Amani Dragonhawk: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Karapax",
+      "entry": 3470167
+    },
+    {
+      "action": "assert",
+      "label": "Karapax: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Karapax: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Gloom Stalker",
+      "entry": 3470171
+    },
+    {
+      "action": "assert",
+      "label": "Gloom Stalker: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Gloom Stalker: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Moonglow Sporebat",
+      "entry": 3470172
+    },
+    {
+      "action": "assert",
+      "label": "Moonglow Sporebat: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Moonglow Sporebat: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Ancient Skyfin",
+      "entry": 3470174
+    },
+    {
+      "action": "assert",
+      "label": "Ancient Skyfin: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Ancient Skyfin: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Pale Cobra",
+      "entry": 3470181
+    },
+    {
+      "action": "assert",
+      "label": "Pale Cobra: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Pale Cobra: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Fluttering Sapphire",
+      "entry": 3470219
+    },
+    {
+      "action": "assert",
+      "label": "Fluttering Sapphire: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Fluttering Sapphire: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Ronak",
+      "entry": 3470240
+    },
+    {
+      "action": "assert",
+      "label": "Ronak: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Ronak: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Sapphire Silithid",
+      "entry": 3470243
+    },
+    {
+      "action": "assert",
+      "label": "Sapphire Silithid: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Sapphire Silithid: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Razormouth Devourer",
+      "entry": 3470248
+    },
+    {
+      "action": "assert",
+      "label": "Razormouth Devourer: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Razormouth Devourer: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Aged Clefthoof",
+      "entry": 3470272
+    },
+    {
+      "action": "assert",
+      "label": "Aged Clefthoof: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Aged Clefthoof: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Aqir Stinger",
+      "entry": 3470277
+    },
+    {
+      "action": "assert",
+      "label": "Aqir Stinger: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Aqir Stinger: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Smoldering Hound",
+      "entry": 3470305
+    },
+    {
+      "action": "assert",
+      "label": "Smoldering Hound: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Smoldering Hound: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Dreadfur Vulpin",
+      "entry": 3470306
+    },
+    {
+      "action": "assert",
+      "label": "Dreadfur Vulpin: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Dreadfur Vulpin: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Unbound Darkhound",
+      "entry": 3470309
+    },
+    {
+      "action": "assert",
+      "label": "Unbound Darkhound: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Unbound Darkhound: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Primal Direhorn",
+      "entry": 3470310
+    },
+    {
+      "action": "assert",
+      "label": "Primal Direhorn: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Primal Direhorn: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Alpine Gryphon",
+      "entry": 3470315
+    },
+    {
+      "action": "assert",
+      "label": "Alpine Gryphon: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Alpine Gryphon: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Gargon Ironmaw",
+      "entry": 3470331
+    },
+    {
+      "action": "assert",
+      "label": "Gargon Ironmaw: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Gargon Ironmaw: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    },
+    {
+      "action": "pet_create",
+      "label": "Blistercreep Bottomfeeder",
+      "entry": 3470345
+    },
+    {
+      "action": "assert",
+      "label": "Blistercreep Bottomfeeder: a pet with a temperament",
+      "unit": "hunter.pet",
+      "metric": "pet_nature",
+      "min": 1,
+      "within_ms": 5000
+    },
+    {
+      "action": "assert",
+      "label": "Blistercreep Bottomfeeder: knows Growl",
+      "unit": "hunter.pet",
+      "metric": "knows_spell",
+      "equals": 1,
+      "spell": 61676
+    }
+  ]
+}

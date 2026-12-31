@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "name": "Menacing Roar and Guardian Instinct",
+  "description": "Written by tools/pets/gen_pet_abilities.py. Both cause the threat of the pet's own Growl. The roar only reaches who is already fighting, the instinct only works while the pet is meant to hold aggro.",
+  "timeout_ms": 180000,
+  "stop_on_failure": false,
+  "location": {
+    "map": 1,
+    "x": 295.4,
+    "y": -4563.5,
+    "z": 37.5
+  },
+  "actors": [
+    {
+      "id": "hunter",
+      "name": "Gthunter",
+      "create": {
+        "race": 2,
+        "class": 3
+      },
+      "level": 100
+    }
+  ],
+  "steps": [
+    {"action": "set_level", "level": 94},
+    {"action": "pet_create", "label": "A Tenacity pet of level 94", "entry": 17216},
+    {"action": "pet_autocast", "label": "Its hunter wants no Growl", "spell": 970001, "enabled": false},
+    {"action": "set_level", "level": 105},
+    {"action": "assert", "label": "The pet follows to level 100", "unit": "hunter.pet", "metric": "level", "equals": 100, "within_ms": 2000},
+    {"action": "assert", "label": "There it learned the roar", "unit": "hunter.pet", "metric": "knows_spell", "equals": 1, "spell": 970321},
+    {"action": "assert", "label": "But the roar stays off", "unit": "hunter.pet", "metric": "pet_autocast", "equals": 0, "spell": 970321},
+    {"action": "assert", "label": "And so does the next Growl", "unit": "hunter.pet", "metric": "pet_autocast", "equals": 0, "spell": 970002},
+    {"action": "set_level", "level": 100},
+    {"action": "pet_create", "label": "A new Tenacity pet", "entry": 17216},
+    {"action": "assert", "label": "It knows Menacing Roar", "unit": "hunter.pet", "metric": "knows_spell", "equals": 1, "spell": 970321},
+    {"action": "assert", "label": "Guardian Instinct reaches the hunter", "unit": "hunter", "metric": "aura", "equals": 1, "spell": 970322, "within_ms": 4000},
+    {"action": "assert", "label": "Growl is on", "unit": "hunter.pet", "metric": "pet_autocast", "equals": 1, "spell": 970002},
+    {"action": "assert", "label": "The roar is not", "unit": "hunter.pet", "metric": "pet_autocast", "equals": 0, "spell": 970321},
+    {"action": "spawn", "id": "first", "entry": 36, "distance": 3, "level": 1, "health": 100000000, "faction": 14, "passive": true},
+    {"action": "spawn", "id": "second", "entry": 36, "distance": 3, "level": 1, "health": 100000000, "faction": 14, "passive": true, "angle": 1.5},
+    {"action": "spawn", "id": "idle", "entry": 36, "distance": 9, "level": 1, "health": 100000000, "faction": 14, "passive": true, "angle": -1.5},
+    {"action": "assert", "label": "The third one stands idle", "unit": "idle", "metric": "in_combat", "equals": 0},
+    {"action": "cast", "label": "The hunter draws the second one", "spell": 970002, "target": "second", "triggered": true},
+    {"action": "pet_autocast", "spell": 970321},
+    {"action": "assert", "label": "Growl went off", "unit": "hunter.pet", "metric": "pet_autocast", "equals": 0, "spell": 970002},
+    {"action": "pet_attack", "target": "first"},
+    {"action": "assert", "label": "The pet roars", "unit": "hunter.pet", "metric": "spell_cooldown_ms", "spell": 970321, "min": 1, "within_ms": 30000},
+    {"action": "assert", "label": "The roar reaches the one the pet fights", "unit": "first", "metric": "threat", "within_ms": 2000, "target": "hunter.pet", "min": 3200},
+    {"action": "assert", "label": "And the second one, like a Growl", "unit": "second", "metric": "threat", "within_ms": 2000, "target": "hunter.pet", "min": 3200},
+    {"action": "assert", "label": "But draws nobody in", "unit": "idle", "metric": "in_combat", "equals": 0},
+    {"action": "despawn", "target": "first"},
+    {"action": "despawn", "target": "second"},
+    {"action": "despawn", "target": "idle"},
+    {"action": "pet_autocast", "label": "No aggro spell on", "spell": 970321, "enabled": false},
+    {"action": "spawn", "id": "main", "entry": 36, "distance": 3, "level": 1, "health": 100000000, "faction": 14, "passive": true},
+    {"action": "pet_attack", "target": "main"},
+    {"action": "wait", "ms": 2000},
+    {"action": "spawn", "id": "striker", "entry": 36, "distance": 2, "level": 100, "health": 100000000, "faction": 14, "passive": false, "angle": 0.5},
+    {"action": "cast", "label": "The hunter draws the striker", "spell": 970002, "target": "striker", "triggered": true},
+    {"action": "wait", "ms": 8000},
+    {"action": "assert", "label": "Without an aggro spell the pet leaves the striker alone", "unit": "striker", "metric": "threat", "equals": 0, "target": "hunter.pet"},
+    {"action": "pet_autocast", "spell": 970002},
+    {"action": "assert", "label": "With Growl on it growls at who strikes the hunter", "unit": "striker", "metric": "threat", "within_ms": 25000, "target": "hunter.pet", "min": 3200},
+    {"action": "despawn", "target": "main"},
+    {"action": "despawn", "target": "striker"}
+  ]
+}

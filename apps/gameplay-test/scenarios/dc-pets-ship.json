@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "name": "Pets and ships: put away aboard, back ashore",
+  "description": "The Feathermoon Ferry (177233) stays on map 1 and halts 26 yards from the dock of the Forgotten Coast for 30 seconds, about once in 3 minutes. No ship carries a pet: before the rule of 2026-12-30 the pet stayed on the dock and was dismissed at 250 yards.",
+  "timeout_ms": 540000,
+  "stop_on_failure": true,
+  "location": { "map": 1, "x": -4347.46, "y": 2415.11, "z": 8.0 },
+  "actors": [
+    { "id": "hunter", "name": "Gthunter", "create": { "race": 2, "class": 3 }, "level": 80 }
+  ],
+  "steps": [
+    { "action": "pet_create", "label": "A wolf on the dock", "entry": 299 },
+    { "action": "assert", "unit": "hunter.pet", "metric": "distance", "target": "hunter", "max": 5, "within_ms": 5000 },
+    { "action": "snapshot", "unit": "hunter", "metric": "pet_rows", "save_as": "rows" },
+    { "action": "board_ship", "label": "Wait for the ferry and board it", "entry": 177233, "range": 45, "timeout_ms": 330000 },
+    { "action": "assert", "label": "Aboard: the pet is put away", "unit": "hunter.pet", "metric": "exists", "equals": 0, "within_ms": 3000 },
+    { "action": "cast", "label": "Aboard: Call Pet is refused", "spell": 883, "require_known": false, "expect": 66 },
+    { "action": "wait", "label": "The ferry leaves", "ms": 60000 },
+    { "action": "assert", "label": "At sea: still put away", "unit": "hunter.pet", "metric": "exists", "equals": 0 },
+    { "action": "leave_ship", "label": "Off the ferry" },
+    { "action": "assert", "label": "Ashore: the pet is back beside its owner", "unit": "hunter.pet", "metric": "distance", "target": "hunter", "max": 10, "within_ms": 5000 },
+    { "action": "assert", "label": "It is the same pet, no second one", "unit": "hunter", "metric": "pet_rows", "relative_to": "rows", "equals": 0, "within_ms": 5000 }
+  ]
+}

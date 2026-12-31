@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "name": "Balance: heirlooms scale every level up to 255",
+  "description": "Heirloom Robes of Insight (300349, DC set, ScalingStatDistribution 517 = intellect at the chest budget, cloth chest armor) and Exquisite Sunderseer Mantle (44107, stock, SSD 306 extended to MaxLevel 255: spell power, stamina, crit, resilience, cloth shoulder armor) on a bare mage. Each value is ScalingStatValues(level) x the SSD modifier / 10000 from the server DBCs, so the check catches an unwired item row, a DBC that stops at 80 and a scaling hook that adds a boost. The pieces come off before each level's bare snapshot.",
+  "timeout_ms": 180000,
+  "cleanup": {"restore_level": true},
+  "actors": [
+    {"id": "mage", "name": "Gtmage", "create": {"race": 1, "class": 8}, "level": 80}
+  ],
+  "steps": [
+    {"action": "unequip", "label": "Shoulder and chest slots empty, so each piece is measured alone", "slot": 2},
+    {"action": "unequip", "slot": 4},
+    {"action": "log", "message": "Level 80"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "intellect", "save_as": "int80"},
+    {"action": "snapshot", "unit": "mage", "metric": "armor", "save_as": "armor80"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "stamina", "save_as": "sta80"},
+    {"action": "snapshot", "unit": "mage", "metric": "spell_power", "save_as": "sp80"},
+    {"action": "snapshot", "metric": "rating", "rating": "crit_spell", "save_as": "crit80"},
+    {"action": "snapshot", "metric": "rating", "rating": "resilience", "save_as": "res80"},
+    {"action": "equip", "item": 300349},
+    {
+      "action": "assert", "label": "Robes of Insight: 131 intellect at level 80", "metric": "stat",
+      "stat": "intellect", "relative_to": "int80", "equals": 131, "within_ms": 2000
+    },
+    {
+      "action": "assert", "label": "Robes of Insight: 280 armor (cloth chest curve)", "metric": "armor",
+      "relative_to": "armor80", "equals": 280
+    },
+    {"action": "equip", "item": 44107},
+    {
+      "action": "assert", "label": "Sunderseer Mantle: 59 spell power at level 80", "metric": "spell_power",
+      "relative_to": "sp80", "equals": 59, "within_ms": 2000
+    },
+    {"action": "assert", "metric": "stat", "stat": "stamina", "relative_to": "sta80", "equals": 51},
+    {"action": "assert", "metric": "rating", "rating": "crit_spell", "relative_to": "crit80", "equals": 34},
+    {"action": "assert", "metric": "rating", "rating": "resilience", "relative_to": "res80", "equals": 51},
+    {
+      "action": "assert", "label": "Both pieces' armor (shoulder curve added)", "metric": "armor",
+      "relative_to": "armor80", "equals": 490
+    },
+    {"action": "log", "message": "Level 100"},
+    {"action": "set_level", "level": 100},
+    {"action": "remove_item", "item": 300349},
+    {"action": "remove_item", "item": 44107},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "intellect", "save_as": "int100"},
+    {"action": "snapshot", "unit": "mage", "metric": "armor", "save_as": "armor100"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "stamina", "save_as": "sta100"},
+    {"action": "snapshot", "unit": "mage", "metric": "spell_power", "save_as": "sp100"},
+    {"action": "snapshot", "metric": "rating", "rating": "crit_spell", "save_as": "crit100"},
+    {"action": "snapshot", "metric": "rating", "rating": "resilience", "save_as": "res100"},
+    {"action": "equip", "item": 300349},
+    {
+      "action": "assert", "label": "Robes of Insight: 164 intellect at level 100", "metric": "stat",
+      "stat": "intellect", "relative_to": "int100", "equals": 164, "within_ms": 2000
+    },
+    {
+      "action": "assert", "label": "Robes of Insight: 351 armor (cloth chest curve)", "metric": "armor",
+      "relative_to": "armor100", "equals": 351
+    },
+    {"action": "equip", "item": 44107},
+    {
+      "action": "assert", "label": "Sunderseer Mantle: 75 spell power at level 100", "metric": "spell_power",
+      "relative_to": "sp100", "equals": 75, "within_ms": 2000
+    },
+    {"action": "assert", "metric": "stat", "stat": "stamina", "relative_to": "sta100", "equals": 64},
+    {"action": "assert", "metric": "rating", "rating": "crit_spell", "relative_to": "crit100", "equals": 42},
+    {"action": "assert", "metric": "rating", "rating": "resilience", "relative_to": "res100", "equals": 64},
+    {
+      "action": "assert", "label": "Both pieces' armor (shoulder curve added)", "metric": "armor",
+      "relative_to": "armor100", "equals": 615
+    },
+    {"action": "log", "message": "Level 130"},
+    {"action": "set_level", "level": 130},
+    {"action": "remove_item", "item": 300349},
+    {"action": "remove_item", "item": 44107},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "intellect", "save_as": "int130"},
+    {"action": "snapshot", "unit": "mage", "metric": "armor", "save_as": "armor130"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "stamina", "save_as": "sta130"},
+    {"action": "snapshot", "unit": "mage", "metric": "spell_power", "save_as": "sp130"},
+    {"action": "snapshot", "metric": "rating", "rating": "crit_spell", "save_as": "crit130"},
+    {"action": "snapshot", "metric": "rating", "rating": "resilience", "save_as": "res130"},
+    {"action": "equip", "item": 300349},
+    {
+      "action": "assert", "label": "Robes of Insight: 217 intellect at level 130", "metric": "stat",
+      "stat": "intellect", "relative_to": "int130", "equals": 217, "within_ms": 2000
+    },
+    {
+      "action": "assert", "label": "Robes of Insight: 464 armor (cloth chest curve)", "metric": "armor",
+      "relative_to": "armor130", "equals": 464
+    },
+    {"action": "equip", "item": 44107},
+    {
+      "action": "assert", "label": "Sunderseer Mantle: 99 spell power at level 130", "metric": "spell_power",
+      "relative_to": "sp130", "equals": 99, "within_ms": 2000
+    },
+    {"action": "assert", "metric": "stat", "stat": "stamina", "relative_to": "sta130", "equals": 84},
+    {"action": "assert", "metric": "rating", "rating": "crit_spell", "relative_to": "crit130", "equals": 56},
+    {"action": "assert", "metric": "rating", "rating": "resilience", "relative_to": "res130", "equals": 84},
+    {
+      "action": "assert", "label": "Both pieces' armor (shoulder curve added)", "metric": "armor",
+      "relative_to": "armor130", "equals": 812
+    },
+    {"action": "log", "message": "Level 160"},
+    {"action": "set_level", "level": 160},
+    {"action": "remove_item", "item": 300349},
+    {"action": "remove_item", "item": 44107},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "intellect", "save_as": "int160"},
+    {"action": "snapshot", "unit": "mage", "metric": "armor", "save_as": "armor160"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "stamina", "save_as": "sta160"},
+    {"action": "snapshot", "unit": "mage", "metric": "spell_power", "save_as": "sp160"},
+    {"action": "snapshot", "metric": "rating", "rating": "crit_spell", "save_as": "crit160"},
+    {"action": "snapshot", "metric": "rating", "rating": "resilience", "save_as": "res160"},
+    {"action": "equip", "item": 300349},
+    {
+      "action": "assert", "label": "Robes of Insight: 272 intellect at level 160", "metric": "stat",
+      "stat": "intellect", "relative_to": "int160", "equals": 272, "within_ms": 2000
+    },
+    {
+      "action": "assert", "label": "Robes of Insight: 582 armor (cloth chest curve)", "metric": "armor",
+      "relative_to": "armor160", "equals": 582
+    },
+    {"action": "equip", "item": 44107},
+    {
+      "action": "assert", "label": "Sunderseer Mantle: 124 spell power at level 160", "metric": "spell_power",
+      "relative_to": "sp160", "equals": 124, "within_ms": 2000
+    },
+    {"action": "assert", "metric": "stat", "stat": "stamina", "relative_to": "sta160", "equals": 106},
+    {"action": "assert", "metric": "rating", "rating": "crit_spell", "relative_to": "crit160", "equals": 70},
+    {"action": "assert", "metric": "rating", "rating": "resilience", "relative_to": "res160", "equals": 106},
+    {
+      "action": "assert", "label": "Both pieces' armor (shoulder curve added)", "metric": "armor",
+      "relative_to": "armor160", "equals": 1019
+    },
+    {"action": "log", "message": "Level 200"},
+    {"action": "set_level", "level": 200},
+    {"action": "remove_item", "item": 300349},
+    {"action": "remove_item", "item": 44107},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "intellect", "save_as": "int200"},
+    {"action": "snapshot", "unit": "mage", "metric": "armor", "save_as": "armor200"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "stamina", "save_as": "sta200"},
+    {"action": "snapshot", "unit": "mage", "metric": "spell_power", "save_as": "sp200"},
+    {"action": "snapshot", "metric": "rating", "rating": "crit_spell", "save_as": "crit200"},
+    {"action": "snapshot", "metric": "rating", "rating": "resilience", "save_as": "res200"},
+    {"action": "equip", "item": 300349},
+    {
+      "action": "assert", "label": "Robes of Insight: 351 intellect at level 200", "metric": "stat",
+      "stat": "intellect", "relative_to": "int200", "equals": 351, "within_ms": 2000
+    },
+    {
+      "action": "assert", "label": "Robes of Insight: 750 armor (cloth chest curve)", "metric": "armor",
+      "relative_to": "armor200", "equals": 750
+    },
+    {"action": "equip", "item": 44107},
+    {
+      "action": "assert", "label": "Sunderseer Mantle: 159 spell power at level 200", "metric": "spell_power",
+      "relative_to": "sp200", "equals": 159, "within_ms": 2000
+    },
+    {"action": "assert", "metric": "stat", "stat": "stamina", "relative_to": "sta200", "equals": 136},
+    {"action": "assert", "metric": "rating", "rating": "crit_spell", "relative_to": "crit200", "equals": 91},
+    {"action": "assert", "metric": "rating", "rating": "resilience", "relative_to": "res200", "equals": 136},
+    {
+      "action": "assert", "label": "Both pieces' armor (shoulder curve added)", "metric": "armor",
+      "relative_to": "armor200", "equals": 1313
+    },
+    {"action": "log", "message": "Level 255"},
+    {"action": "set_level", "level": 255},
+    {"action": "remove_item", "item": 300349},
+    {"action": "remove_item", "item": 44107},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "intellect", "save_as": "int255"},
+    {"action": "snapshot", "unit": "mage", "metric": "armor", "save_as": "armor255"},
+    {"action": "snapshot", "unit": "mage", "metric": "stat", "stat": "stamina", "save_as": "sta255"},
+    {"action": "snapshot", "unit": "mage", "metric": "spell_power", "save_as": "sp255"},
+    {"action": "snapshot", "metric": "rating", "rating": "crit_spell", "save_as": "crit255"},
+    {"action": "snapshot", "metric": "rating", "rating": "resilience", "save_as": "res255"},
+    {"action": "equip", "item": 300349},
+    {
+      "action": "assert", "label": "Robes of Insight: 468 intellect at level 255", "metric": "stat",
+      "stat": "intellect", "relative_to": "int255", "equals": 468, "within_ms": 2000
+    },
+    {
+      "action": "assert", "label": "Robes of Insight: 1000 armor (cloth chest curve)", "metric": "armor",
+      "relative_to": "armor255", "equals": 1000
+    },
+    {"action": "equip", "item": 44107},
+    {
+      "action": "assert", "label": "Sunderseer Mantle: 212 spell power at level 255", "metric": "spell_power",
+      "relative_to": "sp255", "equals": 212, "within_ms": 2000
+    },
+    {"action": "assert", "metric": "stat", "stat": "stamina", "relative_to": "sta255", "equals": 181},
+    {"action": "assert", "metric": "rating", "rating": "crit_spell", "relative_to": "crit255", "equals": 121},
+    {"action": "assert", "metric": "rating", "rating": "resilience", "relative_to": "res255", "equals": 181},
+    {
+      "action": "assert", "label": "Both pieces' armor (shoulder curve added)", "metric": "armor",
+      "relative_to": "armor255", "equals": 1750
+    }
+  ]
+}

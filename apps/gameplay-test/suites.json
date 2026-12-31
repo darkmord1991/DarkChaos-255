@@ -1,0 +1,78 @@
+{
+  "suites": {
+    "smoke": {
+      "description": "After every deploy, about half a minute: the harness itself and one check per DC system",
+      "scenarios": [
+        "harness-smoke.json",
+        "harness-log-capture.json",
+        "mage-spellbook-and-frostbolt.json",
+        "dc-item-upgrade-stats.json",
+        "dc-battle-res-open-world.json",
+        "dc-mythicplus-keystone-preconditions.json",
+        "dc-prestige-aura.json",
+        "dc-pets-smoke.json"
+      ]
+    },
+    "balance": {
+      "description": "Stat, rating, buff, heirloom and creature numbers against the tables (levels 80-255)",
+      "scenarios": [
+        "dc-balance-*.json",
+        "dc-prestige-auras-all-levels.json",
+        "dc-item-upgrade-tiers.json",
+        "dc-mount-speed-riding.json",
+        "dc-well-rested-xp.json"
+      ]
+    },
+    "professions": {
+      "description": "Profession systems without the long craft runs: rank caps, first-craft XP, titles, orders, kits",
+      "scenarios": [
+        "dc-professions-*.json"
+      ],
+      "exclude": [
+        "dc-professions-craft-*.json"
+      ]
+    },
+    "regression": {
+      "description": "Smoke, balance and professions: everything that finishes in minutes",
+      "include": [
+        "smoke",
+        "balance",
+        "professions"
+      ]
+    },
+    "crafts": {
+      "description": "Every recipe above skill 450 crafted for real: hours, run it detached",
+      "scenarios": [
+        "dc-professions-craft-*.json"
+      ]
+    },
+    "pets": {
+      "description": "Combat pets of the lab characters: movement, handling, the stable, temperaments, quirks, food, the bond and the introduction quests",
+      "scenarios": [
+        "dc-pets-*.json"
+      ]
+    },
+    "destructive": {
+      "description": "Changes persistent progression: needs --destructive and DC.GameplayTest.AllowDestructive = 1",
+      "scenarios": [
+        "dc-prestige-level-drop.json"
+      ]
+    },
+    "bosses": {
+      "description": "Every boss of the raids and dungeons once, killed by the harness, about 80 minutes: on the live server only through apps/content-sweep/boss_tour.py",
+      "scenarios": [
+        "dc-boss-tour-*.json"
+      ]
+    },
+    "all": {
+      "description": "Every scenario; destructive ones are skipped unless --destructive is given",
+      "include": [
+        "regression",
+        "crafts",
+        "pets",
+        "bosses",
+        "destructive"
+      ]
+    }
+  }
+}

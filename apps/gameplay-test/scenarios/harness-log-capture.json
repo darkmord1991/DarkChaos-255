@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "name": "Harness log capture: server log lines reach log_count and the report",
+  "description": "Exercises the log capture itself with the scenario's own markers (the `log` action writes to scripts.dc.test.mark), so a failure here is a harness problem. Needs DC.GameplayTest.LogCapture = 1 and a logger that lets scripts.dc lines through at info (Logger.scripts.dc=4, the shipped config).",
+  "timeout_ms": 60000,
+  "log_capture": "info",
+  "actors": [
+    { "id": "hero", "name": "Gtwarrior", "create": { "race": 1, "class": 1 }, "level": 80 }
+  ],
+  "steps": [
+    {
+      "action": "snapshot", "label": "Marker errors before the first marker",
+      "metric": "log_count", "category": "scripts.dc.test.mark", "save_as": "errors_before"
+    },
+    { "action": "log", "message": "log capture marker one for Gtwarrior", "severity": "error" },
+    {
+      "action": "assert", "label": "An error line is counted by its text",
+      "metric": "log_count", "category": "scripts.dc.test.mark", "text": "marker one", "equals": 1
+    },
+    {
+      "action": "assert", "label": "relative_to counts the lines since a snapshot",
+      "metric": "log_count", "category": "scripts.dc.test.mark", "relative_to": "errors_before", "equals": 1
+    },
+    {
+      "action": "assert", "label": "mentions finds lines that name an actor's character; a category covers the ones below it",
+      "metric": "log_count", "category": "scripts.dc.test", "mentions": "hero", "min": 1
+    },
+    { "action": "log", "message": "log capture marker two", "severity": "warn" },
+    {
+      "action": "assert", "label": "A severity counts that severity and everything worse",
+      "metric": "log_count", "severity": "warn", "category": "scripts.dc.test.mark", "equals": 2
+    },
+    {
+      "action": "assert", "label": "A warning is not an error",
+      "metric": "log_count", "category": "scripts.dc.test.mark", "equals": 1
+    },
+    { "action": "log", "message": "log capture marker three" },
+    {
+      "action": "assert", "label": "A plain log step is an info line",
+      "metric": "log_count", "severity": "info", "category": "scripts.dc.test.mark", "equals": 3
+    },
+    {
+      "action": "assert", "label": "A text nobody logged is not found",
+      "metric": "log_count", "severity": "info", "text": "no such line anywhere 7f3a91", "equals": 0
+    },
+    {
+      "action": "assert", "label": "A category stops at a dot: scripts.dc.tes is not scripts.dc.test",
+      "metric": "log_count", "severity": "info", "category": "scripts.dc.tes", "equals": 0
+    }
+  ]
+}

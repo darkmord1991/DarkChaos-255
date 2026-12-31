@@ -1,0 +1,206 @@
+{
+  "schema": 1,
+  "name": "Balance: a bare mage's health, mana and spell crit per level match the 255 tables",
+  "description": "A human mage with no gear or talents at levels 80-255: stamina and intellect straight from player_class_stats (human race modifiers are 0), max health = BaseHP + 10 per stamina above 20, max mana = BaseMana + 15 per intellect above 20, spell crit = gtChanceToSpellCritBase + intellect x gtChanceToSpellCrit(level). Catches an edited or truncated class-stat or GT table and anything that adds hidden stats to players. Expected values come from the world tables; regenerate it with gen_balance_scenarios.py when they change.",
+  "timeout_ms": 120000,
+  "cleanup": {"restore_level": true},
+  "actors": [
+    {"id": "mage", "name": "Gtmage", "create": {"race": 1, "class": 8}, "level": 80}
+  ],
+  "steps": [
+    {"action": "unequip", "label": "Bare mage: every slot empty (login heirlooms, starting gear)", "slot": 0},
+    {"action": "unequip", "slot": 1},
+    {"action": "unequip", "slot": 2},
+    {"action": "unequip", "slot": 3},
+    {"action": "unequip", "slot": 4},
+    {"action": "unequip", "slot": 5},
+    {"action": "unequip", "slot": 6},
+    {"action": "unequip", "slot": 7},
+    {"action": "unequip", "slot": 8},
+    {"action": "unequip", "slot": 9},
+    {"action": "unequip", "slot": 10},
+    {"action": "unequip", "slot": 11},
+    {"action": "unequip", "slot": 12},
+    {"action": "unequip", "slot": 13},
+    {"action": "unequip", "slot": 14},
+    {"action": "unequip", "slot": 15},
+    {"action": "unequip", "slot": 16},
+    {"action": "unequip", "slot": 17},
+    {"action": "unequip", "slot": 18},
+    {"action": "log", "message": "Level 80"},
+    {
+      "action": "assert", "label": "player_class_stats: 59 stamina at level 80", "metric": "stat", "stat": "stamina",
+      "equals": 59
+    },
+    {
+      "action": "assert", "label": "player_class_stats: 181 intellect at level 80", "metric": "stat",
+      "stat": "intellect", "equals": 181
+    },
+    {
+      "action": "assert", "label": "Base health 6963 + 10 per stamina above 20 = 7373", "metric": "max_health",
+      "equals": 7373
+    },
+    {
+      "action": "assert", "label": "Base mana 3268 + 15 per intellect above 20 = 5703", "metric": "max_power",
+      "power": "mana", "equals": 5703
+    },
+    {
+      "action": "assert", "label": "Spell crit 1.9935% from intellect (gtChanceToSpellCrit)", "metric": "crit_pct",
+      "attack": "spell", "equals": 1.9935, "tolerance": 0.002
+    },
+    {"action": "log", "message": "Level 100"},
+    {"action": "set_level", "level": 100},
+    {
+      "action": "assert", "label": "player_class_stats: 79 stamina at level 100", "metric": "stat", "stat": "stamina",
+      "equals": 79
+    },
+    {
+      "action": "assert", "label": "player_class_stats: 241 intellect at level 100", "metric": "stat",
+      "stat": "intellect", "equals": 241
+    },
+    {
+      "action": "assert", "label": "Base health 16623 + 10 per stamina above 20 = 17233", "metric": "max_health",
+      "equals": 17233
+    },
+    {
+      "action": "assert", "label": "Base mana 5328 + 15 per intellect above 20 = 8663", "metric": "max_power",
+      "power": "mana", "equals": 8663
+    },
+    {
+      "action": "assert", "label": "Spell crit 1.6702% from intellect (gtChanceToSpellCrit)", "metric": "crit_pct",
+      "attack": "spell", "equals": 1.6702, "tolerance": 0.002
+    },
+    {"action": "log", "message": "Level 130"},
+    {"action": "set_level", "level": 130},
+    {
+      "action": "assert", "label": "player_class_stats: 109 stamina at level 130", "metric": "stat",
+      "stat": "stamina", "equals": 109
+    },
+    {
+      "action": "assert", "label": "player_class_stats: 331 intellect at level 130", "metric": "stat",
+      "stat": "intellect", "equals": 331
+    },
+    {
+      "action": "assert", "label": "Base health 31113 + 10 per stamina above 20 = 32023", "metric": "max_health",
+      "equals": 32023
+    },
+    {
+      "action": "assert", "label": "Base mana 8418 + 15 per intellect above 20 = 13103", "metric": "max_power",
+      "power": "mana", "equals": 13103
+    },
+    {
+      "action": "assert", "label": "Spell crit 1.6228% from intellect (gtChanceToSpellCrit)", "metric": "crit_pct",
+      "attack": "spell", "equals": 1.6228, "tolerance": 0.002
+    },
+    {"action": "log", "message": "Level 160"},
+    {"action": "set_level", "level": 160},
+    {
+      "action": "assert", "label": "player_class_stats: 139 stamina at level 160", "metric": "stat",
+      "stat": "stamina", "equals": 139
+    },
+    {
+      "action": "assert", "label": "player_class_stats: 421 intellect at level 160", "metric": "stat",
+      "stat": "intellect", "equals": 421
+    },
+    {
+      "action": "assert", "label": "Base health 45603 + 10 per stamina above 20 = 46813", "metric": "max_health",
+      "equals": 46813
+    },
+    {
+      "action": "assert", "label": "Base mana 11508 + 15 per intellect above 20 = 17543", "metric": "max_power",
+      "power": "mana", "equals": 17543
+    },
+    {
+      "action": "assert", "label": "Spell crit 1.5268% from intellect (gtChanceToSpellCrit)", "metric": "crit_pct",
+      "attack": "spell", "equals": 1.5268, "tolerance": 0.002
+    },
+    {"action": "log", "message": "Level 170"},
+    {"action": "set_level", "level": 170},
+    {
+      "action": "assert", "label": "player_class_stats: 149 stamina at level 170", "metric": "stat",
+      "stat": "stamina", "equals": 149
+    },
+    {
+      "action": "assert", "label": "player_class_stats: 451 intellect at level 170", "metric": "stat",
+      "stat": "intellect", "equals": 451
+    },
+    {
+      "action": "assert", "label": "Base health 50433 + 10 per stamina above 20 = 51743", "metric": "max_health",
+      "equals": 51743
+    },
+    {
+      "action": "assert", "label": "Base mana 12538 + 15 per intellect above 20 = 19023", "metric": "max_power",
+      "power": "mana", "equals": 19023
+    },
+    {
+      "action": "assert", "label": "Spell crit 1.4992% from intellect (gtChanceToSpellCrit)", "metric": "crit_pct",
+      "attack": "spell", "equals": 1.4992, "tolerance": 0.002
+    },
+    {"action": "log", "message": "Level 190"},
+    {"action": "set_level", "level": 190},
+    {
+      "action": "assert", "label": "player_class_stats: 169 stamina at level 190", "metric": "stat",
+      "stat": "stamina", "equals": 169
+    },
+    {
+      "action": "assert", "label": "player_class_stats: 511 intellect at level 190", "metric": "stat",
+      "stat": "intellect", "equals": 511
+    },
+    {
+      "action": "assert", "label": "Base health 60093 + 10 per stamina above 20 = 61603", "metric": "max_health",
+      "equals": 61603
+    },
+    {
+      "action": "assert", "label": "Base mana 14598 + 15 per intellect above 20 = 21983", "metric": "max_power",
+      "power": "mana", "equals": 21983
+    },
+    {
+      "action": "assert", "label": "Spell crit 1.4501% from intellect (gtChanceToSpellCrit)", "metric": "crit_pct",
+      "attack": "spell", "equals": 1.4501, "tolerance": 0.002
+    },
+    {"action": "log", "message": "Level 200"},
+    {"action": "set_level", "level": 200},
+    {
+      "action": "assert", "label": "player_class_stats: 179 stamina at level 200", "metric": "stat",
+      "stat": "stamina", "equals": 179
+    },
+    {
+      "action": "assert", "label": "player_class_stats: 541 intellect at level 200", "metric": "stat",
+      "stat": "intellect", "equals": 541
+    },
+    {
+      "action": "assert", "label": "Base health 64923 + 10 per stamina above 20 = 66533", "metric": "max_health",
+      "equals": 66533
+    },
+    {
+      "action": "assert", "label": "Base mana 15628 + 15 per intellect above 20 = 23463", "metric": "max_power",
+      "power": "mana", "equals": 23463
+    },
+    {
+      "action": "assert", "label": "Spell crit 1.4282% from intellect (gtChanceToSpellCrit)", "metric": "crit_pct",
+      "attack": "spell", "equals": 1.4282, "tolerance": 0.002
+    },
+    {"action": "log", "message": "Level 255"},
+    {"action": "set_level", "level": 255},
+    {
+      "action": "assert", "label": "player_class_stats: 234 stamina at level 255", "metric": "stat",
+      "stat": "stamina", "equals": 234
+    },
+    {
+      "action": "assert", "label": "player_class_stats: 706 intellect at level 255", "metric": "stat",
+      "stat": "intellect", "equals": 706
+    },
+    {
+      "action": "assert", "label": "Base health 91488 + 10 per stamina above 20 = 93648", "metric": "max_health",
+      "equals": 93648
+    },
+    {
+      "action": "assert", "label": "Base mana 21293 + 15 per intellect above 20 = 31603", "metric": "max_power",
+      "power": "mana", "equals": 31603
+    },
+    {
+      "action": "assert", "label": "Spell crit 1.3317% from intellect (gtChanceToSpellCrit)", "metric": "crit_pct",
+      "attack": "spell", "equals": 1.3317, "tolerance": 0.002
+    }
+  ]
+}
