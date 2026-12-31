@@ -31,6 +31,7 @@
 #include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "UpdateData.h"
 #include "Vehicle.h"
 #include "WorldModel.h"
 #include <algorithm>

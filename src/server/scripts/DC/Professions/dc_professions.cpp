@@ -658,7 +658,7 @@ namespace
         if (!s_gatheringXpBots && IsBotPlayer(player))
             return;
 
-        uint32 xp = uint32(Acore::XP::BaseGain(level, level, CONTENT_71_80) * sWorld->getRate(RATE_XP_KILL)
+        uint32 xp = uint32(Acore::XP::BaseGain(level, level, CONTENT_71_80) * sWorld->getFloatConfig(RATE_XP_KILL)
             * s_gatheringXpFactor.load());
         if (!xp)
             return;
@@ -787,7 +787,7 @@ namespace
         if (!s_firstCraftXpBots && IsBotPlayer(player))
             return;
 
-        uint32 const xp = uint32(Acore::XP::BaseGain(level, level, CONTENT_71_80) * sWorld->getRate(RATE_XP_KILL)
+        uint32 const xp = uint32(Acore::XP::BaseGain(level, level, CONTENT_71_80) * sWorld->getFloatConfig(RATE_XP_KILL)
             * s_firstCraftXpFactor.load());
         if (!xp || !crafts->spells.insert(spellId).second)
             return;

@@ -43,6 +43,7 @@
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "TC9Sidecar.h"
+#include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "Util.h"
 #include "World.h"
@@ -1886,7 +1887,10 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         AllowedLooterSet looters = item->GetAllowedLooters();
                         Item* _item = player->StoreNewItem(dest, roll->itemid, true, item->randomPropertyId, looters);
                         if (_item)
+                        {
+                            player->SendNewItem(_item, item->count, false, false, true);
                             sScriptMgr->OnPlayerGroupRollRewardItem(player, _item, item->count, NEED, roll);
+                        }
                         player->UpdateLootAchievements(item, roll->getLoot());
                     }
                     else
@@ -1967,7 +1971,10 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                             AllowedLooterSet looters = item->GetAllowedLooters();
                             Item* _item = player->StoreNewItem(dest, roll->itemid, true, item->randomPropertyId, looters);
                             if (_item)
+                            {
+                                player->SendNewItem(_item, item->count, false, false, true);
                                 sScriptMgr->OnPlayerGroupRollRewardItem(player, _item, item->count, GREED, roll);
+                            }
                             player->UpdateLootAchievements(item, roll->getLoot());
                         }
                         else
@@ -1996,27 +2003,25 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(roll->itemid);
                         player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CAST_SPELL, 13262); // Disenchant
 
-                        // Each product is stored, or mailed when it does not fit. Bag space used to be checked for
-                        // the rolled item instead: when that fit, AutoStoreLoot dropped any product without room.
                         Loot loot;
                         loot.FillLoot(pProto->DisenchantID, LootTemplates_Disenchant, player, true);
 
-                        uint32 max_slot = loot.GetMaxSlotInLootFor(player);
-                        for (uint32 i = 0; i < max_slot; ++i)
+                        uint32 maxSlot = loot.GetMaxSlotInLootFor(player);
+                        for (uint32 i = 0; i < maxSlot; ++i)
                         {
                             LootItem* lootItem = loot.LootItemInSlot(i, player);
                             if (!lootItem)
                                 continue;
 
+                            // Check space per material so enchanting bags and partial stacks work
                             ItemPosCountVec dest;
-                            InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, lootItem->itemid,
-                                lootItem->count);
+                            InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest,
+                                lootItem->itemid, lootItem->count);
                             if (msg == EQUIP_ERR_OK)
                             {
                                 Item* pItem = player->StoreNewItem(dest, lootItem->itemid, true,
                                     lootItem->randomPropertyId);
-                                if (pItem)
-                                    player->SendNewItem(pItem, lootItem->count, false, false, true);
+                                player->SendNewItem(pItem, lootItem->count, false, false, true);
                             }
                             else
                             {
