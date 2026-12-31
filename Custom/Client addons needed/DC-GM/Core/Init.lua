@@ -335,8 +335,9 @@ function InitControls()
   AzerothAdmin:PrepareScript(ma_loadscriptsbutton               , Locale["tt_ReloadScriptsButton"]        , function() AzerothAdminCommands.ReloadScripts() end)
   AzerothAdmin:PrepareScript(ma_updatedelaybutton               , nil                                     , function()
     if ma_delayparam then
-      AzerothAdmin.db.profile.style.delayparam = ma_delayparam:GetText()
-      AzerothAdmin:Print("Update frequency saved: " .. ma_delayparam:GetText())
+      ma_delayparam:SetText(AzerothAdmin.ServerStats:SetInfoInterval(ma_delayparam:GetText()))
+      ma_delayparam:ClearFocus()
+      AzerothAdmin:Print("Update frequency saved: " .. ma_delayparam:GetText() .. " seconds")
     end
   end)
 

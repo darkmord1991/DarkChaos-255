@@ -56,6 +56,7 @@ SIM.LoadFile(ROOT .. "Libraries/Graph-1.0/Graph-1.0.lua", "DC-GM", {})
 FrameLib = LibStub("FrameLib-1.0")
 SIM.LoadFile(ROOT .. "Commands/DC.lua", "DC-GM", {})
 SIM.LoadFile(ROOT .. "Commands/ServerLoad.lua", "DC-GM", {})
+SIM.LoadFile(ROOT .. "Frames/Frames_Charts.lua", "DC-GM", {})
 SIM.LoadFile(ROOT .. "Frames/Frames_ServerLoad.lua", "DC-GM", {})
 noNewErrors("the files load")
 
@@ -175,11 +176,34 @@ ok(#changes == 2 and changes[1].name == "group" and changes[1].points[5][2] == 2
     "changes per minute by reason")
 ok(ServerLoad:GetSeries("cost")[1].points[5][2] == 2.5, "ms per second for changes")
 
-local top, step = ServerLoad:GetAxis(22.4)
+local top, step = AzerothAdmin.Charts:GetAxis(22.4, 4)
 ok(step == 10 and top > 22.4, "a readable axis: " .. top .. " in steps of " .. step)
 local graph = ma_serverload_graph_tick
 ok(#graph.Data == 3 and #graph.Data[1].Points == 2, "the limit and both maps are drawn")
 ok(plain(window.rows[1].cells[1]:GetText()) == "Kalimdor 1", "the list stays")
+
+-- Two lines for three maps: Hyjal gets slower than Kalimdor and takes its place, Northrend keeps its colour.
+local function shownMaps(hyjalTick)
+    local data = record()
+    data.maps[2].l[1][3] = 30
+    data.maps[3] = { m = 750, n = "Hyjal", x = 1, o = 1, c = {}, l = { { 0, 60, hyjalTick, 38, 5, true } } }
+    for _ = 1, 13 do
+        SIM.now = SIM.now + 4.7
+        push(data)
+    end
+    local texts = {}
+    for i, line in ipairs(ServerLoad:GetMapSeries("tick", 2)) do
+        texts[i] = line.name .. " " .. line.slot
+    end
+    return table.concat(texts, ", ")
+end
+local before, after = shownMaps(3), shownMaps(50)
+ok(before == "Kalimdor 1, Northrend 2" and after == "Northrend 2, Hyjal 1", "the slowest maps of the last minute, and a "
+    .. "map keeps its colour: " .. before .. " / " .. after)
+for _ = 1, 130 do
+    SIM.now = SIM.now + 4.7
+    push()
+end
 
 ma_serverload_row2:Click()
 SIM.Run(0.3)
@@ -275,6 +299,21 @@ push(record({ e = false, a = false, maps = { { m = 0, n = "Eastern Kingdoms", x 
 ok(window.layerLine:GetText() == "Layers: off", "a server with layers off still shows its maps")
 ok(#ServerLoad.samples == 1, "the charts start again after the pause")
 noNewErrors("closed and opened")
+
+-- The Server tab listens too: the subscription ends with the last one.
+local heard = 0
+local function listener() heard = heard + 1 end
+sent()
+ServerLoad:Start(listener)
+ok(#sent() == 0, "a second listener does not subscribe again")
+push()
+ok(heard > 0, "and hears every record")
+window:Hide()
+ok(#sent() == 0, "the window closes, the subscription stays")
+ServerLoad:Stop(listener)
+messages = sent()
+ok(#messages == 1 and messages[1].opcode == OP.CMSG_GM_STOP, "the last listener ends it")
+noNewErrors("two listeners")
 
 -- ----------------------------------------------------------------------------
 section("GPS tool")

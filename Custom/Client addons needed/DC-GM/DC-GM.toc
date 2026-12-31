@@ -50,6 +50,8 @@ Core\AzerothAdmin.lua
 Commands\DC.lua
 Commands\Confirmation.lua
 Commands\ServerLoad.lua
+Commands\ServerStats.lua
+Commands\DCTools.lua
 Core\DropDownStyle.lua
 Modules\Linkifier.lua
 Frames\Frames_Start.lua
@@ -69,8 +71,11 @@ Frames\Frames_SectionChar.lua
 Frames\Frames_SectionTicket.lua
 Frames\Frames_SectionMisc.lua
 Frames\Frames_SectionServer.lua
+Frames\Frames_Charts.lua
+Frames\Frames_ServerCharts.lua
 Frames\Frames_ServerLoad.lua
 Frames\Frames_SectionNpc.lua
 Frames\Frames_SectionGO.lua
 Frames\MangFrames_SectionDCTele.lua
+Frames\Frames_SectionDCTools.lua
 Frames\Frames.lua

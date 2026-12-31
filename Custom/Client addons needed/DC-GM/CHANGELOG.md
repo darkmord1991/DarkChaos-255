@@ -1,5 +1,16 @@
 # AzerothAdmin Changelog
 
+## -=[ DarkChaos (DC-GM) - 12/31/2026 ]=-
+
+- FIX Server tab: the two graphs stayed empty. They stood still from the first opened dropdown menu on, because the 3.3.5a client never clears `UIDROPDOWNMENU_OPEN_MENU`. The update graph also counted frames (50,000 of them for one bar), and its fixed scale of 120 ms hid a few ms
+- ADD Server tab: four charts of the last ten minutes: world update (mean and 95%), bots and players, latency, and the slowest maps. They need the DC server module `LAYR`; without it, `.server info` feeds the first two
+- ADD Server tab: the longest updates (95%, 99%, longest), and a button to the Server load window. The answer to the tab's own `.server info` no longer fills the chat, and its interval is in seconds now (60 by default)
+- ADD "DC Tools" tab with the DarkChaos server commands in nine groups: layers, bots, Dungeon Clear, Mythic+, world, progress, pets, Hinterland BG, tests and reloads. One value field serves all buttons; commands that change something ask first
+- FIX The window and its buttons were white: the default colors and the dark preset of the Misc tab count to 255, the client counts to 1. They are converted at login; colors chosen with the color picker stay as they are. The default blue of the buttons is darker, so the yellow captions can be read
+- FIX "Players Online" and "Maximum Online" in the lower right corner stayed at "...": the server's lines have changed. The corner also names the bots now
+- IMPROVE Server load window: a map keeps its colour, and the charts show the slowest maps of the last minute
+- TEST `_tests/test_dcgm.lua` covers both tabs, `_tests/test_serverload.lua` the window
+
 ## -=[ DarkChaos (DC-GM) on top of Version 24 - 12/20/2026 ]=-
 
 DC-GM follows upstream AzerothAdmin (github.com/superstyro/AzerothAdmin); versions 23 (05/13/2026) and 24 came in on 12/20/2026. What differs from upstream:

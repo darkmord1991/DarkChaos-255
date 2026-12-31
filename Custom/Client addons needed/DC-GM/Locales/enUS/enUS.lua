@@ -772,7 +772,7 @@ if L then
     ["ma_FrameStrataDialog"]          = "Dialog",
     ["ma_FrameStrataFullscreen"]      = "Fullscreen",
     ["ma_FrameStrataFullscreenDialog"] = "Fullscreen Dialog",
-    ["ma_UpdateFrequencyLabel"]       = "Update frequency of Diff graph:",
+    ["ma_UpdateFrequencyLabel"]       = "Ask .server info every (seconds):",
     ["ma_BackgroundColorLabel"]       = "Backgroundcolor",
     ["ma_FrameColorLabel"]            = "Framecolor",
     ["ma_ButtonColorLabel"]           = "Buttoncolor",
@@ -797,7 +797,7 @@ if L then
 --[[Server Tab]]
     ["tabmenu_server"]                = "SERVER",
     ["tt_ServerButton"]               = "Toggle tab with Server related functions",
-    ["tt_UpdateFrequency"]            = "10000 = ~1 minute, 50000 = ~5 minutes",
+    ["tt_UpdateFrequency"]            = "From 10 to 3600 seconds, while this tab is open. The charts do not wait for it.",
   --[[Tooltips]]
     ["tt_ReloadTableButton"]          = "Reload Database Table from dropdown menu",
     ["tt_ReloadScriptsButton"]        = "Reload all Scripts on the server",
@@ -814,10 +814,10 @@ if L then
     ["ma_ReloadScriptsButton"]        = "Reload Scripts",
     ["ma_UpdateButton"]               = "Update",
     ["ma_ServerLatencyLabel"]         = "|cFF00FF00^Server Latency:|r",
-    ["ma_UpdateDiffLabel"]            = "|cFF00FF00^Update Diff:|r",
+    ["ma_UpdateDiffLabel"]            = "|cFF00FF00Update Diff:|r",
     ["ma_MeanLabel"]                  = "|cFF00FF00Mean:|r",
     ["ma_MedianLabel"]                = "|cFF00FF00Median:|r",
-    ["ma_PercentilesLabel"]           = "|cFF00FF00Percentiles:|r",
+    ["ma_PercentilesLabel"]           = "|cFF00FF0095%, 99%, longest:|r",
   --[[Other]]
     ["msg_shutdown_time_required"]    = "Please enter the time in seconds before using server shutdown",
     ["msg_shutdown_confirm"]          = "Are you sure you want to shut down the server in %s seconds?",

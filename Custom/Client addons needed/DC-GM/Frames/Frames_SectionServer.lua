@@ -32,66 +32,6 @@ function AzerothAdmin:CreateServerSection()
     frm = AzerothAdmin.db.profile.style.color.frames
   }
 
-  FrameLib:BuildFrame({
-    name = "ma_netgraphframe",
-    group = "server",
-    parent = ma_midframe,
-    texture = {
-      color = {0,0,0,0.7}
-    },
-    size = {
-      width = 152,
-      height = 152
-    },
-    setpoint = {
-      pos = "TOPLEFT",
-      offX = 10,
-      offY = -10
-    },
-    inherits = nil
-  })
-
-  FrameLib:BuildFontString({
-    name = "ma_lagmetertext",
-    group = "server",
-    parent = ma_midframe,
-    text = Locale["ma_ServerLatencyLabel"],
-    setpoint = {
-      pos = "TOPLEFT",
-      offX = 8,
-      offY = -169
-    }
-  })
-
-  local LagGraph=Graph:CreateGraphRealtime("ma_netgraph_lag",ma_netgraphframe,"CENTER","CENTER",0,0,150,150)
-  local g=LagGraph
-  g:SetAutoScale(false)
-  g:SetGridSpacing(1.0,10.0)
-  g:SetYMax(120)
-  g:SetXAxis(-10,0)
-  g:SetMode("RAW")
-  g:SetBarColors({0.0,1.0,0.0,1.0},{0.0,1.0,0.0,1.0}) -- GREEN
-  --g:SetBarColors({0.2,0.0,0.0,0.4},{1.0,0.0,0.0,1.0}) -- RED
-  local f = CreateFrame("Frame", "ma_lagmeter_frame", ma_netgraphframe)
-  FrameLib:AddGroupFrame("server", f)
-  f.frames=0
-  f.NextUpdate=GetTime()
-  f:SetScript("OnUpdate",function()
-      if f.NextUpdate>GetTime() then
-        return
-      end
-      -- Don't update graph if a dropdown menu is currently open
-      -- Check both UIDROPDOWNMENU_OPEN_MENU and if any dropdown list frames are visible
-      local dropdownOpen = UIDROPDOWNMENU_OPEN_MENU or (DropDownList1 and DropDownList1:IsShown())
-      if not dropdownOpen then
-          local down, up, lag = GetNetStats();
-          g:AddBar(lag)
-          ma_lagmetertext:SetText(Locale["ma_ServerLatencyLabel"].." "..lag.."ms")
-      end
-      f.NextUpdate=f.NextUpdate + 1
-    end)
-  f:Show()
-
   do
     local eb = CreateFrame("EditBox", "ma_announceeditbox", ma_midframe)
     FrameLib:AddGroupFrame("server", eb)
@@ -288,60 +228,66 @@ function AzerothAdmin:CreateServerSection()
   })
   ma_cancelshutdownbutton:Hide()
 
-  FrameLib:BuildFrame({
-    name = "ma_netgraphframe2",
+  -- DarkChaos: the two bar graphs (latency, update diff) are now the charts of Frames_ServerCharts.lua. The answer of
+  -- ".server info" is one line under them.
+  local function BuildInfoText(name, text, relTo, offX)
+    FrameLib:BuildFontString({
+      name = name,
+      group = "server",
+      parent = ma_midframe,
+      object = "GameFontNormalSmall",
+      text = text,
+      setpoint = {
+        pos = relTo and "LEFT" or "TOPLEFT",
+        relTo = relTo,
+        relPos = relTo and "RIGHT",
+        offX = offX,
+        offY = relTo and 0 or -207
+      }
+    })
+  end
+
+  BuildInfoText("ma_updatedifflabel", Locale["ma_UpdateDiffLabel"], nil, 12)
+  BuildInfoText("ma_difftext", "-", ma_updatedifflabel, 4)
+  BuildInfoText("ma_meantext", Locale["ma_MeanLabel"], ma_difftext, 12)
+  BuildInfoText("ma_meantextoutput", "-", ma_meantext, 4)
+  BuildInfoText("ma_mediantext", Locale["ma_MedianLabel"], ma_meantextoutput, 12)
+  BuildInfoText("ma_mediantextoutput", "-", ma_mediantext, 4)
+  BuildInfoText("ma_percentilestext", Locale["ma_PercentilesLabel"], ma_mediantextoutput, 12)
+  BuildInfoText("ma_percentilestextoutput", "-", ma_percentilestext, 4)
+
+  FrameLib:BuildButton({
+    name = "ma_serverloadbutton",
     group = "server",
     parent = ma_midframe,
     texture = {
-      color = {0,0,0,0.7}
+      name = "ma_serverloadbutton_texture",
+      color = {color.btn.r, color.btn.g, color.btn.b, transparency.btn}
     },
     size = {
-      width = 152,
-      height = 152
+      width = 205,
+      height = 20
     },
     setpoint = {
-      pos = "TOPLEFT",
-      offX = 170,
-      offY = -10
+      pos = "TOPRIGHT",
+      offX = -10,
+      offY = -60
     },
-    inherits = nil
+    text = "Server load window"
   })
-
-  FrameLib:BuildFontString({
-    name = "ma_lagmetertext2",
-    group = "server",
-    parent = ma_midframe,
-    text = Locale["ma_UpdateDiffLabel"],
-    setpoint = {
-      pos = "TOPLEFT",
-      offX = 167,
-      offY = -170
-    }
-  })
-
-  FrameLib:BuildFontString({
-    name = "ma_difftext",
-    group = "server",
-    parent = ma_midframe,
-    text = "",
-    setpoint = {
-      pos = "LEFT",
-      relTo = ma_lagmetertext2,
-      relPos = "RIGHT",
-      offX = 0,
-      offY = 0
-    }
-  })
+  AzerothAdmin:PrepareScript(ma_serverloadbutton, "All maps and layers with their charts, warnings and buttons",
+    function() AzerothAdmin:OpenServerLoad() end)
 
   FrameLib:BuildFontString({
     name = "ma_delayparamlabel2",
     group = "server",
     parent = ma_midframe,
+    object = "GameFontNormalSmall",
     text = Locale["ma_UpdateFrequencyLabel"],
     setpoint = {
-      pos = "BOTTOMLEFT",
-      offX = 10,
-      offY = 50
+      pos = "TOPLEFT",
+      offX = 536,
+      offY = -90
     }
   })
 
@@ -349,7 +295,7 @@ function AzerothAdmin:CreateServerSection()
     local eb = CreateFrame("EditBox", "ma_delayparam", ma_midframe)
     FrameLib:AddGroupFrame("server", eb)
     eb:SetSize(60, 20)
-    eb:SetPoint("BOTTOMLEFT", ma_midframe, "BOTTOMLEFT", 195, 45)
+    eb:SetPoint("TOPLEFT", ma_midframe, "TOPLEFT", 536, -106)
     eb:SetAutoFocus(false)
     eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     eb:SetFontObject("ChatFontNormal")
@@ -379,131 +325,10 @@ function AzerothAdmin:CreateServerSection()
       height = 20
     },
     setpoint = {
-      pos = "BOTTOMLEFT",
-      offX = 260,
-      offY = 45
+      pos = "TOPLEFT",
+      offX = 601,
+      offY = -106
     },
     text = Locale["ma_UpdateButton"]
   })
-
-  FrameLib:BuildFontString({
-    name = "ma_meantext",
-    group = "server",
-    parent = ma_midframe,
-    text = Locale["ma_MeanLabel"],
-    setpoint = {
-      pos = "TOPLEFT",
-      offX = 328,
-      offY = -110
-    }
-  })
-
-  FrameLib:BuildFontString({
-    name = "ma_meantextoutput",
-    group = "server",
-    parent = ma_midframe,
-    text = "",
-    setpoint = {
-      pos = "LEFT",
-      relTo = ma_meantext,
-      relPos = "RIGHT",
-      offX = 0,
-      offY = 0
-    }
-  })
-
-  FrameLib:BuildFontString({
-    name = "ma_mediantext",
-    group = "server",
-    parent = ma_midframe,
-    text = Locale["ma_MedianLabel"],
-    setpoint = {
-      pos = "TOPLEFT",
-      offX = 328,
-      offY = -130
-    }
-  })
-
-  FrameLib:BuildFontString({
-    name = "ma_mediantextoutput",
-    group = "server",
-    parent = ma_midframe,
-    text = "",
-    setpoint = {
-      pos = "LEFT",
-      relTo = ma_mediantext,
-      relPos = "RIGHT",
-      offX = 0,
-      offY = 0
-    }
-  })
-
-  FrameLib:BuildFontString({
-    name = "ma_percentilestext",
-    group = "server",
-    parent = ma_midframe,
-    text = Locale["ma_PercentilesLabel"],
-    setpoint = {
-      pos = "TOPLEFT",
-      offX = 328,
-      offY = -150
-    }
-  })
-
-  FrameLib:BuildFontString({
-    name = "ma_percentilestextoutput",
-    group = "server",
-    parent = ma_midframe,
-    text = "",
-    setpoint = {
-      pos = "LEFT",
-      relTo = ma_percentilestext,
-      relPos = "RIGHT",
-      offX = 0,
-      offY = 0
-    }
-  })
-
-  local DiffGraph=Graph:CreateGraphRealtime("ma_netgraph_diff",ma_netgraphframe2,"CENTER","CENTER",0,0,150,150)
-  local z=DiffGraph
-  z:SetAutoScale(false)
-  z:SetGridSpacing(1.0,10.0)
-  z:SetYMax(300)
-  z:SetXAxis(-10,0)
-  z:SetMode("RAW")
-  z:SetBarColors({0.2,0.0,0.0,0.4},{0.0,0.0,1.0,1.0})
-  local x = CreateFrame("Frame", "ma_diff_frame", ma_netgraphframe2)
-  FrameLib:AddGroupFrame("server", x)
-  x.frames = 0
-  x.NextUpdate=GetTime()
-  local q = 0
-  x:SetScript("OnUpdate",function()
-      q = q + 1
-      local delayParam = tonumber(AzerothAdmin.db.profile.style.delayparam)
-      if delayParam and q > delayParam then --10000=approx 1 minute, 50000=approx 5 minutes FIX #13
-          -- Don't update server info or graph if a dropdown menu is currently open
-          -- Check both UIDROPDOWNMENU_OPEN_MENU and if any dropdown list frames are visible
-          local dropdownOpen = UIDROPDOWNMENU_OPEN_MENU or (DropDownList1 and DropDownList1:IsShown())
-          if not dropdownOpen then
-              AzerothAdmin:ChatMsg(".server info")
-              local diffValue = ma_difftext:GetText():gsub("ms", "")
-              local s = tonumber(diffValue)
-              if s then
-                  local r = 100 -- Trinity says anything over 150 is bad
-                  if s > r then
-                      z:SetBarColors({1.0,0.0,0.0,1.0},{1.0,0.0,0.0,1.0}) -->100, turn red
-                  else
-                      z:SetBarColors({0.0,1.0,0.0,1.0},{0.0,1.0,0.0,1.0}) --otherwise green
-                  end
-                  z:AddBar(s)
-              end
-          end
-          q = 0
-      end
-      if x.NextUpdate>GetTime() then
-        return
-      end
-      x.NextUpdate=x.NextUpdate + 1
-    end)
-  x:Show()
 end

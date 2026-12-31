@@ -125,7 +125,7 @@ local defaults = {
       loading = false
     },
     style = {
-      delayparam = "50000", -- Default delay for diff graph updates (approx. 5 minutes)
+      delayparam = "60", -- DarkChaos: seconds between two ".server info" of the Server tab (Commands/ServerStats.lua)
       showtooltips = true,
       showchat = false,
       showminimenu = true,
@@ -138,10 +138,10 @@ local defaults = {
       },
       color = {
         buffer = {},
-        buttons = {
-          r = 33,
-          g = 164,
-          b = 210
+        buttons = { -- DarkChaos: darker than upstream's 33/164/210, the yellow captions were hard to read on it
+          r = 20,
+          g = 78,
+          b = 108
         },
         frames = {
           r = 102,
@@ -162,6 +162,16 @@ local defaults = {
     }
   }
 } -- End defaults
+
+-- DarkChaos: the default colors and the dark preset count to 255, the client and its color picker to 1. Everything above
+-- 1 was white.
+function AzerothAdmin:ConvertColors()
+  for _, color in pairs(self.db.profile.style.color) do
+    if color.r and math.max(color.r, color.g, color.b) > 1 then
+      color.r, color.g, color.b = color.r / 255, color.g / 255, color.b / 255
+    end
+  end
+end
 
 -- Register Translations (Managed by AceLocale-3.0 internally)
 -- Use LibStub("AceLocale-3.0"):NewLocale in locale files.
@@ -207,6 +217,7 @@ function AzerothAdmin:OnInitialize()
   self.db = LibStub("AceDB-3.0"):New("AzerothAdminDb", defaults, true)
   -- Keep legacy DarkChaos custom panels working while the fork still reads profile data through db.account.
   self.db.account = self.db.profile
+  self:ConvertColors()
 
   self:SetLanguage()
   self:CreateFrames()
@@ -870,6 +881,7 @@ function AzerothAdmin:HideAllGroups()
   FrameLib:HandleGroup("server_special", function(frame) frame:Hide() end)
   FrameLib:HandleGroup("misc", function(frame) frame:Hide() end)
   FrameLib:HandleGroup("dc", function(frame) frame:Hide() end)
+  FrameLib:HandleGroup("dctools", function(frame) frame:Hide() end)
 end
 
 --[[function WaitLoop(seconds)
@@ -1400,16 +1412,10 @@ function AzerothAdmin:AddMessage(frame, text, r, g, b, id)
 --        output = AzerothAdmin.db.profile.style.showchat
         output = AzerothAdmin.db.profile.style.showchat
     end
-    for users in string.gmatch(text, Strings["ma_GmatchOnlinePlayers"]) do
-      ma_infoonlinetext:SetText(Locale["info_online"]..users)
-        catchedSth = true
---        output = AzerothAdmin.db.profile.style.showchat
-        output = AzerothAdmin.db.profile.style.showchat
-    end
-    for maxConnections in string.gmatch(text, Strings ["ma_GmatchMaxConnections"]) do
-      ma_infomaxonlinetext:SetText(Locale["info_maxonline"]..maxConnections)
-        catchedSth = true
-        output = AzerothAdmin.db.profile.style.showchat
+    -- DarkChaos: the players and characters online, and the lines no other pattern knows (Commands/ServerStats.lua)
+    if AzerothAdmin.ServerStats:ReadInfoLine(text) then
+      catchedSth = true
+      output = AzerothAdmin.db.profile.style.showchat
     end
     -- .server info also reports the realm-wide login security gate (realmlist.allowedSecurityLevel).
     -- There is no panel field for it, but absorb it like the other info lines so it does not leak
@@ -2515,6 +2521,7 @@ function AzerothAdmin:InitButtons()
   if ma_tabbutton_dc then
     self:PrepareScript(ma_tabbutton_dc       , "DarkChaos"                     , function() AzerothAdmin:InstantGroupToggle("dc") end)
   end
+  self:PrepareScript(ma_tabbutton_dctools    , "DarkChaos server commands"     , function() AzerothAdmin:InstantGroupToggle("dctools") end)
   --end tab buttons
   -- start mini buttons
   self:PrepareScript(ma_mm_logoframe         , nil                             , function() AzerothAdmin:OnClick() end)
@@ -3710,9 +3717,7 @@ function AzerothAdmin:InitCheckButtons()
   else
     ma_showminimapbutton:SetChecked(true) -- Default to shown
   end
-  local dp = AzerothAdmin.db.profile.style.delayparam
-  if dp == nil or dp == "" then dp = "50000" end --50k is approx 5 minutes of in-game time
-  ma_delayparam:SetText(dp)
+  ma_delayparam:SetText(AzerothAdmin.ServerStats:GetInfoInterval())
 end
 
 function AzerothAdmin:CloseButton(name)

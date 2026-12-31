@@ -2,24 +2,16 @@
 -- What it shows and does is in Commands/ServerLoad.lua. The window is built when it is opened for the first time.
 
 local ServerLoad = AzerothAdmin.ServerLoad
+local Charts = AzerothAdmin.Charts
 
 local GROUP = "serverload"
 local WIDTH, HEIGHT = 860, 520
 local MARGIN = 14
 
 local CHART_WIDTH, CHART_HEIGHT = 410, 116
-local GRAPH_WIDTH, GRAPH_HEIGHT = 398, 76
 
 local ROWS = 9
 local ROW_HEIGHT = 16
-
-local TICK_LIMIT_COLOR = { 0.9, 0.25, 0.25, 0.8 }
-
--- Colours that can also be told apart with a colour weakness
-local COLORS = {
-  { 0.34, 0.71, 0.91 }, { 0.90, 0.62, 0.00 }, { 0.00, 0.75, 0.52 }, { 0.90, 0.55, 0.75 }, { 0.94, 0.89, 0.26 },
-  { 0.84, 0.42, 0.10 },
-}
 
 local CHARTS = {
   { key = "tick", title = "Tick time in ms", lowest = 22 },
@@ -53,24 +45,12 @@ local BUTTONS = {
 local window
 local dirtyCharts = {}
 
-local function BuildText(parent, width, x, y, object)
-  local text = parent:CreateFontString(nil, "ARTWORK", object or "GameFontHighlightSmall")
-  text:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-  text:SetWidth(width)
-  text:SetHeight(12)
-  text:SetJustifyH("LEFT")
-  return text
+local function BuildText(...)
+  return Charts:BuildText(...)
 end
 
 local function BuildPanel(width, height, x, y)
-  local panel = CreateFrame("Frame", nil, window)
-  panel:SetPoint("TOPLEFT", window, "TOPLEFT", x, y)
-  panel:SetWidth(width)
-  panel:SetHeight(height)
-  local background = panel:CreateTexture(nil, "BACKGROUND")
-  background:SetAllPoints(panel)
-  background:SetTexture(0, 0, 0, 0.6)
-  return panel
+  return Charts:BuildPanel(window, width, height, x, y)
 end
 
 -- ============================================================
@@ -80,50 +60,14 @@ end
 local function BuildChart(index, chart)
   local x = MARGIN + (index - 1) % 2 * (CHART_WIDTH + 12)
   local y = -64 - math.floor((index - 1) / 2) * (CHART_HEIGHT + 6)
-  local panel = BuildPanel(CHART_WIDTH, CHART_HEIGHT, x, y)
-  BuildText(panel, GRAPH_WIDTH, 6, -5, "GameFontNormalSmall"):SetText(chart.title)
-  chart.legend = BuildText(panel, GRAPH_WIDTH, 6, -19)
-
-  local graph = LibStub("Graph-1.0"):CreateGraphLine("ma_serverload_graph_" .. chart.key, panel, "TOPLEFT", "TOPLEFT",
-    6, -35, GRAPH_WIDTH, GRAPH_HEIGHT)
-  graph:SetXAxis(-ServerLoad.CHART_TIME, 0)
-  graph:SetGridColor({ 0.5, 0.5, 0.5, 0.25 })
-  graph:SetAxisColor({ 0.7, 0.7, 0.7, 0.5 })
-  graph:SetAxisDrawing(false, true)
-  graph:SetYLabels(true, false)
-  chart.graph = graph
-end
-
-local function GetColorCode(color)
-  return string.format("|cff%02x%02x%02x", math.floor(color[1] * 255), math.floor(color[2] * 255),
-    math.floor(color[3] * 255))
+  chart.view = Charts:Build({
+    name = "ma_serverload_graph_" .. chart.key, parent = window, title = chart.title, lowest = chart.lowest, lines = 4,
+    x = x, y = y, width = CHART_WIDTH, height = CHART_HEIGHT, limit = chart.key == "tick" and ServerLoad.LIMITS.tick[1],
+  })
 end
 
 local function DrawChart(chart)
-  local series = ServerLoad:GetSeries(chart.key)
-  local highest = chart.lowest
-  local names = {}
-  for i, line in ipairs(series) do
-    table.insert(names, GetColorCode(COLORS[i]) .. line.name .. "|r")
-    for _, point in ipairs(line.points) do
-      highest = math.max(highest, point[2])
-    end
-  end
-  chart.legend:SetText(table.concat(names, "   "))
-
-  local graph = chart.graph
-  local top, step = ServerLoad:GetAxis(highest)
-  graph:ResetData()
-  graph:SetYAxis(0, top)
-  graph:SetGridSpacing(120, step)
-  if chart.key == "tick" then
-    local limit = ServerLoad.LIMITS.tick[1]
-    graph:AddDataSeries({ { -ServerLoad.CHART_TIME, limit }, { 0, limit } }, TICK_LIMIT_COLOR)
-  end
-  for i, line in ipairs(series) do
-    local color = COLORS[i]
-    graph:AddDataSeries(line.points, { color[1], color[2], color[3], 1 })
-  end
+  Charts:Draw(chart.view, ServerLoad:GetSeries(chart.key), ServerLoad.CHART_TIME)
 end
 
 -- ============================================================
@@ -333,7 +277,7 @@ local function BuildWindow()
     ServerLoad:Start(Update)
     Update()
   end)
-  window:SetScript("OnHide", function() ServerLoad:Stop() end)
+  window:SetScript("OnHide", function() ServerLoad:Stop(Update) end)
 
   -- One chart per frame, so that nobody feels it
   window:SetScript("OnUpdate", function(self, elapsed)

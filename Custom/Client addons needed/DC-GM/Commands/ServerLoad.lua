@@ -1,6 +1,7 @@
--- ServerLoad.lua - the load of the maps and their layers, for the window in Frames/Frames_ServerLoad.lua.
+-- ServerLoad.lua - the load of the maps and their layers, for the window in Frames/Frames_ServerLoad.lua and the charts
+-- of the Server tab.
 --
--- While the window is open the server sends one record per interval, and its warnings as they come (module LAYR,
+-- While one of the two is open the server sends one record per interval, and its warnings as they come (module LAYR,
 -- AddonExtension/dc_addon_layers.cpp). Here are the subscription, the last ten minutes for the charts, and what the
 -- buttons do. Nothing is saved. A map without layers has one layer here.
 
@@ -13,6 +14,7 @@ local RENEW_INTERVAL = 60       -- the server forgets a window after two minutes
 local ANSWER_TIME = 10
 local MAX_SAMPLES = 120
 local MAX_SERIES = 6
+local RANKED_SAMPLES = 12       -- the slowest maps are those of the last minute, so that they do not change all the time
 local MAX_WARNINGS = 20
 
 local CHART_TIME = MAX_SAMPLES * INTERVAL
@@ -31,6 +33,8 @@ local ServerLoad = {
   samples = {},
   sampleCount = 0,
   warnings = {},
+  listeners = {},   -- [function] = true: who shows the numbers
+  slots = {},       -- [number of lines] = { [map id] = its place among the colours }
 }
 AzerothAdmin.ServerLoad = ServerLoad
 
@@ -169,9 +173,14 @@ function ServerLoad:Ask()
   end
 end
 
--- The window is open. onChanged runs with everything new.
+-- Somebody shows the numbers. onChanged runs with everything new, until Stop(onChanged).
 function ServerLoad:Start(onChanged)
-  self.onChanged = onChanged
+  local isRunning = next(self.listeners) ~= nil
+  self.listeners[onChanged] = true
+  if isRunning then
+    return
+  end
+
   self.record = nil
   self.refusal = nil
   self.startTime = GetTime()
@@ -189,8 +198,15 @@ function ServerLoad:Start(onChanged)
   self:Ask()
 end
 
-function ServerLoad:Stop()
-  self.onChanged = nil
+function ServerLoad:Stop(onChanged)
+  if not self.listeners[onChanged] then
+    return
+  end
+  self.listeners[onChanged] = nil
+  if next(self.listeners) then
+    return
+  end
+
   frame:UnregisterEvent("CHAT_MSG_SYSTEM")
   self:StopAsking()
 
@@ -201,8 +217,8 @@ function ServerLoad:Stop()
 end
 
 function ServerLoad:Changed()
-  if self.onChanged then
-    self.onChanged()
+  for onChanged in pairs(self.listeners) do
+    onChanged()
   end
 end
 
@@ -334,21 +350,79 @@ local function GetPoints(samples, GetValue)
   return points
 end
 
--- The maps with the longest ticks, by map id
-local function GetSlowestMaps(sample)
-  local maps = {}
-  for map in pairs(sample.maps) do
+-- The maps of the newest sample with the longest ticks in the last minute, by map id
+local function GetSlowestMaps(samples, count)
+  local ticks, maps = {}, {}
+  for map in pairs(samples[#samples].maps) do
+    ticks[map] = 0
     table.insert(maps, map)
   end
-  table.sort(maps, function(a, b)
-    local tickA, tickB = sample.maps[a].tick, sample.maps[b].tick
-    return tickA > tickB or tickA == tickB and a < b
-  end)
-  while #maps > MAX_SERIES do
+  for i = math.max(1, #samples - RANKED_SAMPLES + 1), #samples do
+    for map, entry in pairs(samples[i].maps) do
+      if ticks[map] then
+        ticks[map] = ticks[map] + entry.tick
+      end
+    end
+  end
+
+  table.sort(maps, function(a, b) return ticks[a] > ticks[b] or ticks[a] == ticks[b] and a < b end)
+  while #maps > count do
     table.remove(maps)
   end
   table.sort(maps)
   return maps
+end
+
+-- A map keeps its place among the colours for as long as it is shown.
+local function UpdateSlots(slots, maps)
+  local isShown, isUsed = {}, {}
+  for _, map in ipairs(maps) do
+    isShown[map] = true
+  end
+  for map, slot in pairs(slots) do
+    if isShown[map] then
+      isUsed[slot] = true
+    else
+      slots[map] = nil
+    end
+  end
+
+  local free = 1
+  for _, map in ipairs(maps) do
+    if not slots[map] then
+      while isUsed[free] do
+        free = free + 1
+      end
+      slots[map] = free
+      isUsed[free] = true
+    end
+  end
+end
+
+-- One line for each of the slowest maps, at most count: { { name, slot, points, value }, ... }
+function ServerLoad:GetMapSeries(chart, count)
+  local series = {}
+  local samples = self.samples
+  local newest = samples[#samples]
+  if not newest or not self.record then
+    return series
+  end
+
+  local names = {}
+  for _, map in ipairs(self.record.maps) do
+    names[map.m] = map.n
+  end
+
+  local maps = GetSlowestMaps(samples, count)
+  self.slots[count] = self.slots[count] or {}
+  UpdateSlots(self.slots[count], maps)
+  for _, map in ipairs(maps) do
+    table.insert(series, {
+      name = names[map], slot = self.slots[count][map], value = newest.maps[map][chart],
+      points = GetPoints(samples, function(sample) return sample.maps[map] and sample.maps[map][chart] end),
+    })
+  end
+  return series
 end
 
 -- chart: "tick" (ms), "players" (with bots), "changes" (per minute) or "cost" (ms per second of the world thread).
@@ -395,28 +469,9 @@ function ServerLoad:GetSeries(chart)
       end)
     end
   else
-    local names = {}
-    for _, map in ipairs(self.record.maps) do
-      names[map.m] = map.n
-    end
-    for _, map in ipairs(GetSlowestMaps(newest)) do
-      Add(names[map], function(sample) return sample.maps[map] and sample.maps[map][chart] end)
-    end
+    series = self:GetMapSeries(chart, MAX_SERIES)
   end
   return series
-end
-
--- The highest value a chart shows, and the distance of its lines
-function ServerLoad:GetAxis(highest)
-  for power = -1, 6 do
-    for _, factor in ipairs({ 1, 2, 5 }) do
-      local step = factor * 10 ^ power
-      if step * 4 >= highest then
-        return math.max(highest * 1.1, step * 2), step
-      end
-    end
-  end
-  return highest, highest
 end
 
 -- ============================================================
