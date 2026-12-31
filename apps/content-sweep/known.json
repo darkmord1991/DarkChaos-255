@@ -1,0 +1,28 @@
+{
+  "known": [
+    {"subject": "run|Blackrock Depths: Upper City|*", "code": "boss_left", "max": 9, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The count is for the whole map; the bosses of the other wings are the ones left."},
+    {"subject": "run|Dire Maul: East|*", "code": "boss_left", "max": 12, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The count is for the whole map; the bosses of the other wings are the ones left."},
+    {"subject": "run|Dire Maul: West|*", "code": "boss_left", "max": 11, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The count is for the whole map; the bosses of the other wings are the ones left."},
+    {"subject": "run|Dire Maul: North|*", "code": "boss_left", "max": 10, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The count is for the whole map; the bosses of the other wings are the ones left. Cho'Rush the Observer turns friendly and cannot be killed (DireMaulEvents.cpp)."},
+    {"subject": "run|Lower Blackrock Spire|*", "code": "boss_left", "max": 6, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The count is for the whole map; the bosses of the other wings are the ones left. Urok Doomhowl comes only when a player calls him."},
+    {"subject": "run|Upper Blackrock Spire|*", "code": "boss_left", "max": 10, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The count is for the whole map; the bosses of the other wings are the ones left. Solakar Flamewreath comes only when a player takes the Father Flame."},
+    {"subject": "run|Maraudon: Orange Crystals|*", "code": "boss_left", "max": 6, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The count is for the whole map; the bosses of the other wings are the ones left."},
+    {"subject": "run|Maraudon: Purple Crystals|*", "code": "boss_left", "max": 6, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The count is for the whole map; the bosses of the other wings are the ones left."},
+    {"subject": "run|Scarlet Monastery: Armory|*", "code": "boss_left", "max": 6, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The count is for the whole map; the bosses of the other wings are the ones left."},
+    {"subject": "run|Scarlet Monastery: Cathedral|*", "code": "boss_left", "max": 5, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The count is for the whole map; the bosses of the other wings are the ones left."},
+    {"subject": "run|Scarlet Monastery: Graveyard|*", "code": "boss_left", "max": 5, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The count is for the whole map; the bosses of the other wings are the ones left."},
+    {"subject": "run|Scarlet Monastery: Library|*", "code": "boss_left", "max": 5, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The count is for the whole map; the bosses of the other wings are the ones left."},
+    {"subject": "run|Maraudon|*", "code": "boss_left", "max": 1, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "Rotgrip lives in open water, the clear leaves him out on purpose (MaraudonEvents.cpp)."},
+    {"subject": "run|Gnomeregan|*", "code": "boss_left", "max": 1, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "Grubbis has no fixed spawn, a player starts his event with Emi Shortfuse. Bots do not, so bots never test him."},
+    {"subject": "run|Mana-Tombs|*", "code": "boss_left", "max": 1, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "Yor (heroic) has no fixed spawn, he is called with a key. Bots never test him."},
+    {"subject": "run|Return to Karazhan|*", "code": "boss_left", "max": 1, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "Nightbane is a bonus boss that bots never start (boss_nightbane_rtk_dc.cpp). Bots never test him."},
+    {"subject": "run|Scholomance|*", "code": "boss_left", "max": 1, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "Kirtonos the Herald has no fixed spawn, a player calls him at the brazier. Bots never test him."},
+    {"subject": "run|Uldaman|*", "code": "boss_left", "max": 1, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The Lost Dwarves are friendly to Alliance groups."},
+    {"subject": "run|The Violet Hold|*", "code": "boss_left", "max": 2, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The two prisoners are drawn by chance, only Erekem and Moragg give the credit that is counted."},
+    {"subject": "run|Violet Hold (Legion)|*", "code": "boss_left", "max": 5, "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "A run has three of the eight bosses, drawn by chance."},
+    {"subject": "run|*|*", "code": "start", "verdict": "ok", "checked": "2026-12-31 09:30", "reason": "The bots could not agree who leads. Says nothing about the dungeon."},
+    {"subject": "run|Naxxramas|raid", "code": "stuck:Kel'Thuzad's door", "verdict": "repaired", "checked": "2026-12-28 13:48", "reason": "Door rule for the bots, live with merge 60."},
+    {"subject": "run|Firelands|raid", "code": "stuck:Beth'tilac", "verdict": "repaired", "checked": "2026-12-31 07:08", "reason": "Beth'tilac's timer and Shannox, live with merge 63. The second raid is still to come."},
+    {"subject": "run|Halls of Reflection|*", "code": "stuck:The Lich King", "verdict": "repaired", "checked": "2026-12-30 09:24", "reason": "The bots found no intro after a change of the core; heroic was cleared since, normal not tried again."}
+  ]
+}
