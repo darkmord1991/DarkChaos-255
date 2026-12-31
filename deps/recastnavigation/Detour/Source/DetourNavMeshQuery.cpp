@@ -2483,8 +2483,29 @@ dtStatus dtNavMeshQuery::raycast(dtPolyRef startRef, const float* startPos, cons
 	if (prevRef)
 		m_nav->getTileAndPolyByRefUnsafe(prevRef, &prevTile, &prevPoly);
 
+	// DarkChaos: the next polygon depends on the current one only, so a ray that comes back to a polygon would walk in a
+	// circle for ever. Polygons without an area that are linked to each other do that. Every polygon is compared with a
+	// remembered one, and the remembered one is renewed after 1, 2, 4, 8... steps, which finds circles of any length.
+	dtPolyRef circleRef = 0;
+	unsigned int circleSteps = 0;
+	unsigned int circleLimit = 1;
+
 	while (curRef)
 	{
+		if (curRef == circleRef)
+		{
+			// Keep the furthest t so far and report hit.
+			hit->pathCount = n;
+			return status;
+		}
+
+		if (++circleSteps == circleLimit)
+		{
+			circleRef = curRef;
+			circleSteps = 0;
+			circleLimit *= 2;
+		}
+
 		// Cast ray against current polygon.
 		
 		// Collect vertices.
