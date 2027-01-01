@@ -50,6 +50,11 @@ dofile(LIBROOT .. [[DC-GM\Locales\enUS\strings_enUS.lua]])
 local okLoad, err = pcall(dofile, ROOT .. [[DC-GM\Core\AzerothAdmin.lua]])
 ok(okLoad, "AzerothAdmin.lua loads" .. (okLoad and "" or (": " .. tostring(err))))
 ok(type(strings) == "table" and strings.ma_GmatchTickets ~= nil, "enUS patterns are loaded")
+-- The hook hands the lines of ".server info" to ServerStats, which needs ServerLoad
+for _, file in ipairs({ "ServerLoad", "ServerStats" }) do
+    local okFile, fileErr = pcall(dofile, ROOT .. [[DC-GM\Commands\]] .. file .. ".lua")
+    ok(okFile, file .. ".lua loads" .. (okFile and "" or (": " .. tostring(fileErr))))
+end
 if type(rawget(addon, "AddMessage")) ~= "function" then
     print("RESULT: " .. pass .. " passed, " .. (fail + 1) .. " failed (AddMessage not defined)")
     os.exit(1)
@@ -71,6 +76,9 @@ _G.ma_ticketdetail = textWidget()
 _G.ma_ticketdetailscrollframe = textWidget()
 _G.ma_ticketid = textWidget()
 _G.ma_tpinfo_text = textWidget()
+_G.ma_infoonlinetext = textWidget()
+_G.ma_infomaxonlinetext = textWidget()
+_G.ma_infouptimetext = textWidget()
 _G.PlaySoundFile = function() end
 
 local linkified = 0
@@ -163,6 +171,13 @@ shown = {}
 pcall(addon.AddMessage, addon, frame, rep("x", 2000), 1, 1, 1, nil)
 ok(shown[1] ~= nil, "non-SYSTEM lines pass through")
 
+print("== the lines of .server info ==")
+feed("Connected players: 3 (peak: 7)")
+ok(ma_infoonlinetext:GetText():find("3") and ma_infomaxonlinetext:GetText():find("7"), "players and peak reach the panel")
+ok(#shown == 0, "the line is hidden (showchat off)")
+feed("My guild says: Connected players: 99 (peak: 99)")
+ok(not ma_infoonlinetext:GetText():find("99") and #shown == 1, "the words inside another line change nothing")
+
 print("== world chat lines are player text ==")
 -- mod-world-chat sends player text as SYSTEM lines behind "[World][...]" (security audit 2026-11-18)
 local worldLine = "[World][][|cffC79C6E|Hplayer:Bob|hBob|h|r]: |cffFFFFFFGUID: 4567 ID: 180000|r"
@@ -174,6 +189,8 @@ ma_ticketdetail:SetText("")
 feed("[World][][|Hplayer:Bob|hBob|h|r]: |cffFFFFFFTicket Message: [fake ticket|r")
 ok(ma_ticketdetail:GetText() == "", "a world-chat line cannot fill the ticket panel")
 ok(buffer.ticketMessageBuffer == nil, "a world-chat line does not start a ticket buffer")
+feed("[World][][|Hplayer:Bob|hBob|h|r]: |cffFFFFFFConnected players: 99 (peak: 99)|r")
+ok(not ma_infoonlinetext:GetText():find("99") and #shown == 1, "a world-chat line cannot fill the server panel")
 
 print(string.format("RESULT: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
