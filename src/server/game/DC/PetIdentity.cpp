@@ -82,6 +82,8 @@ void DarkChaos::LoadPetIdentities(Player* player, PreparedQueryResult result, ti
         identity.Feedings = fields[15].Get<uint32>();
         identity.SecondsTogether = fields[16].Get<uint32>();
         identity.CreatedAt = fields[17].Get<uint32>();
+        identity.TalentSet = fields[18].Get<uint8>();
+        identity.OtherTalents = fields[19].Get<std::string>();
         identity.IsStored = true;
         if (identity.Feedings)
             identity.LastMealForBond = logoutTime;  // it may have eaten right before that
@@ -141,6 +143,8 @@ void DarkChaos::SetPetIdentity(Player* player, uint32 petNumber, PetIdentity con
     stmt->SetData(11, identity.BondLevel);
     stmt->SetData(12, uint8(identity.Origin));
     stmt->SetData(13, identity.CreatedAt);
+    stmt->SetData(14, identity.TalentSet);
+    stmt->SetData(15, identity.OtherTalents);
     CharacterDatabase.Execute(stmt);
 
     PetIdentity& known = GetRows(player)[petNumber];
@@ -186,6 +190,23 @@ void DarkChaos::SavePetTraits(Player* player, uint32 petNumber, PetIdentity cons
     stmt->SetData(5, petNumber);
     stmt->SetData(6, player->GetGUID().GetCounter());
     CharacterDatabase.Execute(stmt);
+}
+
+void DarkChaos::SavePetTalentSets(Player* player, uint32 petNumber, PetIdentity const& identity,
+    CharacterDatabaseTransaction trans /*= nullptr*/)
+{
+    if (!identity.IsStored)
+    {
+        SetPetIdentity(player, petNumber, identity);
+        return;
+    }
+
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_DC_PET_IDENTITY_TALENTS);
+    stmt->SetData(0, identity.TalentSet);
+    stmt->SetData(1, identity.OtherTalents);
+    stmt->SetData(2, petNumber);
+    stmt->SetData(3, player->GetGUID().GetCounter());
+    CharacterDatabase.ExecuteOrAppend(trans, stmt);
 }
 
 void DarkChaos::SavePetProgress(Player* player, CharacterDatabaseTransaction trans /*= nullptr*/)

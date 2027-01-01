@@ -1,0 +1,3 @@
+-- Throne of the Tides (map 643): undo of 02_models.sql. Needs a restart.
+
+DELETE FROM `creature_model_info` WHERE `DisplayID` IN (30408, 31539, 31674, 31982, 32018, 32081, 32259, 32312, 32313, 32348, 32578, 32911, 33322, 33792, 33845, 34135, 34342, 34352, 36746, 36747, 37356, 37370, 37386, 37387, 37388, 643001);

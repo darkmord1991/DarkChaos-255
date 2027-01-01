@@ -100,6 +100,14 @@ void AddSC_boss_alysrazor_event();              // Firelands/boss_alysrazor_even
 void AddSC_boss_lord_rhyolith();                // Firelands/boss_lord_rhyolith.cpp
 void AddSC_boss_ragnaros_firelands();           // Firelands/boss_ragnaros_firelands.cpp
 
+// --- Zul'Aman of Cataclysm (map 826) and Throne of the Tides (map 643) ---
+void AddSC_zulaman_cata();                      // ZulAmanCata/zulaman_cata_loader.cpp (calls the whole folder)
+void AddSC_zulgurub_cata();                     // ZulGurubCata/zulgurub_cata_loader.cpp (calls the whole folder)
+void AddSC_hour_of_twilight();                  // HourOfTwilight/hour_of_twilight_loader.cpp (calls the whole folder)
+void AddSC_end_time();                          // EndTime/end_time_loader.cpp (calls the whole folder)
+void AddSC_well_of_eternity();                  // WellOfEternity/well_of_eternity_loader.cpp (calls the whole folder)
+void AddSC_throne_of_the_tides();               // ThroneOfTheTides/throne_of_the_tides_loader.cpp (calls the whole folder)
+
 // --- The Stonecore dungeon (map 725) ---
 void AddSC_instance_stonecore();                // Stonecore/instance_stonecore.cpp
 void AddSC_stonecore();                         // Stonecore/stonecore.cpp (Millhouse event, trash spells, intro ATs)
@@ -358,6 +366,7 @@ void AddSC_dc_collection_rewards();           // CollectionSystem/CollectionRewa
 // --- Cross-system integration framework ---
 void AddSC_dc_cross_system_scripts();         // CrossSystem/CrossSystemScripts.cpp
 void AddSC_dc_quest_phase_layer();            // CrossSystem/QuestPhaseLayer.cpp
+void AddSC_dc_new_client_maps();              // CrossSystem/NewClientMaps.cpp (maps the old client does not have)
 void AddSC_dc_teleporter();                   // Teleporters/dc_teleporter.cpp
 void AddSC_dc_fake_players();                 // FakePlayers/dc_fake_players.cpp
 
@@ -525,6 +534,24 @@ void AddDCScripts()
     DC_LOAD(AddSC_boss_alysrazor_event);
     DC_LOAD(AddSC_boss_lord_rhyolith);
     DC_LOAD(AddSC_boss_ragnaros_firelands);
+
+    LogSection("Zul'Aman, Cataclysm Version (map 826)");
+    DC_LOAD(AddSC_zulaman_cata);
+
+    LogSection("Zul'Gurub, Cataclysm Version (map 859)");
+    DC_LOAD(AddSC_zulgurub_cata);
+
+    LogSection("Hour of Twilight Dungeon (map 940)");
+    DC_LOAD(AddSC_hour_of_twilight);
+
+    LogSection("End Time Dungeon (map 938)");
+    DC_LOAD(AddSC_end_time);
+
+    LogSection("Well of Eternity Dungeon (map 939)");
+    DC_LOAD(AddSC_well_of_eternity);
+
+    LogSection("Throne of the Tides Dungeon (map 643)");
+    DC_LOAD(AddSC_throne_of_the_tides);
 
     LogSection("Blackwing Descent Raid (map 669)");
     DC_LOAD(AddSC_instance_blackwing_descent);
@@ -792,6 +819,7 @@ void AddDCScripts()
     LogSection("Cross-System Integration Framework");
     DC_LOAD(AddSC_dc_cross_system_scripts);
     DC_LOAD(AddSC_dc_quest_phase_layer);
+    DC_LOAD(AddSC_dc_new_client_maps);
 
     LogSection("Guild Housing System");
     // AddGuildHouseScripts also loads AddGuildHouseNpcScripts internally.

@@ -6,6 +6,7 @@
 #include "PetDefines.h"
 #include <array>
 #include <ctime>
+#include <string>
 #include <vector>
 
 class Pet;
@@ -51,6 +52,8 @@ namespace DarkChaos
         uint32 Feedings = 0;
         uint32 SecondsTogether = 0;
         uint32 CreatedAt = 0;
+        uint8 TalentSet = 0;            // PetTalentSet: which of its two sets of talents the pet has now
+        std::string OtherTalents;       // the other one, see PetTalentSets.cpp
         bool IsStored = false;          // Not a column: false until the table has a row
         bool HasNewProgress = false;    // Not a column: bond or trophies are ahead of the table
         time_t LastMealForBond = 0;     // Not a column: after a login the time of the last logout
@@ -101,6 +104,10 @@ namespace DarkChaos
 
     // Writes nature, quirks, size and favourite food as they are now, and nothing else when there is a row
     AC_GAME_API void SavePetTraits(Player* player, uint32 petNumber, PetIdentity const& identity);
+
+    // Writes which set of talents the pet has and the talents of the other one
+    AC_GAME_API void SavePetTalentSets(Player* player, uint32 petNumber, PetIdentity const& identity,
+        CharacterDatabaseTransaction trans = nullptr);
 
     // Writes the bond and the trophies of every pet that has new ones. They grow in memory only and are written when the
     // character is saved, so a crash takes from a pet what it takes from its owner.

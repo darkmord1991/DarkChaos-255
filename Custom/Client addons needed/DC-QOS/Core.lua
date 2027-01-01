@@ -124,6 +124,7 @@ addon.defaults = {
         showUpgradeInfo = true,  -- Show upgrade tier/level on items
         showNpcId = true,
         showNpcKillCount = true,
+        showNpcQuests = true,  -- Quests an NPC has or takes back, with level and name
         showSpellId = true,
         showMountInfo = true,
         showSpellFamilyMetadata = false,

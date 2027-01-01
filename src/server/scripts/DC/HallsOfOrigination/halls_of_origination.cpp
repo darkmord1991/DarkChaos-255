@@ -377,8 +377,14 @@ struct npc_hoo_brann_bronzebeard : public ScriptedAI
         {
             uint32 const next = pointId - POINT_OUTRO_PATH_FIRST + 1;
             if (next < BrannOutroPath.size())
-                me->GetMotionMaster()->MovePoint(POINT_OUTRO_PATH_FIRST + next, BrannOutroPath[next],
-                    FORCED_MOVEMENT_NONE, 0.f, false);
+            {
+                // A step that starts inside this call is stopped at once: the MotionMaster resets it after the arrival.
+                me->m_Events.AddEventAtOffset([this, next]()
+                {
+                    me->GetMotionMaster()->MovePoint(POINT_OUTRO_PATH_FIRST + next, BrannOutroPath[next],
+                        FORCED_MOVEMENT_NONE, 0.f, false);
+                }, 1ms);
+            }
             else
                 _events.ScheduleEvent(EVENT_OUTRO_2, 1s);
         }

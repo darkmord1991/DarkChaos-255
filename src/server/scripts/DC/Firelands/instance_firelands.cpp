@@ -133,7 +133,7 @@ Position const MajordomoBalconyPosition = { 570.2274f, -61.82986f, 90.42272f, 3.
 Position const ShannoxPosition          = { -149.515f, 192.755f, 46.2f, 3.73f };
 
 // The Sulfuron bridge is a breakable building whose "destroyed" state is the finished bridge (ArgusCore and
-// Legends-of-Azeroth agree on that). If the client shows it the other way round, swap the two.
+// Legends-of-Azeroth agree on that, and the client shows it so: walked across on 2026-12-31).
 GameObjectDestructibleState constexpr BridgeMissing = GO_DESTRUCTIBLE_INTACT;
 GameObjectDestructibleState constexpr BridgeFormed  = GO_DESTRUCTIBLE_DESTROYED;
 
@@ -171,8 +171,19 @@ void SetBuildingState(GameObject* building, GameObjectDestructibleState state)
     if (!building || building->GetGoType() != GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING)
         return;
 
+    bool const madeWhole = state == GO_DESTRUCTIBLE_INTACT &&
+        building->HasGameObjectFlag(GO_FLAG_DAMAGED | GO_FLAG_DESTROYED);
+
     building->SetDestructibleState(state);
     building->EnableCollision(true);
+
+    // A client that has seen it break goes on showing it broken (seen with Ragnaros' platform, 2026-12-31). It has to
+    // get the building anew.
+    if (madeWhole)
+    {
+        building->DestroyForVisiblePlayers(false);
+        building->UpdateObjectVisibility();
+    }
 }
 
 uint32 GetDifficultySpell(uint32 spellId, WorldObject const* caster)

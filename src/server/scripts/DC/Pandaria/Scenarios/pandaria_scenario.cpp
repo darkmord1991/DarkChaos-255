@@ -11,6 +11,7 @@
 #include "../pandaria_script_helpers.h"
 #include "Chat.h"
 #include "Creature.h"
+#include "DataMap.h"
 #include "GossipDef.h"
 #include "Group.h"
 #include "InstanceSaveMgr.h"
@@ -37,17 +38,22 @@ uint32 const ReviveDelay = 6 * IN_MILLISECONDS;
 // Share of the health for one, two and three players. More than a third each: one player meets every mechanic alone.
 float const HealthShare[DCPandaria::ScenarioMaxPlayers] = { 0.45f, 0.75f, 1.0f };
 
-struct ScenarioGuide
+// The saved mask of the finished encounters: the first bit is a finished copy, the second byte the chapter. The guide
+// can read both without loading the map.
+uint32 const FinishedMark = 1;
+uint32 const ChapterShift = 8;
+uint32 const ChapterMask = 0xFF;
+
+// What the guide was asked for, for the copy the player enters next
+struct ScenarioChoice : public DataMap::Base
 {
-    uint32 Entry;
-    uint32 Map;
-    uint8 MinLevel;
-    char const* Offer;
-    Position Inside;
-    WorldLocation Outside;
+    uint32 Map = 0;
+    uint32 Chapter = 0;
 };
 
-ScenarioGuide const ScenarioGuides[] =
+char const* const ScenarioChoiceKey = "DCScenarioChoice";
+
+std::vector<DCPandaria::ScenarioGuide> ScenarioGuides =
 {
     // Gurgthock, Temple of the White Tiger in Kun-Lai: the Arena of Annihilation
     { 63315, 1031, 230, "Take us to the Arena of Annihilation. (Scenario, 1 to 3 players)",
@@ -63,23 +69,38 @@ ScenarioGuide const ScenarioGuides[] =
         { -3101.01f, 729.67f, 0.75f, 1.0f }, WorldLocation(870, -2470.5f, 495.6f, 1.9f, 2.8f) }
 };
 
-uint32 const ActionEnter = GOSSIP_ACTION_INFO_DEF + 1;
-uint32 const ActionLeave = GOSSIP_ACTION_INFO_DEF + 2;
+uint32 const ActionLeave = GOSSIP_ACTION_INFO_DEF + 1;
+uint32 const ActionEnter = GOSSIP_ACTION_INFO_DEF + 2;      // + the row in ScenarioGuides
 
 float const CompanionRange = 60.0f;
 
-ScenarioGuide const* FindGuide(uint32 entry)
+bool IsGuideFor(DCPandaria::ScenarioGuide const& guide, Player const* player)
 {
-    auto const itr = std::find_if(std::begin(ScenarioGuides), std::end(ScenarioGuides),
-        [entry](ScenarioGuide const& guide) { return guide.Entry == entry; });
-    return itr != std::end(ScenarioGuides) ? itr : nullptr;
+    return guide.Team == TEAM_NEUTRAL || guide.Team == player->GetTeamId() || player->IsGameMaster();
 }
 
-ScenarioGuide const* FindGuideOfMap(uint32 mapId)
+// The way out: the row of the player's faction and of the chapter of the copy, if there are several.
+DCPandaria::ScenarioGuide const* FindGuideOfMap(Player const* player)
 {
-    auto const itr = std::find_if(std::begin(ScenarioGuides), std::end(ScenarioGuides),
-        [mapId](ScenarioGuide const& guide) { return guide.Map == mapId; });
-    return itr != std::end(ScenarioGuides) ? itr : nullptr;
+    auto const* scenario = dynamic_cast<DCPandaria::ScenarioInstance const*>(player->GetInstanceScript());
+    uint32 const chapter = scenario ? scenario->GetChapter() : 0;
+
+    DCPandaria::ScenarioGuide const* best = nullptr;
+    uint32 bestScore = 0;
+    for (DCPandaria::ScenarioGuide const& guide : ScenarioGuides)
+    {
+        if (guide.Map != player->GetMapId())
+            continue;
+
+        uint32 const score = 1 + (IsGuideFor(guide, player) ? 2 : 0) + (guide.Chapter == chapter ? 1 : 0);
+        if (score > bestScore)
+        {
+            best = &guide;
+            bestScore = score;
+        }
+    }
+
+    return best;
 }
 
 bool CanTravel(Player const* player)
@@ -88,30 +109,67 @@ bool CanTravel(Player const* player)
         !player->GetMovementMgr().IsBeingTeleported();
 }
 
-// Playerbots do not follow through a gossip option, so those of the group who stand near come along.
-void Travel(Player* player, WorldLocation const& where, uint8 minLevel)
+// Nobody but the player and playerbots is in this copy.
+bool IsLastPlayerHere(Player const* player)
 {
+    for (auto const& ref : player->GetMap()->GetPlayers())
+        if (Player const* other = ref.GetSource())
+            if (other != player && !DCPandaria::IsBot(other))
+                return false;
+
+    return true;
+}
+
+// Playerbots do not follow through a gossip option, so those of the group who stand near come along. The last player
+// takes all of them out, the dead too: a copy with somebody in it cannot begin anew.
+void Travel(Player* player, DCPandaria::ScenarioGuide const& guide, bool enter)
+{
+    uint8 const minLevel = enter ? guide.MinLevel : 0;
+    bool const everybody = !enter && IsLastPlayerHere(player);
     std::vector<Player*> travellers = { player };
-    if (Group* group = player->GetGroup())
+    if (Group* group = enter && guide.IsForOne ? nullptr : player->GetGroup())
         for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
             if (Player* member = ref->GetSource())
                 if (member != player && DCPandaria::IsBot(member) && member->IsInWorld()
-                    && member->GetMap() == player->GetMap() && member->IsWithinDist(player, CompanionRange)
-                    && member->GetLevel() >= minLevel && CanTravel(member))
-                    travellers.push_back(member);
+                    && member->GetMap() == player->GetMap()
+                    && (everybody || member->IsWithinDist(player, CompanionRange))
+                    && member->GetLevel() >= minLevel && (!enter || IsGuideFor(guide, member)))
+                {
+                    if (everybody && !member->IsAlive() && !member->GetMovementMgr().IsBeingTeleported())
+                    {
+                        member->ResurrectPlayer(1.0f);
+                        member->SpawnCorpseBones();
+                    }
 
+                    if (CanTravel(member))
+                        travellers.push_back(member);
+                }
+
+    WorldLocation const where = enter ? WorldLocation(guide.Map, guide.Inside) : guide.Outside;
     for (Player* traveller : travellers)
+    {
+        // Playerbots arrive first, so everybody brings the choice.
+        ScenarioChoice* choice = traveller->CustomData.GetDefault<ScenarioChoice>(ScenarioChoiceKey);
+        choice->Map = enter ? guide.Map : 0;
+        choice->Chapter = enter ? guide.Chapter : 0;
         traveller->GetMovementMgr().TeleportTo(where);
+    }
 }
 
 // A copy lives for days and the quests are dailies: without this the guide would lead back into yesterday's finished
-// copy. The same steps as in Player::ResetInstances. A finished copy somebody is still in stays.
-void ForgetFinishedCopy(Player* player, uint32 mapId)
+// copy, or into another chapter than the one asked for. The same steps as in Player::ResetInstances. A copy somebody
+// is still in stays.
+void ForgetOldCopy(Player* player, DCPandaria::ScenarioGuide const& guide)
 {
+    uint32 const mapId = guide.Map;
     uint32 const instanceId = sInstanceSaveMgr->PlayerGetDestinationInstanceId(player, mapId,
         player->GetDifficulty(false));
     InstanceSave* save = instanceId ? sInstanceSaveMgr->GetInstanceSave(instanceId) : nullptr;
-    if (!save || !save->GetCompletedEncounterMask())
+    if (!save)
+        return;
+
+    uint32 const mask = save->GetCompletedEncounterMask();
+    if (!(mask & FinishedMark) && ((mask >> ChapterShift) & ChapterMask) == guide.Chapter)
         return;
 
     Map* map = sMapMgr->FindMap(mapId, instanceId);
@@ -131,14 +189,19 @@ bool IsBot(Unit const* unit)
     return player && player->GetSession() && player->GetSession()->IsBot();
 }
 
+void AddScenarioGuide(ScenarioGuide const& guide)
+{
+    ScenarioGuides.push_back(guide);
+}
+
 void LeaveScenario(Player* player)
 {
-    ScenarioGuide const* guide = FindGuideOfMap(player->GetMapId());
+    ScenarioGuide const* guide = FindGuideOfMap(player);
     if (!guide)
         return;
 
     if (CanTravel(player))
-        Travel(player, guide->Outside, 0);
+        Travel(player, *guide, false);
     else
         ChatHandler(player->GetSession()).SendNotification("You cannot do that now.");
 }
@@ -146,14 +209,47 @@ void LeaveScenario(Player* player)
 ScenarioInstance::ScenarioInstance(Map* map, std::vector<ScenarioStage> stages, uint32 questCredit,
     Position const& checkpoint)
     : InstanceScript(map), _stages(std::move(stages)), _questCredit(questCredit), _checkpoint(checkpoint),
-      _checkTimer(CheckInterval), _fallenTime(0), _countdownWorldState(0), _countdownTime(0)
+      _chapterTold(false), _checkTimer(CheckInterval), _fallenTime(0), _countdownWorldState(0), _countdownTime(0)
 {
     SetPersistentDataCount(PERSISTENT_SCENARIO_COUNT);
     ShowStage();
 }
 
+uint32 ScenarioInstance::GetChapter() const
+{
+    return (GetCompletedEncounterMask() >> ChapterShift) & ChapterMask;
+}
+
+void ScenarioInstance::SetChapter(uint32 chapter)
+{
+    uint32 const rest = GetCompletedEncounterMask() & ~(ChapterMask << ChapterShift);
+    SetCompletedEncountersMask(rest | ((chapter & ChapterMask) << ChapterShift), true);
+}
+
+void ScenarioInstance::TellChapter()
+{
+    if (_chapterTold)
+        return;
+
+    _chapterTold = true;
+    OnChapter(GetChapter());
+}
+
+void ScenarioInstance::SetStory(std::vector<ScenarioStage> stages, uint32 questCredit, Position const& checkpoint)
+{
+    for (ScenarioStage const& stage : _stages)
+        ShowWorldState(stage.WorldState, 0);
+
+    _stages = std::move(stages);
+    _questCredit = questCredit;
+    _checkpoint = checkpoint;
+    ShowStage();
+}
+
 void ScenarioInstance::ReadSaveDataMore(std::istringstream& /*data*/)
 {
+    TellChapter();
+
     // A save of a version with more stages
     if (GetStage() >= _stages.size())
         StorePersistentData(PERSISTENT_STAGE, 0);
@@ -181,6 +277,30 @@ void ScenarioInstance::OnPlayerEnter(Player* player)
 {
     InstanceScript::OnPlayerEnter(player);
     _shownWays.erase(player->GetGUID());
+
+    ScenarioChoice const* choice = player->CustomData.Get<ScenarioChoice>(ScenarioChoiceKey);
+    bool const hasChosen = choice && choice->Map == instance->GetId();
+    if (!_chapterTold)
+    {
+        if (hasChosen && choice->Chapter && !GetChapter())
+            SetChapter(choice->Chapter);
+
+        TellChapter();
+    }
+
+    // ForgetOldCopy could not reset this copy, because somebody of the group is still here.
+    if (hasChosen && !IsBot(player) && (IsFinished() || choice->Chapter != GetChapter()))
+        ChatHandler(player->GetSession()).SendNotification(
+            "Your group is still in an older copy. Everybody has to leave it before a new one can begin.");
+
+    // The entrance of another chapter can be far from the group.
+    if (hasChosen && choice->Chapter && choice->Chapter != GetChapter())
+        scheduler.Schedule(1s, [this, guid = player->GetGUID()](TaskContext const& /*context*/)
+        {
+            if (Player* late = instance->GetPlayer(guid))
+                late->NearTeleportTo(_checkpoint.GetPositionX(), _checkpoint.GetPositionY(), _checkpoint.GetPositionZ(),
+                    _checkpoint.GetOrientation());
+        });
 
     WorldPacket data;
     ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID_BOSS_EMOTE, _stages[GetStage()].Announcement);
@@ -223,14 +343,16 @@ void ScenarioInstance::StartStage(uint32 stage)
     Announce(_stages[stage].Announcement);
 }
 
-void ScenarioInstance::FinishScenario()
+void ScenarioInstance::FinishScenario(bool withCredit)
 {
     if (IsFinished())
         return;
 
     StopCountdown();
     StartStage(uint32(_stages.size()) - 1);
-    SetCompletedEncountersMask(1, true);            // the guide's mark of a finished copy
+    SetCompletedEncountersMask(GetCompletedEncounterMask() | FinishedMark, true);
+    if (!withCredit)
+        return;
 
     instance->DoForAllPlayers([this](Player* player)
     {
@@ -429,15 +551,23 @@ public:
 
     bool OnGossipHello(Player* player, Creature* creature) override
     {
-        ScenarioGuide const* guide = FindGuide(creature->GetEntry());
-        if (!guide)
-            return false;
-
         player->PrepareGossipMenu(creature, creature->GetGossipMenuId(), true);
-        if (creature->GetMapId() == guide->Map)
+
+        bool isInside = false;
+        for (std::size_t i = 0; i < ScenarioGuides.size(); ++i)
+        {
+            DCPandaria::ScenarioGuide const& guide = ScenarioGuides[i];
+            if (guide.Entry != creature->GetEntry())
+                continue;
+
+            if (creature->GetMapId() == guide.Map)
+                isInside = true;
+            else if (IsGuideFor(guide, player))
+                AddGossipItemFor(player, GOSSIP_ICON_BATTLE, guide.Offer, GOSSIP_SENDER_MAIN, ActionEnter + uint32(i));
+        }
+
+        if (isInside)
             AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Take me back.", GOSSIP_SENDER_MAIN, ActionLeave);
-        else
-            AddGossipItemFor(player, GOSSIP_ICON_BATTLE, guide->Offer, GOSSIP_SENDER_MAIN, ActionEnter);
 
         DCPandaria::SendGossipMenuWithQuests(player, creature);
         return true;
@@ -445,8 +575,18 @@ public:
 
     bool OnGossipSelect(Player* player, Creature* creature, uint32 /*sender*/, uint32 action) override
     {
-        ScenarioGuide const* guide = FindGuide(creature->GetEntry());
-        if (!guide || (action != ActionEnter && action != ActionLeave))
+        if (action == ActionLeave)
+        {
+            CloseGossipMenuFor(player);
+            DCPandaria::LeaveScenario(player);
+            return true;
+        }
+
+        if (action < ActionEnter || action - ActionEnter >= ScenarioGuides.size())
+            return false;
+
+        DCPandaria::ScenarioGuide const* guide = &ScenarioGuides[action - ActionEnter];
+        if (guide->Entry != creature->GetEntry() || guide->Map == creature->GetMapId() || !IsGuideFor(*guide, player))
             return false;
 
         CloseGossipMenuFor(player);
@@ -454,12 +594,6 @@ public:
         if (!CanTravel(player))
         {
             handler.SendNotification("You cannot do that now.");
-            return true;
-        }
-
-        if (action == ActionLeave)
-        {
-            Travel(player, guide->Outside, 0);
             return true;
         }
 
@@ -485,8 +619,8 @@ public:
             }
         }
 
-        ForgetFinishedCopy(player, guide->Map);
-        Travel(player, WorldLocation(guide->Map, guide->Inside), guide->MinLevel);
+        ForgetOldCopy(player, *guide);
+        Travel(player, *guide, true);
         return true;
     }
 };

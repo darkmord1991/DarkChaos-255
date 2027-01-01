@@ -6,7 +6,7 @@
 ## DefaultState: enabled
 ## X-Category: Information
 ## OptionalDeps: DC-AddonProtocol
-## SavedVariables: DCBossTrackerDB
+## SavedVariables: DCBossTrackerDB, DCJournalDB
 
 # ---------------------------------------------------------------------------
 # DC Journal addon manifest.
@@ -78,3 +78,6 @@ Interface\FrameXML\EncounterJournal_MicroButton.xml
 
 # --- DC boss tracker (retail-style encounter checklist, DENC module) -------
 Interface\FrameXML\DCBossTracker\DCBossTracker.lua
+# listen to it: run times, and the pages that open with the last boss
+Interface\FrameXML\Custom_EncounterJournal\DarkChaos_Runs.lua
+Interface\FrameXML\Custom_EncounterJournal\DarkChaos_Lock.lua

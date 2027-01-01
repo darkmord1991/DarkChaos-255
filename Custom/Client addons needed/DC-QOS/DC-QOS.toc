@@ -200,6 +200,7 @@ Modules\Tooltips.lua
 Modules\Tooltips_Items.lua
 Modules\Tooltips_Spells.lua
 Modules\Tooltips_PetTraits.lua
+Modules\Tooltips_Quests.lua
 Modules\Tooltips_Units.lua
 Modules\Tooltips_Settings.lua
 Modules\Automation.lua

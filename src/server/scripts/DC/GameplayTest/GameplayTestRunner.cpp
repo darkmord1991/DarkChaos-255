@@ -1267,6 +1267,9 @@ namespace DC::GameplayTest
 
         for (SpawnRecord const& spawn : run.spawns)
         {
+            if (spawn.found)
+                continue;
+
             Map* map = sMapMgr->FindMap(spawn.mapId, spawn.instanceId);
             if (!map)
             {

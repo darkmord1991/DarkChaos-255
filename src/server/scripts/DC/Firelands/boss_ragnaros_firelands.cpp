@@ -55,6 +55,7 @@
 #include "SpellScriptLoader.h"
 #include "TemporarySummon.h"
 #include "firelands.h"
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <cmath>
@@ -69,6 +70,10 @@ int32 constexpr LastPhaseBelow              = 10;       // normal: he gives up; 
 uint32 constexpr SonsOfFlame                = 8;
 float constexpr SonsAwayFromBlow            = 30.0f;
 float constexpr SonReachesSulfuras          = 4.4f;
+float constexpr SonsStandWithin             = 150.0f;   // of each other
+Milliseconds constexpr SonsWait             = 2500ms;
+Milliseconds constexpr SonsWaitForBots      = 8s;       // in a raid of bots alone: none of them stuns or roots a son
+Milliseconds constexpr SonsGapForBots       = 2500ms;   // there they set off one after the other, two at once kill
 float constexpr FlameRadius                 = 2.5f;     // Dreadflame, around the middle of its cell
 float constexpr WaterRadius                 = 3.5f;     // what somebody with Deluge puts out in passing
 float constexpr BotWaterRange               = 40.0f;    // so far a bot with Deluge would run
@@ -1319,7 +1324,8 @@ struct npc_ragnaros_son_of_flame : public ScriptedAI
         me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
         // For the bots: they fight only what has them on its list
         DoZoneInCombat();
-        _events.ScheduleEvent(EVENT_MOVE_TOWARDS_SULFURAS, 2500ms);
+        _events.ScheduleEvent(EVENT_MOVE_TOWARDS_SULFURAS,
+            IsRaidOfBots(me->GetMap()) ? SonsWaitForBots : SonsWait);
     }
 
     void MovementInform(uint32 motionType, uint32 id) override
@@ -1352,6 +1358,17 @@ private:
         if (!_destination)
             return;
 
+        if (!_hasTurn)
+        {
+            _hasTurn = true;
+            if (IsRaidOfBots(me->GetMap()))
+                if (uint32 const before = CountSonsNearerToSulfuras())
+                {
+                    _events.RescheduleEvent(EVENT_MOVE_TOWARDS_SULFURAS, SonsGapForBots * before);
+                    return;
+                }
+        }
+
         float const distance = me->GetExactDist(*_destination);
         if (distance <= SonReachesSulfuras + 0.5f)
         {
@@ -1366,10 +1383,23 @@ private:
             me->GetPositionY() + std::sin(angle) * way, PlatformHeight, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
     }
 
+    uint32 CountSonsNearerToSulfuras() const
+    {
+        std::list<Creature*> sons;
+        me->GetCreatureListWithEntryInGrid(sons, NPC_SON_OF_FLAME, SonsStandWithin);
+
+        float const distance = me->GetExactDist(*_destination);
+        return std::count_if(sons.begin(), sons.end(), [this, distance](Creature const* son)
+        {
+            return son != me && son->IsAlive() && son->GetExactDist(*_destination) < distance;
+        });
+    }
+
     InstanceScript* _instance;
     EventMap _events;
     std::optional<Position> _destination;
     bool _invoked = false;
+    bool _hasTurn = false;
 };
 
 struct npc_ragnaros_lava_scion : public ScriptedAI
@@ -1619,8 +1649,14 @@ private:
     void Arrive()
     {
         if (IsHamuul() || IsMalfurion())
-            me->GetMotionMaster()->MovePoint(POINT_LAND, me->GetPositionX(), me->GetPositionY(), PlatformHeight,
-                FORCED_MOVEMENT_NONE, ArchdruidLandingSpeed, 0.0f, false);
+        {
+            // A step that starts inside MovementInform stops at once: the MotionMaster resets it after the arrival.
+            me->m_Events.AddEventAtOffset([this]()
+            {
+                me->GetMotionMaster()->MovePoint(POINT_LAND, me->GetPositionX(), me->GetPositionY(), PlatformHeight,
+                    FORCED_MOVEMENT_NONE, ArchdruidLandingSpeed, 0.0f, false);
+            }, 1ms);
+        }
         else
         {
             // Cenarius comes for all three

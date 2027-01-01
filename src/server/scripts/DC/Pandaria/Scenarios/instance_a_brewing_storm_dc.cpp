@@ -136,7 +136,7 @@ ObjectData const creatureData[] =
     { 0,           0            }
 };
 
-Position const Hilltop = { 2249.8f, -1128.0f, 486.5f, 4.656f };
+Position const Hilltop = { 2249.3f, -1131.8f, 486.5f, 4.656f };    // out of reach of every rod
 
 // Blanche's way from the hilltop to the refuge
 Position const BlancheWay[] =

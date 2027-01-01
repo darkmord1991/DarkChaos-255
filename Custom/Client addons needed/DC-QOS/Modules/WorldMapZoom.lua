@@ -73,6 +73,13 @@ local FALLBACK_UI_MAP_IDS = {
     [1268] = true,
 }
 
+-- Zone maps that zoom as well, by UI map id: other addons add those they draw something small on.
+local zoomableZones = {}
+
+function addon:AllowWorldMapZoom(uiMapId)
+    zoomableZones[uiMapId] = true
+end
+
 local ZOOM_STEP = 1.25         -- per wheel notch
 local MIN_KEPT_ZOOM = 1.1      -- zooming out below this returns to the stock map
 local MAX_ZOOM_LIMIT = 8
@@ -165,6 +172,10 @@ end
 local function CurrentZoomableMap()
     if type(GetCurrentMapZone) ~= "function" or type(GetCurrentMapAreaID) ~= "function" then
         return nil
+    end
+    local shown = tonumber(GetCurrentMapAreaID())
+    if shown and zoomableZones[shown] then
+        return shown
     end
     if GetCurrentMapZone() ~= 0 then
         return nil
@@ -534,6 +545,16 @@ local function Engage(mapKey)
     return true
 end
 
+-- A pan that has begun takes the mouse from the map button until it ends. Otherwise its release is a click on the map as
+-- well, and on a zone map of the client that opens the zone under the cursor. EnableMouse(false) makes the client forget
+-- which frame was pressed (CSimpleTop::UnregisterForEvent); UpdateDrag sees the release.
+local function EndDrag()
+    if state.drag and state.drag.moved then
+        WorldMapButton:EnableMouse(true)
+    end
+    state.drag = nil
+end
+
 local function Disengage()
     if not state.engaged then
         return
@@ -541,7 +562,7 @@ local function Disengage()
     local saved = state.saved
     local oldZoom = state.zoom
     state.zoom, state.panX, state.panY = 1, 0, 0
-    state.drag = nil
+    EndDrag()
     RescalePins(1 / oldZoom)
     ResizeCanvas()
 
@@ -631,7 +652,7 @@ local function UpdateDrag()
     end
     -- Released somewhere OnMouseUp did not see.
     if type(IsMouseButtonDown) == "function" and not IsMouseButtonDown("LeftButton") then
-        state.drag = nil
+        EndDrag()
         if drag.moved then
             AfterViewChange()
         end
@@ -644,6 +665,7 @@ local function UpdateDrag()
             return
         end
         drag.moved = true
+        WorldMapButton:EnableMouse(false)
     end
     local eff = WorldMapDetailFrame:GetEffectiveScale()
     if not eff or eff <= 0 then
@@ -656,16 +678,14 @@ local function UpdateDrag()
 end
 
 -- Runs after the stock click handler (WorldMapButton's OnMouseUp), which stays
--- untouched: wrapping it would run every map click from addon code. A pan's
--- release therefore also "clicks", which is harmless on the zoomable maps: the
--- engine's zone hit test is dead on custom continents (ProcessMapClick does
--- nothing there), and ZoneLabels' buttons are what navigate.
+-- untouched: wrapping it would run every map click from addon code. The release
+-- of a pan does not come here, see EndDrag.
 local function OnMouseUp(_, mouseButton)
     if mouseButton ~= "LeftButton" then
         return
     end
     local drag = state.drag
-    state.drag = nil
+    EndDrag()
     if drag and drag.moved then
         AfterViewChange()
     end

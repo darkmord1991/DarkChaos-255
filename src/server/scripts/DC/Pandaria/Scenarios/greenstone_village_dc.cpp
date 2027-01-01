@@ -70,7 +70,7 @@ struct npc_gsv_pest : public ScriptedAI
 {
     enum Spells
     {
-        SPELL_WRATH                 = 21807,        // of this client: its damage is given with the cast
+        SPELL_WRATH                 = 9912,         // damage by the cast (21807 scales it with the level)
         SPELL_REJUVENATION          = 142625,
         SPELL_TERROR_SHARDS         = 119394,
         SPELL_POLLEN_PUFF           = 118819,

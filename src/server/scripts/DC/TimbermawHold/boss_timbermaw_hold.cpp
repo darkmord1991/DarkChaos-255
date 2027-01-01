@@ -25,7 +25,9 @@
 //
 // Every spell id was checked against the server Spell.dbc before use. Weapon-damage spells (Cleave,
 // Maul, Mortal Strike, Whirlwind, War Stomp, Trample) scale on their own; every fixed-damage spell
-// goes through CastScaled, which sizes it off the caster's melee -- see TimbermawScaledDamage.
+// goes through CastScaled, which sizes it off the caster's melee -- see TimbermawScaledDamage. Take a
+// spell without SPELL_ATTR0_SCALES_WITH_CREATURE_LEVEL where there is one: with it the amount is
+// multiplied a second time, and the spell's own small random part with it.
 
 #include "CreatureScript.h"
 #include "ScriptedCreature.h"
@@ -47,18 +49,18 @@ enum TMBHSpells
     SPELL_NET                       = 12024,
     SPELL_MAUL                      = 26996,
     SPELL_TRAMPLE                   = 5568,
-    SPELL_INFECTED_BITE             = 16128,
+    SPELL_INFECTED_BITE             = 24339,
 
     SPELL_POISON_BOLT_VOLLEY        = 24099,
-    SPELL_ENTANGLING_ROOTS          = 22415,
+    SPELL_ENTANGLING_ROOTS          = 24648,
     SPELL_BLACK_SLUDGE              = 7279,
 
     SPELL_WAR_STOMP_HEAVY           = 31408,
     SPELL_KNOCK_AWAY                = 10101,
     SPELL_CRUSH_ARMOR               = 33661,
 
-    SPELL_SHADOW_BOLT               = 34344,
-    SPELL_SHADOW_BOLT_VOLLEY        = 27383,
+    SPELL_SHADOW_BOLT               = 39309,
+    SPELL_SHADOW_BOLT_VOLLEY        = 40721,
     SPELL_SHADOW_BOLT_VOLLEY_RAID   = 21341,    // instant, 100 yd -- the Geode pulse and Ursol's shockwave
     SPELL_CURSE_OF_TONGUES          = 13338,
     SPELL_PSYCHIC_SCREAM            = 13704,
@@ -68,7 +70,7 @@ enum TMBHSpells
     SPELL_BLIND                     = 21060,
 
     SPELL_FLAME_BREATH              = 16390,
-    SPELL_FROST_BREATH              = 16340,
+    SPELL_FROST_BREATH              = 16340,    // grows with the caster's level, see CastScaled
     SPELL_ACID_BREATH               = 24839,
 
     SPELL_WHIRLWIND                 = 15589,
@@ -127,10 +129,16 @@ protected:
         if (!target)
             return;
 
-        int32 const bp0 = TimbermawScaledDamage(me, bp0Fraction);
-        int32 const bp1 = TimbermawScaledDamage(me, bp1Fraction);
-        me->CastCustomSpell(target, spellId, bp0Fraction > 0.0f ? &bp0 : nullptr,
-            bp1Fraction > 0.0f ? &bp1 : nullptr, nullptr, false);
+        CustomSpellValues values;
+        if (bp0Fraction > 0.0f)
+            values.AddSpellMod(SPELLVALUE_BASE_POINT0, TimbermawBeforeLevelScaling(me, spellId, EFFECT_0,
+                TimbermawScaledDamage(me, bp0Fraction)));
+        if (bp1Fraction > 0.0f)
+            values.AddSpellMod(SPELLVALUE_BASE_POINT1, TimbermawBeforeLevelScaling(me, spellId, EFFECT_1,
+                TimbermawScaledDamage(me, bp1Fraction)));
+
+        // These bosses have no mana, and Moonfire costs some.
+        me->CastCustomSpell(spellId, values, target, TRIGGERED_IGNORE_POWER_AND_REAGENT_COST);
     }
 
     Unit* RandomTarget(float range = 40.0f)
@@ -367,7 +375,7 @@ struct npc_kodiak : public ScriptedAI
             switch (eventId)
             {
                 case EVENT_ABILITY_1:
-                    DoCastVictim(SPELL_MAUL);
+                    me->CastSpell(me->GetVictim(), SPELL_MAUL, TRIGGERED_IGNORE_POWER_AND_REAGENT_COST);
                     _events.ScheduleEvent(EVENT_ABILITY_1, 6s, 8s);
                     break;
                 case EVENT_ABILITY_2:
@@ -707,7 +715,7 @@ struct boss_selenaxx_foulheart : public TimbermawBossAI
                 events.ScheduleEvent(EVENT_ABILITY_3, 18s, 22s);
                 break;
             case EVENT_ABILITY_4:
-                DoCastSelf(SPELL_PSYCHIC_SCREAM);
+                me->CastSpell(me, SPELL_PSYCHIC_SCREAM, TRIGGERED_IGNORE_POWER_AND_REAGENT_COST);
                 events.ScheduleEvent(EVENT_ABILITY_4, 30s);
                 break;
             default:
@@ -869,7 +877,7 @@ struct boss_ursol : public TimbermawBossAI
         switch (eventId)
         {
             case EVENT_ABILITY_1:
-                DoCastVictim(SPELL_MAUL);
+                me->CastSpell(me->GetVictim(), SPELL_MAUL, TRIGGERED_IGNORE_POWER_AND_REAGENT_COST);
                 events.ScheduleEvent(EVENT_ABILITY_1, 6s, 8s);
                 break;
             case EVENT_ABILITY_2:

@@ -79,7 +79,7 @@ JOURNALENCOUNTER = {
         {11637, "Mr. Smite", [[ Mr. Smite is the first mate of Captain Greenskin. He enjoys toying with his victims, making them believe they can win, while gradually bringing ever more deadly weapons to bear. ]], 0.560000, 0.264000, 2, 886, 20872, 63, -1, 0, 5},
     },
     [64] = {
-        {96, "Rethilgore", [[ Razorclaw the Butcher was entrusted with guarding the prisoners of Shadowfang Keep, and he intends to justify that trust with faithful service. Beyond the fury and physical might shared by all worgen, Razorclaw possesses a dark ability - the draining of life forces. ]], 0.664671, 0.732036, 1, 891, 2107, 64, -1, 0, 1},
+        {96, "Rethilgore", [[ Rethilgore was entrusted with guarding the prisoners of Shadowfang Keep, and he intends to justify that trust with faithful service. Beyond the fury and physical might shared by all worgen, Rethilgore possesses a dark ability - the draining of life forces. ]], 0.664671, 0.732036, 1, 891, 2107, 64, -1, 0, 1},
         {97, "Baron Silverlaine", [[ Baron Silverlaine was once the master of the keep seized by Arugal's worgen. Now his restless spirit is guarded by the wolf-men who tore him apart, and woe to any who dare intrude upon his domain. ]], 0.304392, 0.773952, 2, 891, 2118, 64, -1, 0, 2},
         {98, "Commander Springvale", [[ The ghost of a loyal soldier, Commander Springvale, roams the council chamber, ready at any moment to unleash his unholy might upon the invaders and avenge the death of his lord - Baron Silverlaine. ]], 0.280439, 0.597305, 1, 891, 2137, 64, -1, 0, 3},
         {99, "Fenrus the Devourer", [[ An enormous black wolf, Arugal's pet and guardian, possessed of monstrous strength and endowed with venomous saliva, dwells on the upper floors of Arugal's tower, in the library. Woe to the adventurer who catches the eye of this beast. ]], 0.544910, 0.537425, 0, 891, 2156, 64, -1, 0, 4},
@@ -233,7 +233,7 @@ JOURNALENCOUNTER = {
     },
     [238] = {
         {464, "Dextren Ward", [[ Rarely in a prison filled with scum and true monsters does one see a man like Dextren Ward. The first thought of one unfamiliar with this prisoner's history would be - 'And for what sins did this man end up here?' But it is not for nothing that the prisoners keep silent at such questions - for this man dug up corpses from the Raven Hill Cemetery and sold them to the necromancer Morbent Fel. ]], 0.218579, 0.262295, 0, 874, 4811, 238, -1, 0, 1},
-        {465, "Hamhock", [[ One of the grimmest prisoners of the Stockade, a half-mad ogre armed with a butcher's cleaver - that is what Bazil Thredd... no. That is what Kam Deepfury is. Now that chaos reigns in the Stockade, he has resumed his bloody work. ]], 0.784153, 0.452869, 0, 874, 4814, 238, -1, 0, 2},
+        {465, "Hamhock", [[ One of the grimmest prisoners of the Stockade, a half-mad ogre armed with a butcher's cleaver - that is what Hamhock is. Now that chaos reigns in the Stockade, he has resumed his bloody work. ]], 0.784153, 0.452869, 0, 874, 4814, 238, -1, 0, 2},
         {466, "Targorr the Dread", [[ A scion of an orc clan dwelling in Blackrock Mountain, Targorr earned the epithet 'the Dread' for his utter ruthlessness and his skill at striking with two swords at once. An orc in a human prison is a rare sight, so it is no wonder that all the prisoners fear Targorr. In any case, he now has a fine opportunity to put his cunning skill to use. ]], 0.497268, 0.221312, 0, 874, 4817, 238, -1, 0, 3},
     },
     [239] = {

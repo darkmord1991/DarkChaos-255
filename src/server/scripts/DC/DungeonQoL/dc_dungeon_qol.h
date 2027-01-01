@@ -92,6 +92,7 @@ namespace DC::DungeonQoL
     void RegisterBattleResurrectionScripts();
     void RegisterCheckpointReleaseScripts();
     void RegisterFinalBossReviveScripts();
+    void RegisterVolazjImageScript();
 }
 
 #endif // DC_DUNGEON_QOL_H

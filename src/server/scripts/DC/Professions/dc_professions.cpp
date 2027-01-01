@@ -593,6 +593,13 @@ namespace
         return nullptr;
     }
 
+    // The table holds the chances of a KitBandTier piece; each tier above it finds a quarter more, as its own chance
+    // does (20% -> 25%).
+    float GetBandChance(BandMaterial const& band, KitPiece const& piece)
+    {
+        return band.chance * (1.0f + 0.25f * float(piece.tier - KitBandTier));
+    }
+
     // current and gray as OnPlayerUpdateGatheringSkill has them: the gatherer's skill and the node's grey level.
     void ApplyKitPerks(Player* player, uint32 skillId, uint32 current, uint32 gray)
     {
@@ -621,7 +628,7 @@ namespace
                 ? FindBandMaterial(skillId, KIT_SLOT_BONUS, nodeSkill) : nullptr;
             if (band)
             {
-                if (RollKit(player, band->chance))
+                if (RollKit(player, GetBandChance(*band, *bonus)))
                     GiveKitItem(player, band->item);
             }
             else if (RollKit(player, bonus->chance))
@@ -640,7 +647,7 @@ namespace
             else if (zone->tier >= KitBandTier)
             {
                 BandMaterial const* band = FindBandMaterial(skillId, KIT_SLOT_ZONE, nodeSkill);
-                if (band && RollKit(player, band->chance))
+                if (band && RollKit(player, GetBandChance(*band, *zone)))
                     GiveKitItem(player, band->item);
             }
         }

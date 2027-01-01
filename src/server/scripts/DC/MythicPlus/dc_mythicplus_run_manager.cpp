@@ -268,9 +268,14 @@ namespace
         uint32 creditEntry;
     };
 
-    constexpr std::array<BossStandIn, 2> BOSS_STAND_INS = { {
+    constexpr std::array<BossStandIn, 7> BOSS_STAND_INS = { {
         { MAP_THE_NEXUS, 26798, 26796 }, // Commander Kolurg -> Commander Stoutbeard
         { 960, 58826, 59051 }, // Temple of the Jade Serpent: Zao Sunseeker -> Strife, one of its two tales
+        { 859, 52269, 52258 }, // Zul'Gurub, Cache of Madness: Renataki -> Gri'lek, one of the four stands there
+        { 859, 52271, 52258 }, // Hazza'rah -> Gri'lek
+        { 859, 52286, 52258 }, // Wushoolay -> Gri'lek
+        { 938, 54544, 54123 }, // End Time: Echo of Tyrande -> Echo of Sylvanas, one of the two is drawn
+        { 938, 54431, 54445 }, // Echo of Baine -> Echo of Jaina, one of the two is drawn
     } };
 
     uint32 GetStandInCredit(uint32 mapId, uint32 entry)
@@ -280,6 +285,28 @@ namespace
                 return standIn.creditEntry;
 
         return 0;
+    }
+
+    // Hostile spawns that do not count for the enemy forces of a keystone, because most of them live off the way to the
+    // bosses. IsEnemyForcesCandidate asks for them, so they are missing in the total and as a kill alike.
+    struct ForcesExemption
+    {
+        uint32 mapId;
+        uint32 entry;
+    };
+
+    constexpr std::array<ForcesExemption, 2> FORCES_EXEMPTIONS = { {
+        { 859, 52413 }, // Zul'Gurub: Zulian Gnasher, in the rivers
+        { 859, 52418 }, // Zul'Gurub: Lost Offspring of Gahz'ranka, in the rivers
+    } };
+
+    bool IsExemptFromForces(uint32 mapId, uint32 entry)
+    {
+        for (ForcesExemption const& exemption : FORCES_EXEMPTIONS)
+            if (exemption.mapId == mapId && exemption.entry == entry)
+                return true;
+
+        return false;
     }
 
     // Trial of the Champion (trial_of_the_champion.h): DATA_INSTANCE_PROGRESS and INSTANCE_PROGRESS_CHAMPIONS_UNMOUNTED.
@@ -4529,6 +4556,9 @@ bool MythicPlusRunManager::IsEnemyForcesCandidate(Creature const* creature) cons
     {
         return false;
     }
+
+    if (IsExemptFromForces(creature->GetMapId(), creature->GetEntry()))
+        return false;
 
     // Same hostility test the kill statistic and the keystone scaling use.
     if (!creature->IsHostileToPlayers())

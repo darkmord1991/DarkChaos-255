@@ -388,6 +388,10 @@ private:
         trial->SetImmuneToPC(false);
         trial->SetReactState(REACT_AGGRESSIVE);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, trial);
+
+        // Only movement makes a creature look around: a group that stands still at the scroll would not be noticed.
+        if (trial->IsAIEnabled)
+            trial->AI()->DoZoneInCombat();
     }
 
     bool IsWipe()

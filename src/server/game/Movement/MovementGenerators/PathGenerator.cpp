@@ -25,6 +25,8 @@
 #include "MapTickStats.h"
 #include "Metric.h"
 #include <algorithm>
+#include <cfloat>
+#include <cmath>
 #ifdef MOD_PLAYERBOTS
 #include "Player.h"
 #include "WorldSession.h"
@@ -769,6 +771,18 @@ void PathGenerator::BuildPointPath(float const* startPoint, float const* endPoin
             pathPoints,         // [out] path corner points
             (int*)&pointCount,
             _pointPathLimit);    // maximum number of points
+
+        // DarkChaos: the smoothing can walk to and fro at a corner without an end. That counted as "no path", and a
+        // follower stood still in front of a clear way. The straight path around the corners has no such loop. A way
+        // that is really too long does not fit here either and goes on as before.
+        if (!_slopeCheck && _polyLength > 1 && (pointCount < 2 || dtStatusFailed(dtResult)))
+        {
+            if (uint32 const splitCount = FindSplitStraightPath(startPoint, endPoint, pathPoints, _pointPathLimit))
+            {
+                pointCount = splitCount;
+                dtResult = DT_SUCCESS;
+            }
+        }
     }
 
     // Special case with start and end positions very close to each other
@@ -1232,6 +1246,15 @@ dtStatus PathGenerator::FindSmoothPath(float const* startPos, float const* endPo
             }
         }
 
+        // To, fro, to, fro: this never arrives
+        if (nsmoothPath >= 3 && InRangeYZX(iterPos, &smoothPath[(nsmoothPath - 2) * VERTEX_SIZE], 0.1f, 0.1f) &&
+            InRangeYZX(&smoothPath[(nsmoothPath - 1) * VERTEX_SIZE], &smoothPath[(nsmoothPath - 3) * VERTEX_SIZE],
+                0.1f, 0.1f))
+        {
+            *smoothPathSize = nsmoothPath;
+            return DT_FAILURE;
+        }
+
         // Store results.
         if (nsmoothPath < maxSmoothPathSize)
         {
@@ -1244,6 +1267,69 @@ dtStatus PathGenerator::FindSmoothPath(float const* startPos, float const* endPo
 
     // this is most likely a loop
     return nsmoothPath < MAX_POINT_PATH_LENGTH ? DT_SUCCESS : DT_FAILURE;
+}
+
+uint32 PathGenerator::FindSplitStraightPath(float const* startPos, float const* endPos, float* points,
+    uint32 maxPoints) const
+{
+    float corners[MAX_POINT_PATH_LENGTH * VERTEX_SIZE];
+    unsigned char cornerFlags[MAX_POINT_PATH_LENGTH];
+    int cornerCount = 0;
+    dtStatus const dtResult = _navMeshQuery->findStraightPath(startPos, endPos, _pathPolyRefs, _polyLength, corners,
+        cornerFlags, nullptr, &cornerCount, MAX_POINT_PATH_LENGTH);
+    if (dtStatusFailed(dtResult) || dtStatusDetail(dtResult, DT_BUFFER_TOO_SMALL) || cornerCount < 2)
+        return 0;
+
+    dtVcopy(points, corners);
+    uint32 count = 1;
+    for (int i = 1; i < cornerCount; ++i)
+    {
+        float const* from = &corners[(i - 1) * VERTEX_SIZE];
+        float const* to = &corners[i * VERTEX_SIZE];
+
+        // An off-mesh link is one step, there is no floor below it
+        uint32 steps = 1;
+        if (!(cornerFlags[i - 1] & DT_STRAIGHTPATH_OFFMESH_CONNECTION))
+            steps = std::max(1u, uint32(std::ceil(dtVdist(from, to) / SMOOTH_PATH_STEP_SIZE)));
+
+        // As many points as the limit count as too long
+        if (count + steps >= maxPoints)
+            return 0;
+
+        for (uint32 step = 1; step <= steps; ++step)
+        {
+            float point[VERTEX_SIZE];
+            dtVlerp(point, from, to, float(step) / float(steps));
+
+            // Between two corners the ground can lie above or below the line
+            if (step < steps)
+            {
+                float height = point[1];
+                float bestDiff = FLT_MAX;
+                for (uint32 poly = 0; poly < _polyLength; ++poly)
+                {
+                    float closest[VERTEX_SIZE];
+                    bool overPoly = false;
+                    if (dtStatusFailed(_navMeshQuery->closestPointOnPoly(_pathPolyRefs[poly], point, closest,
+                        &overPoly)) || !overPoly)
+                        continue;
+
+                    float const diff = std::fabs(closest[1] - point[1]);
+                    if (diff < bestDiff)
+                    {
+                        bestDiff = diff;
+                        height = closest[1];
+                    }
+                }
+                point[1] = height + 0.5f;
+            }
+
+            dtVcopy(&points[count * VERTEX_SIZE], point);
+            ++count;
+        }
+    }
+
+    return count;
 }
 
 bool PathGenerator::IsWalkableClimb(float const* v1, float const* v2) const

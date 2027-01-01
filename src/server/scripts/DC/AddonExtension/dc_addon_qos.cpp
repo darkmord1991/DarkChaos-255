@@ -41,6 +41,7 @@
 #include "ObjectMgr.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
+#include "QuestDef.h"
 #include "SpellMgr.h"
 #include "SpellInfo.h"
 #include "DBCStores.h"
@@ -65,6 +66,7 @@
 #include <string>
 #include <string_view>
 #include <sstream>
+#include <tuple>
 #include <iomanip>
 #include <algorithm>
 #include <array>
@@ -137,6 +139,7 @@ namespace DCQoS
         constexpr char PING_STATE[] = "ping_state";
         constexpr char SERVER_TIME[] = "server_time";
         constexpr char PLAYER_STATS[] = "player_stats";
+        constexpr char NPC_QUESTS[] = "npc_quests";
         constexpr char ACTION_RELAY[] = "relay";
         constexpr char ACTION_RELAY_ACK[] = "relay_ack";
         constexpr char ACTION_INVALIDATE[] = "invalidate";
@@ -6173,6 +6176,112 @@ namespace DCQoS
             contextHash, protocolRequestId);
     }
 
+    // The quests an NPC has for this player and takes back, for its tooltip.
+    // States as in Tooltips_Quests.lua, in the order they are listed.
+    enum class NpcQuestState : uint8
+    {
+        TurnIn     = 1,
+        Available  = 2,
+        InProgress = 3
+    };
+
+    constexpr std::size_t NPC_QUESTS_MAX_LISTED = 12;
+
+    static DCAddon::JsonValue BuildNpcQuestsPayload(Player* player, std::string const& guidStr)
+    {
+        DCAddon::JsonValue payload;
+        payload.SetObject();
+        payload.Set("guid", guidStr);
+
+        // Only a creature the player's client has, as for the spawn row
+        ObjectGuid const guid(static_cast<uint64>(std::strtoull(guidStr.c_str(), nullptr, 16)));
+        Creature* creature = guid.IsCreatureOrVehicle() ? ObjectAccessor::GetCreature(*player, guid) : nullptr;
+        if (!creature || !player->HaveAtClient(creature))
+            return payload;
+
+        QuestRelationBounds const starts = sObjectMgr->GetCreatureQuestRelationBounds(creature->GetEntry());
+        QuestRelationBounds const ends = sObjectMgr->GetCreatureQuestInvolvedRelationBounds(creature->GetEntry());
+        if (starts.first == starts.second && ends.first == ends.second)
+        {
+            // The client need not ask again for another spawn of this creature
+            payload.Set("none", 1);
+            return payload;
+        }
+
+        if (!creature->IsQuestGiver())
+            return payload;
+
+        struct NpcQuest
+        {
+            NpcQuestState State;
+            int32 Level;
+            Quest const* Template;
+        };
+        std::vector<NpcQuest> quests;
+
+        for (auto itr = ends.first; itr != ends.second; ++itr)
+        {
+            Quest const* quest = sObjectMgr->GetQuestTemplate(itr->second);
+            if (!quest)
+                continue;
+
+            QuestStatus const status = player->GetQuestStatus(itr->second);
+            if (status == QUEST_STATUS_COMPLETE)
+                quests.push_back({ NpcQuestState::TurnIn, player->GetQuestLevel(quest), quest });
+            else if (status == QUEST_STATUS_INCOMPLETE)
+                quests.push_back({ NpcQuestState::InProgress, player->GetQuestLevel(quest), quest });
+        }
+
+        // The Universal Quest Master is tied to every dungeon quest there is, but its own menu offers only those of
+        // the dungeon it stands in: its list of offers would be wrong.
+        if (creature->GetScriptName() != "npc_universal_quest_master")
+        {
+            for (auto itr = starts.first; itr != starts.second; ++itr)
+            {
+                Quest const* quest = sObjectMgr->GetQuestTemplate(itr->second);
+                if (quest && player->CanTakeQuest(quest, false))
+                    quests.push_back({ NpcQuestState::Available, player->GetQuestLevel(quest), quest });
+            }
+        }
+
+        // An NPC with more quests than the tooltip lists shows those closest to the player's level
+        int32 const playerLevel = player->GetLevel();
+        std::sort(quests.begin(), quests.end(), [playerLevel](NpcQuest const& left, NpcQuest const& right)
+        {
+            return std::make_tuple(left.State, std::abs(left.Level - playerLevel), left.Template->GetQuestId())
+                < std::make_tuple(right.State, std::abs(right.Level - playerLevel), right.Template->GetQuestId());
+        });
+
+        if (quests.size() > NPC_QUESTS_MAX_LISTED)
+        {
+            quests.resize(NPC_QUESTS_MAX_LISTED);
+            payload.Set("more", 1);
+        }
+
+        LocaleConstant const locale = player->GetSession()->GetSessionDbLocaleIndex();
+        DCAddon::JsonValue list;
+        list.SetArray(quests.size());
+        for (NpcQuest const& entry : quests)
+        {
+            Quest const* quest = entry.Template;
+            std::string title = quest->GetTitle();
+            if (QuestLocale const* localeData = sObjectMgr->GetQuestLocale(quest->GetQuestId()))
+                ObjectMgr::GetLocaleString(localeData->Title, locale, title);
+
+            DCAddon::JsonValue row;
+            row.SetObject();
+            row.Set("t", title);
+            row.Set("l", entry.Level);
+            row.Set("s", static_cast<uint32>(entry.State));
+            row.Set("y", quest->GetType());
+            row.Set("r", static_cast<uint32>(quest->IsRepeatable() || quest->IsDailyOrWeekly() || quest->IsMonthly()));
+            list.Push(std::move(row));
+        }
+
+        payload.Set("quests", std::move(list));
+        return payload;
+    }
+
     void HandleRequestFeature(Player* player, DCAddon::ParsedMessage const& msg)
     {
         if (!player)
@@ -6233,6 +6342,16 @@ namespace DCQoS
                 static_cast<int32>(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)));
             payload.Set("gold", static_cast<int32>(player->GetMoney()));
             SendFeatureResponse(player, feature, payload, "feature-request");
+            return;
+        }
+
+        if (feature == NativeEnvelopeFeature::NPC_QUESTS)
+        {
+            if (json["guid"].IsString())
+            {
+                SendFeatureResponse(player, feature, BuildNpcQuestsPayload(player, json["guid"].AsString()),
+                    "feature-request");
+            }
             return;
         }
 

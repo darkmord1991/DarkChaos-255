@@ -590,6 +590,9 @@ local function EnhanceUnitTooltip(tooltip, unit)
     
     -- Show NPC ID for non-players
     if not isPlayer then
+        if TT.AddNpcQuests then     -- a new file is missing until the client has been started again
+            TT.AddNpcQuests(tooltip, unit)
+        end
         AddNpcId(tooltip, unit)
         AddNpcKillCount(tooltip, unit)
         TT.AddPetTraits(tooltip, unit)
@@ -674,6 +677,7 @@ function TT.HookUnitTooltips()
         self._dcqosPendingSpellIdForBottom = nil
         self._dcqosNpcKillShown = nil
         self._dcqosPetTraitsGuid = nil
+        self._dcqosNpcQuestsGuid = nil
     end
 
     -- Hook OnTooltipSetUnit

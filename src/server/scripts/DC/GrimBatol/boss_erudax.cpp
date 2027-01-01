@@ -346,10 +346,13 @@ struct npc_erudax_faceless_corruptor : public ScriptedAI
         switch (point)
         {
             case POINT_PATH_1:
-                me->GetMotionMaster()->MovePoint(POINT_PATH_2, Path()[1]);
-                break;
             case POINT_PATH_2:
-                me->GetMotionMaster()->MovePoint(POINT_PATH_3, Path()[2]);
+                // A step that starts inside this call is stopped at once: the MotionMaster resets it after the arrival.
+                me->m_Events.AddEventAtOffset([this, point]()
+                {
+                    bool const isFirst = point == POINT_PATH_1;
+                    me->GetMotionMaster()->MovePoint(isFirst ? POINT_PATH_2 : POINT_PATH_3, Path()[isFirst ? 1 : 2]);
+                }, 1ms);
                 break;
             case POINT_PATH_3:
                 _events.ScheduleEvent(EVENT_TWILIGHT_CORRUPTION, 1s);

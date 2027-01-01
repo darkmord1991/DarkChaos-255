@@ -338,4 +338,5 @@ void AddSC_dc_dungeon_qol()
     DC::DungeonQoL::RegisterBattleResurrectionScripts();
     DC::DungeonQoL::RegisterCheckpointReleaseScripts();
     DC::DungeonQoL::RegisterFinalBossReviveScripts();
+    DC::DungeonQoL::RegisterVolazjImageScript();
 }

@@ -182,6 +182,8 @@ struct boss_shannox : public FirelandsBossAI
     boss_shannox(Creature* creature) : FirelandsBossAI(creature, DATA_SHANNOX)
     {
         me->setActive(true);
+        // The scheduler of BossAI stands still during a cast, but the spiral of the spear goes on
+        scheduler.ClearValidator();
     }
 
     void Reset() override

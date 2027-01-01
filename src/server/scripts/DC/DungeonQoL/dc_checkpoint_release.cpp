@@ -104,9 +104,12 @@ namespace
         float const y = boss->GetPositionY();
         float z = boss->GetPositionZ();
 
-        // A boss can die on a ledge or in the air: stand the player on the floor below.
-        float const ground = map->GetHeight(boss->GetPhaseMask(), x, y, z, true, CHECKPOINT_GROUND_SEARCH);
-        if (ground > INVALID_HEIGHT)
+        // A boss can die on a ledge or in the air: stand the player on the floor below. The search starts a little
+        // above its feet. Feet a hair below the floor made it miss the floor, and the answer was the terrain far
+        // below the building (often height 0). An answer from below the search range is that terrain, not a floor.
+        float const ground = map->GetHeight(boss->GetPhaseMask(), x, y, z + Z_OFFSET_FIND_HEIGHT, true,
+            CHECKPOINT_GROUND_SEARCH);
+        if (ground > z - CHECKPOINT_GROUND_SEARCH)
             z = ground;
 
         state.hasCheckpoint = true;

@@ -173,7 +173,7 @@ struct npc_uni_hozen : public HozenAI
 {
     enum Spells
     {
-        SPELL_THROW_SPEAR           = 115062,       // of the Jade Forest: its damage is given with the cast
+        SPELL_THROW_SPEAR           = 71466,        // damage by the cast (115062 scales it with the level)
         SPELL_NET_TOSS              = 122254,
         SPELL_BANANA_TOSS           = 127412,
         SPELL_BLADESTORM            = 78828

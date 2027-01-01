@@ -417,6 +417,7 @@ creature\felbatmountforsaken\felbatmountforsaken.m2	8000:2 8000:2 0010:1 8021:2
 creature\felbatmountforsaken\felbatmountforsaken_asc.m2	=
 creature\felbeast\corehoundpet.m2	0000:1 0010:1 000e:2 0000:1 0000:1 0000:1
 creature\felbroken\felbroken.m2	=
+creature\felguard\felguard_low.m2	=
 creature\felhippogryph\felhippogryphmount.m2	=
 creature\felhound2\felhound2.m2	=
 creature\felhound3_fire_mount\felhound3_fire_mount.m2	8000:2 8003:3 - 8000:2 000e:2 0010:1 0010:1 4011:2
@@ -591,6 +592,7 @@ creature\hyena2mount\hyena2mount.m2	8000:2 8000:2 8000:2 0010:1
 creature\icecrownfleshbeast\icecrownfleshbeast_pet.m2	8000:2 8000:2
 creature\iceelementalprimal\iceelementalprimal.m2	4014:2 8021:2 0010:1 800b:2 0010:1 0010:1
 creature\icespider\icespider.m2	8000:2 0000:1
+creature\illidan_past\illidan_past.m2	=
 creature\imp3\imp3.m2	8003:3 - 8003:3 - 4011:2
 creature\inariusmount\inariusmount.m2	8003:3 - 8000:2 8000:2 0007:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2 4014:2
 creature\inquisitoreye\inquisitoreye.m2	8002:2 0010:1
@@ -7838,6 +7840,11 @@ world\azeroth\stranglethorn\passivedoodads\waterfall\strangle_giantwaterfall01.m
 world\azeroth\westfall\buildings\lighthouse\gilneasslighthouse.m2	=
 world\azeroth\westfall\passivedoodads\lamppost\westfalllamppost01.m2	0000:1 0000:1 8004:2
 world\azeroth\westfall\passivedoodads\lamppost\westfalllamppost02.m2	0000:1 0000:1 0010:1 8004:2
+world\azeroth\zulgurub\activedoodads\doors\zulgurub_pendoor_gate.m2	=
+world\azeroth\zulgurub\passivedoodads\vines\zulgurub_vines_01.m2	=
+world\azeroth\zulgurub\passivedoodads\vines\zulgurub_vines_02.m2	=
+world\azeroth\zulgurub\passivedoodads\vines\zulgurub_vines_03.m2	=
+world\azeroth\zulgurub\passivedoodads\vines\zulgurub_vines_04.m2	=
 world\blackrockv2\passivedoodads\blackrockv2_darkironlight_01.m2	0010:1 8003:3 -
 world\blackrockv2\passivedoodads\blackrockv2_hangingdragon_01.m2	=
 world\blackrockv2\passivedoodads\blackrockv2_hangingdragon_02.m2	=
@@ -7872,6 +7879,8 @@ world\dungeon\easttemple\scroll\pa_scroll_long_01.m2	8002:2 0000:1 0010:1
 world\dungeon\easttemple\scroll\pa_scroll_long_02.m2	8002:2 0000:1 0010:1
 world\dungeon\easttemple\walllantern\pa_easttemple_walllantern_01.m2	4014:2 4014:2 001b:2 0010:1 0000:1 0010:1 0010:1
 world\dungeon\easttemple\waterdoor\pa_easttemple_waterdoor_02.m2	4011:2 4011:2 4011:2 4011:2 4011:2 0011:2
+world\dungeon\fallofazeroth\burnttree\foa_burnttree_01.m2	=
+world\dungeon\fallofazeroth\burnttree\foa_burnttree_02.m2	=
 world\dungeon\ghostbrewery\pa_ghostbrewery_door_01.m2	8011:3 -
 world\dungeon\greatwall\greatwall_banner_01.m2	800c:2 8000:2
 world\dungeon\greatwall\greatwall_brazier_hotoilcauldron_01.m2	8000:2 8000:2 8000:2 000f:2 0010:1 0010:1 0010:1 0000:1
@@ -7906,6 +7915,10 @@ world\dungeon\shadowpanhideout\pa_shadowpanbrazierlong.m2	8003:3 - 0010:1 0013:2
 world\dungeon\shadowpanhideout\pa_shadowpantentlarge_destroyed_01.m2	=
 world\dungeon\shadowpanhideout\pa_shadowpantentlarge_destroyed_02.m2	=
 world\dungeon\shadowpanhideout\pa_shadowpantentsmall_destroyed_01.m2	=
+world\dungeon\wellofeternity\woe_palace_roots02.m2	=
+world\dungeon\wellofeternity\woe_palace_roots03.m2	=
+world\dungeon\wellofeternity\woe_palace_roots04.m2	=
+world\dungeon\wellofeternity\woe_redtreetwistedpurple.m2	=
 world\environment\doodad\carnival\darkmoonfaire_banners_01.m2	=
 world\environment\doodad\carnival\merrygoround_mount_rocket.m2	8002:2 -
 world\environment\doodad\carnival\merrygoround_mount_wyvern.m2	8002:2 -
@@ -8152,16 +8165,33 @@ world\expansion02\doodads\zuldrak\decorations\zuldrak_gem_blue_01.m2	0010:1 0018
 world\expansion02\doodads\zuldrak\decorations\zuldrak_gem_green_01.m2	0010:1 0018:2 0010:1
 world\expansion02\doodads\zuldrak\decorations\zuldrak_gem_green_02.m2	0010:1 0018:2 0010:1 0010:1 0018:2
 world\expansion03\doodads\abyssalmaw\coral\abyssal_bushcoral01.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_coral_01.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_coral_02.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_coral_03.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_coral_04.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_coral_05.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_coral_06.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_coral_chunk01.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_coral_chunk_ceiling01.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_coral_chunk_ceiling01_break.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_coral_chunk_ceiling02.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_coral_chunk_ceiling03.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_coral_lamp_02.m2	=
 world\expansion03\doodads\abyssalmaw\coral\abyssal_goldenfish_light.m2	=
 world\expansion03\doodads\abyssalmaw\coral\abyssal_maw_giantclam.m2	0000:1 0010:1 0010:1 000f:2
 world\expansion03\doodads\abyssalmaw\coral\abyssal_maw_giantclam_02.m2	0010:1 000f:2 8002:2
 world\expansion03\doodads\abyssalmaw\coral\abyssal_maw_giantclam_03.m2	0010:1 000f:2 8002:2
 world\expansion03\doodads\abyssalmaw\coral\abyssal_maw_giantclam_04.m2	8002:2
 world\expansion03\doodads\abyssalmaw\coral\abyssal_maw_giantclam_05.m2	8002:2
+world\expansion03\doodads\abyssalmaw\coral\abyssal_seagrass01.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_seaweed_02.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_seaweed_03.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_seaweed_04.m2	=
 world\expansion03\doodads\abyssalmaw\coral\abyssal_seaweed_blue_01.m2	=
 world\expansion03\doodads\abyssalmaw\coral\abyssal_seaweed_blue_02.m2	=
 world\expansion03\doodads\abyssalmaw\coral\abyssal_seaweed_blue_03.m2	=
 world\expansion03\doodads\abyssalmaw\coral\abyssal_seaweed_blue_04.m2	=
+world\expansion03\doodads\abyssalmaw\coral\abyssal_seaweed_drape02.m2	=
 world\expansion03\doodads\archaeology\tradeskill_archaeology_surveytool_red.m2	0000:1 8002:2 8017:2 8002:2 0000:1 0010:1
 world\expansion03\doodads\archaeology\tradeskill_archaeology_surveytool_yellow.m2	0000:1 8002:2 8017:2 8002:2 0000:1 0010:1
 world\expansion03\doodads\battleofgilneas\worgen_townlamp_01_battlegrounds.m2	0010:1 8007:2 0000:1 0000:1 0010:1
@@ -8663,6 +8693,8 @@ world\expansion03\doodads\twilighthighlands\trees\th_bristleconetree07.m2	=
 world\expansion03\doodads\twilighthighlands\trees\th_obsidiantree01.m2	=
 world\expansion03\doodads\twilighthighlands\trees\th_obsidiantree02.m2	=
 world\expansion03\doodads\twilighthighlands\trees\th_obsidiantree03.m2	=
+world\expansion03\doodads\twilighthighlands\trees\th_oldgodpinetree01.m2	=
+world\expansion03\doodads\twilighthighlands\trees\th_oldgodpinetree03.m2	=
 world\expansion03\doodads\twilighthighlands\trees\th_pinefallen01.m2	=
 world\expansion03\doodads\twilighthighlands\trees\th_pinefallen02.m2	=
 world\expansion03\doodads\twilighthighlands\trees\th_pinestump01.m2	=
@@ -8865,6 +8897,7 @@ world\expansion03\doodads\vashjir\corals\vj_coralbush_orange01.m2	=
 world\expansion03\doodads\vashjir\corals\vj_coralbush_pink01.m2	=
 world\expansion03\doodads\vashjir\corals\vj_coralbush_pink02.m2	=
 world\expansion03\doodads\vashjir\corals\vj_coralbush_purple01.m2	=
+world\expansion03\doodads\vashjir\corals\vj_coralbush_purple02.m2	=
 world\expansion03\doodads\vashjir\corals\vj_coralbush_red02.m2	=
 world\expansion03\doodads\vashjir\corals\vj_coralbush_red03.m2	=
 world\expansion03\doodads\vashjir\corals\vj_coralbush_violet01.m2	=
@@ -8881,12 +8914,15 @@ world\expansion03\doodads\vashjir\corals\vj_fancoralmid02.m2	=
 world\expansion03\doodads\vashjir\corals\vj_giantcoral_bluegreen01.m2	=
 world\expansion03\doodads\vashjir\corals\vj_giantcoral_bluegreen02.m2	=
 world\expansion03\doodads\vashjir\corals\vj_giantcoral_glowy03.m2	=
+world\expansion03\doodads\vashjir\corals\vj_giantcoral_glowy04.m2	=
 world\expansion03\doodads\vashjir\corals\vj_giantcoral_glowy05.m2	=
 world\expansion03\doodads\vashjir\corals\vj_giantcoral_glowy06.m2	=
 world\expansion03\doodads\vashjir\corals\vj_giantcoral_glowy07.m2	=
 world\expansion03\doodads\vashjir\corals\vj_giantcoral_pink02.m2	=
 world\expansion03\doodads\vashjir\corals\vj_giantcoral_pink03.m2	=
 world\expansion03\doodads\vashjir\corals\vj_giantcoral_pink04.m2	=
+world\expansion03\doodads\vashjir\corals\vj_giantcoral_pink12.m2	=
+world\expansion03\doodads\vashjir\corals\vj_giantcoral_pink13.m2	=
 world\expansion03\doodads\vashjir\corals\vj_spikedtreecoral01.m2	=
 world\expansion03\doodads\vashjir\demigod\vj_demigod_lightshaft_01.m2	8015:2
 world\expansion03\doodads\vashjir\kelp\vj_bullkelp01.m2	=
@@ -8896,6 +8932,7 @@ world\expansion03\doodads\vashjir\kelp\vj_bullkelp04.m2	=
 world\expansion03\doodads\vashjir\kelp\vj_bullkelp05.m2	=
 world\expansion03\doodads\vashjir\kelp\vj_bullkelp06.m2	=
 world\expansion03\doodads\vashjir\kelp\vj_bullkelp07.m2	=
+world\expansion03\doodads\vashjir\kelp\vj_hangingkelpred01.m2	=
 world\expansion03\doodads\vashjir\kelp\vj_hangingkelpred03.m2	=
 world\expansion03\doodads\vashjir\kelp\vj_kelp01.m2	=
 world\expansion03\doodads\vashjir\kelp\vj_kelpblue01.m2	=
@@ -9093,6 +9130,8 @@ world\expansion04\doodads\alliance\boat\transport_alliance_battleship_low.m2	000
 world\expansion04\doodads\generic\bloodelf\powerorb\bloodelf_minisunwell_orb.m2	=
 world\expansion04\doodads\generic\firearm_2h_rifle_pvpcataclysms3_c_01_prop.m2	=
 world\expansion04\doodads\generic\flyingbomber_02static.m2	=
+world\expansion04\doodads\generic\nd_winterorc\nd_winterorc_construction_scaffolding_small.m2	=
+world\expansion04\doodads\generic\nd_winterorc\nd_winterorc_construction_scaffolding_small_2.m2	=
 world\expansion04\doodads\generic\polearm2hbladeda_doodad.m2	8001:2 - 0000:1
 world\expansion04\doodads\hozu\hz_camp_fire_01.m2	0000:1 0010:1 0000:1 0007:2
 world\expansion04\doodads\hozu\torches\hz_hangingtorchjungle_01.m2	0007:2
@@ -13379,6 +13418,7 @@ world\generic\passivedoodads\deathskeletons\zandalaritrollfemaledeathskeleton.m2
 world\generic\passivedoodads\deathskeletons\zandalaritrollmaledeathskeleton.m2	=
 world\generic\passivedoodads\fish\fish_bluetrawler.m2	001e:2
 world\generic\passivedoodads\fish\fish_felblood_snappa.m2	001e:2
+world\generic\passivedoodads\fish\fish_jellyfishswarm.m2	=
 world\generic\passivedoodads\fish\fish_redfloater.m2	001e:2
 world\generic\passivedoodads\fish\fish_redfloater_02.m2	001e:2 001e:2
 world\generic\passivedoodads\fish\fish_sculpin.m2	001e:2
@@ -14008,13 +14048,16 @@ world\wmo\azeroth\buildings\stormwind\sw_oldtown.wmo	=
 world\wmo\azeroth\buildings\stormwind\sw_tradedistrict.wmo	=
 world\wmo\azeroth\buildings\stormwind\sw_warriordistrict_house1.wmo	=
 world\wmo\azeroth\buildings\stormwind\sw_warriordistrict_house2.wmo	=
+world\wmo\azeroth\buildings\stranglethorn_ruins\stranglethorn_ruinsz8.wmo	=
 world\wmo\azeroth\buildings\worldtree\theworldtreehyjal.wmo	=
+world\wmo\azeroth\buildings\zulgurub\zulgurubcity2.wmo	=
 world\wmo\azeroth\city kit\shop_blue.wmo	=
 world\wmo\azeroth\city kit\shop_kit.wmo	=
 world\wmo\azeroth\city kit\shop_mossy.wmo	=
 world\wmo\azeroth\city kit\shop_orange.wmo	=
 world\wmo\azeroth\city kit\shop_purple.wmo	=
 world\wmo\azeroth\city kit\shop_red.wmo	=
+world\wmo\azeroth\collidable doodads\stranglethorn\ropebridge\ropebridgeshoz8.wmo	=
 world\wmo\azeroth\gilneas\blacksmith\gilneas_blacksmith.wmo	=
 world\wmo\azeroth\gilneas\churchhall\gilneas_church_hall.wmo	=
 world\wmo\azeroth\kultiras\kult_building02.wmo	=
@@ -14116,6 +14159,7 @@ world\wmo\cataclysm\blackwing\blackwing_entrance.wmo	=
 world\wmo\cataclysm\deepholm\mineralvein\deepholm_mossymineralcolumn01.wmo	=
 world\wmo\cataclysm\firelands\canopy\firelands_canopy.wmo	=
 world\wmo\cataclysm\firelands\druidtree\firelands_druidtree_stage03.wmo	=
+world\wmo\cataclysm\firelands\lavaboss_platform\firelands_lavaboss_platform_destruction.wmo	=
 world\wmo\cataclysm\horde\nd_hgunship_back.wmo	=
 world\wmo\cataclysm\horde\nd_hgunship_balloonr.wmo	=
 world\wmo\cataclysm\horde\nd_hgunship_front.wmo	=
@@ -14166,6 +14210,7 @@ world\wmo\dungeon\blackrookhold\7du_blackrookhold.wmo	=
 world\wmo\dungeon\blackrookhold\7du_blackrookhold_ext.wmo	=
 world\wmo\dungeon\blackwingv2\blackwingv2.wmo	=
 world\wmo\dungeon\castlenathriaraid\9du_castlenathriaraid_main01.wmo	=
+world\wmo\dungeon\cavernsoftime\cavernsoftiz8.wmo	=
 world\wmo\dungeon\easttemple\pa_easttemplewall_01.wmo	=
 world\wmo\dungeon\ghostbrewery\pa_ghostbrewery.wmo	=
 world\wmo\dungeon\ghostbrewery\pa_ghostbrewery_ext.wmo	=
@@ -14185,6 +14230,7 @@ world\wmo\dungeon\mantiddungeon\pa_mantiddungeon_instance.wmo	=
 world\wmo\dungeon\mantiddungeon\pa_mantiddungeon_tree.wmo	=
 world\wmo\dungeon\mantidraid\pa_mantid_raid.wmo	=
 world\wmo\dungeon\mantidraid\pa_mantid_raid_exterior.wmo	=
+world\wmo\dungeon\md_dragonshrines\md_reddragonshrine_dead.wmo	=
 world\wmo\dungeon\md_ruinedkeep\ruinedkeep_crypt2.wmo	=
 world\wmo\dungeon\md_shipwreck\transport_shipwreck_sunkenship.wmo	=
 world\wmo\dungeon\md_timbermawhold\timbermawhold2.wmo	=
@@ -14221,6 +14267,7 @@ world\wmo\dungeon\uldum\uldum_interior_pyramid.wmo	=
 world\wmo\dungeon\valhalla\7du_azsuna_seagianttunnel.wmo	=
 world\wmo\dungeon\violethold\7du_violethold.wmo	=
 world\wmo\dungeon\wardenprisonl\7du_vaultofthewardens.wmo	=
+world\wmo\dungeon\wellofeternity\woe_palace.wmo	=
 world\wmo\easternkingdoms\easternplaguelands\7epl_uthershrine.wmo	=
 world\wmo\expansion08\babylonzone\9vl_valkyr_tree01.wmo	=
 world\wmo\expansion08\vampire\9vm_vampire_elevator02.wmo	=
@@ -14272,6 +14319,7 @@ world\wmo\hozu\huts\hz_mountainhut2.wmo	=
 world\wmo\hozu\huts\hz_mountainhut3.wmo	=
 world\wmo\hozu\huts\hz_mountainhut4.wmo	=
 world\wmo\hozu\huts\hz_thunderdome.wmo	=
+world\wmo\kalimdor\ashenvale\treelog02\ashenvaletreelog02_wmo.wmo	=
 world\wmo\kalimdor\buildings\goblinhut\goblinhut_water.wmo	=
 world\wmo\kalimdor\buildings\nightelf2story\dsnightelf2story_ruined.wmo	=
 world\wmo\kalimdor\buildings\nightelfinn\dsnightelfinn_ruined.wmo	=
@@ -14282,7 +14330,10 @@ world\wmo\kalimdor\buildings\orckennel\abandonedorckennel_alt.wmo	=
 world\wmo\kalimdor\buildings\orcmedium\orcmedium_dragonmaw.wmo	=
 world\wmo\kalimdor\buildings\orctower\abandonedorctower_alt.wmo	=
 world\wmo\kalimdor\buildings\orctower\orctower_dragonmaw.wmo	=
+world\wmo\kalimdor\buildings\trollhotel\troll_hotelz8.wmo	=
 world\wmo\kalimdor\buildings\trollhut\soollhut01.wmo	=
+world\wmo\kalimdor\buildings\trollhut\trollhutsmallz8.wmo	=
+world\wmo\kalimdor\buildings\trollhut\trollhutz8.wmo	=
 world\wmo\kalimdor\buildings\uldum\tanaris_uldum_entrance.wmo	=
 world\wmo\kalimdor\collidabledoodads\tanaris\trolltent\soolltentsand01.wmo	=
 world\wmo\kalimdor\lostisles\goblin_riverboat.wmo	=
@@ -14382,6 +14433,7 @@ world\wmo\pandaria\generic\stairs\pa_verming_underground_micro03.wmo	=
 world\wmo\pandaria\generic\stairs\sooverming_underground_micro01.wmo	=
 world\wmo\pandaria\generic\stonewatchtower\pa_country_tower_01.wmo	=
 world\wmo\pandaria\generic\yakwash\pa_yakwash.wmo	=
+world\wmo\pandaria\hordemine\pa_hordeminevault.wmo	=
 world\wmo\pandaria\hordemine\pa_hordeminevaultannex.wmo	=
 world\wmo\pandaria\hordemine\soohordeminevaultannex.wmo	=
 world\wmo\pandaria\jadeforest\jadeforest_hordebarricade_1.wmo	=
@@ -14446,10 +14498,12 @@ world\wmo\pvp\buildings\blackrookhold\7vs_blackrookhold_arena.wmo	=
 world\wmo\pvp\buildings\bladesedgearena\7og_bladesedgearena_pvpstadium.wmo	=
 world\wmo\pvp\buildings\nagrandarena\7ng_nagrandarena_pvpstadium.wmo	=
 world\wmo\pvp\buildings\orgrimmar\orgrimmararenafight.wmo	=
+world\wmo\scenario\ragefire\ragefire_micro.wmo	=
 world\wmo\transports\alliance_battleship\transport_alliance_battleship.wmo	=
 world\wmo\transports\alliance_battleship\transport_alliance_battleship_sunken.wmo	=
 world\wmo\transports\highelfships\high_elf_battleship01.wmo	=
 world\wmo\transports\highelfships\high_elf_ship.wmo	=
+world\wmo\transports\transport_horde_zeppelin\transport_horde_zeppelin02.wmo	=
 world\wmo\transports\undead\soop_ud_transport.wmo	=
 world\wmo\transports\wmo_elevators\blackwingv2_elevator_onyxia_transport.wmo	=
 world\wmo\zuldazar\buildings\orc\8or_pvp_warsongbg_tower01_2411643.wmo	=

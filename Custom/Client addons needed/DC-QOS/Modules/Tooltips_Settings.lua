@@ -108,6 +108,18 @@ function Tooltips.CreateSettings(parent)
     AddSettingTooltip(npcKillCb, "Show NPC Kill Count",
         "Displays how many of the same NPC you have killed (per-character and per-account). Counts only kills credited to you (including your pet/vehicle). Tracked by entry ID when available and caches names per entry.")
     yOffset = yOffset - 25
+
+    -- Show NPC Quests
+    local npcQuestsCb = addon:CreateCheckbox(parent)
+    npcQuestsCb:SetPoint("TOPLEFT", 16, yOffset)
+    npcQuestsCb.Text:SetText("Show NPC Quests")
+    npcQuestsCb:SetChecked(settings.showNpcQuests ~= false)
+    npcQuestsCb:SetScript("OnClick", function(self)
+        addon:SetSetting("tooltips.showNpcQuests", self:GetChecked())
+    end)
+    AddSettingTooltip(npcQuestsCb, "Show NPC Quests",
+        "Lists the quests an NPC has for you and those you can hand in there, with level and name. The color shows the difficulty; a letter after the level marks elite (+), dungeon (D), heroic (H) and raid (R) quests.")
+    yOffset = yOffset - 25
     
     -- Show Spell ID
     local spellIdCb = addon:CreateCheckbox(parent)

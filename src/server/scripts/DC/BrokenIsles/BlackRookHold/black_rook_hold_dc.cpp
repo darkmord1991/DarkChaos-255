@@ -132,9 +132,13 @@ struct npc_brh_flying_blade : public ScriptedAI
             return;
         }
 
-        Position const next = _start;
-        _start = me->GetPosition();
-        me->GetMotionMaster()->MovePoint(POINT_BLADE, next, FORCED_MOVEMENT_NONE, 14.0f, false);
+        // A way that starts inside this call is stopped at once: the MotionMaster resets it after the arrival.
+        me->m_Events.AddEventAtOffset([this]()
+        {
+            Position const next = _start;
+            _start = me->GetPosition();
+            me->GetMotionMaster()->MovePoint(POINT_BLADE, next, FORCED_MOVEMENT_NONE, 14.0f, false);
+        }, 1ms);
     }
 
     void UpdateAI(uint32 diff) override

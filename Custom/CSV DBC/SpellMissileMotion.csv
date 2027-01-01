@@ -4159,3 +4159,100 @@ transFront = distanceToImpactPos
 	transUp = (progress * 2) - 1
 	transUp = (1 - (transUp * transUp)) * maxMagnitude
 ","0","7"
+"3016","Malefic Grasp","local spread = 1.5
+
+local startAngle = 360 * missileIndex / missileCount + rand1 * 60;
+local degreesPerSec = 360
+
+transAngle = startAngle + (time * degreesPerSec)
+transMag = spread;
+if (distanceToFirePos<3) then
+	transMag = transMag * math.sqrt(distanceToFirePos/3);
+end
+if (distanceToImpactPos<6) then
+	transMag = transMag * math.sqrt(distanceToImpactPos/6);
+end
+if (distanceToImpactPos>6 and distanceToFirePos>3) then
+	local distToEdge = math.abs(distanceToImpactPos-6)-(distanceToFirePos-3)
+	transMag = transMag * math.abs(distToEdge / (totalDistance-9))
+end
+
+local spinRate = 360
+modelRoll = time * spinRate
+
+transFront = transFront + 2 * distanceToImpactPos * progress * progress
+
+faceImpactPos = 1","0","3"
+"3037","Power Word: Solace","local mult = 2.5
+transFront = -mult + mult*progress
+faceImpactPos = 1","0","1"
+"3130","High Seas Shotgun","-- spread out as the missiles travel
+local outerWheelMag = 0.5 * progress
+local missileAngle
+
+local bulletLayers = 3
+local bulletsPerLayer = missileCount / bulletLayers
+local anglePerMissile = 360 / bulletsPerLayer
+local variationAmt = anglePerMissile * 0.3
+
+if (missileIndex > 0) then
+	transAngle = anglePerMissile * missileIndex
+    transAngle = transAngle + rand1 * variationAmt
+end
+
+local curLayer = 0
+
+while missileIndex > bulletsPerLayer * curLayer do
+    curLayer = curLayer + 1
+end
+
+transMag = outerWheelMag * (curLayer+1)/bulletLayers + rand2*0.1","0","30"
+"3132","Chaotic Missile","
+local function sinapprox(v)
+     local t1 = 1.8*v/360
+     local t2 = (t1*0.5 - math.floor(t1*0.5))*2-1
+     return -4*(t2 - t2 * math.abs(t2))
+     --return sin(v)
+end
+
+
+local progressMult = math.min(0.6,sin(progress*180))*(1-progress)
+
+local t1 = (time+rand1)*50
+local noise1 = sinapprox(t1)*sinapprox(t1*3)*sinapprox(t1*.54)*sinapprox(t1*7)*sinapprox(t1*12)*sinapprox(t1*.5)
+
+local t2 = (time+rand2)*50
+local noise2 = sinapprox(t2)*sinapprox(t2*3)*sinapprox(t2*.54)*sinapprox(t2*7)*sinapprox(t2*10)*sinapprox(t2*.5)
+
+local t3 = (time+rand3)*50
+local noise3 = sinapprox(t3)*sinapprox(t3*3)*sinapprox(t3*.54)*sinapprox(t3*7)*sinapprox(t3*10)*sinapprox(t3*.5)
+
+local factor = 3.81
+transRight = progressMult*noise1*14*factor 
+transUp = progressMult*noise2*8*factor 
+transFront = progressMult*noise3*14*factor ","0","0"
+"3134","Parabola (Banana)","local angle = 0
+local maxMagnitude = startDistance * .25
+local spinRate = 720
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+modelPitch = (rand2-0.5)*45-60
+modelYaw = time * spinRate","0","1"
+"2891","Start slow, End Fast, Slow roll based on speed","local spinRate = 60
+modelRoll = time * spinRate
+speedScalar = 0.1 + 35 * progress * progress
+transUp  = (1.4 - 2 * rand1) * (1 - progress)
+transRight  = (1 - 2 * rand2) * (1 - progress)","0","1"
+"2928","Parabola (Roll Spin, Very, Very High)","local angle = 0
+local maxMagnitude = startDistance * .90
+local spinRate = 360
+
+transAngle = angle
+transMag = (progress * 2) - 1
+transMag = (1 - (transMag * transMag)) * maxMagnitude
+
+modelRoll = time * spinRate
+","0","1"

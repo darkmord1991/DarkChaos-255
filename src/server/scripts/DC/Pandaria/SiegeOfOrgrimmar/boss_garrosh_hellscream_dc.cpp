@@ -1709,8 +1709,15 @@ struct npc_soo_garrosh_guard : public ScriptedAI
 
         if (id == POINT_GUARD_GATE)
         {
-            bool const isFirst = me->GetExactDist2d(&GuardGoals[0]) < me->GetExactDist2d(&GuardGoals[1]);
-            me->GetMotionMaster()->MovePoint(POINT_GUARD_HEART, GuardGoals[isFirst ? 0 : 1]);
+            // A walk that starts in the moment of the arrival is stopped again at once: one update later
+            me->m_Events.AddEventAtOffset([this]()
+            {
+                if (_isFighting || !me->IsAlive())
+                    return;
+
+                bool const isFirst = me->GetExactDist2d(&GuardGoals[0]) < me->GetExactDist2d(&GuardGoals[1]);
+                me->GetMotionMaster()->MovePoint(POINT_GUARD_HEART, GuardGoals[isFirst ? 0 : 1]);
+            }, 1ms);
         }
         else if (id == POINT_GUARD_HEART)
             _runTime = 1;

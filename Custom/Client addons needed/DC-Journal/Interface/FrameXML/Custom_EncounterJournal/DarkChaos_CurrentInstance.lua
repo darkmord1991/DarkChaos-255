@@ -43,7 +43,8 @@ local MAP_NAME_ALIASES = {
     ["hellfirecitadelramparts"]  = 248,  -- Hellfire Ramparts
     ["tempestkeep"]              = 749,  -- The Eye
     -- All four Scarlet Monastery wings share map 189, so the name alone cannot
-    -- tell them apart; open on the Graveyard and let the player pick a wing.
+    -- tell them apart. Their floors can (DCJournal.GetWing); if the client's map
+    -- shows none of them, open on the Graveyard and let the player pick a wing.
     ["scarletmonastery"]         = 763,
 }
 
@@ -143,6 +144,10 @@ function DCJournal.GetCurrentInstanceID()
         if ok and uiMapID and uiMapArea[uiMapID] and JOURNALINSTANCE[uiMapArea[uiMapID]] then
             return uiMapArea[uiMapID]
         end
+        if ok and uiMapID and DCJournal.wingsByUiMapArea and DCJournal.wingsByUiMapArea[uiMapID] then
+            local wing = DCJournal.GetWing(uiMapID, GetCurrentMapDungeonLevel())
+            if wing then return wing end
+        end
     end
 
     local id = LookupName(GetInstanceInfo())
@@ -163,11 +168,11 @@ end
 -- Point the journal's own "where am I" helper at the resolver above, keeping the
 -- stock worldMapAreaID scan as the final fallback.
 --
--- That scan matches on `worldMapAreaID == GetCurrentMapAreaID() - 1`, and every
--- DC instance registered through DCJournal.AddInstance leaves worldMapAreaID at
--- its default of 0 -- so whenever GetCurrentMapAreaID() happens to be 1 the scan
--- returns an arbitrary one of them. Its answer is only accepted here if the
--- instance it found actually carries a real world map area.
+-- That scan matches on `worldMapAreaID == GetCurrentMapAreaID() - 1`, and a page
+-- without a map carries 0 -- so whenever GetCurrentMapAreaID() happens to be 1 the
+-- scan returns an arbitrary one of them. Its answer is only accepted here if the
+-- instance it found actually carries a real world map area. The open-world pages
+-- carry the map of their land, which is no reason to open on them.
 local F_WORLDMAPAREAID = 12
 
 if EJ_GetCurrentInstance and not EncounterJournal_DCCurrentInstanceHooked then
@@ -179,7 +184,8 @@ if EJ_GetCurrentInstance and not EncounterJournal_DCCurrentInstanceHooked then
 
         id = origGetCurrentInstance()
         local data = id and JOURNALINSTANCE[id]
-        if data and (tonumber(data[F_WORLDMAPAREAID]) or 0) > 0 then
+        local page = DCJournal.mapPages and DCJournal.mapPages[id]
+        if data and (tonumber(data[F_WORLDMAPAREAID]) or 0) > 0 and not (page and not page.map) then
             return id
         end
         return nil

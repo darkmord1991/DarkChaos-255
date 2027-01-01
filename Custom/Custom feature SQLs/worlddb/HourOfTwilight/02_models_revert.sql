@@ -1,0 +1,3 @@
+-- Hour of Twilight (map 940): undo of 02_models.sql. Needs a restart.
+
+DELETE FROM `creature_model_info` WHERE `DisplayID` IN (35219, 35943, 38333, 38916, 38991, 38992, 38995, 39030, 39031, 39032, 39033, 39034, 39094, 39145, 39343, 39344, 39345, 39346, 39373, 39374, 39375, 39397, 39581, 39790, 40164);

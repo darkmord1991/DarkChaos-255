@@ -26,6 +26,8 @@
 #define DEF_TIMBERMAW_HOLD_H
 
 #include "CreatureAIImpl.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "Unit.h"
 #include <algorithm>
 
@@ -103,6 +105,19 @@ inline int32 TimbermawScaledDamage(Unit const* caster, float fractionOfMelee)
     float const average =
         (caster->GetFloatValue(UNIT_FIELD_MINDAMAGE) + caster->GetFloatValue(UNIT_FIELD_MAXDAMAGE)) * 0.5f;
     return std::max<int32>(1, int32(average * fractionOfMelee));
+}
+
+// A spell with SPELL_ATTR0_SCALES_WITH_CREATURE_LEVEL multiplies the amount a script hands in as well, about 90
+// times for a spell of level 20 cast at level 130. Returns what has to be handed in for `amount` to come out.
+inline int32 TimbermawBeforeLevelScaling(Unit const* caster, uint32 spellId, uint8 effIndex, int32 amount)
+{
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+    if (!spellInfo || !spellInfo->HasAttribute(SPELL_ATTR0_SCALES_WITH_CREATURE_LEVEL))
+        return amount;
+
+    constexpr int32 PROBE = 100000;
+    float const growth = float(spellInfo->Effects[effIndex].CalcValue(caster, &PROBE)) / float(PROBE);
+    return growth > 1.0f ? std::max<int32>(1, int32(float(amount) / growth)) : amount;
 }
 
 template <class AI, class T>

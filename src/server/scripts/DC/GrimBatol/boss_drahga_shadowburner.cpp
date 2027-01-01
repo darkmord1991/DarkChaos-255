@@ -347,7 +347,11 @@ struct npc_drahga_valiona : public ScriptedAI
                 if (_instance)
                     _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
                 me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                me->GetMotionMaster()->MovePoint(POINT_INTRO_2, ValionaPos2, FORCED_MOVEMENT_NONE, 0.0f, false);
+                // A step that starts inside this call is stopped at once: the MotionMaster resets it after the arrival.
+                me->m_Events.AddEventAtOffset([this]()
+                {
+                    me->GetMotionMaster()->MovePoint(POINT_INTRO_2, ValionaPos2, FORCED_MOVEMENT_NONE, 0.0f, false);
+                }, 1ms);
                 break;
             case POINT_INTRO_2:
                 me->GetMotionMaster()->MoveLand(POINT_LAND, LandingPos, me->GetSpeed(MOVE_RUN) * 1.75f);
@@ -367,7 +371,10 @@ struct npc_drahga_valiona : public ScriptedAI
                 _events.ScheduleEvent(EVENT_DEVOURING_FLAMES, 15s + 500ms);
                 break;
             case POINT_TAKEOFF:
-                me->GetMotionMaster()->MovePoint(POINT_FLEE, FleePos, FORCED_MOVEMENT_NONE, 0.0f, false);
+                me->m_Events.AddEventAtOffset([this]()
+                {
+                    me->GetMotionMaster()->MovePoint(POINT_FLEE, FleePos, FORCED_MOVEMENT_NONE, 0.0f, false);
+                }, 1ms);
                 break;
             case POINT_FLEE:
                 if (_instance)

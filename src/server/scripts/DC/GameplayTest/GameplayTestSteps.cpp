@@ -18,6 +18,7 @@
 #include "DBCStores.h"
 #include "DCItemUpgradeApi.h"
 #include "GameObject.h"
+#include "GossipDef.h"
 #include "InstanceSaveMgr.h"
 #include "InstanceScript.h"
 #include "Item.h"
@@ -59,6 +60,7 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <optional>
 #include <set>
 #include <unordered_map>
 
@@ -104,6 +106,7 @@ namespace DC::GameplayTest
                 { "remove_aura",       { { "spell", "target" } } },
                 { "spawn",             { { "id", "entry" } } },
                 { "spawn_object",      { { "id", "entry" } } },
+                { "find",              { { "id", "entry" } } },
                 { "despawn",           { { "target" } } },
                 { "kill",              { { "target" } } },
                 { "talk",              { { "target" } } },
@@ -495,6 +498,7 @@ namespace DC::GameplayTest
             bool destructive = false;
             uint32 spawnCount = 0;
             uint8 logLevel = 0;                 // LogLevel the run will capture, 0: capture off
+            std::set<std::string> found{};      // the names of "find"; they are in spawns too
         };
 
         bool CheckUnitRef(ValidationContext const& ctx, JsonValue const& step, char const* key, bool actorOnly,
@@ -966,6 +970,30 @@ namespace DC::GameplayTest
                     return false;
                 }
                 ctx.spawns.insert(id);
+            }
+            else if (action == "find")
+            {
+                std::string const id = step.GetString("id");
+                if (!IsIdentifier(id) || ctx.actors.count(id) || (ctx.spawns.count(id) && !ctx.found.count(id)))
+                {
+                    error = "\"id\" must be a lower-case identifier, not used by an actor or a spawn";
+                    return false;
+                }
+
+                bool const isObject = step.GetBool("object", false);
+                uint32 const entry = step.GetUInt("entry");
+                if (isObject ? !sObjectMgr->GetGameObjectTemplate(entry) : !sObjectMgr->GetCreatureTemplate(entry))
+                {
+                    error = Acore::StringFormat("unknown {} entry {}", isObject ? "gameobject" : "creature", entry);
+                    return false;
+                }
+                ctx.spawns.insert(id);
+                ctx.found.insert(id);
+            }
+            else if (action == "talk" && step.Has("choose") && step.GetString("choose").empty())
+            {
+                error = "\"choose\" must be words of the gossip option";
+                return false;
             }
             else if (action == "pet_create" || action == "pet_stable_give")
             {
@@ -1895,6 +1923,8 @@ namespace DC::GameplayTest
             return StepRemoveAura(run, step, record);
         if (action == "spawn" || action == "spawn_object")
             return StepSpawn(run, step, record, action == "spawn_object");
+        if (action == "find")
+            return StepFind(run, step, record);
         if (action == "despawn")
             return StepDespawn(run, step, record);
         if (action == "kill")
@@ -2728,7 +2758,8 @@ namespace DC::GameplayTest
 
     Outcome Runner::StepSpawn(Run& run, JsonValue const& step, StepRecord& record, bool gameObject)
     {
-        if (run.spawns.size() >= run.config.maxSpawns)
+        auto const isOwn = [](SpawnRecord const& spawn) { return !spawn.found; };
+        if (std::count_if(run.spawns.begin(), run.spawns.end(), isOwn) >= run.config.maxSpawns)
             return StepError(record, "DC.GameplayTest.MaxSpawns reached");
 
         Player* anchor = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
@@ -2809,10 +2840,55 @@ namespace DC::GameplayTest
         return Outcome::Pass;
     }
 
+    // Gives a creature or an object that stands in the world anyway a name for the steps after it.
+    Outcome Runner::StepFind(Run& run, JsonValue const& step, StepRecord& record)
+    {
+        Player* player = ResolvePlayer(run, step.GetString("actor", DefaultActorId(run)));
+        if (!player)
+            return StepError(record, "actor is not in the world");
+
+        uint32 const entry = step.GetUInt("entry");
+        float const range = float(step.GetNumber("range", 50.0));
+        bool const isObject = step.GetBool("object", false);
+        WorldObject* thing = nullptr;
+        if (isObject)
+            thing = player->FindNearestGameObject(entry, range);
+        else
+            thing = player->FindNearestCreature(entry, range, step.GetBool("alive", true));
+
+        if (!thing)
+        {
+            // The grid around a fresh arrival may need a moment.
+            if (run.NowMs() < run.scratch.startMs + FIGHT_FIND_MS)
+                return Outcome::Running;
+
+            return StepFail(record, Acore::StringFormat("no {} {} within {} yards", isObject ? "object" : "creature",
+                entry, range));
+        }
+
+        SpawnRecord spawn;
+        spawn.id = step.GetString("id");
+        spawn.gameObject = isObject;
+        spawn.entry = entry;
+        spawn.guid = thing->GetGUID();
+        spawn.mapId = thing->GetMapId();
+        spawn.instanceId = thing->GetInstanceId();
+        spawn.found = true;
+        record.values.Set("guid", spawn.guid.ToString());
+        record.values.Set("distance", player->GetDistance(thing));
+
+        if (SpawnRecord* known = FindSpawn(run, spawn.id))
+            *known = std::move(spawn);
+        else
+            run.spawns.push_back(std::move(spawn));
+        return Outcome::Pass;
+    }
+
     Outcome Runner::StepDespawn(Run& run, JsonValue const& step, StepRecord& record)
     {
         std::string const ref = step.GetString("target");
-        if (!FindSpawn(run, ref))
+        SpawnRecord const* spawn = FindSpawn(run, ref);
+        if (!spawn || spawn->found)
             return StepError(record, "despawn only takes objects the run spawned");
 
         if (GameObject* object = ResolveGameObject(run, ref))
@@ -2834,6 +2910,11 @@ namespace DC::GameplayTest
             return StepError(record, "target '" + step.GetString("target") + "' is not in the world");
         if (!victim->IsAlive())
             return StepFail(record, "the target is already dead");
+
+        // In the open world others may be busy with it.
+        SpawnRecord const* spawn = FindSpawn(run, step.GetString("target"));
+        if (spawn && spawn->found && !victim->GetMap()->IsDungeon())
+            return StepError(record, "a creature of the world can only be killed inside a dungeon or raid");
 
         Unit* killer = step.Has("actor") ? ResolveUnit(run, step.GetString("actor")) : nullptr;
         if (Creature* creature = victim->ToCreature())
@@ -2862,6 +2943,30 @@ namespace DC::GameplayTest
         WorldPacket packet(CMSG_GOSSIP_HELLO, 8);
         packet << target->GetGUID();
         player->GetSession()->HandleGossipHelloOpcode(packet);
+
+        GossipMenu const& menu = player->PlayerTalkClass->GetGossipMenu();
+        std::string const words = step.GetString("choose");
+        JsonValue options = JsonValue::MakeArray();
+        std::optional<uint32> choice;
+        for (auto const& [id, item] : menu.GetMenuItems())
+        {
+            options.Push(JsonValue(item.Message));
+            if (!choice && !words.empty() && item.Message.find(words) != std::string::npos)
+                choice = id;
+        }
+        record.values.Set("options", options);
+        if (words.empty())
+            return Outcome::Pass;
+        if (!choice)
+            return StepFail(record, "no option holds the words \"" + words + "\"");
+
+        // The click on the option. An option that asks for a code gets none.
+        WorldPacket click(CMSG_GOSSIP_SELECT_OPTION, 8 + 4 + 4 + 1);
+        click << target->GetGUID();
+        click << uint32(menu.GetMenuId());
+        click << uint32(*choice);
+        click << std::string();
+        player->GetSession()->HandleGossipSelectOptionOpcode(click);
         return Outcome::Pass;
     }
 

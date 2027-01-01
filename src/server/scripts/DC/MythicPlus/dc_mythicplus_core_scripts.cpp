@@ -93,6 +93,53 @@ bool IsPlayerSummoned(Creature const* creature)
     return summoner && IsPlayerSide(summoner);
 }
 
+// The drakes the group rides in The Oculus. A drake is all its rider has: neither level nor gear counts in the fight
+// against Eregos, only the drake's own health.
+bool IsOculusDrake(Creature const* creature)
+{
+    constexpr uint32 NPC_EMERALD_DRAKE = 27692;
+    constexpr uint32 NPC_AMBER_DRAKE = 27755;
+    constexpr uint32 NPC_RUBY_DRAKE = 27756;
+    return creature->EntryEquals(NPC_EMERALD_DRAKE, NPC_AMBER_DRAKE, NPC_RUBY_DRAKE);
+}
+
+// What the difficulty and the keystone make of the spell damage of this dungeon's creatures. 1 = as the spell has it.
+float GetSpellDamageMultiplier(Map* map, DungeonProfile const* profile, bool withKeystone)
+{
+    switch (sMythicScaling->ResolveDungeonDifficulty(map))
+    {
+        case DUNGEON_DIFFICULTY_HEROIC:
+            return profile->heroicEnabled ? profile->heroicDamageMult * profile->heroicSpellGrowth : 1.0f;
+
+        case DUNGEON_DIFFICULTY_EPIC:
+        {
+            if (!profile->mythicEnabled)
+                return 1.0f;
+
+            float mplusHpMult = 1.0f;
+            float mplusDamageMult = 1.0f;
+            if (uint32 keystoneLevel = withKeystone ? sMythicScaling->GetKeystoneLevel(map) : 0)
+                sMythicScaling->CalculateMythicPlusMultipliers(keystoneLevel, mplusHpMult, mplusDamageMult);
+
+            return profile->mythicDamageMult * profile->mythicSpellGrowth * mplusDamageMult;
+        }
+
+        default:
+            return 1.0f;
+    }
+}
+
+// Writes the scaled health where Creature::UpdateMaxHealth finds it. Call it from the SelectLevel hook only: the
+// create health is the template's there.
+void ScaleCreateHealth(Creature* creature, float multiplier)
+{
+    uint32 const health = uint32(creature->GetCreateHealth() * multiplier);
+    creature->SetCreateHealth(health);
+    creature->SetStatFlatModifier(UNIT_MOD_HEALTH, BASE_VALUE, float(health));
+    creature->UpdateMaxHealth();
+    creature->SetHealth(creature->GetMaxHealth());
+}
+
 bool IsCountdownBlockedSpell(SpellInfo const* spellInfo)
 {
     if (!spellInfo)
@@ -283,9 +330,20 @@ public:
         if (!map || !map->IsDungeon())
             return;
 
-        // Get dungeon profile. Pets, guardians, totems and the like keep the stats their owner gives them.
         DungeonProfile* profile = sMythicScaling->GetDungeonProfile(map->GetId());
-        if (!profile || IsPlayerSummoned(creature))
+        if (!profile)
+            return;
+
+        // Eregos' spells grow with the difficulty and the key, so the drakes' health has to grow with them. Their own
+        // strongest spells are a share of that health.
+        if (IsOculusDrake(creature))
+        {
+            ScaleCreateHealth(creature, GetSpellDamageMultiplier(map, profile, true));
+            return;
+        }
+
+        // Pets, guardians, totems and the like keep the stats their owner gives them.
+        if (IsPlayerSummoned(creature))
             return;
 
         Difficulty difficulty = sMythicScaling->ResolveDungeonDifficulty(map);
@@ -485,11 +543,7 @@ public:
             // raise its health (the bonds of Talixae's guards in Court of Stars). MaxHealth has them in it, and
             // they would stay in the base after they end.
             uint32 baseHealth = creature->GetCreateHealth();
-            uint32 newHealth = uint32(baseHealth * hpMult);
-            creature->SetCreateHealth(newHealth);
-            creature->SetStatFlatModifier(UNIT_MOD_HEALTH, BASE_VALUE, float(newHealth));
-            creature->UpdateMaxHealth();
-            creature->SetHealth(creature->GetMaxHealth());
+            ScaleCreateHealth(creature, hpMult);
 
             // Multiply damage.
             //
@@ -517,7 +571,7 @@ public:
 
             LOG_DEBUG("mythic.scaling", "Scaled creature {} (entry {}) on map {} (difficulty {}) to level {} with {:.2f}x HP ({} -> {}), {:.2f}x Damage",
                       creature->GetName(), creature->GetEntry(), map->GetId(), uint32(difficulty), creature->GetLevel(),
-                      hpMult, uint32(baseHealth), newHealth, damageMult);
+                      hpMult, baseHealth, creature->GetCreateHealth(), damageMult);
         }
 
         // Apply affix-specific scaling (e.g., Tyrannical, Fortified)
@@ -970,36 +1024,8 @@ public:
         if (!profile || HasDifficultyBuiltIn(spellInfo, auraType, attackType))
             return;
 
-        float spellDamageMult = 1.0f;
-        switch (sMythicScaling->ResolveDungeonDifficulty(map))
-        {
-            case DUNGEON_DIFFICULTY_HEROIC:
-                if (!profile->heroicEnabled)
-                    return;
-
-                spellDamageMult = profile->heroicDamageMult * profile->heroicSpellGrowth;
-                break;
-
-            case DUNGEON_DIFFICULTY_EPIC:
-                if (!profile->mythicEnabled)
-                    return;
-
-                spellDamageMult = profile->mythicDamageMult * profile->mythicSpellGrowth;
-
-                if (uint32 keystoneLevel = sMythicScaling->GetKeystoneLevel(map);
-                    keystoneLevel > 0 && !sMythicRuns->IsKeystoneExemptJouster(creature))
-                {
-                    float mplusHpMult = 1.0f;
-                    float mplusDamageMult = 1.0f;
-                    sMythicScaling->CalculateMythicPlusMultipliers(keystoneLevel, mplusHpMult, mplusDamageMult);
-                    spellDamageMult *= mplusDamageMult;
-                }
-                break;
-
-            default:
-                return;
-        }
-
+        float const spellDamageMult =
+            GetSpellDamageMultiplier(map, profile, !sMythicRuns->IsKeystoneExemptJouster(creature));
         if (spellDamageMult == 1.0f)
             return;
 

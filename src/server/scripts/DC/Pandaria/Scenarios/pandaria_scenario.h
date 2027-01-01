@@ -13,6 +13,8 @@
  *   * Way to go: a flag on the map and the minimap (the points of interest of city guards), where a stage has places to
  *     find. Playerbots follow their group.
  *   * Way in and out: a gossip option of the quest giver, npc_dc_scenario_guide. The group's playerbots come along.
+ *     A scenario tells its way in with AddScenarioGuide in its AddSC function.
+ *   * Several stories on one map: chapters. The first one who enters a new copy brings the chapter with him.
  */
 
 #ifndef DC_PANDARIA_SCENARIO_H
@@ -20,6 +22,7 @@
 
 #include "InstanceScript.h"
 #include "Position.h"
+#include "SharedDefines.h"
 #include <functional>
 #include <map>
 #include <string>
@@ -42,6 +45,23 @@ struct ScenarioStage
 
 uint32 const ScenarioMaxPlayers = 3;
 
+// One way into a scenario and out again. A creature with several rows shows one gossip option for each.
+struct ScenarioGuide
+{
+    uint32 Entry;                               // the creature with npc_dc_scenario_guide
+    uint32 Map;
+    uint8 MinLevel;
+    char const* Offer;                          // the text of the option
+    Position Inside;
+    WorldLocation Outside;
+    TeamId Team = TEAM_NEUTRAL;                 // TEAM_NEUTRAL: both factions
+    uint32 Chapter = 0;                         // 1 to 255 on a map with several stories, see OnChapter
+    bool IsForOne = false;                      // the playerbots of the group stay outside
+};
+
+// Call it at the start of the server (AddSC functions) only.
+void AddScenarioGuide(ScenarioGuide const& guide);
+
 // True for a playerbot: it neither clicks what it has to click nor walks out of what it has to walk out of.
 bool IsBot(Unit const* unit);
 
@@ -63,6 +83,9 @@ public:
     uint32 GetStage() const { return GetPersistentData(PERSISTENT_STAGE); }
     bool IsFinished() const { return GetStage() + 1 >= _stages.size(); }
 
+    // The story of this copy on a map with several, 0 if nobody chose one
+    uint32 GetChapter() const;
+
 protected:
     enum ScenarioPersistentData
     {
@@ -72,11 +95,20 @@ protected:
 
     void ReadSaveDataMore(std::istringstream& data) override;
 
+    // Called once: when a saved copy is loaded, or in a new one when the first player enters (the creatures around the
+    // entrance are there already). chapter is 0 when he came without a guide. The place to call SetStory, SetChapter
+    // and to spawn the groups of the chapter (spawn_group with the manual flag).
+    virtual void OnChapter(uint32 /*chapter*/) { }
+
+    // Replaces what the constructor was given.
+    void SetStory(std::vector<ScenarioStage> stages, uint32 questCredit, Position const& checkpoint);
+    void SetChapter(uint32 chapter);
+
     // Moves the display to the stage and tells everybody. A scenario starts in stage 0.
     void StartStage(uint32 stage);
 
-    // Shows the last stage and gives the quest credit.
-    void FinishScenario();
+    // Shows the last stage and gives the quest credit to everybody who is here.
+    void FinishScenario(bool withCredit = true);
 
     // Sends a world state and keeps it for players who come later. 0 hides its row.
     void ShowWorldState(uint32 worldState, uint32 value);
@@ -108,14 +140,16 @@ protected:
 
 private:
     void ShowStage();
+    void TellChapter();
     void ReviveFallen();
     void UpdateGroupSizeHealth();
     void ApplyGroupSizeHealth(Creature* creature, float fullHealth) const;
     void UpdateCountdown(uint32 diff);
 
-    std::vector<ScenarioStage> const _stages;
-    uint32 const _questCredit;
+    std::vector<ScenarioStage> _stages;
+    uint32 _questCredit;
     Position _checkpoint;
+    bool _chapterTold;
 
     std::map<uint32, uint32> _worldStates;
     std::map<ObjectGuid, float> _fullHealth;    // the health a group of three meets

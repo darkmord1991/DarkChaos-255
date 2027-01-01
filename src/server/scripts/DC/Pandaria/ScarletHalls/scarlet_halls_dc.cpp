@@ -647,6 +647,10 @@ struct npc_scarlet_cannoneer : public ScriptedAI
 
         if (Creature* cannon = ObjectAccessor::GetCreature(*me, _cannon))
         {
+            // The cannon stays out of combat, so its gunner has to start the fight: nobody strikes back otherwise
+            if (!me->IsInCombat())
+                me->EngageWithTarget(player);
+
             DoCastSelf(SPELL_FIRE_CANNON, true);
             cannon->CastSpell(player, SPELL_CANNON_BLAST, true);
         }

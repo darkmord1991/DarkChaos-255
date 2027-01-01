@@ -216,6 +216,8 @@ class PathGenerator
         dtStatus FindSmoothPath(float const* startPos, float const* endPos,
                               dtPolyRef const* polyPath, uint32 polyPathSize,
                               float* smoothPath, int* smoothPathSize, uint32 smoothPathMaxSize);
+        // The straight path in steps of SMOOTH_PATH_STEP_SIZE; 0 when it does not fit into maxPoints
+        uint32 FindSplitStraightPath(float const* startPos, float const* endPos, float* points, uint32 maxPoints) const;
 
         void AddFarFromPolyFlags(bool startFarFromPoly, bool endFarFromPoly);
 };

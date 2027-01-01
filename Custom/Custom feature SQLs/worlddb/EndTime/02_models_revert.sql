@@ -1,0 +1,3 @@
+-- End Time (map 938): undo of 02_models.sql. Needs a restart.
+
+DELETE FROM `creature_model_info` WHERE `DisplayID` IN (38671, 38791, 38796, 38802, 38848, 38894, 38908, 38909, 38910, 38911, 38931, 38961, 38962, 38963, 38964, 38965, 39066, 39067, 39524, 39559, 39617, 39909);

@@ -232,6 +232,8 @@ struct boss_bethtilac : public FirelandsBossAI
     boss_bethtilac(Creature* creature) : FirelandsBossAI(creature, DATA_BETHTILAC)
     {
         me->setActive(true);
+        // The scheduler of BossAI stands still during a cast, but the bots have to leave the web within one
+        scheduler.ClearValidator();
     }
 
     void Reset() override

@@ -292,6 +292,7 @@ namespace DC::GameplayTest
         ObjectGuid guid;
         uint32 mapId = 0;
         uint32 instanceId = 0;
+        bool found = false;                     // stands in the world anyway ("find"): the run never removes it
     };
 
     struct StepRecord
@@ -530,6 +531,7 @@ namespace DC::GameplayTest
         Outcome StepSpawn(Run& run, JsonValue const& step, StepRecord& record, bool gameObject);
         Outcome StepDespawn(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepKill(Run& run, JsonValue const& step, StepRecord& record);
+        Outcome StepFind(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepTalk(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepUseObject(Run& run, JsonValue const& step, StepRecord& record);
         Outcome StepRevive(Run& run, JsonValue const& step, StepRecord& record);

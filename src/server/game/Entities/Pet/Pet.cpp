@@ -32,6 +32,7 @@
 #include "PetPackets.h"
 #include "PetSpellKinds.h"
 #include "PetState.h"
+#include "PetTalentSets.h"
 #include "Player.h"
 #include "QueryHolder.h"
 #include "ScriptMgr.h"
@@ -446,6 +447,7 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
         if (!isTemporarySummon)
         {
             _LoadSpells(holder.GetPreparedResult(PetLoadQueryHolder::SPELLS));
+            DarkChaos::SwitchPetTalents(this);
             InitTalentForLevel(); // re-init to check talent count
             if (PreparedQueryResult cooldownsResult = holder.GetPreparedResult(PetLoadQueryHolder::COOLDOWNS))
                 GetSpellHistory()->LoadFromDB<Pet>(std::move(cooldownsResult));

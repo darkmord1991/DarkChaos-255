@@ -387,3 +387,34 @@ NL["Starlight Rose"] = true
 NL["Felwort"] = true
 NL["Astral Glory"] = true
 
+-- DarkChaos professions 200-230 (Kul Tiran tier; Pandaria, map 870)
+NL["Monelite Deposit"] = true
+NL["Rich Monelite Deposit"] = true
+NL["Storm Silver Deposit"] = true
+NL["Rich Storm Silver Deposit"] = true
+NL["Platinum Deposit"] = true
+NL["Rich Platinum Deposit"] = true
+NL["Riverbud"] = true
+NL["Sea Stalks"] = true
+NL["Star Moss"] = true
+NL["Akunda's Bite"] = true
+NL["Winter's Kiss"] = true
+NL["Siren's Sting"] = true
+NL["Anchor Weed"] = true
+
+-- DarkChaos professions 230-255 (Broken Isles, map 1220)
+NL["Sunderite Deposit"] = true
+NL["Rich Sunderite Deposit"] = true
+NL["Drownsilver Deposit"] = true
+NL["Rookiron Deposit"] = true
+NL["Neltharite Deposit"] = true
+NL["Valarite Deposit"] = true
+NL["Nightsteel Deposit"] = true
+NL["Sunderbloom"] = true
+NL["Tidelily"] = true
+NL["Moonwort"] = true
+NL["Cragroot"] = true
+NL["Stormbell"] = true
+NL["Duskshade"] = true
+NL["Arcan'dor Blossom"] = true
+

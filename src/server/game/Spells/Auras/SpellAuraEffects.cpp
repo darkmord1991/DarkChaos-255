@@ -35,6 +35,7 @@
 #include "Opcodes.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
+#include "PetTalentSets.h"
 #include "Player.h"
 #include "PlayerMovementMgr.h"
 #include "ReputationMgr.h"
@@ -3471,7 +3472,12 @@ void AuraEffect::HandleAuraModPetTalentsPoints(AuraApplication const* aurApp, ui
 
     // Recalculate pet talent points
     if (Pet* pet = target->ToPlayer()->GetPet())
+    {
+        // DarkChaos: a pet that is still being loaded looks at this itself, once it has its spells
+        if (!pet->isBeingLoaded())
+            DarkChaos::SwitchPetTalents(pet);
         pet->InitTalentForLevel();
+    }
 }
 
 void AuraEffect::HandleAuraModSkill(AuraApplication const* aurApp, uint8 mode, bool apply) const

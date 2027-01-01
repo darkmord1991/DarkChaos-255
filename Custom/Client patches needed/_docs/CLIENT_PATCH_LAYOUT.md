@@ -25,6 +25,7 @@ The machine-readable source of truth is `K:\Dark-Chaos\retroport_tools\dc_mpq_la
 | `patch-G` | CREATURE 1/2 | `creature\` | 13,891 | 2.51 GB |
 | `patch-H` | CREATURE 2/2 | (from `creature\kalecgos2\kalecgos200.skin`) | 13,420 | 2.52 GB |
 | `patch-I` | ITEMOBJ 4/4 | (from `…\shoulder\`: `Shoulder\`, `Waist\`, `Weapon\`) | — | — |
+| `patch-X` | NPCSKIN overlay | NPC skins with a front-view face, `textures\BakedNpcTextures\`, stored uncompressed | 15,262 | 2.51 GB |
 | `patch-Y` | HDTEX overlay 1/2 | WoW Forever 4x textures, paths before `world\expansion03` — **test client only**, stored uncompressed | 3,380 | 2.94 GB |
 | `patch-Z` | HDTEX overlay 2/2 | (from `world\expansion03`) — **test client only**, stored uncompressed | 2,234 | 2.64 GB |
 | | | **total** | **464,844** | **24.99 GB** |
@@ -52,6 +53,12 @@ an old patch-D next to a new patch-I just holds those paths twice. Only `K:\WoWD
 split so far; `K:\WoW_3.3.5a_ 255 Fun` still has the 3-shard layout, so a deploy there must split its
 patch-D the same way first (or `dc_mpq_deploy.py` routes shoulder/waist/weapon files to a patch-I it
 does not have).
+
+**2026-12-23: patch-X, the NPC skin overlay (test client, and the live client since 22:10 CET that day; the same file in both).** The ten stock races use HD models whose face area is a
+front view; the skins of NPCs still had the old side view, so more than 15,000 of them had a broken face. The overlay holds new skins
+under the same names, no table changes. Same rules as patch-Y/Z below: it outranks patch-7, so **a later edit of one of
+these skins in patch-7 is hidden** until it is changed or dropped here too. Undo: take the file out of `Data`. Details and
+tool: `Custom feature SQLs/worlddb/BrokenIsles/02_NPC_FACES.md`.
 
 **2026-11-29: patch-Y + patch-Z, the HD texture overlay (test client only).** WoW Forever ships the classic
 world's textures at 4x resolution under the same paths. The overlay carries 5,614 of them, the textures drawn on

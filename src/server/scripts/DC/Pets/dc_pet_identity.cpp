@@ -27,6 +27,7 @@
 #include "Pet.h"
 #include "PetLog.h"
 #include "PetRolls.h"
+#include "PetTalentSets.h"
 #include "Player.h"
 #include "Random.h"
 #include "SpellInfo.h"
@@ -235,7 +236,11 @@ namespace
 
         PetStable::PetInfo info;
         pet->FillPetInfo(&info);
-        return GetOrCreatePetIdentity(owner, info, PetOrigin::Before);
+        PetIdentity* identity = GetOrCreatePetIdentity(owner, info, PetOrigin::Before);
+        if (identity)
+            identity->TalentSet = GetPetTalentSet(owner);
+
+        return identity;
     }
 
     void LogTraits(char const* what, Player const* owner, uint32 petNumber, PetIdentity const& identity)

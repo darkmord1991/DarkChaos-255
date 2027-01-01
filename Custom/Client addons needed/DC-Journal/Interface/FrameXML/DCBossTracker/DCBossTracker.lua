@@ -1343,6 +1343,12 @@ SlashCmdList["DCBOSSES"] = function(msg)
         return
     end
 
+    if msg == "time" and DCJournal and DCJournal.ShowRunTime then
+        DCJournal.ShowRunTime(not DCJournal.RunTimeShown())
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00[DC]|r Run time " .. (DCJournal.RunTimeShown() and "shown." or "hidden."))
+        return
+    end
+
     if msg == "debug" then
         local function anchors(frame)
             if not frame then
@@ -1397,6 +1403,7 @@ SlashCmdList["DCBOSSES"] = function(msg)
     DEFAULT_CHAT_FRAME:AddMessage("  Move both together with /dcmove (Quest Tracker).")
     DEFAULT_CHAT_FRAME:AddMessage("  /dcbosses reset   - re-dock onto the quest tracker")
     DEFAULT_CHAT_FRAME:AddMessage("  /dcbosses refresh - ask the server for the list again")
+    DEFAULT_CHAT_FRAME:AddMessage("  /dcbosses time    - show or hide the time of your run")
     DEFAULT_CHAT_FRAME:AddMessage("  /dcbosses skin    - toggle the matching quest-tracker header skin")
     DEFAULT_CHAT_FRAME:AddMessage("  /dcbosses debug   - print the tracker and quest tracker anchors")
 end

@@ -39,6 +39,7 @@
 #include "Pet.h"
 #include "PetDishes.h"
 #include "PetSpellKinds.h"
+#include "PetTalentSets.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SpellMgr.h"
@@ -271,6 +272,7 @@ namespace
                 // Always a new one: the number may have belonged to a pet that is gone
                 identity = &NewPetIdentity(player, info, source ? PetOrigin::Tamed :
                     isHunterPet ? PetOrigin::Given : PetOrigin::Summoned);
+                identity->TalentSet = GetPetTalentSet(player);
                 identity->Variant = DCPets::GetWildVariant(source);
                 if (identity->Variant)
                     DCPets::CountTamedVariant();

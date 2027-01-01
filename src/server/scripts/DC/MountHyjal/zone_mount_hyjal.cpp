@@ -4139,9 +4139,11 @@ public:
             if (type != POINT_MOTION_TYPE || id != POINT_GROVE_WARDEN_ADVANCE)
                 return;
 
-            Position const home = me->GetHomePosition();
-            me->GetMotionMaster()->MovePoint(POINT_GROVE_WARDEN_RETURN,
-                home.GetPositionX(), home.GetPositionY(), home.GetPositionZ());
+            // A step that starts inside this call is stopped at once: the MotionMaster resets it after the arrival.
+            me->m_Events.AddEventAtOffset([this]()
+            {
+                me->GetMotionMaster()->MovePoint(POINT_GROVE_WARDEN_RETURN, me->GetHomePosition());
+            }, 1ms);
         }
     };
 

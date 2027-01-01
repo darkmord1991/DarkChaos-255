@@ -45,6 +45,7 @@
 // Raid of bots alone (nobody at a keyboard on the map, IsRaidOfBots). Nobody flies there, so the damage of the fliers
 // is missing and nobody steers anything. Only there:
 //   * Spark gives SparkPowerForBots instead of 3 per tick: the Burnout lasts 50 s instead of 33 s.
+//   * The Berserk comes after BerserkAfterForBots: the first raid (12-31) needed 15:12 min and lost six to it.
 //   * The outer ring of tornadoes is further out, so that a belt between 36 and 47 yd stays free.
 //   * Hatchlings imprint on tanks first and run to the next worm themselves.
 //   * In a heroic Firestorm any boulder that stands protects everybody.
@@ -74,6 +75,7 @@ namespace Firelands::Alysrazor
 {
 // Numbers to calibrate
 Milliseconds constexpr BerserkAfter         = 15min;
+Milliseconds constexpr BerserkAfterForBots  = 18min;
 Milliseconds constexpr VortexLasts          = 33500ms;
 Milliseconds constexpr FloorBreaksAfter     = 5s;       // the cast of Fiery Vortex
 Milliseconds constexpr FirestormLasts       = 11s;      // 5 s cast, 5 s channel
@@ -531,7 +533,8 @@ struct boss_alysrazor : public FirelandsBossAI
         SendArenaTrashAway();
         SetVolcanoFires(true);
         FreePlayers();
-        scheduler.Schedule(BerserkAfter, [this](TaskContext /*context*/) { DoCastSelf(SPELL_BERSERK, true); });
+        scheduler.Schedule(IsRaidOfBots(me->GetMap()) ? BerserkAfterForBots : BerserkAfter,
+            [this](TaskContext /*context*/) { DoCastSelf(SPELL_BERSERK, true); });
 
         DoCastSelf(SPELL_FIRESTORM_PULL, true);
         StartFlight();

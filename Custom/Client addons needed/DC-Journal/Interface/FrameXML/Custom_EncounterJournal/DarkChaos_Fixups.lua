@@ -178,7 +178,7 @@ end
 -- checked first, and GetTexture() second: a failed load leaves the previously
 -- set path in place, which is exactly the stale-art symptom this file exists
 -- for, so the path not having changed is itself the "did not load" signal.
-local function PictureLoaded(texture, path)
+function DCJournal.PictureLoaded(texture, path)
     local returned = texture:SetTexture(path)
     if returned then return true end
 
@@ -201,7 +201,7 @@ local function DCSetPortrait(texture, displayID)
     -- A boss button takes a 128x64 banner. Portrait_model_<id>.blp is a 64x64
     -- square: in there it is stretched to twice its width, which is what made Old
     -- Serra'kis render as a smeared green blur.
-    if PictureLoaded(texture, (IsWideBanner(texture) and BANNER_PATH or PORTRAIT_PATH) .. displayID) then
+    if DCJournal.PictureLoaded(texture, (IsWideBanner(texture) and BANNER_PATH or PORTRAIT_PATH) .. displayID) then
         HideModel(texture)
     else
         -- No picture of this display id. Restore the medallion frame and render
@@ -253,8 +253,8 @@ local function Primer()
 end
 
 local requested = {}
-local function RequestItem(itemID)
-    if requested[itemID] then return end
+local function RequestItem(itemID, again)
+    if requested[itemID] and not again then return end
     requested[itemID] = true
 
     -- The protocol batches a whole loot table into one prefetch request.
@@ -270,6 +270,7 @@ local function RequestItem(itemID)
     pcall(tip.SetHyperlink, tip, "item:" .. itemID)
     tip:Hide()
 end
+DCJournal.RequestItem = RequestItem
 
 -- Mirrors the field order EncounterJournal_OnLoad writes onto a loot row.
 local function FillLootRow(row)

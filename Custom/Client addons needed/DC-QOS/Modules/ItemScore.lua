@@ -931,6 +931,12 @@ local function GetUpgradeStatus(itemLink, tooltip)
     end
 end
 
+-- For the loot list of DC-Journal. nil while the module is switched off.
+function ItemScore.GetUpgradeStatus(itemLink)
+    if not addon.settings.itemScore.enabled then return nil end
+    return GetUpgradeStatus(itemLink)
+end
+
 -- ============================================================
 -- Tooltip Enhancement
 -- ============================================================

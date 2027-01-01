@@ -3605,5 +3605,10 @@ bool GameObject::IsUpdateNeeded()
     if (IsTransport())
         return true;
 
+    // The open loot roll on this chest is closed by its own update
+    if (m_groupLootTimer && GetGoType() == GAMEOBJECT_TYPE_CHEST &&
+        (m_lootState == GO_READY || m_lootState == GO_ACTIVATED))
+        return true;
+
     return false;
 }

@@ -146,6 +146,12 @@ function UI.ShowKitTooltip(button)
             .. P:KitChance(def, slot, 4) .. "%, from skill " .. P:KitSkill(def, 4) .. "): "
             .. P:KitEpicSource(def, slot, 4), UI.GREY[1], UI.GREY[2], UI.GREY[3], true)
     end
+    -- The artifact piece the same way.
+    if tier < 5 and (tier == 4 or (button.skill or 0) >= P:KitSkill(def, 5)) then
+        GameTooltip:AddLine("The artifact " .. P:GetKitName(def.kitArtifact[slot]) .. " ("
+            .. P:KitChance(def, slot, 5) .. "%, from skill " .. P:KitSkill(def, 5) .. "): "
+            .. P:KitEpicSource(def, slot, 5), UI.GREY[1], UI.GREY[2], UI.GREY[3], true)
+    end
     GameTooltip:Show()
 end
 

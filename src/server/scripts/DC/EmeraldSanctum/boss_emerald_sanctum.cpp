@@ -60,7 +60,7 @@ enum EMSASpells
     SPELL_SLEEP              = 24777,   // Taerar -- stands in for the absent Shades of Taerar
 
     // Erennius
-    SPELL_SHADOW_BOLT_VOLLEY = 27383,
+    SPELL_SHADOW_BOLT_VOLLEY = 40721,   // not 27383: that one multiplies the amount by the level again
     SPELL_CURSE_OF_TONGUES   = 12889,
     SPELL_FEAR               = 26070
 };

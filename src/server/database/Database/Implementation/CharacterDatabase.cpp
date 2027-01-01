@@ -756,17 +756,19 @@ void CharacterDatabaseConnection::DoPrepareStatements()
     // DarkChaos class pets
     PrepareStatement(CHAR_SEL_DC_PET_IDENTITIES,
         "SELECT id, entry, nature, quirk1, quirk2, size_pct, favourite_food, variant, flags, bond, bond_level, origin, "
-        "kills, boss_kills, deaths, feedings, seconds_together, created_at FROM dc_pet_identity WHERE owner = ?",
+        "kills, boss_kills, deaths, feedings, seconds_together, created_at, talent_set, other_talents "
+        "FROM dc_pet_identity WHERE owner = ?",
         CONNECTION_ASYNC);
     // Trophies and the creation time of a row that exists stay as they are
     PrepareStatement(CHAR_REP_DC_PET_IDENTITY,
         "INSERT INTO dc_pet_identity (id, owner, entry, nature, quirk1, quirk2, size_pct, favourite_food, variant, "
-        "flags, bond, bond_level, origin, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "flags, bond, bond_level, origin, created_at, talent_set, other_talents) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON DUPLICATE KEY UPDATE owner = VALUES(owner), entry = VALUES(entry), nature = VALUES(nature), "
         "quirk1 = VALUES(quirk1), quirk2 = VALUES(quirk2), size_pct = VALUES(size_pct), "
         "favourite_food = VALUES(favourite_food), variant = VALUES(variant), flags = VALUES(flags), "
-        "bond = VALUES(bond), bond_level = VALUES(bond_level), origin = VALUES(origin)",
+        "bond = VALUES(bond), bond_level = VALUES(bond_level), origin = VALUES(origin), "
+        "talent_set = VALUES(talent_set), other_talents = VALUES(other_talents)",
         CONNECTION_ASYNC);
     PrepareStatement(CHAR_UPD_DC_PET_IDENTITY_FLAGS,
         "UPDATE dc_pet_identity SET flags = ? WHERE id = ? AND owner = ?",
@@ -774,6 +776,9 @@ void CharacterDatabaseConnection::DoPrepareStatements()
     PrepareStatement(CHAR_UPD_DC_PET_IDENTITY_TRAITS,
         "UPDATE dc_pet_identity SET nature = ?, quirk1 = ?, quirk2 = ?, size_pct = ?, favourite_food = ? "
         "WHERE id = ? AND owner = ?",
+        CONNECTION_ASYNC);
+    PrepareStatement(CHAR_UPD_DC_PET_IDENTITY_TALENTS,
+        "UPDATE dc_pet_identity SET talent_set = ?, other_talents = ? WHERE id = ? AND owner = ?",
         CONNECTION_ASYNC);
     // Only ever up: two database workers do not keep the order of statements, and an older one must not take away
     PrepareStatement(CHAR_UPD_DC_PET_IDENTITY_PROGRESS,

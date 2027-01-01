@@ -4,6 +4,13 @@
 	<Script file="Custom_EncounterJournal_Loot_Data.lua"/>
 	<Script file="DarkChaos_Content.lua"/>
 	<Script file="DarkChaos_Instances.lua"/>
+	<Script file="DarkChaos_Maps.lua"/>
+	<Script file="DarkChaos_Ways.lua"/>
+	<Script file="DarkChaos_WayLines.lua"/>
+	<Script file="DarkChaos_WayMarks.lua"/>
+	<Script file="DarkChaos_MapPage.lua"/>
+	<Script file="DarkChaos_InsideMaps.lua"/>
+	<Script file="DarkChaos_Insides.lua"/>
 	<Script file="DarkChaos_Brackets.lua"/>
 	<Script file="..\EncounterJournal_Bootstrap.lua"/>
 	<Script file="DarkChaos_MythicPlus.lua"/>
@@ -11,6 +18,9 @@
 	<Script file="DarkChaos_ModelViews.lua"/>
 	<Script file="DarkChaos_Fixups.lua"/>
 	<Script file="DarkChaos_Difficulty.lua"/>
+	<Script file="DarkChaos_LootMarks.lua"/>
+	<Script file="DarkChaos_Quests.lua"/>
+	<Script file="DarkChaos_QuestPage.lua"/>
 
 	<Button name="EncounterTierTabTemplate" virtual="true" parentArray="Tabs">
 		<Size x="104" y="36"/>
@@ -1925,10 +1935,10 @@
 								</Layers>
 								<Scripts>
 									<OnClick>
-										if self.dungeonAreaMapID and self.dungeonAreaMapID > 0 then
-											WorldMapFrame.fromJournal = true
-											ShowUIPanel(WorldMapFrame)
-											SetMapByID(self.dungeonAreaMapID)
+										if DCJournal.HasMapPage(EncounterJournal.instanceID) then
+											EncounterJournal.encounter.info.mapTab:Click()
+										else
+											DCJournal.OpenWorldMap(EncounterJournal.instanceID)
 										end
 									</OnClick>
 									<OnMouseDown>
@@ -2159,6 +2169,64 @@
 										EncounterJournal_TabClicked(self, button)
 										EncounterJournal_ShowCreatures()
 									</OnClick>
+								</Scripts>
+							</Button>
+							<Button name="$parentMapTab" inherits="EncounterTabTemplate" parentKey="mapTab" id="5">
+								<Anchors>
+									<Anchor point="TOP" relativeTo="$parentModelTab" relativePoint="BOTTOM" x="0" y="2"/>
+								</Anchors>
+								<Layers>
+									<Layer level="OVERLAY">
+										<Texture name="$parentUnselect" file="Interface\Minimap\ObjectIconsAtlas" parentKey="unselected">
+											<Size x="33" y="35"/>
+											<Anchors>
+												<Anchor point="RIGHT" x="-13" y="0"/>
+											</Anchors>
+											<TexCoords left="0.428711" right="0.463867" top="0.256836" bottom="0.293945"/>
+											<Color r="0.8" g="0.7" b="0.5" a="1"/>
+										</Texture>
+										<Texture name="$parentSelect" file="Interface\Minimap\ObjectIconsAtlas" parentKey="selected">
+											<Size x="33" y="35"/>
+											<Anchors>
+												<Anchor point="CENTER" relativeTo="$parentUnselect" x="0" y="0"/>
+											</Anchors>
+											<TexCoords left="0.428711" right="0.463867" top="0.256836" bottom="0.293945"/>
+										</Texture>
+									</Layer>
+								</Layers>
+								<Scripts>
+									<OnLoad>
+										self.tooltip = DCEJ_MAP_TAB
+									</OnLoad>
+								</Scripts>
+							</Button>
+							<Button name="$parentQuestTab" inherits="EncounterTabTemplate" parentKey="questTab" id="6">
+								<Anchors>
+									<Anchor point="TOP" relativeTo="$parentMapTab" relativePoint="BOTTOM" x="0" y="2"/>
+								</Anchors>
+								<Layers>
+									<Layer level="OVERLAY">
+										<Texture name="$parentUnselect" file="Interface\Minimap\ObjectIconsAtlas" parentKey="unselected">
+											<Size x="15" y="35"/>
+											<Anchors>
+												<Anchor point="RIGHT" x="-22" y="0"/>
+											</Anchors>
+											<TexCoords left="0.862305" right="0.886719" top="0.130859" bottom="0.188477"/>
+											<Color r="0.8" g="0.7" b="0.5" a="1"/>
+										</Texture>
+										<Texture name="$parentSelect" file="Interface\Minimap\ObjectIconsAtlas" parentKey="selected">
+											<Size x="15" y="35"/>
+											<Anchors>
+												<Anchor point="CENTER" relativeTo="$parentUnselect" x="0" y="0"/>
+											</Anchors>
+											<TexCoords left="0.862305" right="0.886719" top="0.130859" bottom="0.188477"/>
+										</Texture>
+									</Layer>
+								</Layers>
+								<Scripts>
+									<OnLoad>
+										self.tooltip = DCEJ_QUEST_TAB
+									</OnLoad>
 								</Scripts>
 							</Button>
 							<ScrollFrame name="$parentBossesScrollFrame" parentKey="bossesScroll" inherits="UIPanelScrollFrameCodeTemplate">
@@ -2542,6 +2610,149 @@
 									</OnShow>
 								</Scripts>
 							</DressUpModel>
+							<Frame name="$parentMapPage" parentKey="mapPage" hidden="true">
+								<Size x="785" y="425"/>
+								<Anchors>
+									<Anchor point="BOTTOMRIGHT" x="0" y="0"/>
+								</Anchors>
+								<Frames>
+									<ScrollFrame name="$parentList" parentKey="list" inherits="UIPanelScrollFrameCodeTemplate">
+										<Size x="185" y="370"/>
+										<Anchors>
+											<Anchor point="BOTTOMLEFT" x="12" y="3"/>
+										</Anchors>
+										<Frames>
+											<Slider name="$parentScrollBar" inherits="MinimalScrollBarTemplate" parentKey="ScrollBar">
+												<Anchors>
+													<Anchor point="TOPRIGHT" x="0" y="-17"/>
+													<Anchor point="BOTTOMRIGHT" x="0" y="17"/>
+												</Anchors>
+												<Scripts>
+													<OnLoad>
+														self.trackBG:SetVertexColor(0.2, 0.13, 0.08, 0.25)
+													</OnLoad>
+												</Scripts>
+											</Slider>
+										</Frames>
+										<ScrollChild>
+											<Frame name="$parentScrollChild" parentKey="child">
+												<Size x="165" y="370"/>
+											</Frame>
+										</ScrollChild>
+									</ScrollFrame>
+									<Frame name="$parentView" parentKey="view">
+										<Size x="560" y="373"/>
+										<Anchors>
+											<Anchor point="BOTTOMRIGHT" x="-9" y="2"/>
+										</Anchors>
+									</Frame>
+									<Button name="$parentWorldMapButton" parentKey="worldMap" inherits="EJButtonTemplate" text="WORLD_MAP">
+										<Anchors>
+											<Anchor point="TOPRIGHT" x="-24" y="-13"/>
+										</Anchors>
+										<Scripts>
+											<OnClick>
+												PlaySound("igMainMenuOption")
+												DCJournal.OpenWorldMap(EncounterJournal.instanceID, self:GetParent().floor)
+											</OnClick>
+										</Scripts>
+									</Button>
+									<Button name="$parentFollowButton" parentKey="followMe" inherits="EJButtonTemplate" text="DCEJ_MAP_FOLLOW" hidden="true">
+										<Size x="85" y="26"/>
+										<Anchors>
+											<Anchor point="RIGHT" relativeTo="$parentWorldMapButton" relativePoint="LEFT" x="-34" y="0"/>
+										</Anchors>
+										<Scripts>
+											<OnClick>
+												PlaySound("igMainMenuOption")
+												DCJournal.FollowPlayer(self:GetParent())
+											</OnClick>
+										</Scripts>
+									</Button>
+								</Frames>
+								<Scripts>
+									<OnShow>
+										DCJournal.MapPage_OnShow(self)
+									</OnShow>
+									<OnUpdate>
+										DCJournal.MapPage_OnUpdate(self, elapsed)
+									</OnUpdate>
+								</Scripts>
+							</Frame>
+							<Frame name="$parentQuestPage" parentKey="questPage" hidden="true">
+								<Size x="785" y="425"/>
+								<Anchors>
+									<Anchor point="BOTTOMRIGHT" x="0" y="0"/>
+								</Anchors>
+								<Frames>
+									<ScrollFrame name="$parentList" parentKey="list" inherits="UIPanelScrollFrameCodeTemplate">
+										<Size x="363" y="382"/>
+										<Anchors>
+											<Anchor point="BOTTOMLEFT" x="25" y="1"/>
+										</Anchors>
+										<Frames>
+											<Slider name="$parentScrollBar" inherits="MinimalScrollBarTemplate" parentKey="ScrollBar">
+												<Anchors>
+													<Anchor point="TOPRIGHT" x="0" y="-17"/>
+													<Anchor point="BOTTOMRIGHT" x="0" y="17"/>
+												</Anchors>
+												<Scripts>
+													<OnLoad>
+														self.trackBG:SetVertexColor(0.2, 0.13, 0.08, 0.25)
+													</OnLoad>
+												</Scripts>
+											</Slider>
+										</Frames>
+										<ScrollChild>
+											<Frame name="$parentScrollChild" parentKey="child">
+												<Size x="335" y="382"/>
+											</Frame>
+										</ScrollChild>
+									</ScrollFrame>
+									<ScrollFrame name="$parentDetail" parentKey="detail" inherits="UIPanelScrollFrameCodeTemplate">
+										<Size x="350" y="383"/>
+										<Anchors>
+											<Anchor point="BOTTOMRIGHT" x="-5" y="1"/>
+										</Anchors>
+										<Frames>
+											<Slider name="$parentScrollBar" inherits="MinimalScrollBarTemplate" parentKey="ScrollBar">
+												<Anchors>
+													<Anchor point="TOPRIGHT" x="0" y="-17"/>
+													<Anchor point="BOTTOMRIGHT" x="0" y="17"/>
+												</Anchors>
+												<Scripts>
+													<OnLoad>
+														self.trackBG:SetVertexColor(0.2, 0.13, 0.08, 0.25)
+													</OnLoad>
+												</Scripts>
+											</Slider>
+										</Frames>
+										<ScrollChild>
+											<Frame name="$parentScrollChild" parentKey="child">
+												<Size x="320" y="372"/>
+											</Frame>
+										</ScrollChild>
+									</ScrollFrame>
+									<Frame name="$parentFilterMenu" inherits="UIDropDownMenuTemplate" parentKey="filterMenu" hidden="true"/>
+									<Button name="$parentFilterButton" parentKey="filter" inherits="EJButtonTemplate" text="DCEJ_QUEST_FILTER_MINE">
+										<Size x="105" y="26"/>
+										<Anchors>
+											<Anchor point="TOPRIGHT" x="-24" y="-13"/>
+										</Anchors>
+										<Scripts>
+											<OnClick>
+												ToggleDropDownMenu(1, nil, self:GetParent().filterMenu, self, 5, 0)
+												PlaySound("igMainMenuOption")
+											</OnClick>
+										</Scripts>
+									</Button>
+								</Frames>
+								<Scripts>
+									<OnShow>
+										DCJournal.QuestPage_OnShow(self)
+									</OnShow>
+								</Scripts>
+							</Frame>
 							<Button name="$parentCreatureButton1" inherits="EncounterCreatureButtonTemplate">
 								<Anchors>
 									<Anchor point="TOPLEFT" relativeTo="$parentModelFrame" x="3" y="-35"/>
@@ -2555,6 +2766,8 @@
 								self.lootTab:SetFrameLevel(self:GetFrameLevel())
 								self.bossTab:SetFrameLevel(self:GetFrameLevel())
 								self.modelTab:SetFrameLevel(self:GetFrameLevel())
+								self.mapTab:SetFrameLevel(self:GetFrameLevel())
+								self.questTab:SetFrameLevel(self:GetFrameLevel())
 							</OnLoad>
 						</Scripts>
 					</Frame>

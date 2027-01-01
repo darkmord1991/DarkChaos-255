@@ -157,8 +157,12 @@ struct boss_anraphet : public BossAI
         uint32 const next = point - POINT_ANRAPHET_PATH_FIRST + 1;
         if (next < AnraphetPathSize)
         {
-            me->GetMotionMaster()->MovePoint(POINT_ANRAPHET_PATH_FIRST + next, AnraphetPath[next], FORCED_MOVEMENT_NONE,
-                0.0f, false);
+            // A step that starts inside this call is stopped at once: the MotionMaster resets it after the arrival.
+            me->m_Events.AddEventAtOffset([this, next]()
+            {
+                me->GetMotionMaster()->MovePoint(POINT_ANRAPHET_PATH_FIRST + next, AnraphetPath[next],
+                    FORCED_MOVEMENT_NONE, 0.0f, false);
+            }, 1ms);
             return;
         }
 
@@ -193,6 +197,8 @@ struct boss_anraphet : public BossAI
                     events.ScheduleEvent(EVENT_ANRAPHET_READY, 6s, 0, PHASE_INTRO);
                     break;
                 case EVENT_ANRAPHET_READY:
+                    // The protocol put everybody it hit in combat without a fight: nobody could rest or resurrect.
+                    me->GetCombatManager().EndAllPvECombat();
                     me->SetReactState(REACT_AGGRESSIVE);
                     me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_IMMUNE_TO_NPC);
                     events.SetPhase(0);

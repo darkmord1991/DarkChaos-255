@@ -37,6 +37,8 @@ EJ_Tabs[1] = {frame="overviewScroll", button="overviewTab"}
 EJ_Tabs[2] = {frame="lootScroll", button="lootTab"}
 EJ_Tabs[3] = {frame="detailsScroll", button="bossTab"}
 EJ_Tabs[4] = {frame="model", button="modelTab"}
+EJ_Tabs[5] = {frame="mapPage", button="mapTab"}	-- DarkChaos_MapPage.lua
+EJ_Tabs[6] = {frame="questPage", button="questTab"}	-- DarkChaos_QuestPage.lua
 
 local overviewPriorities = {
 	[1] = "DAMAGER",
@@ -502,7 +504,7 @@ function UpdateDifficultyVisibility()
 	local shouldDisplayDifficulty = select(7, EJ_GetInstanceInfo());
 
 	local info = EncounterJournal.encounter.info
-	info.difficulty:SetShown(shouldDisplayDifficulty and (info.tab ~= 4))
+	info.difficulty:SetShown(shouldDisplayDifficulty and info.tab ~= 4 and info.tab ~= 5 and info.tab ~= 6)
 
 	UpdateDifficultyAnchoring(info.difficulty)
 end
@@ -718,7 +720,7 @@ function EJ_GetLootInfoByIndex( index )
 	EJ_BuildLootData()
 
 	if lootBuffer[index] then
-		return unpack(lootBuffer[index])
+		return unpack(lootBuffer[index], 1, 9)	-- all of it: a bag has no text at 6, and # may stop there
 	end
 
 	return nil
@@ -791,7 +793,8 @@ function EJ_BuildLootData()
 								end
 							end
 							if data.name and (slotFilter == NO_INV_TYPE_FILTER or EJ_GetSlotFilterValidation(data.equipSlot)) then
-								if classFilter == NO_CLASS_FILTER or EJ_GetClassFilterValidation(data.subclass, data.armorType, itemID) then
+								if (classFilter == NO_CLASS_FILTER or EJ_GetClassFilterValidation(data.subclass, data.armorType, itemID))
+									and (not DCJournal.onlyUpgrades or DCJournal.GetUpgrade(itemID, data.link)) then
 									local encounterID = data[EJ_CONST_ENCOUNTERITEM_ENCOUNTERID]
 									table.insert(lootBuffer, {itemID, encounterID, data.name, data.icon, _G[data.equipSlot], data.subclass, data.link, data.armorType, data.bosses})
 								end
@@ -1449,6 +1452,7 @@ function EncounterJournal_OnShow( self, ... )
 
 	UpdateMicroButtons()
 	PlaySound("igCharacterInfoOpen")
+	DCJournal.ForgetUpgrades()	-- the weights of the item score may have changed
 	EncounterJournal_LootUpdate()
 
 	local instanceSelect = EncounterJournal.instanceSelect
@@ -1477,26 +1481,26 @@ function EncounterJournal_OnShow( self, ... )
 		EncounterJournal_ResetDisplay(instanceID, instanceType, difficultyID)
 	end
 
-	local index = 1
-	local bossX, bossY, instanceID, name, description, encounterID = EJ_GetMapEncounter(index)
+	-- Beside a boss the journal opens on his page: the nearest one, if the map shows the player at all.
+	local unitX, unitY = GetPlayerMapPosition("player")
+	if unitX == 0 and unitY == 0 then
+		return
+	end
 
-	if encounterID then
-		local unitX, unitY = GetPlayerMapPosition("player")
+	local index, nearest, nearestDist = 1, nil, 0.13
+	local bossX, bossY, _, _, _, encounterID = EJ_GetMapEncounter(index)
+	while encounterID do
 		local dist = math.sqrt(math.pow(bossX - unitX, 2) + math.pow(bossY - unitY, 2))
-
-		while encounterID do
-			if dist < 0.13 then
-				EncounterJournal_DisplayEncounter(encounterID, true)
-				return
-			end
-
-			index = index + 1
-			bossX, bossY, instanceID, name, description, encounterID = EJ_GetMapEncounter(index)
-
-			bossX = bossX or 0
-			bossY = bossY or 0
-			dist = math.sqrt(math.pow(bossX - unitX, 2) + math.pow(bossY - unitY, 2))
+		if dist < nearestDist then
+			nearest, nearestDist = encounterID, dist
 		end
+
+		index = index + 1
+		bossX, bossY, _, _, _, encounterID = EJ_GetMapEncounter(index)
+	end
+
+	if nearest then
+		EncounterJournal_DisplayEncounter(nearest, true)
 	end
 end
 
@@ -1807,6 +1811,9 @@ function EncounterJournal_SetTab(tabType)
 		end
 	end
 
+	-- Not in the OnHide of the map and quest pages: when the journal opens again it leaves them before they were visible,
+	-- and then they get no OnHide.
+	DCJournal.ShowBossList()
 	UpdateDifficultyVisibility()
 end
 
@@ -1852,7 +1859,9 @@ function EncounterJournal_DisplayInstance( instanceID, noButton )
 	self.instance.titleBG:SetWidth(self.instance.title:GetStringWidth() + 80)
 	self.instance.loreBG:SetTexture(loreImage)
 	self.info.TitleFrame.instanceTitle:SetText(iname)
-	self.instance.mapButton:SetShown(dungeonAreaMapID and dungeonAreaMapID > 0)
+	self.instance.mapButton:SetShown(DCJournal.HasMapPage(instanceID) or dungeonAreaMapID and dungeonAreaMapID > 0)
+	EncounterJournal_SetTabEnabled(self.info.mapTab, DCJournal.HasMapPage(instanceID))
+	EncounterJournal_SetTabEnabled(self.info.questTab, DCJournal.HasQuestPage(instanceID))
 	self.instance.mapButton.dungeonAreaMapID = dungeonAreaMapID
 
 	self.instance.loreScroll.child.lore:SetText(description)
@@ -2059,7 +2068,8 @@ function EncounterJournal_DisplayEncounter(encounterID, noButton)
 	local ename, description, _, rootSectionID, link, instanceID = EJ_GetEncounterInfo(encounterID)
 
 	if EncounterJournal.encounterID == encounterID or EncounterJournal.instanceID == instanceID then
-		EncounterJournal_SetTab(EncounterJournal.encounter.info.tab)
+		-- not on the pages for maps and quests: they show the whole instance
+		EncounterJournal_SetTab(EncounterJournal.encounter.info.tab < 5 and EncounterJournal.encounter.info.tab or 1)
 	else
 		EncounterJournal_SetTab(1)
 	end
@@ -2181,6 +2191,8 @@ function EncounterJournal_DisplayEncounter(encounterID, noButton)
 
 	EncounterJournal_SetTabEnabled(EncounterJournal.encounter.info.modelTab, true)
 	EncounterJournal_SetTabEnabled(EncounterJournal.encounter.info.bossTab, true)
+	EncounterJournal_SetTabEnabled(EncounterJournal.encounter.info.mapTab, DCJournal.HasMapPage(EncounterJournal.instanceID))
+	EncounterJournal_SetTabEnabled(EncounterJournal.encounter.info.questTab, DCJournal.HasQuestPage(EncounterJournal.instanceID))
 
 	if (overviewFound) then
 		EncounterJournal_ToggleHeaders(self.overviewFrame)

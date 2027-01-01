@@ -953,6 +953,26 @@ function Wardrobe:IsWishlistedTransmog(itemId)
     return self.wishlistCache[itemId] == true
 end
 
+-- Is the look of this item collected, no matter from which item? Second value: the item has a look of its own.
+-- Read by the tooltip line below and by the loot list of DC-Journal.
+function Wardrobe:IsLookOfItemCollected(itemId)
+    local displayId = self:GetAppearanceDisplayIdForItemId(itemId)
+    local hasLook = displayId ~= nil and displayId > 0
+
+    -- Server-provided collected appearances (keyed by displayId)
+    if hasLook and DC and DC.IsAppearanceCollected and DC:IsAppearanceCollected(displayId) then
+        return true, hasLook
+    end
+
+    -- Local transmog collection cache (keyed by displayId, older entries by itemId)
+    local owned = DC and DC.collections and DC.collections.transmog
+    if owned and (displayId and owned[displayId] ~= nil or owned[itemId] ~= nil) then
+        return true, hasLook
+    end
+
+    return false, hasLook
+end
+
 function Wardrobe:HookItemTooltip()
     if self.tooltipHooked then return end
 
@@ -984,31 +1004,7 @@ function Wardrobe:HookItemTooltip()
     local function AddCollectedLine(tooltip, itemId)
         if not itemId or itemId == 0 then return end
 
-        local displayId = self:GetAppearanceDisplayIdForItemId(itemId)
-
-        local collected = false
-        
-        -- Method 1: Check server-provided collected appearances (keyed by displayId)
-        if displayId and displayId > 0 and DC and DC.IsAppearanceCollected then
-            collected = DC:IsAppearanceCollected(displayId) and true or false
-        end
-
-        -- Method 2: Check local transmog collection cache (keyed by displayId)
-        if not collected and DC and DC.collections and DC.collections.transmog and displayId then
-            collected = DC.collections.transmog[displayId] ~= nil
-        end
-
-        -- Method 3: Check local transmog collection cache (keyed by itemId - legacy)
-        if not collected and DC and DC.collections and DC.collections.transmog then
-            collected = DC.collections.transmog[itemId] ~= nil
-        end
-
-        -- Method 4: Check via Wardrobe helper (also keyed by itemId)
-        if not collected then
-            collected = self:IsAppearanceCollected(itemId)
-        end
-
-        if collected then
+        if self:IsLookOfItemCollected(itemId) then
             local text = "Appearance collected"
             if not TooltipHasLine(tooltip, text) then
                 tooltip:AddLine(" ")
