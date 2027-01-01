@@ -11,9 +11,10 @@ from types import SimpleNamespace
 from unittest import mock
 
 import boss_tour
+import night_job
 import sweep_report
 
-RUNNER = boss_tour.load_runner(Path(__file__).resolve().parent.parent / "gameplay-test/run.py")
+RUNNER = night_job.load_runner(Path(__file__).resolve().parent.parent / "gameplay-test/run.py")
 FOLDER = Path(__file__).resolve().parent.parent / "gameplay-test/scenarios"
 
 
@@ -22,20 +23,30 @@ class Harness:
 
     def __init__(self, bed):
         self.bed, self.step, self.steps, self.started, self.crash_at = bed, 0, [], [], None
+        self.done, self.done_at_fight, self.refuses_states = [], {}, False
 
     def command(self, text):
         if text.startswith(".dca test run"):
             name = text.split()[-1]
             self.steps = json.loads((self.bed.target / name).read_text(encoding="utf-8"))["steps"]
             self.started.append(name)
-            self.step = 0
+            self.step, self.done = 0, []
             return True, [f"GAMEPLAYTEST run_id=run{len(self.started)} state=started"]
+        if text.startswith(".instance setbossstate"):
+            if self.refuses_states:
+                return False, ["Map is not a dungeon."]
+            assert self.steps[self.step - 1]["action"] == "wait", "only in the pause before a fight"
+            number, state, actor = text.split()[2:]
+            assert (state, actor) == ("3", "Gtwarrior")
+            self.done.append(int(number))
+            return True, [""]
         self.step += 1
         if self.step > len(self.steps):
             return True, ["GAMEPLAYTEST run_id=run1 state=finished result=pass passed=9 failed=0"]
         now = self.steps[self.step - 1]
         if now["action"] == "fight":
-            self.bed.written.append((now["label"], self.bed.tour.read(self.bed.tour.file, {})["running"]["label"]))
+            self.done_at_fight[now["label"]] = sorted(set(self.done))
+            self.bed.written.append((now["label"], night_job.read(self.bed.tour.file, {})["running"]["label"]))
             if now["label"] == self.crash_at:
                 self.bed.pid = 0
                 raise RUNNER.InfraError("cannot reach SOAP")
@@ -66,7 +77,7 @@ class TourTest(unittest.TestCase):
 
     def make(self, obstacle="", hours=5):
         """A new process: it knows only what stands in the files."""
-        server = SimpleNamespace(data=self.data, pid=lambda: self.pid, root=self.data)
+        server = SimpleNamespace(data=self.data, pid=lambda: self.pid, root=self.data, log=self.data / "Server.log")
         self.tour = boss_tour.Tour(server, self.harness, RUNNER, self.scenarios, self.target, self.clock + hours * 3600)
         self.tour.obstacle = lambda: obstacle
 
@@ -85,6 +96,24 @@ class TourTest(unittest.TestCase):
         self.go()
         for fought, written in self.written:
             self.assertEqual(fought, written)
+
+    def test_the_bosses_before_a_raid_boss_are_done_when_his_fight_begins(self):
+        self.go()
+        expected = {"Zor'lok": 0, "Ta'yak": 1, "Garalon": 2, "Mel'jarak": 3, "Un'sok": 4, "Shek'zeer": 5, "Ook-Ook": 0, "Hoptallus": 0}
+        self.assertEqual(self.harness.done_at_fight, {label: list(range(n)) for label, n in expected.items()})
+
+    def test_a_planned_stop_leaves_no_boss_out(self):
+        self.harness.crash_at = "Garalon"
+        (self.data / "Server.log").write_text("Halting process...\n", encoding="utf-8")
+        code, text = self.go()
+        self.assertEqual((code, self.tour.left_out, self.tour.state["running"], self.tour.crashed_tonight()), (0, [], None, False))
+        self.assertIn("the server was stopped, the tour ends, 2 scenarios wait for the next night", text)
+
+    def test_a_refused_boss_state_is_told_and_the_fights_go_on(self):
+        self.harness.refuses_states = True
+        code, text = self.go()
+        self.assertEqual((code, len(self.written)), (0, 8), text)
+        self.assertIn("Ta'yak: the bosses before (1): number 0 could not be set: Map is not a dungeon.", text)
 
     def test_a_crash_ends_the_night_and_leaves_the_boss_out(self):
         scenario = json.loads((self.scenarios / "dc-boss-tour-heart-of-fear.json").read_text(encoding="utf-8"))
@@ -109,7 +138,7 @@ class TourTest(unittest.TestCase):
 
         with contextlib.redirect_stdout(io.StringIO()) as out:
             sweep_report.main(["--data", str(self.data), "--logs", str(self.data), "--reports", str(self.data), "--starts", "x"])
-        self.assertIn("LEFT OUT OF THE BOSS TOUR (1)", out.getvalue())
+        self.assertIn("LEFT OUT AFTER A CRASH (1)", out.getvalue())
         self.assertIn(third, out.getvalue())
 
     def test_no_fight_after_any_crash_of_the_night(self):
@@ -159,7 +188,8 @@ class TourTest(unittest.TestCase):
         self.tour.soap = SimpleNamespace(command=silent)
         self.tour.server.others = lambda: []
         answers = {"ps": "9999", "mysql": "0", "pgrep": "", "head": ""}
-        with mock.patch.object(boss_tour, "output", lambda *command: answers[command[0]]):
+        with mock.patch.object(boss_tour, "output", lambda *command: answers[command[0]]), \
+                mock.patch.object(night_job, "output", lambda *command: answers[command[0]]):
             self.assertEqual(boss_tour.Tour.obstacle(self.tour), "the server does not answer")
 
     def test_it_waits_and_gives_up_in_time(self):

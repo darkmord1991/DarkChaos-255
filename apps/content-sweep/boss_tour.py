@@ -2,62 +2,29 @@
 """Lets the harness fight every boss of the dc-boss-tour scenarios once. Runs on the server itself, no Claude session needed.
 
     boss_tour.py --check             says what stands in the way now and what it would do, starts nothing
-    boss_tour.py --until 05:20       the tour; ends in time before 05:20
+    boss_tour.py --until 05:20       the tour; ends in time before 05:20, the next night goes on with the rest
 
 It starts a scenario only while no real player is online and no stop, build, backup, measurement or other test runs, and
 looks again before each one. Before each fight it writes the boss into tour.json. If the server crashes there, the tour of
 this night ends and the boss goes into left_out.json, where it stays until somebody has looked and removes the line.
 The file NO_TOUR in the data folder forbids the tour. The results are the reports of the harness, see sweep_report.py.
+The scenarios come from apps/gameplay-test/gen_boss_scenarios.py.
 """
-import argparse
-import importlib.util
 import json
-import os
-import re
 import sys
 import time
 from pathlib import Path
 
-from night_restart import Server, night_start, output
+import night_job
+from night_job import SILENCE, ServerGone, ServerStopped, output, say
 
-HERE = Path(__file__).resolve().parent
-FIGHT_SECONDS = 75              # four health steps of 15 seconds, the way there and the loot
-SILENCE = 180                   # seconds without an answer until the server counts as hanging
-RETRY = 60                      # seconds between two looks at an obstacle
-PLAYERS = ("select count(*) from characters c join acore_logon.account a on a.id = c.account "
-           "where c.online = 1 and a.username not like 'RNDBOT%' and c.name <> 'Dcdriver'")
-
-
-class ServerGone(Exception):
-    """The server crashed or hangs."""
-
-
-def say(text):
-    print(time.strftime("%Y-%m-%d %H:%M:%S"), text, flush=True)
-
-
-def load_runner(path):
-    spec = importlib.util.spec_from_file_location("gameplay_test_run", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def credentials(path):
-    """The SOAP account for run.py, from the same file as gpt_soap_env.py. Never printed."""
-    names = {"SOAP_USERNAME": "DC_SOAP_USER", "SOAP_PASSWORD": "DC_SOAP_PASSWORD"}
-    for line in Path(path).read_text(encoding="utf-8", errors="surrogateescape").splitlines():
-        key, sep, value = line.strip().partition("=")
-        if sep and key in names:
-            value = value.strip()
-            quoted = len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'"
-            os.environ[names[key]] = value[1:-1] if quoted else value
+FIGHT_SECONDS = 82              # the way there, a pause, four health steps of 15 seconds and the loot
 
 
 def without(scenario, labels):
     """The scenario without the fights of these bosses and without the way to them."""
-    steps = [step for step in scenario["steps"] if not any(step.get("label") in (label, f"{label}: to the spot")
-                                                           for label in labels)]
+    steps = [step for step in scenario["steps"]
+             if not any(step.get("label") == label or step.get("label", "").startswith(f"{label}: ") for label in labels)]
     return {**scenario, "steps": steps}
 
 
@@ -70,52 +37,26 @@ def fights(scenario):
     return [step["label"] for step in scenario["steps"] if step["action"] == "fight"]
 
 
-class Tour:
+class Tour(night_job.Job):
+    name, left_out_name = "tour", "left_out.json"
+
     def __init__(self, server, soap, runner, scenarios, target, until):
-        self.server, self.soap, self.runner, self.until = server, soap, runner, until
+        super().__init__(server, soap, runner, until)
         self.scenarios, self.target = Path(scenarios), Path(target)
-        self.file, self.left_file = server.data / "tour.json", server.data / "left_out.json"
-        self.state = self.read(self.file, {"done": {}, "running": None, "crash": 0})
-        self.left_out = self.read(self.left_file, [])
-
-    @staticmethod
-    def read(path, default):
-        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
-
-    @staticmethod
-    def write(path, content):
-        fresh = path.with_suffix(".new")
-        fresh.write_text(json.dumps(content, ensure_ascii=False, indent=1), encoding="utf-8")
-        fresh.replace(path)
+        self.state = {"done": {}, "running": None, **self.state}
 
     def running(self, **fight):
-        self.state["running"] = fight or None
-        self.write(self.file, self.state)
+        self.save(running=fight or None)
 
     # ------------------------------------------------------------------------------------------------------------------
     # Before a scenario
     # ------------------------------------------------------------------------------------------------------------------
 
-    def obstacle(self):
-        """Why no fight may start now, or an empty text."""
-        pid = self.server.pid()
-        if not pid:
-            return "no server runs"
-        if int(output("ps", "-o", "etimes=", "-p", str(pid)).strip() or 0) < 600:
-            return "the server started less than 10 minutes ago"
-        if (self.server.data / "NO_TOUR").exists():
-            return "the file NO_TOUR forbids it"
-        if others := self.server.others():
-            return f"a stop or build script is at work ({others[0]})"
-        for name, text in (("mysqldump", "a backup"), ("perf", "a measurement")):
-            if output("pgrep", "-x", name):
-                return f"{text} runs"
+    def own_obstacle(self):
         if output("pgrep", "-f", r"(run|gpt_soap_env)\.py .*(scenarios/|--suite)"):
             return "another session uses the harness"
         if '"active":true' in output("head", "-c", "200", str(self.server.root / "dc_testrun_live.json")):
             return "a dungeon test run is live"
-        if (players := output("mysql", "-N", "acore_chars", "-e", PLAYERS).strip()) != "0":
-            return f"{players or 'an unknown number of'} real player(s) online"
         try:
             _, lines = self.soap.command(".dca test status")
         except self.runner.InfraError:
@@ -124,19 +65,6 @@ class Tour:
         if head.get("state") not in ("finished", "unknown"):
             return f"the harness is busy ({head.get('run_id')})"
         return ""
-
-    def wait_until_free(self, seconds):
-        """False if nothing gets free early enough for a scenario of this length."""
-        told = ""
-        while time.time() + seconds < self.until:
-            reason = self.obstacle()
-            if not reason:
-                return True
-            if reason != told:
-                say(f"waits: {reason}")
-                told = reason
-            time.sleep(RETRY)
-        return False
 
     def plan(self):
         """[(file name, scenario)] without the bosses that are left out, the longest untested first."""
@@ -152,20 +80,30 @@ class Tour:
     # The fights
     # ------------------------------------------------------------------------------------------------------------------
 
-    def leave_out(self, scenario, label, reason):
-        self.left_out.append({"scenario": scenario, "label": label, "at": time.time(), "reason": reason})
-        self.write(self.left_file, self.left_out)
-        self.state["crash"] = time.time()
-        self.running()
-        say(f"{reason} at {label}, the boss is left out until somebody looked ({self.left_file})")
+    def after_crash(self, reason):
+        last = self.state["running"]
+        self.leave_out(last["label"], reason, scenario=last["scenario"])
+        self.save(running=None, crash=time.time())
 
     def look_back(self):
         """A tour that died together with the server left its last fight behind."""
         last = self.state["running"]
         if last and last["pid"] != self.server.pid():
-            self.leave_out(last["scenario"], last["label"], "the server went down during the fight")
+            self.after_crash("the server went down during the fight")
         elif last:
             self.running()
+
+    def open_way(self, scenario, step):
+        """Marks the raid bosses before this one as done, in the test character's own copy of the raid. Nobody else is there."""
+        actor = scenario["actors"][0]["name"]
+        for number in range(step["before"]):
+            try:
+                ok, lines = self.soap.command(f".instance setbossstate {number} 3 {actor}")
+            except self.runner.InfraError as error:
+                ok, lines = False, [str(error)]
+            if not ok:
+                say(f"  {step['label']}: number {number} could not be set: {' '.join(lines).strip()}")
+                return
 
     def fight(self, name, scenario):
         """One scenario. Returns the result of the harness."""
@@ -174,8 +112,7 @@ class Tour:
         try:
             ok, lines = self.soap.command(f".dca test run {name}")
         except self.runner.InfraError as error:
-            if self.server.pid() != pid:
-                raise ServerGone("the server crashed") from None
+            self.check_alive(pid)
             ok, lines = False, [str(error)]     # if it did start, the next look finds the harness busy and waits
         run_id = self.runner.parse_fields(" ".join(self.runner.gameplay_lines(lines))).get("run_id")
         if not ok or not run_id:
@@ -184,8 +121,7 @@ class Tour:
         answer, end, current = time.time(), time.time() + scenario["timeout_ms"] / 1000 + 120, 0
         while True:
             time.sleep(1)
-            if self.server.pid() != pid:
-                raise ServerGone("the server crashed")
+            self.check_alive(pid)
             try:
                 _, lines = self.soap.command(f".dca test status {run_id}")
                 answer = time.time()
@@ -201,17 +137,14 @@ class Tour:
             step = int(head.get("step", "1/1").split("/")[0]) - 1
             if step > current:
                 current = step
+                if "before" in steps[step]:
+                    self.open_way(scenario, steps[step])
                 if label := next_boss(steps, step):
                     self.running(scenario=name, label=label, at=time.time(), pid=pid)
             if time.time() > end:
                 self.soap.command(".dca test abort")
                 self.running()
                 return "took too long, aborted"
-
-    def crashed_tonight(self):
-        """After any crash of this night, also one that had nothing to do with the tour: a second one leaves the server down."""
-        restarts = self.read(self.server.data / "guard.json", {}).get("restarts", [])
-        return max([self.state["crash"], *restarts]) >= night_start(time.time())
 
     def go(self):
         self.look_back()
@@ -232,9 +165,12 @@ class Tour:
                 say(f"  {result}")
                 if result.startswith("not started"):
                     not_fought.append(name)
+            except ServerStopped as stop:
+                self.running()
+                say(f"  {stop}, the tour ends, {len(plan) - number + 1} scenarios wait for the next night")
+                return 0
             except ServerGone as error:
-                last = self.state["running"]
-                self.leave_out(last["scenario"], last["label"], str(error))
+                self.after_crash(str(error))
                 return 1
             finally:
                 file.unlink(missing_ok=True)
@@ -243,51 +179,14 @@ class Tour:
         return 0
 
 
-def moment(text, now):
-    """The next time the clock shows HH:MM."""
-    day = time.localtime(now)
-    hour, minute = map(int, text.split(":"))
-    at = time.mktime(day[:3] + (hour, minute, 0) + day[6:8] + (-1,))
-    return at if at > now else at + 86400
+def make(server, soap, runner, until, options):
+    return Tour(server, soap, runner, Path(options.runner) / "scenarios", server.root / "gameplay-tests/scenarios", until)
 
 
-def main(argv=None):
-    home = Path.home()
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--until", default="05:20", help="HH:MM, no fight lasts longer (default 05:20)")
-    parser.add_argument("--check", action="store_true", help="start nothing")
-    parser.add_argument("--data", default=home / "content-sweep")
-    parser.add_argument("--server", default=home / "azeroth-server")
-    parser.add_argument("--home", default=home)
-    parser.add_argument("--env", default=home / "ACMCP/.env", help="file with the SOAP account")
-    parser.add_argument("--runner", default=HERE / "gameplay-test", help="folder with run.py and scenarios/")
-    options = parser.parse_args(argv)
-    if not re.fullmatch(r"[0-2]\d:[0-5]\d", options.until):
-        parser.error("--until HH:MM")
-    options.process, options.session, options.tmux_socket = "worldserver", "ws", ""
-
-    credentials(options.env)
-    runner = load_runner(Path(options.runner) / "run.py")
-    connection = argparse.Namespace(config=str(Path(options.server) / "etc/worldserver.conf"), host=None, port=None)
-    server = Server(options)
-    server.data.mkdir(parents=True, exist_ok=True)
-    tour = Tour(server, runner.Soap(connection), runner, Path(options.runner) / "scenarios",
-                server.root / "gameplay-tests/scenarios", moment(options.until, time.time()))
-    if options.check:
-        for name, scenario in tour.plan():
-            print(f"{name}: {', '.join(fights(scenario))}")
-        print("in the way now:", tour.obstacle() or "nothing")
-        return 0
-
-    import fcntl
-    with open(server.data / "tour.lock", "w", encoding="utf-8") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            say("a tour runs already")
-            return 0
-        return tour.go()
+def check(tour):
+    for name, scenario in tour.plan():
+        print(f"{name}: {', '.join(fights(scenario))}")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(night_job.run(Tour, __doc__, make=make, check=check))

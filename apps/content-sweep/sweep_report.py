@@ -80,6 +80,9 @@ def boss_observations(report):
     started = report.get("started_unix") or stamp(report["started_at"])
     credited = 0
     for step in report.get("steps", []):
+        # boss_tour.py has marked so many as done before this fight, they are no credit for a kill
+        if marked := re.search(r": the bosses before \((\d+)\)$", step.get("label", "")):
+            credited = max(credited, int(marked.group(1)))
         if step.get("action") != "fight" or step.get("result") not in ("pass", "fail"):
             continue
         values = step.get("values", {})
@@ -103,7 +106,9 @@ def boss_observations(report):
                 reached = 2
                 if "nothing was cast" in message:
                     findings["silent"] = {"text": "casts nothing and hits nobody"}
-                if values.get("targets_alive"):
+                if values.get("targets_alive") and values.get("encounters_done", 0) > credited:
+                    reached = 3                 # gives up instead of dying, the dungeon counts him as beaten
+                elif values.get("targets_alive"):
                     findings["stands"] = {"text": f"{values['targets_alive']} of {values.get('targets', '?')} "
                                                   "cannot be killed"}
                 else:
@@ -455,7 +460,7 @@ def describe(finding, since):
     return line
 
 
-def write_report(observations, known, since, until, server, problems, left_out, full=False):
+def write_report(observations, known, since, until, server, problems, left_out, full=False, rotation=""):
     lists = sort_findings(replay([o for o in observations if o["t"] <= until]), known, since)
     period = [o for o in observations if since < o["t"] <= until]
     hours = (until - since) / 3600
@@ -490,8 +495,10 @@ def write_report(observations, known, since, until, server, problems, left_out, 
         out += [f"  problem: {problem}" for problem in problems]
 
     if left_out:
-        out += ["", f"LEFT OUT OF THE BOSS TOUR ({len(left_out)}), look at them and take them out of left_out.json"]
-        out += [f"  {entry['label']} ({entry['scenario']}): {when(entry['at'])} {entry['reason']}" for entry in left_out]
+        out += ["", f"LEFT OUT AFTER A CRASH ({len(left_out)}), look at them and take them out of left_out*.json"]
+        out += [f"  {entry['label'].removeprefix('run|').replace('|', ' ')}"
+                f"{' (' + entry['scenario'] + ')' if entry.get('scenario') else ''}: {when(entry['at'])} {entry['reason']}"
+                for entry in left_out]
 
     latest = {}
     for obs in observations:
@@ -500,6 +507,7 @@ def write_report(observations, known, since, until, server, problems, left_out, 
     old = sorted(subject for subject, at in latest.items() if until - at > OLD_DAYS * 86400)
     out += ["", f"Hidden: {len(lists['hidden'])} finding(s) that were checked and are no fault (known.json). "
                 f"{len(latest)} subjects known, {len(old)} not tested for {OLD_DAYS} days."]
+    out += [rotation] if rotation else []
     if full:
         out += [f"  hidden: {describe(finding, since)}" for finding in lists["hidden"]]
         out += [f"  old: {' '.join(subject.split('|')[1:])}" for subject in old]
@@ -512,6 +520,33 @@ def read_observations(path):
     if not path.is_file():
         return []
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def gather(data, reports, folders, problems):
+    """All observations: the saved ones and what the harness reports and the logs hold beyond them."""
+    observations = [o for o in read_observations(data / "observations.jsonl") if not o.get("open")]
+    seen = {o["id"] for o in observations}
+
+    # Logs that ended more than two days before the newest known run hold nothing new
+    runs = [o["t"] for o in observations if o["id"].startswith("run/")]
+    after = max(runs) - 2 * 86400 if runs else 0
+    for obs in [*collect_bosses(reports, seen, problems), *collect_runs(folders, after, problems)]:
+        if obs["id"] not in seen:
+            seen.add(obs["id"])
+            observations.append(obs)
+    return sorted(observations, key=lambda o: o["t"])
+
+
+def rotation_line(path, observations):
+    """What dungeon_rotation.py knows and nothing has ever tested."""
+    if not path.is_file():
+        return ""
+    state = json.loads(path.read_text(encoding="utf-8"))
+    tested = {o["subject"] for o in observations if o["id"].startswith("run/") and o["kind"] != "none"}
+    untested = [subject for subject in state.get("places", []) if subject not in tested]
+    bots = sum(1 for subject in untested if subject in state.get("no_bots", {}))
+    return (f"Dungeons and raids, each mode counted: {len(state.get('places', []))}, never tested {len(untested)}"
+            + (f", of these {bots} for want of bots of their level." if bots else ".")) if state.get("places") else ""
 
 
 def write_atomic(path, text):
@@ -537,19 +572,8 @@ def main(argv=None):
 
     folders = args.logs or [HOME / "azeroth-server/logs", HOME / "perf-data/keep/logs"]
     known = load_known(args.known)
-    store = args.data / "observations.jsonl"
-    observations = [o for o in read_observations(store) if not o.get("open")]
-    seen = {o["id"] for o in observations}
     problems = []
-
-    # Logs that ended more than two days before the newest known run hold nothing new
-    runs = [o["t"] for o in observations if o["id"].startswith("run/")]
-    after = max(runs) - 2 * 86400 if runs else 0
-    for obs in [*collect_bosses(args.reports, seen, problems), *collect_runs(folders, after, problems)]:
-        if obs["id"] not in seen:
-            seen.add(obs["id"])
-            observations.append(obs)
-    observations.sort(key=lambda o: o["t"])
+    observations = gather(args.data, args.reports, folders, problems)
 
     if args.show:
         for obs in observations:
@@ -567,13 +591,13 @@ def main(argv=None):
         since = state.get("last_daily", until - 86400)
 
     server = server_line(since, until, args.starts, args.data / "restarts.jsonl")
-    left_file = args.data / "left_out.json"
-    left_out = json.loads(left_file.read_text(encoding="utf-8")) if left_file.is_file() else []
-    text, lists = write_report(observations, known, since, until, server, problems, left_out, args.full)
+    left_out = [entry for path in sorted(args.data.glob("left_out*.json")) for entry in json.loads(path.read_text(encoding="utf-8"))]
+    rotation = rotation_line(args.data / "rotation.json", observations)
+    text, lists = write_report(observations, known, since, until, server, problems, left_out, args.full, rotation)
     print(text, end="")
     if args.daily:
-        full, _ = write_report(observations, known, since, until, server, problems, left_out, full=True)
-        write_atomic(store, "".join(json.dumps(o, ensure_ascii=False) + "\n" for o in observations))
+        full, _ = write_report(observations, known, since, until, server, problems, left_out, True, rotation)
+        write_atomic(args.data / "observations.jsonl", "".join(json.dumps(o, ensure_ascii=False) + "\n" for o in observations))
         write_atomic(args.data / "reports" / time.strftime("%Y-%m-%d.txt", time.localtime(until)), text)
         write_atomic(args.data / "full.txt", full)
         write_atomic(args.data / "latest.txt", text)

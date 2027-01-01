@@ -9,7 +9,10 @@ import time
 import unittest
 from pathlib import Path
 
+import night_job
 import sweep_report as sweep
+
+GENERATOR = night_job.load_runner(Path(__file__).resolve().parent.parent / "gameplay-test/gen_boss_scenarios.py")
 
 DAY = 86400
 T0 = sweep.stamp("2026-12-29 23:30:00")
@@ -113,6 +116,22 @@ class Bosses(Bed):
         steps = [fight(i, name, **self.PLANTED[name]) for i, name in enumerate(self.PLANTED, 1)]
         steps[2]["values"] = {}
         return steps
+
+    def test_a_boss_who_gives_up_is_beaten_only_with_the_credit(self):
+        gives_up = dict(result="fail", message="1 of 1 still stand at the end", targets_alive=1, loot_items=0)
+        self.add_tour(tour(0, [fight(1, "Wise Mari", **gives_up), fight(2, "Liu", encounters_done=1, **gives_up)], "jade"))
+        found = "\n".join(self.morning(0)["NEW"])
+        self.assertNotIn("Wise Mari", found)
+        self.assertIn("Liu (jade): 1 of 1 cannot be killed", found)
+
+    def test_bosses_that_were_only_marked_as_done_give_no_credit(self):
+        def marked(index, label, number):
+            return {"index": index, "action": "wait", "label": GENERATOR.OPENING.format(label, number), "result": "pass"}
+        self.add_tour(tour(0, [marked(1, "Durumu", 6), fight(2, "Durumu", encounters_done=6),
+                               marked(3, "Primordius", 7), fight(4, "Primordius", encounters_done=8)], "throne-of-thunder-2"))
+        found = "\n".join(self.morning(0)["NEW"])
+        self.assertIn("Durumu (throne-of-thunder): gives no encounter credit", found)
+        self.assertNotIn("Primordius", found)
 
     def test_planted_faults_are_named_and_then_repaired(self):
         self.add_tour(tour(0, CLEAN))
