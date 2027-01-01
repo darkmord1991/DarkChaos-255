@@ -4003,8 +4003,13 @@ void Map::ProcessGameObjectRespawn(ObjectGuid::LowType spawnId)
     // Pool members are handled entirely by the pool system on this map's pool data
     if (uint32 poolId = sPoolMgr->IsPartOfAPool<GameObject>(spawnId))
     {
-        sPoolMgr->UpdatePool<GameObject>(GetPoolData(), poolId, spawnId);
         RemoveGORespawnTime(spawnId);
+
+        // As for creatures: if the object's own update rolled the pool already and another member took its place, the
+        // timer is stale and a second roll would spawn one member too many
+        if (GetPoolData().IsSpawnedObject<GameObject>(spawnId))
+            sPoolMgr->UpdatePool<GameObject>(GetPoolData(), poolId, spawnId);
+
         return;
     }
 
