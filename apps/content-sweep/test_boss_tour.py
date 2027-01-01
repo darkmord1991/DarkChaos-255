@@ -75,10 +75,11 @@ class TourTest(unittest.TestCase):
     def sleep(self, seconds):
         self.clock += seconds
 
-    def make(self, obstacle="", hours=5):
+    def make(self, obstacle="", hours=5, skip=()):
         """A new process: it knows only what stands in the files."""
         server = SimpleNamespace(data=self.data, pid=lambda: self.pid, root=self.data, log=self.data / "Server.log")
-        self.tour = boss_tour.Tour(server, self.harness, RUNNER, self.scenarios, self.target, self.clock + hours * 3600)
+        self.tour = boss_tour.Tour(server, self.harness, RUNNER, self.scenarios, self.target, self.clock + hours * 3600,
+                                   skip)
         self.tour.obstacle = lambda: obstacle
 
     def go(self):
@@ -101,6 +102,16 @@ class TourTest(unittest.TestCase):
         self.go()
         expected = {"Zor'lok": 0, "Ta'yak": 1, "Garalon": 2, "Mel'jarak": 3, "Un'sok": 4, "Shek'zeer": 5, "Ook-Ook": 0, "Hoptallus": 0}
         self.assertEqual(self.harness.done_at_fight, {label: list(range(n)) for label, n in expected.items()})
+
+    def test_bosses_that_are_skipped_this_time(self):
+        self.make(skip=["Garalon", "Ook-Ook", "Hoptallus"])
+        code, text = self.go()
+        self.assertEqual((code, [fought for fought, _ in self.written], self.tour.left_out),
+                         (0, ["Zor'lok", "Ta'yak", "Mel'jarak", "Un'sok", "Shek'zeer"], []), text)
+        self.assertEqual(self.harness.done_at_fight["Mel'jarak"], [0, 1, 2])
+        self.make(skip=["Garrosh"])
+        with self.assertRaisesRegex(SystemExit, "no boss of this name: Garrosh"):
+            self.go()
 
     def test_a_planned_stop_leaves_no_boss_out(self):
         self.harness.crash_at = "Garalon"

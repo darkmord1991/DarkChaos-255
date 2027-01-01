@@ -3,6 +3,7 @@
 
     boss_tour.py --check             says what stands in the way now and what it would do, starts nothing
     boss_tour.py --until 05:20       the tour; ends in time before 05:20, the next night goes on with the rest
+    boss_tour.py --skip "Ra-den,Megaera"     the same without these bosses
 
 It starts a scenario only while no real player is online and no stop, build, backup, measurement or other test runs, and
 looks again before each one. Before each fight it writes the boss into tour.json. If the server crashes there, the tour of
@@ -40,8 +41,9 @@ def fights(scenario):
 class Tour(night_job.Job):
     name, left_out_name = "tour", "left_out.json"
 
-    def __init__(self, server, soap, runner, scenarios, target, until):
+    def __init__(self, server, soap, runner, scenarios, target, until, skip=()):
         super().__init__(server, soap, runner, until)
+        self.skip = set(skip)
         self.scenarios, self.target = Path(scenarios), Path(target)
         self.state = {"done": {}, "running": None, **self.state}
 
@@ -68,12 +70,16 @@ class Tour(night_job.Job):
 
     def plan(self):
         """[(file name, scenario)] without the bosses that are left out, the longest untested first."""
-        found = []
+        found, unknown = [], set(self.skip)
         for path in sorted(self.scenarios.glob("dc-boss-tour-*.json"), key=lambda p: (self.state["done"].get(p.name, 0), p.name)):
             labels = [entry["label"] for entry in self.left_out if entry["scenario"] == path.name]
-            scenario = without(self.runner.load_scenario(path), labels)
+            scenario = self.runner.load_scenario(path)
+            unknown -= set(fights(scenario))
+            scenario = without(scenario, [*labels, *self.skip])
             if fights(scenario):
                 found.append((path.name, scenario))
+        if unknown:
+            raise SystemExit(f"--skip: no boss of this name: {', '.join(sorted(unknown))}")
         return found
 
     # ------------------------------------------------------------------------------------------------------------------
@@ -180,7 +186,8 @@ class Tour(night_job.Job):
 
 
 def make(server, soap, runner, until, options):
-    return Tour(server, soap, runner, Path(options.runner) / "scenarios", server.root / "gameplay-tests/scenarios", until)
+    skip = [label.strip() for label in options.skip.split(",") if label.strip()]
+    return Tour(server, soap, runner, Path(options.runner) / "scenarios", server.root / "gameplay-tests/scenarios", until, skip)
 
 
 def check(tour):
@@ -189,4 +196,5 @@ def check(tour):
 
 
 if __name__ == "__main__":
-    sys.exit(night_job.run(Tour, __doc__, make=make, check=check))
+    sys.exit(night_job.run(Tour, __doc__, make=make, check=check, arguments=[
+        ("--skip", {"default": "", "help": "bosses to leave out this time, with commas between them"})]))

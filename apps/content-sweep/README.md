@@ -31,7 +31,7 @@ finding before you enter it: a boss that needs an event first is not broken.
 `apps/gameplay-test/gen_boss_scenarios.py` holds the list of the bosses and writes the scenario files. It covers our
 added dungeons and raids, not those of Classic, Burning Crusade and Wrath. Run it again after every import of a dungeon
 or raid: it names each boss spawn and each instance that is not in its list. `boss_tour.py --check` prints the order of
-the night and starts nothing.
+the night and starts nothing, `--skip "Ra-den,Megaera"` leaves these bosses out this time.
 
 ## The dungeon rotation
 
