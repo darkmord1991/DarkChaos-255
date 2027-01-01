@@ -370,14 +370,17 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
             {
-                if (IsUnit(target))
+                if (target)
                 {
-                    if (e.action.sound.distance == 1)
+                    if (e.action.sound.radius)
+                        target->PlayRadiusSound(e.action.sound.sound, float(e.action.sound.radius));
+                    else if (e.action.sound.distance == 1)
                         target->PlayDistanceSound(e.action.sound.sound, e.action.sound.onlySelf ? target->ToPlayer() : nullptr);
                     else
                         target->PlayDirectSound(e.action.sound.sound, e.action.sound.onlySelf ? target->ToPlayer() : nullptr);
-                    LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_SOUND: target: {} ({}), sound: {}, onlyself: {}",
-                                   target->GetName(), target->GetGUID().ToString(), e.action.sound.sound, e.action.sound.onlySelf);
+
+                    LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_SOUND: target: {} ({}), sound: {}, onlyself: {}, radius: {}",
+                                   target->GetName(), target->GetGUID().ToString(), e.action.sound.sound, e.action.sound.onlySelf, e.action.sound.radius);
                 }
             }
             break;
@@ -1274,9 +1277,17 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_CALL_KILLEDMONSTER:
         {
+            auto const giveCredit = [&e](Player* player)
+            {
+                if (e.action.killedMonster.onlyPlayer)
+                    player->KilledMonsterCredit(e.action.killedMonster.creature);
+                else
+                    player->RewardPlayerAndGroupAtEvent(e.action.killedMonster.creature, player);
+            };
+
             if (trigger && IsPlayer(unit))
             {
-                unit->ToPlayer()->RewardPlayerAndGroupAtEvent(e.action.killedMonster.creature, unit);
+                giveCredit(unit->ToPlayer());
                 LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_CALL_KILLEDMONSTER: (trigger == true) Player {}, Killcredit: {}",
                           unit->GetGUID().ToString(), e.action.killedMonster.creature);
             }
@@ -1287,7 +1298,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 
                 if (Player* player = me->GetLootRecipient())
                 {
-                    player->RewardPlayerAndGroupAtEvent(e.action.killedMonster.creature, player);
+                    giveCredit(player);
                     LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_CALL_KILLEDMONSTER: Player {}, Killcredit: {}",
                               player->GetGUID().ToString(), e.action.killedMonster.creature);
                 }
@@ -1303,7 +1314,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     if (!player)
                         continue;
 
-                    player->RewardPlayerAndGroupAtEvent(e.action.killedMonster.creature, player);
+                    giveCredit(player);
                     LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_CALL_KILLEDMONSTER: Player {}, Killcredit: {}",
                               target->GetGUID().ToString(), e.action.killedMonster.creature);
                 }
@@ -3582,6 +3593,15 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             sWorldState->HandleExternalEvent(static_cast<WorldStateEvent>(e.action.worldStateScript.eventId), e.action.worldStateScript.param);
             break;
         }
+        case SMART_ACTION_SET_WORLD_STATE_CONDITION:
+        {
+            // DarkChaos: one state for the server, it follows the ship of the first layer
+            if (WorldObject* object = GetBaseObject(); object && object->GetMap()->IsLayer())
+                break;
+
+            sWorldState->HandleConditionStateChange(static_cast<WorldStateCondition>(e.action.worldStateCondition.conditionId), static_cast<WorldStateConditionState>(e.action.worldStateCondition.state));
+            break;
+        }
         case SMART_ACTION_DISABLE_REWARD:
         {
             for (WorldObject* target : targets)
@@ -3618,6 +3638,13 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 break;
 
             GetBaseObject()->SummonGameObjectGroup(e.action.gameobjectGroup.group);
+            break;
+        }
+        case SMART_ACTION_SET_INTERACTION_PAUSE:
+        {
+            for (WorldObject* target : targets)
+                if (Creature* creature = target->ToCreature())
+                    creature->SetScriptPausedByInteraction(e.action.interactionPause.enable != 0);
             break;
         }
         default:
@@ -4883,6 +4910,11 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 if (e.event.quest.quest && var0 != e.event.quest.quest)
                     return;
                 RecalcTimer(e, e.event.quest.cooldownMin, e.event.quest.cooldownMax);
+
+                // The script answers the player: its next steps must not wait for the interaction pause
+                if (me)
+                    me->ClearInteractionPause();
+
                 ProcessAction(e, unit, var0);
                 break;
             }
@@ -4943,6 +4975,11 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 LOG_DEBUG("sql.sql", "SmartScript: Gossip Select:  menu {} action {}", var0, var1); //little help for scripters
                 if (e.event.gossip.sender != var0 || e.event.gossip.action != var1)
                     return;
+
+                // The script answers the player: its next steps must not wait for the interaction pause
+                if (me)
+                    me->ClearInteractionPause();
+
                 ProcessAction(e, unit, var0, var1);
                 break;
             }
@@ -5426,6 +5463,10 @@ void SmartScript::OnUpdate(uint32 const diff)
 
     InstallEvents();//before UpdateTimers
 
+    // A player is talking to the creature: timed events and the action list go on from here afterwards
+    if (me && me->IsPausedForInteraction())
+        return;
+
     if (mEventSortingRequired)
     {
         SortEvents(mEvents);
@@ -5861,6 +5902,11 @@ void SmartScript::SetScript9(SmartScriptHolder& e, uint32 entry)
     mTimedActionList = sSmartScriptMgr->GetScript(entry, SMART_SCRIPT_TYPE_TIMED_ACTIONLIST);
     if (mTimedActionList.empty())
         return;
+
+    // Timed events are frozen during an interaction pause, so an outside event started this list: let it run
+    if (me)
+        me->ClearInteractionPause();
+
     for (SmartAIEventList::iterator i = mTimedActionList.begin(); i != mTimedActionList.end(); ++i)
     {
         i->enableTimed = i == mTimedActionList.begin();//enable processing only for the first action
