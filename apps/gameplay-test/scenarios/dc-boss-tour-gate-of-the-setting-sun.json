@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 226
   }
  ],
  "cleanup": {
@@ -42,6 +42,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Saboteur Kip'tilak: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Saboteur Kip'tilak",
    "entries": [
@@ -64,6 +69,11 @@
    "z": 431.4,
    "o": 6.16,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Striker Ga'dok: the room wakes up",
+   "ms": 2000
   },
   {
    "action": "fight",
@@ -90,6 +100,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Commander Ri'mok: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Commander Ri'mok",
    "entries": [
@@ -112,6 +127,11 @@
    "z": 296.69,
    "o": 4.68,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Raigonn: the room wakes up",
+   "ms": 2000
   },
   {
    "action": "fight",

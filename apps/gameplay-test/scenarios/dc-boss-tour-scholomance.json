@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 224
   }
  ],
  "cleanup": {
@@ -42,6 +42,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Instructor Chillheart: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Instructor Chillheart",
    "entries": [
@@ -64,6 +69,11 @@
    "z": 113.91,
    "o": 1.61,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Jandice Barov: the room wakes up",
+   "ms": 2000
   },
   {
    "action": "fight",
@@ -90,6 +100,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Rattlegore: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Rattlegore",
    "entries": [
@@ -114,6 +129,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Lilian Voss: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Lilian Voss",
    "entries": [
@@ -136,6 +156,11 @@
    "z": 74.38,
    "o": 0.0,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Darkmaster Gandling: the room wakes up",
+   "ms": 2000
   },
   {
    "action": "fight",

@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 233
   }
  ],
  "cleanup": {
@@ -42,6 +42,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Zor'lok: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Zor'lok",
    "entries": [
@@ -64,6 +69,12 @@
    "z": 425.67,
    "o": 3.14,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Ta'yak: the bosses before (1)",
+   "ms": 6000,
+   "before": 1
   },
   {
    "action": "fight",
@@ -90,6 +101,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Garalon: the bosses before (2)",
+   "ms": 6000,
+   "before": 2
+  },
+  {
    "action": "fight",
    "label": "Garalon",
    "entries": [
@@ -112,6 +129,12 @@
    "z": 504.15,
    "o": 3.15,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Mel'jarak: the bosses before (3)",
+   "ms": 6000,
+   "before": 3
   },
   {
    "action": "fight",
@@ -138,6 +161,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Un'sok: the bosses before (4)",
+   "ms": 6000,
+   "before": 4
+  },
+  {
    "action": "fight",
    "label": "Un'sok",
    "entries": [
@@ -160,6 +189,12 @@
    "z": 571.72,
    "o": 4.72,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Shek'zeer: the bosses before (5)",
+   "ms": 6000,
+   "before": 5
   },
   {
    "action": "fight",

@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 214
   }
  ],
  "cleanup": {
@@ -42,6 +42,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Thalnos: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Thalnos",
    "entries": [
@@ -66,6 +71,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Brother Korloff: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Brother Korloff",
    "entries": [
@@ -88,6 +98,11 @@
    "z": 15.61,
    "o": 6.24,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Durand and Whitemane: the room wakes up",
+   "ms": 2000
   },
   {
    "action": "fight",

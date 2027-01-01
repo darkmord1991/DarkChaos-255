@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 204
   }
  ],
  "cleanup": {
@@ -42,6 +42,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Houndmaster Braun: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Houndmaster Braun",
    "entries": [
@@ -66,6 +71,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Armsmaster Harlan: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Armsmaster Harlan",
    "entries": [
@@ -88,6 +98,11 @@
    "z": 13.37,
    "o": 3.09,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Flameweaver Koegler: the room wakes up",
+   "ms": 2000
   },
   {
    "action": "fight",

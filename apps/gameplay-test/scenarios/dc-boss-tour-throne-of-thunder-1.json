@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 233
   }
  ],
  "cleanup": {
@@ -42,6 +42,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Jin'rokh: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Jin'rokh",
    "entries": [
@@ -66,6 +71,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Horridon: the bosses before (1)",
+   "ms": 6000,
+   "before": 1
+  },
+  {
    "action": "fight",
    "label": "Horridon",
    "entries": [
@@ -88,6 +99,12 @@
    "z": 136.67,
    "o": 2.32,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Council of Elders: the bosses before (2)",
+   "ms": 6000,
+   "before": 2
   },
   {
    "action": "fight",
@@ -117,6 +134,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Tortos: the bosses before (3)",
+   "ms": 6000,
+   "before": 3
+  },
+  {
    "action": "fight",
    "label": "Tortos",
    "entries": [
@@ -141,6 +164,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Megaera: the bosses before (4)",
+   "ms": 6000,
+   "before": 4
+  },
+  {
    "action": "fight",
    "label": "Megaera",
    "entries": [
@@ -163,6 +192,12 @@
    "z": 42.1,
    "o": 0.67,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Ji-Kun: the bosses before (5)",
+   "ms": 6000,
+   "before": 5
   },
   {
    "action": "fight",

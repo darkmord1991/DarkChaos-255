@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 232
   }
  ],
  "cleanup": {
@@ -42,6 +42,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Kuai the Brute: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Kuai the Brute",
    "entries": [
@@ -64,6 +69,11 @@
    "z": 18.05,
    "o": 0.0,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Ming the Cunning: the room wakes up",
+   "ms": 2000
   },
   {
    "action": "fight",
@@ -90,6 +100,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Haiyan the Unstoppable: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Haiyan the Unstoppable",
    "entries": [
@@ -114,6 +129,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Gekkan: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Gekkan",
    "entries": [
@@ -136,6 +156,11 @@
    "z": 29.27,
    "o": 6.26,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Xin the Weaponmaster: the room wakes up",
+   "ms": 2000
   },
   {
    "action": "fight",

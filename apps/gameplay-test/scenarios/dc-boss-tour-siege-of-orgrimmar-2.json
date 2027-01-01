@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 233
   }
  ],
  "cleanup": {
@@ -42,6 +42,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "General Nazgrim: the bosses before (7)",
+   "ms": 6000,
+   "before": 7
+  },
+  {
    "action": "fight",
    "label": "General Nazgrim",
    "entries": [
@@ -64,6 +70,12 @@
    "z": -198.39,
    "o": 3.7,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Malkorok: the bosses before (8)",
+   "ms": 6000,
+   "before": 8
   },
   {
    "action": "fight",
@@ -90,6 +102,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Spoils of Pandaria: the bosses before (9)",
+   "ms": 6000,
+   "before": 9
+  },
+  {
    "action": "fight",
    "label": "Spoils of Pandaria",
    "entries": [
@@ -112,6 +130,12 @@
    "z": -282.01,
    "o": 0.64,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Thok: the bosses before (10)",
+   "ms": 6000,
+   "before": 10
   },
   {
    "action": "fight",
@@ -138,6 +162,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Siegecrafter Blackfuse: the bosses before (11)",
+   "ms": 6000,
+   "before": 11
+  },
+  {
    "action": "fight",
    "label": "Siegecrafter Blackfuse",
    "entries": [
@@ -162,6 +192,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Paragons: the bosses before (12)",
+   "ms": 6000,
+   "before": 12
+  },
+  {
    "action": "fight",
    "label": "Paragons",
    "entries": [
@@ -184,6 +220,12 @@
    "z": -310.15,
    "o": 6.17,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Garrosh Hellscream: the bosses before (13)",
+   "ms": 6000,
+   "before": 13
   },
   {
    "action": "fight",

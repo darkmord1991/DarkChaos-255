@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 233
   }
  ],
  "cleanup": {
@@ -42,6 +42,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Protectors: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Protectors",
    "entries": [
@@ -68,6 +73,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Tsulong: the bosses before (1)",
+   "ms": 6000,
+   "before": 1
+  },
+  {
    "action": "fight",
    "label": "Tsulong",
    "entries": [
@@ -92,6 +103,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Lei Shi: the bosses before (2)",
+   "ms": 6000,
+   "before": 2
+  },
+  {
    "action": "fight",
    "label": "Lei Shi",
    "entries": [
@@ -114,6 +131,12 @@
    "z": 39.15,
    "o": 4.71,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Sha of Fear: the bosses before (3)",
+   "ms": 6000,
+   "before": 3
   },
   {
    "action": "fight",

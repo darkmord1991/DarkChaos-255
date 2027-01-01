@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 213
   }
  ],
  "cleanup": {
@@ -42,6 +42,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Gu Cloudstrike: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Gu Cloudstrike",
    "entries": [
@@ -64,6 +69,11 @@
    "z": 817.9,
    "o": 4.08,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Master Snowdrift: the room wakes up",
+   "ms": 2000
   },
   {
    "action": "fight",
@@ -90,6 +100,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Sha of Violence: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Sha of Violence",
    "entries": [
@@ -112,6 +127,11 @@
    "z": 757.78,
    "o": 2.08,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Taran Zhu: the room wakes up",
+   "ms": 2000
   },
   {
    "action": "fight",

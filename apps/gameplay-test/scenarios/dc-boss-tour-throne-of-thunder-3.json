@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 233
   }
  ],
  "cleanup": {
@@ -40,6 +40,12 @@
    "z": -0.64,
    "o": 6.16,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Ra-den: the bosses before (12)",
+   "ms": 6000,
+   "before": 12
   },
   {
    "action": "fight",

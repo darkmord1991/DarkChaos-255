@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 198
   }
  ],
  "cleanup": {
@@ -42,6 +42,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Wise Mari: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Wise Mari",
    "entries": [
@@ -66,6 +71,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Lorewalker Stonestep: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Lorewalker Stonestep",
    "entries": [
@@ -88,6 +98,11 @@
    "z": 185.69,
    "o": 1.24,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Sha of Doubt: the room wakes up",
+   "ms": 2000
   },
   {
    "action": "fight",

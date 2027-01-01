@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 233
   }
  ],
  "cleanup": {
@@ -42,6 +42,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Durumu: the bosses before (6)",
+   "ms": 6000,
+   "before": 6
+  },
+  {
    "action": "fight",
    "label": "Durumu",
    "entries": [
@@ -64,6 +70,12 @@
    "z": 55.65,
    "o": 4.24,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Primordius: the bosses before (7)",
+   "ms": 6000,
+   "before": 7
   },
   {
    "action": "fight",
@@ -90,6 +102,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Dark Animus: the bosses before (8)",
+   "ms": 6000,
+   "before": 8
+  },
+  {
    "action": "fight",
    "label": "Dark Animus",
    "entries": [
@@ -112,6 +130,12 @@
    "z": 152.05,
    "o": 1.42,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Iron Qon: the bosses before (9)",
+   "ms": 6000,
+   "before": 9
   },
   {
    "action": "fight",
@@ -138,6 +162,12 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Twin Consorts: the bosses before (10)",
+   "ms": 6000,
+   "before": 10
+  },
+  {
    "action": "fight",
    "label": "Twin Consorts",
    "entries": [
@@ -161,6 +191,12 @@
    "z": 156.96,
    "o": 3.18,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Lei Shen: the bosses before (11)",
+   "ms": 6000,
+   "before": 11
   },
   {
    "action": "fight",

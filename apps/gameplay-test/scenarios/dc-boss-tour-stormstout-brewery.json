@@ -13,7 +13,7 @@
     "race": 1,
     "class": 1
    },
-   "level": 230
+   "level": 204
   }
  ],
  "cleanup": {
@@ -42,6 +42,11 @@
    "force": true
   },
   {
+   "action": "wait",
+   "label": "Ook-Ook: the room wakes up",
+   "ms": 2000
+  },
+  {
    "action": "fight",
    "label": "Ook-Ook",
    "entries": [
@@ -64,6 +69,11 @@
    "z": 165.29,
    "o": 0.26,
    "force": true
+  },
+  {
+   "action": "wait",
+   "label": "Hoptallus: the room wakes up",
+   "ms": 2000
   },
   {
    "action": "fight",
